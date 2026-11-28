@@ -2535,9 +2535,37 @@ bool GfxRenderer::drawBitmap1Bit(const Bitmap& bitmap, const int x, const int y,
   return true;
 }
 
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+bool GfxRenderer::DarkImageFrameScope::begin() {
+  if (!renderer.display.isInverted() || renderer.darkImageFrameActive_) return false;
+  renderer.display.setInverted(false);
+  renderer.darkImageFrameActive_ = active = true;
+  if (renderer.supportsAbsoluteGrayscale()) return true;
+  end();
+  return false;
+}
+
+void GfxRenderer::DarkImageFrameScope::setPhysical(const bool next) {
+  if (!active || physical == next) return;
+  renderer.invertScreen();
+  physical = next;
+}
+
+void GfxRenderer::DarkImageFrameScope::end() {
+  if (!active) return;
+  setPhysical(false);
+  renderer.darkImageFrameActive_ = active = false;
+  renderer.display.setInverted(true);
+}
+#endif
+
 void GfxRenderer::preserveImagePolarity(const int x, const int y, const int width, const int height) const {
-  if (renderMode != BW || !display.isInverted() || _stripActive) return;
-  invertRect(x, y, width, height);
+  if (renderMode != BW || _stripActive) return;
+  bool invertImage = display.isInverted();
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  invertImage = invertImage || darkImageFrameActive_;
+#endif
+  if (invertImage) invertRect(x, y, width, height);
 }
 
 void GfxRenderer::drawPerspectiveBitmap(const Bitmap& bitmap, const int x, const int y, const int w, const int hL,

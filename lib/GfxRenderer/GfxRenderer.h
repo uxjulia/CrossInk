@@ -79,6 +79,9 @@ class GfxRenderer {
   ScreenInsets viewableInsets;
   static constexpr size_t BW_BUFFER_CHUNK_SIZE = 8000;  // 8KB chunks to allow for non-contiguous memory
 
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  bool darkImageFrameActive_ = false;
+#endif
   HalDisplay& display;
   RenderMode renderMode;
   uint8_t textDarkness_ = 0;
@@ -412,6 +415,25 @@ class GfxRenderer {
   bool drawBitmap(const Bitmap& bitmap, int x, int y, int maxWidth, int maxHeight, float cropX = 0, float cropY = 0,
                   bool monochromeMask = false) const;
   bool drawBitmap1Bit(const Bitmap& bitmap, int x, int y, int maxWidth, int maxHeight) const;
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  // Keep the reader's logical black-on-white drawing convention while an
+  // absolute image pass submits a physical dark frame to the display.
+  class DarkImageFrameScope {
+   public:
+    explicit DarkImageFrameScope(GfxRenderer& renderer) : renderer(renderer) {}
+    ~DarkImageFrameScope() { end(); }
+    DarkImageFrameScope(const DarkImageFrameScope&) = delete;
+    DarkImageFrameScope& operator=(const DarkImageFrameScope&) = delete;
+    bool begin();
+    void setPhysical(bool physical);
+    void end();
+
+   private:
+    GfxRenderer& renderer;
+    bool active = false;
+    bool physical = false;
+  };
+#endif
   // Counter-invert content images in the logical framebuffer so output-level
   // Dark Mode leaves their original polarity unchanged.
   void preserveImagePolarity(int x, int y, int width, int height) const;

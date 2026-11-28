@@ -85,7 +85,7 @@ bool runAbsoluteImageGrayscalePass(GfxRenderer& renderer, const Page& page, cons
     renderer.setRenderMode(mode);
     renderer.beginStripTarget(plane, 0, height);
     if (needsTextGrayscale) page.renderText(renderer, fontId, marginLeft, marginTop, foregroundBlack);
-    if (!page.renderImages(renderer, fontId, marginLeft, marginTop)) {
+    if (!page.renderImages(renderer, fontId, marginLeft, marginTop, foregroundBlack)) {
       renderer.endStripTarget();
       return false;
     }
