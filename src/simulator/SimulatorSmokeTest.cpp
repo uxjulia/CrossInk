@@ -5033,8 +5033,15 @@ class SimulatorSmokeTest {
       LOG_INF("SMOKE", "Simulator smoke test passed: charging skips the small render stack");
       return;
     }
+    const std::string priority = "/priority.epub";
+    std::filesystem::copy_file("fs_" + path, "fs_" + priority);
+    APP_STATE.openEpubPath = priority;
     const auto [cablePainted, cableWoke] = chargeWhileAsleep(SleepTrigger::CableBoot);
     if (cablePainted || cableWoke) fail("Charging cable boot replaced its retained sleep screen");
+    const Epub priorityBook(priority, "/.crosspoint");
+    const auto priorityChapter = priorityBook.getCachePath() + "/layout/0/0.bin";
+    if (!Storage.exists(priorityChapter.c_str())) fail("Charging session skipped the open EPUB outside the folder");
+    const auto priorityStamp = std::filesystem::last_write_time("fs_" + priorityChapter);
     for (const auto& expected : expectedBooks) {
       Epub prepared(expected, "/.crosspoint");
       if (!prepared.load(false, true, Epub::XLocationLoadMode::Skip) || prepared.getSpineItemsCount() < 1)
@@ -5044,6 +5051,8 @@ class SimulatorSmokeTest {
         const auto chapter = preparedCache + "/layout/" + std::to_string(i / 32) + "/" + std::to_string(i) + ".bin";
         if (!Storage.exists(chapter.c_str())) fail("Charging session missed chapter %d of %s", i, expected.c_str());
       }
+      if (std::filesystem::last_write_time("fs_" + preparedCache + "/layout/0/0.bin") <= priorityStamp)
+        fail("Charging session prepared %s before the priority EPUB", expected.c_str());
       if (Storage.exists((preparedCache + "/progress.bin").c_str())) fail("Charging session wrote reading progress");
     }
     FolderBookIterator walker("/books", FolderBookIterator::TraversalLimit::Skip);
@@ -5059,7 +5068,8 @@ class SimulatorSmokeTest {
       const Epub skipped(excluded, "/.crosspoint");
       if (Storage.exists(skipped.getCachePath().c_str())) fail("Charging session scanned %s", excluded.c_str());
     }
-    if (APP_STATE.openEpubPath != previousBook) fail("Charging session changed the current book");
+    if (APP_STATE.openEpubPath != priority) fail("Charging session changed the current book");
+    APP_STATE.openEpubPath = previousBook;
     const std::string first = cache + "/layout/0/0.bin";
     const auto stamp = std::filesystem::last_write_time("fs_" + first);
     const std::string added = leaf + "/Added.epub";
