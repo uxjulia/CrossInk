@@ -160,6 +160,11 @@ class HalGPIO {
   // Check if USB is connected
   bool isUsbConnected() const;
 
+#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+  // Charger input rail only: an unknown reading is not a disconnect.
+  bool readUsbInputPower(bool& present) const;
+#endif
+
   // Return the latest loop-owned sample. Before the first update(), fall back
   // to a direct probe so setup-time callers still report external power.
   bool isUsbConnectedCached() const;

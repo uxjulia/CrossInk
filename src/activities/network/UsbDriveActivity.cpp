@@ -1,6 +1,7 @@
 #include "UsbDriveActivity.h"
 
 #include <Arduino.h>
+#include <HalGPIO.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <LibraryBuilder.h>
@@ -25,6 +26,9 @@ void UsbDriveActivity::onEnter() {
   hostWaitStartedAt = 0;
   startFailureStartedAt = 0;
   forcedDisconnectRequestedAt = 0;
+#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+  unplugDetector = {};
+#endif
 
   // Paint the instruction screen before detaching the filesystem and exposing
   // its block device to the host. The two operations must never overlap.
@@ -78,8 +82,23 @@ void UsbDriveActivity::loop() {
   }
 #endif
 
-  // USB suspend also occurs while a computer sleeps with the card mounted.
-  // Keep ownership with that host until eject or a confirmed disconnect.
+#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+  // TinyUSB can remain mounted after unplugging a battery-powered S3.
+  // Suspend alone also happens on a sleeping host; check the input rail instead.
+  const bool hostOwnsStorage = state == State::Connected || state == State::Accessed;
+  if (!forcedDisconnectRequested && (state == State::WaitingForHost || hostOwnsStorage)) {
+    const auto now = static_cast<uint32_t>(millis());
+    if (unplugDetector.sampleDue(now)) {
+      bool present = false;
+      const bool known = gpio.readUsbInputPower(present);
+      if (unplugDetector.observe(now, known, present) && hostOwnsStorage) {
+        LOG_INF("USB", "USB Drive cable removed; draining storage");
+        restartToHome();
+        return;
+      }
+    }
+  }
+#endif
 
   if (state == State::WaitingForHost && millis() - hostWaitStartedAt >= HOST_WAIT_TIMEOUT_MS) {
     LOG_INF("USB", "USB Drive host wait timed out");
