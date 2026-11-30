@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- Keep the reading percentage visible on Lyra Carousel Home when there is not enough room below the progress bar (#993).
 - Match CrossPoint’s web plugin host, downloads and catalog lists so companion apps can start Protected Content jobs.
 - Skip unnecessary Cover Grid loading for EPUBs without covers when they return to Recents.
 - Exit USB Drive mode on BOOX Picco when the cable is unplugged after a transfer (#990).
