@@ -2761,17 +2761,19 @@ void EpubReaderActivity::onEnter() {
   // Save current epub as last opened epub and add to recent books
   APP_STATE.openEpubPath = epub->getPath();
   APP_STATE.saveToFile();
-  const RecentBook::CoverState coverState =
-      epub->hasCoverImage() ? RecentBook::CoverState::Unknown : RecentBook::CoverState::Missing;
-  if (!skipRecentBookUpdateOnEntry) {
-    RECENT_BOOKS.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor(),
-                                 coverState == RecentBook::CoverState::Missing ? "" : epub->getThumbBmpPath(),
-                                 coverState);
-  }
+  if (!skipRecentBookUpdateOnEntry) updateRecentBookEntry();
 
   showOpeningFeedback();
   // Trigger first update
   requestUpdate();
+}
+
+void EpubReaderActivity::updateRecentBookEntry() const {
+  const RecentBook::CoverState coverState =
+      epub->hasCoverImage() ? RecentBook::CoverState::Unknown : RecentBook::CoverState::Missing;
+  RECENT_BOOKS.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor(),
+                               coverState == RecentBook::CoverState::Missing ? "" : epub->getThumbBmpPath(),
+                               coverState);
 }
 
 void EpubReaderActivity::onExit() {
@@ -3809,7 +3811,7 @@ void EpubReaderActivity::loop() {
     if (atEndOfBook && !recentsEntryRemoved) {
       recentsEntryRemoved = RECENT_BOOKS.removeByPath(epub->getPath());
     } else if (!atEndOfBook && recentsEntryRemoved) {
-      RECENT_BOOKS.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), epub->getThumbBmpPath());
+      updateRecentBookEntry();
       recentsEntryRemoved = false;
     }
   }
@@ -6434,7 +6436,7 @@ void EpubReaderActivity::setBookCompleted(bool isCompleted) {
     }
   } else {
     if (SETTINGS.removeReadBooksFromRecents) {
-      RECENT_BOOKS.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), epub->getThumbBmpPath());
+      updateRecentBookEntry();
     }
     recentsEntryRemoved = false;
     pendingReadFolderMove = false;

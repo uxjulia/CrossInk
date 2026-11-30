@@ -608,6 +608,7 @@ class EpubReaderActivity final : public Activity {
   float getCurrentBookProgressPercent(float unavailable = 0.0f) const;
   // Caller holds RenderLock. Matches the status bar's chapter-group title.
   std::string currentChapterTitle() const;
+  void updateRecentBookEntry() const;
   void initializeCompletionPromptTrigger();
   bool isAtOrPastCompletionTrigger() const;
   bool shouldQueueCompletionPromptOnChapterExit() const;

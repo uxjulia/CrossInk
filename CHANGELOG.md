@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- Skip unnecessary Cover Grid loading for EPUBs without covers when they return to Recents.
 - Exit USB Drive mode on BOOX Picco when the cable is unplugged after a transfer (#990).
 - Clear the DNS cache safely when Wi-Fi addresses change to prevent a possible crash.
 - Preserve the original line breaks and indentation in EPUB preformatted text, such as shaped poems.
