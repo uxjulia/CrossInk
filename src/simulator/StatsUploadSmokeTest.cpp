@@ -28,6 +28,7 @@
 #include "activities/reader/StatsUploadPayload.h"
 #include "activities/settings/BackupStatsActivity.h"
 #include "network/ReadingSyncUpload.h"
+#include "network/SleepBookSync.h"
 #include "network/StatsUploadClient.h"
 #include "network/UsbProgressSync.h"
 #include "util/BookMoveUtils.h"
@@ -43,6 +44,54 @@ void require(bool ok, const char* what) {
 }  // namespace
 
 void verifyStatsUploadContract() {
+  if (const char* mode = std::getenv("CROSSINK_STATS_TEST_SLEEP")) {
+    const char* server = std::getenv("CROSSINK_STATS_TEST_SERVER");
+    const char* user = std::getenv("CROSSINK_STATS_TEST_USER");
+    const char* password = std::getenv("CROSSINK_STATS_TEST_PASSWORD");
+    require(server && user && password, "sleep test credentials");
+    KOREADER_STORE.setServerUrl(server);
+    KOREADER_STORE.setCredentials(user, password);
+    KOREADER_STORE.setSyncStats(true);
+    SETTINGS.trackReadingStats = 1;
+    using Result = StatsUploadClient::Result;
+    require(ReadingSyncUpload::sleepReadingTime(nullptr, nullptr) == Result::Skipped, "no blank sleep totals");
+    GlobalReadingStats global;
+    global.totalSessions = 3;
+    global.totalReadingSeconds = 3456;
+    require(global.save(), "sleep totals fixture");
+    ReadingStatsDateTime local;
+    require(getCurrentLocalDailyReadingDateTime(local), "sleep daily test clock");
+    const uint32_t day = readingStatsDayIndex(local.date);
+    require(day >= 2 && DailyReadingStats::record(day, 64) && DailyReadingStats::record(day - 1, 32) &&
+                DailyReadingStats::record(day - 2, 16),
+            "sleep daily fixtures");
+    KOREADER_STORE.setSyncStats(false);
+    require(ReadingSyncUpload::sleepReadingTime(nullptr, nullptr) == Result::Skipped, "sleep stats opt-out");
+    KOREADER_STORE.setSyncStats(true);
+    require(ReadingSyncUpload::sleepReadingTime([](void*) { return true; }, nullptr) == Result::Cancelled,
+            "sleep deadline cancellation");
+    const bool partial = strcmp(mode, "partial") == 0;
+    if (partial) {
+      require(ReadingSyncUpload::sleepReadingTime(nullptr, nullptr) == Result::InvalidResponse,
+              "partial daily acknowledgment rejected");
+    } else {
+      KOREADER_STORE.setSyncClippings(false);
+      KOREADER_STORE.setSyncBookmarks(false);
+      KOREADER_STORE.setSyncOnSleep(true);
+      SleepBookSync::run("/sleep-time-fixture.epub", false, [] { return true; });
+    }
+    for (uint32_t offset = 0; offset < 3; ++offset) {
+      DailyReadingStats::Counter counter;
+      require(DailyReadingStats::read(day - offset, counter) && counter.seconds == (64u >> offset) &&
+                  counter.uploaded == (!partial && offset < 2 ? counter.seconds : 0),
+              "daily acknowledgment follows the response; old backlog stays pending");
+    }
+    if (!partial) {
+      require(ReadingSyncUpload::sleepReadingTime(nullptr, nullptr) == Result::Ok, "sleep totals with no new days");
+    }
+    LOG_INF("SMOKE", "Sleep reading time smoke passed");
+    std::_Exit(0);
+  }
   if (const char* mode = std::getenv("CROSSINK_STATS_TEST_RESET")) {
     const char* server = std::getenv("CROSSINK_STATS_TEST_SERVER");
     const char* user = std::getenv("CROSSINK_STATS_TEST_USER");

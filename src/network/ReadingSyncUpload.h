@@ -35,6 +35,8 @@ StatsUploadClient::Result globalStats(GlobalStatsStep* failedStep = nullptr, Sta
 // Reuse the explicit stats activity's existing buffer/client rather than allocating a second pair.
 StatsUploadClient::Result globalStats(StatsUploadClient& client, char* payload, size_t capacity, const char* deviceId,
                                       GlobalStatsStep* failedStep = nullptr);
+// One sleep-time totals upload, with at most the two most recent local days.
+StatsUploadClient::Result sleepReadingTime(StatsUploadClient::Cancel cancel, void* context);
 // Bounded session-outbox pass, preserving the original IDs and exact acknowledgment.
 StatsUploadClient::Result sessions(size_t maxRecords, bool (*cancel)(void*) = nullptr, void* context = nullptr);
 StatsUploadClient::Result stats(const std::string& path, const std::string& document,

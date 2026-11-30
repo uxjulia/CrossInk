@@ -6,7 +6,7 @@
 - Support ten new Indic scripts when you using a compatible font. (CrossPoint #3787).
 - Show a Delete button when viewing a clipping (#936).
 - Add an optional Dutch hyphenation pack for EPUBs (#970).
-- Add optional Sync on Sleep for EPUB progress, plus bookmarks, clippings, and reading sessions on compatible servers (CrossPoint #4531).
+- Add optional Sync on Sleep for EPUB progress, plus bookmarks, clippings, reading sessions, and device-wide reading time on compatible servers (CrossPoint #4531).
 - Download more EPUB hyphenation packs over Wi-Fi and install compatible community packs from an SD card.
 - Record and sync start and end book progress for EPUB and XTC reading sessions (#941).
 - Prepare EPUBs while plugged in and asleep, starting with the current or last-opened EPUB and then the selected folder and its subfolders. Unplugging keeps the pages already prepared. Choose **Prepare Books While Charging** in System settings.

@@ -54,7 +54,13 @@ unsigned long long unixDate(const ReadingStatsDate& date) {
 namespace StatsUploadPayload {
 bool global(char* out, size_t capacity, const char* deviceId, const GlobalReadingStats& s, uint32_t dailyDay,
             uint32_t dailySeconds, const StatsCounterId& dailyId) {
-  if (!out || !capacity || !validId(deviceId, 64)) return false;
+  const DailyCounter daily{dailyDay, dailySeconds};
+  return globalWithDaily(out, capacity, deviceId, s, &daily, dailyDay != UINT32_MAX ? 1 : 0, dailyId);
+}
+
+bool globalWithDaily(char* out, size_t capacity, const char* deviceId, const GlobalReadingStats& s,
+                     const DailyCounter* daily, const size_t count, const StatsCounterId& dailyId) {
+  if (!out || !capacity || !validId(deviceId, 64) || count > 2 || (count && !daily)) return false;
   Writer w(out, capacity);
   char counterId[33];
   s.counterId.hex(counterId);
@@ -77,12 +83,16 @@ bool global(char* out, size_t capacity, const char* deviceId, const GlobalReadin
           i + 1 < bytes.size() ? BASE64[(value >> 6) & 63] : '=', i + 2 < bytes.size() ? BASE64[value & 63] : '=');
   }
   w.add("\"");
-  if (dailyDay != UINT32_MAX) {
-    ReadingStatsDate date;
-    if (!readingStatsDateFromDayIndex(dailyDay, date)) return false;
+  if (count) {
     dailyId.hex(counterId);
-    w.add(",\"daily\":[{\"date\":\"%04u-%02u-%02u\",\"seconds\":%lu,\"counter_id\":\"%s\"}]", date.year, date.month,
-          date.day, static_cast<unsigned long>(dailySeconds), counterId);
+    w.add(",\"daily\":[");
+    for (size_t i = 0; i < count; ++i) {
+      ReadingStatsDate date;
+      if (!readingStatsDateFromDayIndex(daily[i].day, date)) return false;
+      w.add("%s{\"date\":\"%04u-%02u-%02u\",\"seconds\":%lu,\"counter_id\":\"%s\"}", i ? "," : "", date.year,
+            date.month, date.day, static_cast<unsigned long>(daily[i].seconds), counterId);
+    }
+    w.add("]");
   }
   w.add("}");
   return w.ok();

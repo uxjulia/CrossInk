@@ -10,6 +10,12 @@ namespace StatsUploadPayload {
 constexpr size_t CAPACITY = 1536;
 bool global(char* out, size_t capacity, const char* deviceId, const GlobalReadingStats& stats,
             uint32_t dailyDay = UINT32_MAX, uint32_t dailySeconds = 0, const StatsCounterId& dailyId = {});
+struct DailyCounter {
+  uint32_t day;
+  uint32_t seconds;
+};
+bool globalWithDaily(char* out, size_t capacity, const char* deviceId, const GlobalReadingStats& stats,
+                     const DailyCounter* daily, size_t count, const StatsCounterId& dailyId);
 bool book(char* out, size_t capacity, const char* deviceId, const char* document, const BookReadingStats& stats);
 
 // Several books in one PUT /api/v1/stats/books request: each request costs the

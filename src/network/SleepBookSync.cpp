@@ -62,6 +62,10 @@ void SleepBookSync::run(const std::string& path, const bool progressSafe, bool (
     syncProgress(local, started);
     local = {};
   }
+  if (stats && !budgetExpired(&started)) {
+    const auto result = ReadingSyncUpload::sleepReadingTime(budgetExpired, &started);
+    LOG_INF("SleepSync", "Reading time result=%d HTTP=%d", static_cast<int>(result), StatsUploadClient::lastHttpCode);
+  }
   // Drain a bounded batch before per-book transfers can spend the budget.
   if (stats && !budgetExpired(&started)) {
     const auto result = ReadingSyncUpload::sessions(SESSIONS_PER_SLEEP, budgetExpired, &started);

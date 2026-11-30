@@ -200,7 +200,7 @@ StatsUploadClient::Result uploadSessions(StatsUploadClient& client, char* payloa
           c.result = Result::InvalidResponse;
           return false;
         }
-        c.result = c.client.put("/api/v1/stats/sessions", c.payload, 0, false, record.id);
+        c.result = c.client.put("/api/v1/stats/sessions", c.payload, 0, 0, record.id);
         if (c.result != Result::Ok) return false;
         --c.remaining;
         c.sent = true;
@@ -261,7 +261,7 @@ StatsUploadClient::Result ReadingSyncUpload::globalStats(StatsUploadClient& clie
           ctx.result = Result::InvalidResponse;
           return false;
         }
-        ctx.result = ctx.client.put("/api/v1/stats/counters/global", ctx.payload, 0, true);
+        ctx.result = ctx.client.put("/api/v1/stats/counters/global", ctx.payload, 0, 1);
         return ctx.result == Result::Ok;
       },
       &context);
@@ -300,6 +300,59 @@ bool ReadingSyncUpload::canSyncReadingStats() {
 bool ReadingSyncUpload::canSyncClippings() {
   return KOREADER_STORE.hasCredentials() && KOREADER_STORE.getServerSupport() == SyncServerSupport::SUPPORTED &&
          KOREADER_STORE.getSyncClippings();
+}
+
+StatsUploadClient::Result ReadingSyncUpload::sleepReadingTime(StatsUploadClient::Cancel cancel, void* context) {
+  StatsUploadClient::lastHttpCode = 0;
+  using Result = StatsUploadClient::Result;
+  if (!KOREADER_STORE.hasCredentials() || !KOREADER_STORE.getSyncStats() || !SETTINGS.shouldTrackReadingStats())
+    return Result::Skipped;
+  if (cancel && cancel(context)) return Result::Cancelled;
+  GlobalReadingStats global;
+  if (!GlobalReadingStats::loadForUpload(global)) return Result::Skipped;
+
+  // A session can cross midnight. Only read these two dates, never scan the
+  // history on the way to sleep. A clock or SD failure needn't block totals.
+  StatsUploadPayload::DailyCounter pending[2]{};
+  size_t count = 0;
+  StatsCounterId dailyId;
+  ReadingStatsDateTime local;
+  if (getCurrentLocalDailyReadingDateTime(local) && DailyReadingStats::flush() &&
+      DailyReadingStats::counterId(dailyId)) {
+    const uint32_t today = readingStatsDayIndex(local.date);
+    for (uint32_t offset = 0; offset < 2 && offset <= today; ++offset) {
+      const uint32_t day = today - offset;
+      DailyReadingStats::Counter counter;
+      if (DailyReadingStats::read(day, counter) && counter.seconds > counter.uploaded)
+        pending[count++] = {day, counter.seconds};
+    }
+  }
+
+  auto payload = makeUniqueNoThrow<char[]>(StatsUploadPayload::CAPACITY);
+  char deviceId[32];
+  if (!payload || !StatsUploadClient::deviceId(deviceId, sizeof(deviceId))) return Result::LowMemory;
+  if (!StatsUploadPayload::globalWithDaily(payload.get(), StatsUploadPayload::CAPACITY, deviceId, global, pending,
+                                           count, dailyId))
+    return Result::InvalidResponse;
+  StatsUploadClient client(nullptr, cancel, context, StatsUploadClient::SLEEP_TIMEOUT_MS);
+  const auto result = client.put("/api/v1/stats/counters/global", payload.get(), 0, count);
+  client.close();
+  if (result != Result::Ok) return result;
+
+  // Only acknowledge the exact totals sent, and keep any newer local seconds.
+  bool saved = true;
+  for (size_t i = 0; i < count; ++i) {
+    DailyReadingStats::Counter counter;
+    if (!DailyReadingStats::read(pending[i].day, counter) || counter.seconds < pending[i].seconds) {
+      saved = false;
+      continue;
+    }
+    if (counter.uploaded < pending[i].seconds) {
+      counter.uploaded = pending[i].seconds;
+      if (!DailyReadingStats::write(pending[i].day, counter)) saved = false;
+    }
+  }
+  return saved ? Result::Ok : Result::InvalidResponse;
 }
 
 StatsUploadClient::Result ReadingSyncUpload::sessions(size_t maxRecords, bool (*cancel)(void*), void* context) {

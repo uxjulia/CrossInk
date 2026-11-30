@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCUMENT = "01b729228ded144417191bebc5a17445"
 
 
-def run(program, server, credentials, error=None, empty_library=False, step=None, batch=None):
+def run(program, server, credentials, error=None, empty_library=False, step=None, batch=None, sleep=None):
     with tempfile.TemporaryDirectory(prefix="crossink-stats-smoke-") as directory:
         (Path(directory) / "fs_").mkdir()
         env = os.environ.copy()
@@ -30,6 +30,9 @@ def run(program, server, credentials, error=None, empty_library=False, step=None
                    CROSSINK_STATS_TEST_PASSWORD=credentials["password"])
         env.pop("CROSSINK_STATS_TEST_EMPTY_LIBRARY", None)
         env.pop("CROSSINK_STATS_TEST_BATCH", None)
+        env.pop("CROSSINK_STATS_TEST_SLEEP", None)
+        if sleep is not None:
+            env["CROSSINK_STATS_TEST_SLEEP"] = sleep
         if batch is not None:
             env["CROSSINK_STATS_TEST_BATCH"] = str(batch)
         if empty_library:
@@ -44,6 +47,8 @@ def run(program, server, credentials, error=None, empty_library=False, step=None
             env.pop("CROSSINK_STATS_TEST_ERROR", None)
         result = subprocess.run([str(program)], cwd=directory, env=env, capture_output=True, text=True, timeout=120)
         marker = "All-time stats failed-step smoke passed" if step else "Stats upload transport smoke passed"
+        if sleep is not None:
+            marker = "Sleep reading time smoke passed"
         if result.returncode or marker not in result.stdout + result.stderr:
             # Log only diagnostics; never dump request headers or credentials.
             lines = [line for line in (result.stdout + result.stderr).splitlines() if "StatsSync" in line or "SMOKE" in line]
@@ -102,6 +107,10 @@ def local_tests(program):
                     reply["accepted"] += 1
                 elif mode == "missing-batch":
                     reply.pop("accepted")
+            if mode.startswith("sleep-"):
+                reply["accepted_daily"] = len(body.get("daily", []))
+                if mode == "sleep-partial":
+                    reply["accepted_daily"] -= 1
             if "daily" in body and mode == "daily":
                 reply.pop("accepted_daily")
             if self.path == "/api/v1/stats/sessions" and mode != "sessions":
@@ -143,6 +152,19 @@ def local_tests(program):
         run(program, url, {"username": "smoke", "password": "smoke-password"}, empty_library=True)
         assert len(requests) == 1 and requests[0][0] == "/api/v1/stats/counters/global"
         print("PASS: confirmed activity uploads overall stats with an empty Library")
+        for sleep in ("ok", "partial"):
+            mode = f"sleep-{sleep}"
+            requests.clear()
+            run(program, url, {"username": "smoke", "password": "smoke-password"}, sleep=sleep)
+            assert len(requests) == (2 if sleep == "ok" else 1)
+            assert all(path == "/api/v1/stats/counters/global" for path, _ in requests)
+            payload = requests[0][1]
+            assert payload["seconds"] == 3456
+            assert [row["seconds"] for row in payload["daily"]] == [64, 32]
+            assert payload["daily"][0]["date"] > payload["daily"][1]["date"]
+            if sleep == "ok":
+                assert "daily" not in requests[1][1]
+            print(f"PASS: bounded sleep reading time: {sleep}")
         for mode in ("totals", "daily", "sessions", "corrupt-session", "streak", "empty-streak",
                      "old-streak-404", "old-streak-405", "missing-counters-404", "missing-counters-405", "ok"):
             run(program, url, {"username": "smoke", "password": "smoke-password"}, step=mode)

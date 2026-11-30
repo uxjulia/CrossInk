@@ -26,8 +26,8 @@ class StatsUploadClient {
 
   ~StatsUploadClient();
   void close();
-  // Zero for non-book requests; otherwise require acknowledgment of every book.
-  Result put(const char* endpoint, const char* payload, unsigned bookCount, bool daily = false,
+  // Nonzero book and daily counts require acknowledgment of every submitted item.
+  Result put(const char* endpoint, const char* payload, unsigned bookCount, unsigned dailyCount = 0,
              const char* sessionId = nullptr);
   // Stream a staged JSON file when supported by the SDK; otherwise buffer in
   // PSRAM or internal RAM only when the normal TLS headroom can be retained.
@@ -57,9 +57,9 @@ class StatsUploadClient {
   static bool deviceId(char* out, size_t capacity);
 
  private:
-  Result putBody(const char* endpoint, const char* payload, unsigned bookCount, bool daily, const char* sessionId,
-                 const char* filePath);
-  Result acceptUpload(const char* endpoint, unsigned bookCount, bool daily, const char* sessionId, int status,
+  Result putBody(const char* endpoint, const char* payload, unsigned bookCount, unsigned dailyCount,
+                 const char* sessionId, const char* filePath);
+  Result acceptUpload(const char* endpoint, unsigned bookCount, unsigned dailyCount, const char* sessionId, int status,
                       bool complete, const char* response);
   Result acceptStreak(int status, bool complete, const char* response);
   Relay* relay;
