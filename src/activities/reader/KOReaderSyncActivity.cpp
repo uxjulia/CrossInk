@@ -541,6 +541,23 @@ void KOReaderSyncActivity::finishComparison(const KOReaderSyncClient::Error resu
     requestUpdate(true);
     return;
   }
+  if (!folderSync && localPositionUnavailable && result == KOReaderSyncClient::NOT_FOUND &&
+      KOREADER_STORE.getSyncStats()) {
+    BookReadingStats stats;
+    if (ReadingSyncUpload::loadBookStats(epubPath, stats) && stats.isCompleted) {
+      // A manual completion is a book stat, not a reading location. Let the
+      // server see it even if the book has never had a valid page checkpoint.
+      if (!uploadExtras()) return;
+      if (extrasResult.stats == StatsUploadClient::Result::Ok) {
+        RenderLock lock(*this);
+        syncSucceeded = true;
+        state = SYNC_COMPLETE;
+        if (smartSyncEnabled()) markAutoReturn();
+        requestUpdate(true);
+        return;
+      }
+    }
+  }
   if (!localProgress.valid || (result == KOReaderSyncClient::OK && !remotePosition.valid) ||
       (result != KOReaderSyncClient::OK && result != KOReaderSyncClient::NOT_FOUND)) {
     {
@@ -1065,9 +1082,11 @@ void KOReaderSyncActivity::render(RenderLock&&) {
     top = screen.width > screen.height
               ? TouchHeaderBackButton::contentTop(renderer, mappedInput, screen.y) + metrics.verticalSpacing
               : screen.y + screen.height / 3;
-    top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top,
-                                            state == UPLOAD_COMPLETE ? tr(STR_UPLOAD_SUCCESS) : tr(STR_ALREADY_SYNCED),
-                                            2, true, EpdFontFamily::BOLD, 4) +
+    const char* heading = state == UPLOAD_COMPLETE ? tr(STR_UPLOAD_SUCCESS)
+                          : progressSucceeded      ? tr(STR_ALREADY_SYNCED)
+                                                   : tr(STR_SYNC_COMPLETION_UPLOADED);
+    top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, heading, 2, true,
+                                            EpdFontFamily::BOLD, 4) +
            24;
     // Same per-data lines as the failure and bulk result screens.
     drawExtrasResults(textArea, top);
