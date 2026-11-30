@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../network/HttpRedirectPolicy.h"
+
 namespace UrlUtils {
 namespace {
 bool isHexDigit(const char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'); }
@@ -95,6 +97,17 @@ std::string buildUrl(const std::string& serverUrl, const std::string& path) {
     return encodeUnsafeUrlChars(base + path);
   }
   return encodeUnsafeUrlChars(base + "/" + path);
+}
+
+bool resolveServerPath(std::string& path, const std::string& requestUrl) {
+  if (path.empty() || path[0] != '/' || (path.size() > 1 && path[1] == '/') || path.find('\\') != std::string::npos)
+    return false;
+  HttpRedirectPolicy::Url parsed;
+  if (!HttpRedirectPolicy::parseUrl(requestUrl, parsed) || parsed.host.find_first_of("@{}\\") != std::string::npos)
+    return false;
+  const size_t originEnd = requestUrl.find_first_of("/?#", requestUrl.find("://") + 3);
+  path.insert(0, requestUrl, 0, originEnd == std::string::npos ? requestUrl.size() : originEnd);
+  return true;
 }
 
 std::string resolveReference(const std::string& baseUrl, const std::string& reference) {

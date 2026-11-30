@@ -101,6 +101,10 @@ jobs:
           python3 scripts/test_eego_a4_release.py
           python3 scripts/test_build_identity.py
 
+      - name: Verify the web plugin host contract
+        if: matrix.environment == 'default'
+        run: node test/plugin_host/PluginHostTest.mjs
+
       - name: Build ${{ matrix.environment }} firmware
         run: |
           set -euo pipefail

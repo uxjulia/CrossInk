@@ -78,7 +78,7 @@ CrossPoint.registerPlugin((container, api) => {
 ```
 
 Enable **Settings > System > Plugins**, start **File Transfer > Join a Network**,
-and open the displayed address in a browser on that network. Open **Settings**
+and open the displayed address in a browser on that network. Open **Plugins**
 and choose **Check connection** in the new card. Reload after editing the files.
 Use `mount: "files"` to put the card on **File Manager** instead.
 
@@ -186,7 +186,7 @@ CrossPoint.registerPlugin(async (container, api) => {
 | API | Purpose |
 | --- | --- |
 | `api.relay(method, url, headers, body)` | Request HTTP(S) through the device; returns `{status, headers, body}`. |
-| `api.fetchToSd(url, dest, headers)` | Download to SD in resumable segments, publishing only a complete file. |
+| `api.fetchToSd(url, dest, headers, options?)` | Download to SD, publishing only a complete file. Bodyless GETs resume in segments. A request with `options.method` or `options.body` can make a single request without redirect replay; the body is limited to 4 KiB. |
 | `api.writeFile(path, base64)` | Write a binary or text file through multipart upload. |
 | `api.crypto(op, fields)` | Call a supported cryptographic operation; see the [endpoint reference](../webserver-endpoints.md#plugin-protected-book-support). |
 | `api.pluginFile(filename)` | URL for a file in this plugin's folder. |
@@ -258,11 +258,12 @@ JSON pagination is selected from the URL, body, and header templates:
 - Neither: the firmware pages through the static response locally, counting
   compatible entries rather than letting incompatible entries consume slots.
 
-Optional `browse.lists` contains named `{title, url, body}` views.
+Optional `browse.lists` contains named `{title, url, body, id}` views. An id can drive a shared browse template.
 `browse.search` overrides `url` and/or `body` for search. A `download.url_path`
-selects a URL from an API response; credentials used for that API request are
-not sent to the returned file URL. `download.username` and `download.password`
-provide Basic authentication for a direct file request. If a feed item supplies
+selects a URL from an API response. A root-relative path beginning with a single
+`/` resolves on the lookup server and can reuse its credentials. An absolute URL
+may be pre-signed and does not receive lookup credentials. `download.username` and `download.password`
+provide Basic authentication for a trusted direct or root-relative file request. If a feed item supplies
 the lookup server, its origin must match the installed manifest's browse URL. A
 manifest can also configure a separate, fixed lookup server.
 
@@ -312,13 +313,31 @@ growing memory without limit on button devices without PSRAM.
 
 An external client may POST `{plugin, action, args}` to `/api/plugin-jobs`, then
 poll `/api/plugin-jobs/status?id=<id>`. Jobs run only while a browser hosts the
-plugin on Files, Settings, or `/plugins-run`. The device has six job slots.
+plugin on Files, Plugins, Settings, or `/plugins-run`. Companion apps can load
+`/js/plugin-host.js` as on CrossPoint. CrossInk keeps the old `/plugin-host.js`
+alias for existing clients. `GET /api/plugins` lists installed plugins with
+`hasPluginJs`; skip entries where it is false. An empty list represents a
+disabled Plugin System or no installed plugins. The device has six job slots.
 Running claims have leases; a lost browser may cause an action to run again, so
 actions should tolerate retries. Jobs are not persisted across firmware restart.
 
 ## Dynamic catalogs and compatibility
 
-`browse.lists_url` can return an object containing a `lists` array with `title`, `url`, and optional `body`. List URLs must use the browse URL's scheme, host, and port. Put credentials in the installed manifest. Remote list URL and body templates can use pagination placeholders and must omit `{token}` and `{cfg.*}`. The response is limited to 16 KiB and the first 16 usable lists. Each list can include a `notice` with `title`, `message`, `confirm`, and `cancel`; the notice must be accepted before browsing.
+The fetched lists from `browse.lists_url` follow the fixed `browse.lists` entries.
+`browse.lists_headers` applies only to the index request. Map its array with
+`browse.lists_items` (default `lists`) and map its entry fields with the dotted
+paths in `browse.lists_fields` (defaults: `title`, `url`, `id`, `requires`).
+A list may omit its URL and use the shared browse URL with `{list_id}` or
+`{list_id_enc}` (percent-encoded). Root-relative index URLs resolve against the
+index request; item detail paths resolve against the current browse request.
+Authenticated list requests stay on the browse URL's scheme, host, and port.
+Put credentials in the installed manifest; remote list templates cannot use
+`{token}` or `{cfg.*}`. The index is limited to 16 KiB and the picker holds up to
+16 usable lists total. A list may include a `notice` with `title`, `message`,
+`confirm`, and `cancel`. Static and fetched lists can include a `requires` array
+of firmware capabilities; every entry must be supported before the list is shown.
+These contracts are advertised as `catalog.list_index_mapping`,
+`catalog.list_requirements`, and `catalog.server_paths`.
 
 Catalog requests support `{firmware_family}`, `{firmware_version}`, `{plugin_api}`, and `{plugin_capabilities}`. This integration advertises the `crosspoint` catalog family, the CrossInk version, API 1, and `catalog.lists`, `catalog.notices`, `catalog.bundle_install`, `catalog.version_tracking`, and `catalog.compatibility`. It also advertises `catalog.item_details`: catalogs may map `description`, `detail_author`, `repository`, `details_url`, and `details_format` in `browse.fields`. Version-tracked catalogs default to `description`, `author`, `repository`, and `details.url`/`details.format`. Text or HTML details are limited to 8 KiB; HTML is displayed as readable text with paragraph breaks. Details page before downloading, and Back cancels without downloading. Only the current page is wrapped in memory.
 

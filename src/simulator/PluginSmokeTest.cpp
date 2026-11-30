@@ -669,7 +669,7 @@ struct PluginCatalogSmokeTest {
 #else
         {
           RenderLock lock;
-          activity.downloadItem(0);
+          activity.activateItem(0);
         }
 #endif
         ++phase;

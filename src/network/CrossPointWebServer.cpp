@@ -503,10 +503,13 @@ void CrossPointWebServer::begin() {
   server->on("/style.css", HTTP_GET, [this] { handleStyleCss(); });
   server->on("/logo.png", HTTP_GET, [this] { handleLogo(); });
 
-  server->on("/plugin-host.js", HTTP_GET, [this] {
+  const auto servePluginHost = [this] {
     server->sendHeader("Content-Encoding", "gzip");
     server->send_P(200, "application/javascript", PluginHostJs, PluginHostJsCompressedSize);
-  });
+  };
+  server->on("/js/plugin-host.js", HTTP_GET, servePluginHost);
+  server->on("/plugin-host.js", HTTP_GET, servePluginHost);  // legacy CrossInk web clients
+  server->on("/plugins", HTTP_GET, [this] { handlePluginsPage(); });
   server->on("/api/plugins", HTTP_GET, [this] { handlePluginList(); });
   server->on("/plugin", HTTP_GET, [this] { handlePluginFile(); });
   server->on("/plugins-run", HTTP_GET, [this] { handlePluginRunnerPage(); });

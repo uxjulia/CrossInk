@@ -65,12 +65,29 @@ def main():
         event_attempts = []
         encoded_downloads = set()
         forbidden_requests = []
+        catalog_requests = set()
+        one_shot_fetches = []
         class Fixture(http.server.BaseHTTPRequestHandler):
             protocol_version = 'HTTP/1.1'
             def log_message(self, *args):
                 pass
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                if self.path.startswith('/fetch-one-shot/'):
+                    one_shot_fetches.append((self.path, body, self.headers.get('Range')))
+                    if self.path.endswith('/redirect'):
+                        self.send_response(307)
+                        self.send_header('Location', '/fetch-one-shot/replayed')
+                        self.send_header('Content-Length', '0')
+                        self.end_headers()
+                    else:
+                        error = self.path.endswith('/error')
+                        payload = ('x' * 511 + 'é trailing').encode() if error else body
+                        self.send_response(403 if error else 200)
+                        self.send_header('Content-Length', str(len(payload)))
+                        self.end_headers()
+                        self.wfile.write(payload)
+                    return
                 if self.path.startswith('/forbidden'):
                     forbidden_requests.append(self.path)
                 if self.path == '/events':
@@ -97,7 +114,8 @@ def main():
                 if self.path == '/signed':
                     assert self.headers.get('Authorization') == 'Bearer signed-in'
                     data = json.dumps([{'title': 'Signed-in library', 'url': url + '/book'}]).encode()
-                elif self.path == '/json':
+                elif urllib.parse.urlsplit(self.path).path == '/json':
+                    catalog_requests.add(self.path)
                     # A filtered row shares the title, but has a different ID/version.
                     # Its large details must neither match nor exhaust a retained-row budget.
                     rows = [{'title': 'Fixture', 'id': 'wrong', 'version': '0',
@@ -107,13 +125,19 @@ def main():
                     rows += [{'title': title, 'id': str(i), 'version': '1', 'url': url + '/book/Café stories',
                               'description': 'selected' + 'x' * 1890, 'author': 'a' * 1900,
                               'repository': 'r' * 1900,
-                              'details': {'url': url + '/details', 'format': 'html'}}
+                              'details': {'url': '/details', 'format': 'html'}}
                              for i, title in enumerate(['Fixture', 'Second book', 'Café stories'])]
                     data = json.dumps(rows).encode()
                 elif self.path == '/details':
+                    catalog_requests.add(self.path)
                     data = ('<h1>Fixture details</h1><p>Café &amp; catalog</p>' + '<p>Long description for paging.</p>' * 60).encode()
                 elif self.path == '/lists':
-                    data = json.dumps({'lists': [{'title': 'Books', 'url': url + '/json'}]}).encode()
+                    catalog_requests.add(self.path)
+                    data = json.dumps({'catalog': {'sections': [
+                        {'label': 'Filtered section', 'view': {'href': '/forbidden-list'}, 'needs': ['not-supported']},
+                        {'label': 'Books', 'view': {'href': '/json?section={list_id_enc}', 'id': 'Fiction & essays'},
+                         'needs': ['catalog.list_index_mapping', 'catalog.server_paths']},
+                    ]}}).encode()
                 elif self.path == '/xml':
                     data = ('<files>' + ''.join(f'<file url="{url}/book/{i}" title="Book {i:03}"/>'
                                                 for i in range(200)) + '</files>').encode()
@@ -168,6 +192,8 @@ def main():
               'fields': {'title': 'title', 'id': 'id', 'version': 'version', 'url': 'url',
                          'description': 'description', 'detail_author': 'author', 'repository': 'repository',
                          'details_url': 'details.url', 'details_format': 'details.format'}, 'lists_url': origin + '/lists',
+              'lists_items': 'catalog.sections', 'lists_fields': {'title': 'label', 'url': 'view.href',
+                  'id': 'view.id', 'requires': 'needs'},
               'compatibility': {'requires': 'requires'}},
               'download': {'url': '{url}', 'filename': '{title}.txt', 'dest_dir': '/Books'}})
         write('/plugins/auth/device.json', {'title': 'Sign-in catalog',
@@ -256,7 +282,11 @@ def main():
                     settings = {row['key']: row for row in json.loads(settings_body)}
                     assert settings['tiltSensitivity']['value'] == 2
                 assert len(event_attempts) >= 6 and event_attempts[0] == event_attempts[1], event_attempts
-                assert any(p['name'] == 'json' for p in json.loads(plugins))
+                installed = {plugin['name']: plugin for plugin in json.loads(plugins)}
+                assert installed['json']['hasPluginJs'] is True
+                assert installed['json']['title'] == 'Library catalog'
+                assert installed['events']['hasPluginJs'] is False
+                assert installed['events']['title'] == 'Event fixture'
                 script, script_headers = request('/plugin?name=json&file=plugin.js')
                 assert b'registerPlugin' in script
                 etag = script_headers['ETag']
@@ -272,8 +302,13 @@ def main():
                                                    headers={'If-None-Match': etag})
                 assert changed == updated and changed_headers['ETag'] != etag
                 write('/plugins/json/plugin.js', script.decode())
-                host, _ = request('/plugin-host.js'); assert b'registerPlugin' in host
-                runner, _ = request('/plugins-run'); assert b'plugin-host.js' in runner
+                host, host_headers = request('/js/plugin-host.js')
+                legacy_host, legacy_headers = request('/plugin-host.js')
+                assert b'registerPlugin' in host and host == legacy_host
+                assert host_headers['Content-Type'] == legacy_headers['Content-Type'] == 'application/javascript'
+                for page in ('/plugins-run', '/plugins', '/settings', '/files'):
+                    markup, _ = request(page)
+                    assert b'src="/js/plugin-host.js"' in markup, page
                 relay, headers = request('/api/relay', {'plugin': 'json', 'url': origin + '/echo',
                                          'headers': {'Authorization': 'Bearer fixture'}})
                 assert headers['X-Relay-Status'] == '200'
@@ -287,6 +322,22 @@ def main():
                 assert len((sd / 'Books/protected256.epub.key').read_bytes()) == 74
 
                 request('/api/fetch', {'url': origin + '/book', 'dest': '/.crosspoint/wifi.json'}, expected=400)
+                # Upstream #4202: a body-bearing request streams exactly once
+                # without Range or a redirect replay, preserving binary bytes.
+                oneshot = {'method': 'post', 'body': 'fixture\0request', 'dest': '/Books/one-shot.txt'}
+                result, _ = request('/api/fetch', oneshot | {'url': origin + '/fetch-one-shot/ok'})
+                assert json.loads(result)['complete'] and (sd / 'Books/one-shot.txt').read_bytes() == b'fixture\0request'
+                result, _ = request('/api/fetch', oneshot | {'url': origin + '/fetch-one-shot/redirect'})
+                assert json.loads(result)['status'] == 307 and not json.loads(result)['complete']
+                result, _ = request('/api/fetch', oneshot | {'url': origin + '/fetch-one-shot/error'})
+                assert json.loads(result)['status'] == 403 and json.loads(result)['body'] == 'x' * 511
+                assert (sd / 'Books/one-shot.txt').read_bytes() == b'fixture\0request'
+                for invalid in ({'offset': 1}, {'maxBytes': 1}, {'body': 'b' * 4097}, {'body': []},
+                                {'method': False}, {'method': 'HEAD'}, {'method': 'POST\0GET'}):
+                    request('/api/fetch', oneshot | {'url': origin + '/fetch-one-shot/invalid'} | invalid,
+                            expected=400)
+                assert one_shot_fetches == [(f'/fetch-one-shot/{action}', b'fixture\0request', None)
+                                            for action in ('ok', 'redirect', 'error')]
                 request('/download?path=/.crosspoint/wifi.json', expected=403)
                 # Match the plugin's two-step read with Show Hidden Files off.
                 body, _ = request('/api/files?path=/')
@@ -349,13 +400,13 @@ def main():
                     dest = '/Books/range-fallback.txt'
                     published = sd / dest.lstrip('/')
                     write(dest, 'original installed book')
-                    args = {'url': f'{origin}/{endpoint}', 'dest': dest, 'maxBytes': 5}
-                    body, _ = request('/api/fetch', args)
+                    fetch_args = {'url': f'{origin}/{endpoint}', 'dest': dest, 'maxBytes': 5}
+                    body, _ = request('/api/fetch', fetch_args)
                     first = json.loads(body)
                     assert not first['complete'] and first['bytes'] == 5, first
                     assert published.read_bytes() == b'original installed book'
-                    args['offset'] = first['bytes']
-                    body, _ = request('/api/fetch', args, expected=200 if succeeds else 502)
+                    fetch_args['offset'] = first['bytes']
+                    body, _ = request('/api/fetch', fetch_args, expected=200 if succeeds else 502)
                     result = json.loads(body)
                     assert result['complete'] == succeeds, result
                     assert published.read_bytes() == (b'full body from byte zero\n' if succeeds
@@ -378,6 +429,7 @@ def main():
                 write('/plugin-web-done', 'done')
                 assert process.wait(timeout=10) == 0
                 assert not forbidden_requests, forbidden_requests
+                assert {'/lists', '/json?section=Fiction%20%26%20essays', '/details'} <= catalog_requests, catalog_requests
                 assert encoded_downloads == {
                     "/book/Caf%C3%A9%20stories", "/bundle/Caf%C3%A9%20scripts/plugin.js"
                 }, encoded_downloads

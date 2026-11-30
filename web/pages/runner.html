@@ -1,1 +1,16 @@
-<main><h1>Plugin runner</h1><p>Plugin runner active</p><div id="plugin-container" hidden></div></main>
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <style>body { font-family: sans-serif; margin: 2em; } #plugin-container { display: none; }</style>
+</head>
+<body>
+  <h3 id="runner-status">Plugin runner active</h3>
+  <p>Jobs enqueued via <code>/api/plugin-jobs</code> execute while this page is open.</p>
+  <div id="plugin-container"></div>
+  {{ head_extra }}
+  {{ script }}
+</body>
+</html>
