@@ -3312,7 +3312,9 @@ void EpubReaderActivity::runBackgroundSectionBuildStep() {
       if (!queueProgressSave(currentSpineIndex, section->currentPage, section->pageCount)) {
         queueProgressSaveError();
       }
-      chapterCountRefreshPending = true;
+      // Without a grayscale window that preserves the page, its normal
+      // redraw will show the final chapter count.
+      chapterCountRefreshPending = !presentedPageUsesGrayscale || renderer.canUpdateGrayscaleWindow();
       lastIdleIndexMs = millis();
     }
   }
@@ -9037,8 +9039,8 @@ void EpubReaderActivity::refreshChapterCountStatusBars() {
   };
   const Rect strips[] = {strip(ReaderStatusBarPosition::Top), strip(ReaderStatusBarPosition::Bottom)};
   if (strips[0].height == 0 && strips[1].height == 0) return;
-  // Some image and legacy AA waveforms cannot retain gray outside a strip.
-  // The next ordinary paint will show the final count on those panels.
+  // Recheck the displayed page before touching the framebuffer. Some
+  // grayscale waveforms alter pixels outside the requested rectangle.
   if (presentedPageUsesGrayscale && !renderer.canUpdateGrayscaleWindow()) return;
 
   std::optional<FontCacheManager::PrewarmScope> prewarm;
