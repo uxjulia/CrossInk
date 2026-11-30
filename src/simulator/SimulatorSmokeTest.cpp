@@ -10476,6 +10476,9 @@ class SimulatorSmokeTest {
           break;
         }
         if (std::getenv("CROSSINK_READING_TEST_MENU") && Storage.exists("/expected-progress.json")) {
+          const bool recovery = std::getenv("CROSSINK_READING_TEST_COLD") &&
+                                !std::getenv("CROSSINK_READING_TEST_PERCENT_ONLY") &&
+                                !std::getenv("CROSSINK_READING_TEST_REMOTE_CLIPPING");
           if (Storage.exists("/menu-network-checked")) {
             if (!activityManager.isCurrentActivityNamed("Library") || APP_STATE.pendingOverlayResume.valid())
               fail("Completed menu sync did not return to Library");
@@ -10483,8 +10486,7 @@ class SimulatorSmokeTest {
             if (std::getenv("CROSSINK_READING_TEST_MENU_KEPT") && !SyncParked::empty())
               fail("Sync Book left the book's kept position");
             if (std::getenv("CROSSINK_READING_TEST_COLD")) {
-              const bool expected = !std::getenv("CROSSINK_READING_TEST_RECOVERY_CANCEL") &&
-                                    !std::getenv("CROSSINK_READING_TEST_PERCENT_ONLY");
+              const bool expected = recovery && !std::getenv("CROSSINK_READING_TEST_RECOVERY_CANCEL");
               if (writeProgressSnapshot("/read/unread.epub", "/unread-progress.json") != expected)
                 fail("Unread-book recovery must save only after a valid, confirmed remote position");
             }
@@ -10500,7 +10502,7 @@ class SimulatorSmokeTest {
           scriptIndex = 0;
           inputCompletionStep = SmokeStep::StatsUploadEmptyDone;
           inputScript.push_back(render("Selected book combined sync", 100));
-          if (std::getenv("CROSSINK_READING_TEST_COLD") && !std::getenv("CROSSINK_READING_TEST_PERCENT_ONLY")) {
+          if (recovery) {
             if (std::getenv("CROSSINK_READING_TEST_RECOVERY_CANCEL")) addTap(MappedInputManager::Button::Down);
             addTap(MappedInputManager::Button::Confirm);
             inputScript.push_back(render("Explicit remote progress recovery", 100));

@@ -68,7 +68,7 @@ def main():
                 query = parse_qs(url.query)
                 cursor = int(query['cursor'][0])
                 items = []
-                if mode in ('clippings-download', 'folder-download') and document == hashlib.md5(b'unread.epub').hexdigest() and cursor == 0:
+                if mode in ('clippings-download', 'folder-download', 'current-menu-remote-clipping') and document == hashlib.md5(b'unread.epub').hexdigest() and cursor == 0:
                     items = [{'id': 'other-reader-highlight', 'revision': 1, 'deleted': 0,
                               'spine': 0, 'start_page': 0, 'end_page': 0, 'pages': 1,
                               'start_word': 0, 'end_word': 3, 'words': 4, 'para': None,
@@ -183,6 +183,8 @@ def main():
     thread.start()
     try:
         modes = ['clippings-download', 'folder-download', 'ok', 'folder-xtc', 'all-books', 'stats-entry', 'stats-twice', 'clippings-only', 'clippings-twice', 'xtc-book', 'disabled', 'cancel', 'auth', 'unsupported', 'counter-unsupported', 'folder-mixed', 'folder-equal', 'folder-local-ahead', 'folder-ask', 'folder-ask-cancel', 'folder-ask-skip', 'folder-ask-skip-landscape', 'folder-ask-exit-held', 'folder-exit-held', 'folder-missing-cache', 'folder-skip-progress', 'folder-skip-stats', 'folder-skip-clippings', 'folder-skip-invalid', 'folder-skip-all', 'current-upload', 'current-upload-crosspoint', 'current-equal', 'current-ask-upload', 'current-ask-equal', 'current-download', 'current-menu', 'current-menu-cold', 'current-menu-cold-cancel', 'current-menu-cold-percent', 'folder-no-progress', 'folder-legacy-progress', 'folder-zero-count', 'folder-past-end', 'folder-empty', 'folder-global-failure', 'folder-no-stats', 'folder-tracking-disabled', 'feed-twice', 'feed-parked', 'feed-404', 'feed-batch-404', 'feed-batch-500', 'current-menu-kept', 'open-kept-accept', 'open-kept-decline', 'open-kept-behind', 'open-kept-unprepared', 'matching-confirm', 'matching-cancel', 'matching-web']
+        positionless_menu = ('current-menu-finished', 'current-menu-unfinished', 'current-menu-clippings')
+        modes.extend((*positionless_menu, 'current-menu-remote-clipping'))
         if args.touch:
             modes += ['folder-done-touch']
         modes += ['folder-done-confirm']
@@ -261,6 +263,12 @@ def main():
                             'folder-zero-count': 'zero', 'folder-past-end': 'past-end'}
                 if mode in variants:
                     env['CROSSINK_READING_TEST_PROGRESS_VARIANT'] = variants[mode]
+                if mode in positionless_menu:
+                    env['CROSSINK_READING_TEST_PROGRESS_VARIANT'] = 'missing'
+                    if mode == 'current-menu-clippings':
+                        env['CROSSINK_READING_TEST_STATS_OFF'] = '1'
+                    else:
+                        env['CROSSINK_READING_TEST_MANUAL_STATUS'] = mode.removeprefix('current-menu-')
                 if mode == 'folder-empty':
                     env['CROSSINK_READING_TEST_EMPTY_FOLDER'] = '1'
                 if mode == 'folder-no-stats':
@@ -279,6 +287,10 @@ def main():
                     env['CROSSINK_READING_TEST_MENU'] = '1'
                 if mode.startswith('current-menu-cold'):
                     env['CROSSINK_READING_TEST_COLD'] = '1'
+                if mode == 'current-menu-remote-clipping':
+                    env['CROSSINK_READING_TEST_COLD'] = '1'
+                    env['CROSSINK_READING_TEST_SUPPORTED'] = '1'
+                    env['CROSSINK_READING_TEST_REMOTE_CLIPPING'] = '1'
                 if mode == 'current-menu-cold-cancel':
                     env['CROSSINK_READING_TEST_RECOVERY_CANCEL'] = '1'
                 if mode == 'current-menu-cold-percent':
@@ -316,20 +328,20 @@ def main():
                 clippings = [(path, body) for path, body in requests if path.startswith('/api/v1/clippings/')]
                 globals_sent = [body for path, body in requests if path == '/api/v1/stats/counters/global']
                 assert mode == 'auth' or not probes, (mode, probes)
-                if mode in ('clippings-download', 'folder-download'):
+                if mode in ('clippings-download', 'folder-download', 'current-menu-remote-clipping'):
                     files = list((fs / '.crosspoint/clippings').glob('*.bin'))
                     imported = [f.read_bytes() for f in files if b'/read/unread.epub' in f.read_bytes()]
                     assert len(imported) == 1 and b'other-reader-highlight' in imported[0], files
                     assert b'Selection from another reader' in imported[0]
                     assert (fs / 'My Clippings.txt').read_text() == 'Local export stays here\n'
-                    if mode == 'clippings-download':
-                        assert not progress
+                    assert len(progress) == (2 if mode == 'folder-download' else 0), requests
+                    if mode == 'current-menu-remote-clipping':
+                        assert not stats and not clippings and not (fs / 'unread-progress.json').exists(), requests
                     else:
-                        assert len(progress) == 2
-                    assert 'clippingsFailed=0' in log, log[-10000:]
+                        assert 'clippingsFailed=0' in log, log[-10000:]
                 elif mode in variants:
                     assert not progress and len(stats) == 2 and len(clippings) == 1 and len(globals_sent) == 1, requests
-                    assert 'Finished: synced=0 skipped=3 failed=0' in log, log[-10000:]
+                    assert 'Finished: synced=2 skipped=1 failed=0' in log, log[-10000:]
                     assert 'Extras: global=0 stats=2 statsFailed=0 clippings=1 clippingsFailed=0' in log
                 elif mode == 'folder-empty':
                     assert not progress and not stats and not clippings and len(globals_sent) == 1, requests
@@ -365,6 +377,19 @@ def main():
                         assert 'Extras: global=0 stats=1 statsFailed=1 clippings=1 clippingsFailed=0' in log
                     if mode == 'folder-skip-clippings':
                         assert 'Extras: global=0 stats=2 statsFailed=0 clippings=1 clippingsFailed=1' in log
+                elif mode in positionless_menu:
+                    document = hashlib.md5(b'first.epub').hexdigest()
+                    assert not progress, requests
+                    if mode == 'current-menu-clippings':
+                        assert not stats and not globals_sent, requests
+                        assert len(clippings) == 1 and clippings[0][0].endswith(document), requests
+                    else:
+                        assert not clippings, requests
+                        items = [item for body in stats for item in body['items']]
+                        assert len(items) == 1 and items[0]['document'] == document, requests
+                        assert items[0]['completed'] is (mode == 'current-menu-finished'), items
+                    cache = fs / (fs / 'first-cache.txt').read_text().lstrip('/')
+                    assert not (cache / 'progress.bin').exists() and not (cache / 'progress.bin.bak').exists()
                 elif mode.startswith('current-menu-cold'):
                     assert not progress and not stats and not clippings, requests
                     confirmed = mode == 'current-menu-cold'

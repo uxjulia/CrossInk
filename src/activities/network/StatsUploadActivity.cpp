@@ -692,13 +692,6 @@ bool StatsUploadActivity::hasUsableSavedPosition(const std::string& bookPath) {
          saved.pageNumber < saved.pageCount;
 }
 
-bool StatsUploadActivity::hasSyncableExtras(const std::string& bookPath) const {
-  BookReadingStats stats;
-  if (KOREADER_STORE.getSyncStats() && ReadingSyncUpload::loadBookStats(bookPath, stats)) return true;
-  return KOREADER_STORE.getSyncClippings() && FsHelpers::hasEpubExtension(bookPath) &&
-         ClippingStore::hasStoredStateForFilePath(bookPath, "epub");
-}
-
 void StatsUploadActivity::walkStep() {
   std::string bookPath;
   const auto next = nextBook(bookPath);
@@ -720,22 +713,7 @@ void StatsUploadActivity::walkStep() {
   if (flow == Flow::FirstWalk && BookSyncFile::walkStamped(bookPath, syncScope.walkId)) return;
   setCurrentBook(bookPath);
   if (FsHelpers::hasXtcExtension(bookPath)) {
-    // XTC has no KOReader position: its saved stats are the whole sync.
-    bool sent = false;
-    if (!uploadBookExtras(bookPath, &sent)) {
-      failBook(bookPath, extrasFailedParts, extrasFailureReason);
-      requestUpdate();
-      return;
-    }
-    bookDone(bookPath);
-    {
-      RenderLock lock(*this);
-      if (sent)
-        ++uploaded;
-      else
-        ++skipped;
-    }
-    requestUpdate();
+    syncBookWithoutPosition(bookPath);
     return;
   }
   syncEpub(std::move(bookPath));
@@ -1234,21 +1212,7 @@ void StatsUploadActivity::uploadNext() {
     return;
   }
   if (FsHelpers::hasXtcExtension(bookPath)) {
-    // XTC has no KOReader position: its saved stats are the whole sync.
-    bool sent = false;
-    if (!uploadBookExtras(bookPath, &sent)) {
-      failBook(bookPath, extrasFailedParts, extrasFailureReason);
-      requestUpdate();
-      return;
-    }
-    {
-      RenderLock lock(*this);
-      if (sent)
-        ++uploaded;
-      else
-        ++skipped;
-    }
-    requestUpdate();
+    syncBookWithoutPosition(bookPath);
     return;
   }
   syncEpub(std::move(bookPath));
@@ -1263,39 +1227,44 @@ void StatsUploadActivity::recordExtras(const bool statsOk, const bool clippingsO
   clippingsFailed += clippingsError;
 }
 
-bool StatsUploadActivity::uploadBookExtras(const std::string& bookPath, bool* sentAny) {
-  if (sentAny) *sentAny = false;
-  extrasFailedParts = 0;
-  extrasFailureReason.clear();
-  if (!KOREADER_STORE.getSyncStats() && !KOREADER_STORE.getSyncClippings()) return true;
-  // Untouched books are skipped before hashing: a walk of a large card only
-  // computes ids for (and records in sync_ids.bin) books with saved data.
-  if (!hasSyncableExtras(bookPath)) return true;
-  const auto document = documentIdFor(bookPath);
-  if (document.empty()) {
-    // Neither can be sent without the book's id.
-    extrasFailedParts = SyncPending::STATS_BIT | SyncPending::CLIPPINGS_BIT;
-    extrasFailureReason = tr(STR_HASH_FAILED);
-    return false;
+void StatsUploadActivity::syncBookWithoutPosition(const std::string& bookPath) {
+  ReadingSyncUpload::ExtrasResult result;
+  // Untouched books need neither a document hash nor a network request.
+  if (ReadingSyncUpload::hasSyncableExtras(bookPath)) {
+    const auto document = documentIdFor(bookPath);
+    if (document.empty()) {
+      failBook(bookPath, SyncPending::STATS_BIT | SyncPending::CLIPPINGS_BIT, tr(STR_HASH_FAILED));
+      requestUpdate();
+      return;
+    }
+    result = ReadingSyncUpload::extras(bookPath, document, cancelClippings, this);
+    const bool statsError = StatsUploadClient::failed(result.stats);
+    const bool clippingsError = StatsUploadClient::failed(result.clippings);
+    const uint8_t settled = (StatsUploadClient::settled(result.stats) ? SyncPending::STATS_BIT : 0) |
+                            (StatsUploadClient::settled(result.clippings) ? SyncPending::CLIPPINGS_BIT : 0);
+    if (settled) SyncPending::clear(bookPath, settled);
+    recordExtras(result.stats == StatsUploadClient::Result::Ok, result.clippings == StatsUploadClient::Result::Ok,
+                 statsError, clippingsError);
+    if (!result.success()) {
+      char detail[128];
+      const auto reason =
+          StatsUploadClient::formatResult(detail, sizeof(detail), statsError ? result.stats : result.clippings,
+                                          statsError ? result.statsHttpCode : result.clippingsHttpCode);
+      failBook(bookPath, (statsError ? SyncPending::STATS_BIT : 0) | (clippingsError ? SyncPending::CLIPPINGS_BIT : 0),
+               reason);
+      requestUpdate();
+      return;
+    }
   }
-  const auto result = ReadingSyncUpload::extras(bookPath, document, cancelClippings, this);
-  extrasFailedParts = (StatsUploadClient::failed(result.stats) ? SyncPending::STATS_BIT : 0) |
-                      (StatsUploadClient::failed(result.clippings) ? SyncPending::CLIPPINGS_BIT : 0);
-  if (extrasFailedParts) {
-    char detail[128];
-    const bool statsFailed = StatsUploadClient::failed(result.stats);
-    extrasFailureReason =
-        StatsUploadClient::formatResult(detail, sizeof(detail), statsFailed ? result.stats : result.clippings,
-                                        statsFailed ? result.statsHttpCode : result.clippingsHttpCode);
+  bookDone(bookPath);
+  {
+    RenderLock lock(*this);
+    if (result.syncedAny())
+      ++uploaded;
+    else
+      ++skipped;
   }
-  const uint8_t settled = (StatsUploadClient::settled(result.stats) ? SyncPending::STATS_BIT : 0) |
-                          (StatsUploadClient::settled(result.clippings) ? SyncPending::CLIPPINGS_BIT : 0);
-  if (settled) SyncPending::clear(bookPath, settled);
-  if (sentAny)
-    *sentAny = result.stats == StatsUploadClient::Result::Ok || result.clippings == StatsUploadClient::Result::Ok;
-  recordExtras(result.stats == StatsUploadClient::Result::Ok, result.clippings == StatsUploadClient::Result::Ok,
-               StatsUploadClient::failed(result.stats), StatsUploadClient::failed(result.clippings));
-  return result.success();
+  requestUpdate();
 }
 
 void StatsUploadActivity::addBookStats(const std::string& bookPath) {
@@ -1446,17 +1415,7 @@ void StatsUploadActivity::syncEpub(std::string&& bookPath, const KOReaderProgres
         requestUpdate();
         return;
       }
-      if (!uploadBookExtras(bookPath)) {
-        failBook(bookPath, extrasFailedParts, extrasFailureReason);
-        requestUpdate();
-        return;
-      }
-      {
-        RenderLock lock(*this);
-        ++skipped;
-      }
-      bookDone(bookPath);
-      requestUpdate();
+      syncBookWithoutPosition(bookPath);
       return;
     }
     // Refresh the panel only for books that will reach the network, not for
@@ -1733,7 +1692,7 @@ void StatsUploadActivity::render(RenderLock&&) {
     UITheme::drawCenteredWrappedText(renderer, area, UI_10_FONT_ID, detailY, url.c_str(), 3, true,
                                      EpdFontFamily::REGULAR, 4);
   } else {
-    // Book counts describe progress sync; the targeted uploads only list their data.
+    // Targeted uploads only list their own data.
     if (!targeted()) {
       char counts[160];
       snprintf(counts, sizeof(counts), tr(STR_FOLDER_SYNC_COUNTS), static_cast<unsigned>(uploaded),

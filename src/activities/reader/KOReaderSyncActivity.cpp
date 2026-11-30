@@ -541,21 +541,21 @@ void KOReaderSyncActivity::finishComparison(const KOReaderSyncClient::Error resu
     requestUpdate(true);
     return;
   }
+  bool completed = false;
   if (!folderSync && localPositionUnavailable && result == KOReaderSyncClient::NOT_FOUND &&
-      KOREADER_STORE.getSyncStats()) {
-    BookReadingStats stats;
-    if (ReadingSyncUpload::loadBookStats(epubPath, stats) && stats.isCompleted) {
-      // A manual completion is a book stat, not a reading location. Let the
-      // server see it even if the book has never had a valid page checkpoint.
-      if (!uploadExtras()) return;
-      if (extrasResult.stats == StatsUploadClient::Result::Ok) {
-        RenderLock lock(*this);
-        syncSucceeded = true;
-        state = SYNC_COMPLETE;
-        if (smartSyncEnabled()) markAutoReturn();
-        requestUpdate(true);
-        return;
-      }
+      (ReadingSyncUpload::hasSyncableExtras(epubPath, &completed) || ReadingSyncUpload::canSyncClippings())) {
+    if (!uploadExtras()) return;
+    if (extrasResult.syncedAny() || (extrasResult.stats == StatsUploadClient::Result::Skipped &&
+                                     extrasResult.clippings == StatsUploadClient::Result::Skipped)) {
+      RenderLock lock(*this);
+      syncSucceeded = true;
+      state = SYNC_COMPLETE;
+      statusMessage = completed && extrasResult.stats == StatsUploadClient::Result::Ok
+                          ? tr(STR_SYNC_COMPLETION_UPLOADED)
+                          : tr(STR_DONE);
+      if (smartSyncEnabled()) markAutoReturn();
+      requestUpdate(true);
+      return;
     }
   }
   if (!localProgress.valid || (result == KOReaderSyncClient::OK && !remotePosition.valid) ||
@@ -1084,7 +1084,7 @@ void KOReaderSyncActivity::render(RenderLock&&) {
               : screen.y + screen.height / 3;
     const char* heading = state == UPLOAD_COMPLETE ? tr(STR_UPLOAD_SUCCESS)
                           : progressSucceeded      ? tr(STR_ALREADY_SYNCED)
-                                                   : tr(STR_SYNC_COMPLETION_UPLOADED);
+                                                   : statusMessage.c_str();
     top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, heading, 2, true,
                                             EpdFontFamily::BOLD, 4) +
            24;

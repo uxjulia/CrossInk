@@ -27,6 +27,9 @@ struct ExtrasResult {
   StatsUploadClient::Result clippings = StatsUploadClient::Result::Skipped;
   int statsHttpCode = 0;
   int clippingsHttpCode = 0;
+  bool syncedAny() const {
+    return stats == StatsUploadClient::Result::Ok || clippings == StatsUploadClient::Result::Ok;
+  }
   bool success() const { return !StatsUploadClient::failed(stats) && !StatsUploadClient::failed(clippings); }
 };
 enum class GlobalStatsStep : uint8_t { None, Setup, Totals, Daily, Sessions, Streak };
@@ -45,6 +48,8 @@ StatsUploadClient::Result stats(const std::string& path, const std::string& docu
 // A book's saved stats when there are any to send (stats tracking on for it).
 // Only a stats-file existence check and one small read; never loads the book.
 bool loadBookStats(const std::string& path, BookReadingStats& stats);
+// Saved stats or clippings eligible for a book sync when there is no position.
+bool hasSyncableExtras(const std::string& path, bool* completed = nullptr);
 // Targeted upload actions appear only with credentials, a server confirmed to
 // accept stats and clippings (an unknown custom server waits for Authenticate
 // or a first upload), and the matching What to Sync toggle on.

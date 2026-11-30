@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "ClippingStore.h"
 #include "ClippingsUpload.h"
 #include "CrossPointSettings.h"
 #include "activities/reader/BookStatsTracking.h"
@@ -290,6 +291,14 @@ bool ReadingSyncUpload::loadBookStats(const std::string& path, BookReadingStats&
   const auto cache = FsHelpers::hasXtcExtension(path) ? Xtc(path, "/.crosspoint").getCachePath()
                                                       : Epub::resolveCachePathForFilePath(path, "/.crosspoint");
   return BookStatsTracking::isEnabled(cache) && BookReadingStats::loadForUpload(cache, stats);
+}
+
+bool ReadingSyncUpload::hasSyncableExtras(const std::string& path, bool* completed) {
+  BookReadingStats stats;
+  const bool hasStats = KOREADER_STORE.getSyncStats() && loadBookStats(path, stats);
+  if (completed) *completed = hasStats && stats.isCompleted;
+  return hasStats || (KOREADER_STORE.getSyncClippings() && FsHelpers::hasEpubExtension(path) &&
+                      ClippingStore::hasStoredStateForFilePath(path, "epub"));
 }
 
 bool ReadingSyncUpload::canSyncReadingStats() {

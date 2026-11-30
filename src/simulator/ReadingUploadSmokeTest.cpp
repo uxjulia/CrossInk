@@ -14,6 +14,7 @@
 
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
+#include "activities/home/BookActions.h"
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/EpubReaderUtils.h"
 #include "activities/reader/GlobalReadingStats.h"
@@ -230,6 +231,15 @@ bool prepareReadingUploadSmokeTest() {
       }
     }
   }
+  if (const char* status = std::getenv("CROSSINK_READING_TEST_MANUAL_STATUS")) {
+    KOREADER_STORE.setSyncClippings(false);
+    SETTINGS.moveFinishedToReadFolder = false;
+    bool completed = false;
+    require(BookActions::toggleBookCompleted("/read/first.epub", "Fixture", completed) && completed, "mark finished");
+    if (std::strcmp(status, "unfinished") == 0)
+      require(BookActions::toggleBookCompleted("/read/first.epub", "Fixture", completed) && !completed,
+              "mark unfinished");
+  }
   if (std::getenv("CROSSINK_READING_TEST_NO_STATS")) {
     for (const auto* path : {"/read/first.epub", "/read/sub/second.EPUB"}) {
       Epub epub(path, "/.crosspoint");
@@ -239,6 +249,7 @@ bool prepareReadingUploadSmokeTest() {
     Storage.remove((StatsStorage::localPath("/.crosspoint/global_stats.bin") + ".bak").c_str());
   }
   if (std::getenv("CROSSINK_READING_TEST_TRACKING_DISABLED")) SETTINGS.trackReadingStats = 0;
+  if (std::getenv("CROSSINK_READING_TEST_STATS_OFF")) KOREADER_STORE.setSyncStats(false);
   if (std::getenv("CROSSINK_READING_TEST_EMPTY_FOLDER")) {
     for (const auto* path : {"/read/first.epub", "/read/sub/second.EPUB", "/read/unread.epub"})
       require(Storage.remove(path), "empty folder fixture");
