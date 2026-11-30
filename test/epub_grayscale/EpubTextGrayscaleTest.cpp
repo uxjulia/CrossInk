@@ -87,6 +87,21 @@ struct RasterFont {
   }
 };
 
+TEST(EpubTextGrayscaleTest, SdFontUsesNearestResidentSizeForPublisherText) {
+  HalDisplay display;
+  GfxRenderer renderer(display);
+  RasterFont fixture(14);
+  SdCardFont sd;
+  renderer.insertFont(14, EpdFontFamily(&fixture.font).withSize(14, 14));
+  renderer.registerSdCardFont(14, &sd);
+  renderer.insertFont(10, EpdFontFamily(&fixture.font).withSize(14, 10));
+  EXPECT_EQ(renderer.getFontIdForSize(14, 13), 14);
+  EXPECT_EQ(renderer.getFontIdForSize(14, 11), 10);
+  renderer.insertFont(12, EpdFontFamily(&fixture.font).withSize(14, 12));
+  EXPECT_EQ(renderer.getFontIdForSize(14, 13), 14);
+  EXPECT_EQ(renderer.getFontIdForSize(14, 12), 12);
+}
+
 TEST(EpubTextGrayscaleTest, CharacterSpacingMeasuresAndDrawsTheSameGlyphPositions) {
   for (bool sd : {false, true}) {
     fakeheap::reset(true);

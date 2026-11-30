@@ -4130,26 +4130,18 @@ int GfxRenderer::getFontIdForSize(const int fontId, const uint8_t points) const 
   unsigned distance = 256;
   uint8_t chosenSize = 0;
   uint8_t largest = 0;
-  // Shrinking rounds down when possible; growth picks the nearest installed
-  // bitmap (ties grow). No storage I/O or font allocation happens here.
-  bool foundBelow = false;
+  // SD families may have only the body and one small-print strike resident.
+  // Pick the nearest size; on a tie keep SD text from shrinking past the request.
+  const bool preferLarger = points >= base.pointSize() || sdCardFonts_.count(baseSize.sourceId) != 0;
   for (const auto& [id, family] : fontMap) {
     if (family.sizeFamilyId() != base.sizeFamilyId() || !family.pointSize()) continue;
     const uint8_t size = family.pointSize();
     largest = std::max(largest, size);
-    if (points < base.pointSize() && size <= points) {
-      if (!foundBelow || size > chosenSize) {
-        chosenId = id;
-        chosenSize = size;
-      }
-      foundBelow = true;
-    } else if (!foundBelow) {
-      const unsigned delta = std::abs(int(size) - int(points));
-      if (delta < distance || (delta == distance && size > chosenSize)) {
-        chosenId = id;
-        chosenSize = size;
-        distance = delta;
-      }
+    const unsigned delta = std::abs(int(size) - int(points));
+    if (delta < distance || (delta == distance && (preferLarger ? size > chosenSize : size < chosenSize))) {
+      chosenId = id;
+      chosenSize = size;
+      distance = delta;
     }
   }
 #if !CROSSINK_SCALABLE_FONTS

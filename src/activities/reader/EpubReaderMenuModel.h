@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 enum class EpubReaderMenuAction : uint8_t {
   SELECT_CHAPTER,
@@ -377,6 +378,13 @@ inline void restoreReaderDraftFont(ReaderSettingsDraft& draft, const ReaderSetti
   draft.fontFamily = lastGood.fontFamily;
   draft.readerFontPointSize = lastGood.readerFontPointSize;
   draft.sdFontFamilyName = lastGood.sdFontFamilyName;
+}
+
+// A size picked from the installed family can be applied when the book resumes,
+// even if the drawer lacked enough memory to draw its optional sample.
+inline void restoreUnpreviewedSdFamily(ReaderSettingsDraft& draft, const ReaderSettingsDraft& lastGood) {
+  if (draft.sdFontFamilyName[0] && std::strcmp(draft.sdFontFamilyName.data(), lastGood.sdFontFamilyName.data()) != 0)
+    restoreReaderDraftFont(draft, lastGood);
 }
 
 enum class ReaderSettingsChangeMask : uint8_t {
