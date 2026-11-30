@@ -139,6 +139,7 @@ class StatsUploadActivity final : public Activity {
   // ReadingStats scope: one request carries several books (fixed buffer, this action only).
   std::unique_ptr<char[]> batchBuffer;
   StatsUploadPayload::BookBatch batch{nullptr, 0};
+  uint8_t batchFinishedWork[StatsUploadPayload::BookBatch::MAX_ITEMS]{};
   std::vector<std::string> batchPaths;  // books in the queued request, cleared/stamped on success
   Phase phase = Phase::Done;
   uint32_t catchupStamp = 0;  // this catch-up's id while phase is CatchUp

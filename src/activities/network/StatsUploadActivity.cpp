@@ -39,6 +39,8 @@
 namespace {
 // Fits about a dozen books per stats request; allocated only for bulk syncs.
 constexpr size_t STATS_BATCH_CAPACITY = 4096;
+constexpr uint8_t STATS_SEND_METADATA = 1;
+constexpr uint8_t STATS_NEEDS_FINISH_DATE = 2;
 // Changes per feed page: each parsed change stays in RAM until its page is
 // applied, so keep pages small on the C3.
 constexpr uint8_t PAGE_LIMIT = 10;
@@ -305,6 +307,12 @@ void StatsUploadActivity::prepareNext() {
 void StatsUploadActivity::startTransfer() {
   // Created before any catch-up can be recorded as done (see SyncPending::ensureExists).
   SyncPending::ensureExists();
+  if ((scope == Scope::ReadingStats || scope == Scope::Folder || scope == Scope::Library) &&
+      KOREADER_STORE.getSyncStats() &&
+      !SyncState::prepareFinishedMetadataCatchup(ReadingSyncUpload::canSendFinishedMetadata())) {
+    fail(tr(STR_SYNC_FAILED_MSG));
+    return;
+  }
   // Small and bounded, reserved now so a failure late in a low-memory run
   // records without growing the vectors.
   failures.reserve(MAX_FAILURE_DETAILS);
@@ -1297,6 +1305,7 @@ void StatsUploadActivity::addBookStats(const std::string& bookPath) {
       return;
     }
   }
+  ReadingSyncUpload::resolveFinishedDate(bookPath, stats);
   if (!batch.add(document.c_str(), stats)) {
     // Full: send what is queued and start a new request with this book.
     if (batch.count() == 0 || !flushBookStats() || !batch.add(document.c_str(), stats)) {
@@ -1306,6 +1315,9 @@ void StatsUploadActivity::addBookStats(const std::string& bookPath) {
       return;
     }
   }
+  batchFinishedWork[batchPaths.size()] =
+      (stats.isCompleted && ReadingSyncUpload::canSendFinishedMetadata() ? STATS_SEND_METADATA : 0) |
+      (stats.isCompleted && !stats.finishedDate.isValid() ? STATS_NEEDS_FINISH_DATE : 0);
   batchPaths.push_back(bookPath);
   if (batch.count() >= StatsUploadPayload::BookBatch::MAX_ITEMS) flushBookStats();
 }
@@ -1315,15 +1327,46 @@ bool StatsUploadActivity::flushBookStats() {
   if (count == 0) return true;
   StatsUploadClient::lastHttpCode = 0;
   auto result = StatsUploadClient::Result::InvalidResponse;
+  uint64_t serverUtc = 0;
   if (batch.finish()) {
     StatsUploadClient client;
     result = client.put("/api/v1/stats/counters/books", batch.payload(), count);
+    serverUtc = client.acknowledgedAt();
   }
   LOG_INF("StatsSync", "Stats batch of %u books: %d", static_cast<unsigned>(count), static_cast<int>(result));
+  uint32_t followupFailures = 0;
   if (result == StatsUploadClient::Result::Ok) {
+    size_t settledCount = 0;
+    for (size_t i = 0; i < batchPaths.size(); ++i) {
+      const auto& bookPath = batchPaths[i];
+      const auto work = batchFinishedWork[i];
+      if (work) {
+        const auto document = documentIdFor(bookPath);
+        auto extra = StatsUploadClient::Result::InvalidResponse;
+        if (!document.empty()) {
+          if (work & STATS_NEEDS_FINISH_DATE) {
+            extra = ReadingSyncUpload::stats(bookPath, document, nullptr, nullptr, nullptr,
+                                             StatsUploadClient::FOREGROUND_TIMEOUT_MS, work & STATS_SEND_METADATA,
+                                             serverUtc);
+          } else {
+            extra = ReadingSyncUpload::finishedMetadata(bookPath, document);
+          }
+        }
+        if (StatsUploadClient::failed(extra)) {
+          char detail[128];
+          failBook(bookPath, SyncPending::STATS_BIT,
+                   StatsUploadClient::formatResult(detail, sizeof(detail), extra,
+                                                   document.empty() ? 0 : StatsUploadClient::lastHttpCode));
+          ++followupFailures;
+          continue;
+        }
+      }
+      if (phase == Phase::CatchUp) BookSyncFile::stamp(bookPath, true, catchupStamp);
+      if (i != settledCount) batchPaths[settledCount] = std::move(batchPaths[i]);
+      ++settledCount;
+    }
+    batchPaths.resize(settledCount);
     SyncPending::clearPaths(batchPaths, SyncPending::STATS_BIT);
-    if (phase == Phase::CatchUp)
-      for (const auto& bookPath : batchPaths) BookSyncFile::stamp(bookPath, true, catchupStamp);
   }
   if (StatsUploadClient::failed(result)) {
     char detail[128];
@@ -1334,9 +1377,10 @@ bool StatsUploadActivity::flushBookStats() {
   batchPaths.clear();
   {
     RenderLock lock(*this);
-    if (result == StatsUploadClient::Result::Ok)
-      statsUploaded += count;
-    else if (StatsUploadClient::failed(result))
+    if (result == StatsUploadClient::Result::Ok) {
+      statsUploaded += count - followupFailures;
+      statsFailed += followupFailures;
+    } else if (StatsUploadClient::failed(result))
       statsFailed += count;
   }
   requestUpdate();

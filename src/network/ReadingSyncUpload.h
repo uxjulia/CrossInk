@@ -44,7 +44,13 @@ StatsUploadClient::Result sleepReadingTime(StatsUploadClient::Cancel cancel, voi
 StatsUploadClient::Result sessions(size_t maxRecords, bool (*cancel)(void*) = nullptr, void* context = nullptr);
 StatsUploadClient::Result stats(const std::string& path, const std::string& document,
                                 StatsUploadClient::Relay* relay = nullptr, StatsUploadClient::Cancel cancel = nullptr,
-                                void* context = nullptr, uint32_t timeoutMs = StatsUploadClient::FOREGROUND_TIMEOUT_MS);
+                                void* context = nullptr, uint32_t timeoutMs = StatsUploadClient::FOREGROUND_TIMEOUT_MS,
+                                bool includeFinishedMetadata = false, uint64_t serverUtc = 0);
+// Send a completed book's identity without writing or requiring a reading position.
+bool canSendFinishedMetadata();
+StatsUploadClient::Result finishedMetadata(const std::string& path, const std::string& document);
+// Assign a date to an older completed record once the device has a valid clock.
+void resolveFinishedDate(const std::string& path, BookReadingStats& stats);
 // A book's saved stats when there are any to send (stats tracking on for it).
 // Only a stats-file existence check and one small read; never loads the book.
 bool loadBookStats(const std::string& path, BookReadingStats& stats);

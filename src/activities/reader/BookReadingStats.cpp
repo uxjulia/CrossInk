@@ -350,6 +350,17 @@ bool BookReadingStats::loadForUpload(const std::string& cachePath, BookReadingSt
   return true;
 }
 
+bool BookReadingStats::ensureFinishedDate() {
+  if (!isCompleted || finishedDate.isValid()) return false;
+
+  ReadingStatsDateTime now;
+  if (!getCurrentLocalReadingStatsDateTime(now) && !getCurrentLocalDailyReadingDateTime(now)) return false;
+
+  finishedDate = now.date;
+  finishedDateManual = false;
+  return true;
+}
+
 uint32_t BookReadingStats::averageForwardPageMillis() const {
   return static_cast<uint32_t>(avgSecondsPerForwardPage) * 1000U + paceFractionMillis;
 }

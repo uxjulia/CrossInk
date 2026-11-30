@@ -26,6 +26,7 @@ class StatsUploadClient {
 
   ~StatsUploadClient();
   void close();
+  uint64_t acknowledgedAt() const { return uploadAcknowledgedAt; }
   // Nonzero book and daily counts require acknowledgment of every submitted item.
   Result put(const char* endpoint, const char* payload, unsigned bookCount, unsigned dailyCount = 0,
              const char* sessionId = nullptr);
@@ -66,6 +67,7 @@ class StatsUploadClient {
   Cancel cancel;
   void* cancelContext;
   uint32_t timeoutMs;
+  uint64_t uploadAcknowledgedAt = 0;
   bool cancelled() const { return cancel && cancel(cancelContext); }
   struct Impl;
   std::unique_ptr<Impl> impl;

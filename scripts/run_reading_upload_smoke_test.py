@@ -388,6 +388,14 @@ def main():
                         items = [item for body in stats for item in body['items']]
                         assert len(items) == 1 and items[0]['document'] == document, requests
                         assert items[0]['completed'] is (mode == 'current-menu-finished'), items
+                        metadata = [item for path, body in requests if path == '/api/v1/documents' for item in body['items']]
+                        if mode == 'current-menu-finished':
+                            assert items[0]['finished_date'] > 0 and not items[0]['finish_manual'], items
+                            assert len(metadata) == 1 and metadata[0]['document'] == document, requests
+                            assert metadata[0]['filename'] == 'first.epub' and metadata[0].get('title'), metadata
+                            assert 'percentage' not in metadata[0] and 'progress' not in metadata[0], metadata
+                        else:
+                            assert not metadata, requests
                     cache = fs / (fs / 'first-cache.txt').read_text().lstrip('/')
                     assert not (cache / 'progress.bin').exists() and not (cache / 'progress.bin.bak').exists()
                 elif mode.startswith('current-menu-cold'):

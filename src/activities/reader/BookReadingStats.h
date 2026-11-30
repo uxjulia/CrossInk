@@ -47,6 +47,10 @@ struct BookReadingStats {
   // treated as success.
   static bool remove(const std::string& cachePath);
 
+  // Fill a completed book's missing finish date from the local clock.
+  // Returns true if the date was assigned. Never overwrites an existing date.
+  bool ensureFinishedDate();
+
   uint32_t averageForwardPageMillis() const;
   void setAverageForwardPageMillis(uint32_t millis);
 

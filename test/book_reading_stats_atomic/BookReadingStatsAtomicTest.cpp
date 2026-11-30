@@ -7,6 +7,9 @@
 
 #include "TwoSlotFile.h"
 
+extern ReadingStatsDateTime testLocalReadingStatsDateTime;
+extern ReadingStatsDateTime testLocalDailyReadingDateTime;
+
 namespace {
 constexpr char CACHE_PATH[] = "/cache/book";
 constexpr size_t STATS_PAYLOAD_BYTES = 95;
@@ -22,7 +25,11 @@ BookReadingStats statsWithSeconds(const uint32_t seconds) {
 
 class BookReadingStatsAtomicTest : public testing::Test {
  protected:
-  void SetUp() override { Storage.reset(); }
+  void SetUp() override {
+    Storage.reset();
+    testLocalReadingStatsDateTime = {};
+    testLocalDailyReadingDateTime = {};
+  }
 };
 
 TEST_F(BookReadingStatsAtomicTest, SavesAlternateWithoutRename) {
@@ -437,4 +444,47 @@ TEST_F(BookReadingStatsAtomicTest, InvalidFractionTempFallsBackToValidBackup) {
   ASSERT_TRUE(Storage.rename(statsPath.c_str(), (statsPath + ".tmp").c_str()));
   EXPECT_FALSE(BookReadingStats::peekCompleted(CACHE_PATH));
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 123U);
+}
+
+TEST_F(BookReadingStatsAtomicTest, AssignsMissingFinishDateOnlyOnce) {
+  BookReadingStats stats;
+  stats.isCompleted = true;
+  EXPECT_FALSE(stats.ensureFinishedDate());
+  EXPECT_FALSE(stats.finishedDate.isValid());
+  testLocalReadingStatsDateTime.date = {2026, 11, 30};
+  ASSERT_TRUE(stats.ensureFinishedDate());
+  EXPECT_FALSE(stats.finishedDateManual);
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+
+  testLocalReadingStatsDateTime.date = {2026, 12, 1};
+  auto restored = BookReadingStats::load(CACHE_PATH);
+  EXPECT_FALSE(restored.ensureFinishedDate());
+  EXPECT_EQ(restored.finishedDate.year, 2026);
+  EXPECT_EQ(restored.finishedDate.month, 11);
+  EXPECT_EQ(restored.finishedDate.day, 30);
+}
+
+TEST_F(BookReadingStatsAtomicTest, KeepsManualFinishDateAndDoesNotDateAnUnfinishedBook) {
+  testLocalReadingStatsDateTime.date = {2026, 11, 30};
+  BookReadingStats stats;
+  EXPECT_FALSE(stats.ensureFinishedDate());
+  EXPECT_FALSE(stats.finishedDate.isValid());
+  stats.isCompleted = true;
+  stats.finishedDate = {2025, 3, 9};
+  stats.finishedDateManual = true;
+  EXPECT_FALSE(stats.ensureFinishedDate());
+  EXPECT_EQ(stats.finishedDate.year, 2025);
+  EXPECT_EQ(stats.finishedDate.month, 3);
+  EXPECT_EQ(stats.finishedDate.day, 9);
+  EXPECT_TRUE(stats.finishedDateManual);
+}
+
+TEST_F(BookReadingStatsAtomicTest, AssignsFinishDateFromSystemTimeOnReadersWithoutRtc) {
+  BookReadingStats stats;
+  stats.isCompleted = true;
+  testLocalDailyReadingDateTime.date = {2026, 11, 30};
+  ASSERT_TRUE(stats.ensureFinishedDate());
+  EXPECT_EQ(stats.finishedDate.year, 2026);
+  EXPECT_EQ(stats.finishedDate.month, 11);
+  EXPECT_EQ(stats.finishedDate.day, 30);
 }

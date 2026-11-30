@@ -148,6 +148,7 @@ class StatsRequest final : public SyncLog::Request {
 
 StatsUploadClient::Result StatsUploadClient::putBody(const char* endpoint, const char* payload, unsigned bookCount,
                                                      unsigned dailyCount, const char* sessionId, const char* filePath) {
+  uploadAcknowledgedAt = 0;
   StatsRequest request("PUT", endpoint, lastHttpCode);
   if (cancelled()) return request.finish(Result::Cancelled);
 
@@ -249,7 +250,8 @@ StatsUploadClient::Result StatsUploadClient::acceptUpload(const char* endpoint, 
   // support for the existing stats endpoints. Keep the outbox for an upgrade.
   const bool counterIds = strncmp(endpoint, "/api/v1/stats/counters/", 23) == 0;
   const bool bookmarks = strncmp(endpoint, "/api/v1/bookmarks/", 18) == 0;
-  if (!relay && !sessionId && !counterIds && !bookmarks) recordMissingApi(status);
+  const bool documents = strcmp(endpoint, "/api/v1/documents") == 0;
+  if (!relay && !sessionId && !counterIds && !bookmarks && !documents) recordMissingApi(status);
   if (status <= 0) return Result::Network;
   if (status == 401 || status == 403) return Result::Auth;
   if (status == 404 || status == 405) {
@@ -271,8 +273,9 @@ StatsUploadClient::Result StatsUploadClient::acceptUpload(const char* endpoint, 
        (!reply["accepted_daily"].is<unsigned>() || reply["accepted_daily"].as<unsigned>() != dailyCount))) {
     return Result::InvalidResponse;
   }
+  uploadAcknowledgedAt = reply["until"].as<uint64_t>();
   // Only a valid extension reply proves support; a catch-all 200 page does not.
-  if (!relay && !bookmarks) KOREADER_STORE.setServerSupport(SyncServerSupport::SUPPORTED);
+  if (!relay && !bookmarks && !documents) KOREADER_STORE.setServerSupport(SyncServerSupport::SUPPORTED);
   return Result::Ok;
 }
 

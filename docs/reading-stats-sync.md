@@ -210,3 +210,13 @@ stats. Opening Nearby Stats Sync creates the folder again.
 To reset this reader's own totals, use **Settings > System > Reading Stats >
 All-time Stats > Reset All-time Stats**. Deleting books from the SD card does not
 delete their history from the sync server.
+
+### Books marked finished without reading progress
+
+Use **Mark as Finished** on the reader, then **Sync Book** or **File Transfer >
+Sync Reading Stats** with Reading Stats sync enabled. CrossPoint Sync can list
+the book as finished without a saved reading position. CrossInk uses the saved
+finish date or falls back to today in the reader's configured time zone. A date
+you set in the book's reading stats is preserved. Turn on **Send Document
+Metadata** in your sync server settings to include the book's title, author,
+and filename. This sends no full SD folder path or reading position.

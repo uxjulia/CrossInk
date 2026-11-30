@@ -40,7 +40,7 @@
 - Fix Protected Content activation with legacy-encrypted certificates or when Show Hidden Files is off (#976).
 - Finish browser plugin downloads even when the server ignores requests to resume a partial file (CrossPoint #4576).
 - Keep EPUB images in grayscale with their original tones in Dark Mode on X4 Pro.
-- **Sync Book** in Library and File Browser now syncs stats and clippings for EPUBs without a saved reading position, including changes made with **Mark as Finished** or **Mark as Unfinished**. Folder and Library scans count these books as synced when their data transfers (#982).
+- **Sync Book** and **Sync Reading Stats** sync manually finished books without creating a reading position. CrossPoint Sync gets the saved finish date, or today if it was missing, and the title when **Send Document Metadata** is on. **Sync Book** also syncs clippings without a saved position (#982).
 
 ## [v2.0.0] - 2026-11-24
 
