@@ -8,6 +8,8 @@
 #include "BackgroundBuildMemoryGuard.h"
 #if CROSSINK_SCALABLE_FONTS
 #include <FontCacheManager.h>
+
+#include "IdleTtfLookahead.h"
 #endif
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -219,10 +221,8 @@ class EpubReaderActivity final : public Activity {
   FontCacheManager::IdleScalableJob idleTtfJob;
   std::atomic<bool> idleTtfReady{false};
   const Section* idleTtfSection = nullptr;
-  int idleTtfSpine = -1;
-  int idleTtfVisiblePage = -1;
+  IdleTtfLookahead idleTtfLookahead;
   int idleTtfFont = 0;
-  uint8_t idleTtfOffset = 1;
   void idlePrewarmTtf(int fontId, FontCacheManager& manager);
 #endif
   int idlePrewarmSpine = -1;

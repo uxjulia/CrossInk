@@ -1,3 +1,5 @@
+#include <Utf8.h>
+
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -128,7 +130,7 @@ void writeAt(FakeFile& file, size_t offset, uint32_t value) {
   std::memcpy(file.bytes.data() + offset, &value, sizeof(value));
 }
 
-void makeValidCache(BookMetadataCache& cache) {
+void makeValidCache(BookMetadataCache& cache, const std::string& title = "Chapter One") {
   cache.bookFile.bytes.assign(4, 0);  // Metadata precedes the lookup table.
   append(cache.bookFile, uint32_t{0});
   append(cache.bookFile, uint32_t{0});
@@ -137,7 +139,7 @@ void makeValidCache(BookMetadataCache& cache) {
   append(cache.bookFile, uint32_t{4096});
   append(cache.bookFile, int16_t{0});
   const uint32_t tocPosition = cache.bookFile.bytes.size();
-  appendString(cache.bookFile, "Chapter One");
+  appendString(cache.bookFile, title);
   appendString(cache.bookFile, "chapter.xhtml");
   appendString(cache.bookFile, "start");
   append(cache.bookFile, uint8_t{1});
@@ -283,6 +285,27 @@ int main() {
   auto validToc = valid.getTocEntry(0);
   assert(valid.loaded && validToc.title == "Chapter One" && validToc.spineIndex == 0);
   assert(Storage.removals == 0);
+
+  // Both nav and NCX parsers go through composeTocTitle when creating entries.
+  const std::string softHyphenTitle =
+      "\xC2\xAD"
+      "Ca\xC2\xAD\xC2\xAD"
+      "p\xC3\xAD"
+      "tu\xC2\xADlo 1: cafe\xC2\xAD\xCC\x81 - part two\xC2\xAD";
+  const std::string cleanTitle = "Cap\xC3\xADtulo 1: caf\xC3\xA9 - part two";
+  assert(composeTocTitle(softHyphenTitle) == cleanTitle);
+  assert(composeTocTitle("\xC2\xAD\xC2\xAD").empty());
+  assert(composeTocTitle("Chapter One: un-broken") == "Chapter One: un-broken");
+
+  // Existing v10 cache entries keep their stored bytes, offsets, and link target.
+  BookMetadataCache legacy;
+  makeValidCache(legacy, softHyphenTitle);
+  const auto legacyBytes = legacy.bookFile.bytes;
+  const auto legacyEntry = legacy.getTocEntry(0);
+  assert(legacy.loaded && Storage.removals == 0 && legacy.bookFile.bytes == legacyBytes);
+  assert(legacyEntry.title == cleanTitle && legacyEntry.href == "chapter.xhtml" && legacyEntry.anchor == "start");
+  assert(legacyEntry.level == 1 && legacyEntry.spineIndex == 0);
+  assert(legacy.getSpineCumulativeSize(0) == 4096);
 
   BookMetadataCache truncated;
   makeValidCache(truncated);

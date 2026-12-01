@@ -1537,7 +1537,7 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
                                : version == PRE_PUBLISHER_FONTS_READER_SETTINGS_FILE_VERSION   ? (1U << 21) - 1
                                : version == PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION     ? (1U << 22) - 1
                                : version == PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION       ? (1U << 23) - 1
-                               : version == PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION       ? (1U << 24) - 1
+                               : version == PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION ? (1U << 24) - 1
                                                                                          : ALL_READER_SETTING_OVERRIDES;
     ok = readU32(file, overrideMask) && (overrideMask & ~validMask) == 0;
     if (version == PRE_IMAGE_GRAYSCALE_READER_SETTINGS_FILE_VERSION) {
@@ -3379,11 +3379,12 @@ void EpubReaderActivity::idlePrewarmTtf(const int fontId, FontCacheManager& mana
   // Called with RenderLock held after foreground input handling. No font/page
   // pointers in the job are borrowed across ticks; every render starts a new job.
   if (!idleTtfReady.load(std::memory_order_relaxed) || !section || section.get() != idleTtfSection ||
-      currentSpineIndex != idleTtfSpine || section->currentPage != idleTtfVisiblePage || fontId != idleTtfFont ||
+      !idleTtfLookahead.matches(currentSpineIndex, section->currentPage) || fontId != idleTtfFont ||
       section->isBuilding() || activeFootnotePreview || automaticPageTurnActive || !renderer.hasFrameBuffer() ||
-      pageBufferStale.load(std::memory_order_relaxed) || idleTtfOffset > 5 ||
-      idleTtfVisiblePage + idleTtfOffset >= section->pageCount)
+      pageBufferStale.load(std::memory_order_relaxed))
     return;
+  const int targetPage = idleTtfLookahead.targetPage(section->pageCount);
+  if (targetPage < 0) return;
 
   struct Slice {
     EpubReaderActivity* reader;
@@ -3407,7 +3408,7 @@ void EpubReaderActivity::idlePrewarmTtf(const int fontId, FontCacheManager& mana
   if (idleTtfJob.count == 0) {
     // Reuse the existing bounded page loader once per lookahead page, release
     // its allocation before cold rasterization, and never retain its section.
-    auto page = section->loadPage(idleTtfVisiblePage + idleTtfOffset);
+    auto page = section->loadPage(targetPage);
     if (!page) {
       LOG_DBG("ERS", "Idle TTF lookahead stopped: page load failed");
       idleTtfReady.store(false, std::memory_order_relaxed);
@@ -3426,8 +3427,8 @@ void EpubReaderActivity::idlePrewarmTtf(const int fontId, FontCacheManager& mana
     idleTtfReady.store(false, std::memory_order_relaxed);
     idleTtfJob.reset();
   } else if (result == FontCacheManager::IdleResult::Complete) {
-    LOG_DBG("ERS", "Idle TTF lookahead ready: spine=%d page=%d", idleTtfSpine, idleTtfVisiblePage + idleTtfOffset);
-    ++idleTtfOffset;
+    LOG_DBG("ERS", "Idle TTF lookahead ready: spine=%d page=%d", idleTtfLookahead.spine(), targetPage);
+    idleTtfLookahead.advance();
     idleTtfJob.reset();
   }
 }
@@ -6640,6 +6641,9 @@ bool EpubReaderActivity::handleEndOfBookPageTurn(const bool isForwardTurn) {
     currentSpineIndex = epub->getSpineItemsCount() - 1;
     nextPageNumber = 0;
     pendingPageJump = std::numeric_limits<uint16_t>::max();
+#if CROSSINK_SCALABLE_FONTS
+    idleTtfLookahead.noteTurn(false, currentSpineIndex, -1);
+#endif
     requestUpdate();
   }
   return true;
@@ -6834,6 +6838,9 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
       section.reset();
     }
   }
+#if CROSSINK_SCALABLE_FONTS
+  idleTtfLookahead.noteTurn(isForwardTurn, currentSpineIndex, section ? section->currentPage : -1);
+#endif
   lastPageTurnTime = millis();
   requestUpdate();
 }
@@ -7759,12 +7766,12 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     lastPresentedSpine = currentSpineIndex;
     lastPresentedPage = section->currentPage;
 #if CROSSINK_SCALABLE_FONTS
-    idleTtfSection = section.get();
-    idleTtfSpine = currentSpineIndex;
-    idleTtfVisiblePage = section->currentPage;
-    idleTtfFont = renderFontId;
-    idleTtfOffset = 1;
-    idleTtfReady.store(true, std::memory_order_relaxed);
+    if (!activeFootnotePreview) {
+      idleTtfSection = section.get();
+      idleTtfLookahead.presented(currentSpineIndex, section->currentPage, section->pageCount);
+      idleTtfFont = renderFontId;
+      idleTtfReady.store(true, std::memory_order_relaxed);
+    }
 #endif
     const uint8_t heapShapeRedrawStages = pendingHeapShapeReaderRedrawStages.exchange(0, std::memory_order_relaxed);
     if (heapShapeRedrawStages & HEAP_SHAPE_REDRAW_CLIP) {

@@ -42,6 +42,8 @@
 - Keep EPUB images in grayscale with their original tones in Dark Mode on X4 Pro.
 - **Sync Book** and **Sync Reading Stats** sync manually finished books without creating a reading position. CrossPoint Sync gets the saved finish date, or today if it was missing, and the title when **Send Document Metadata** is on. **Sync Book** also syncs clippings without a saved position (#982).
 - Keep EPUB body text closer to the selected SD font size and preserve in-book size changes on X3 and X4 when the menu preview is unavailable.
+- Keep soft hyphens invisible in EPUB chapter titles, including in books that are already indexed (CrossPoint #4659).
+- On devices that support scalable fonts, prepare EPUB text in the direction you are paging, including backward (CrossPoint #4661).
 
 ## [v2.0.0] - 2026-11-24
 

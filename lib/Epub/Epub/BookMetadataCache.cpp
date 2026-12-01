@@ -130,6 +130,30 @@ bool readSpineEntryChecked(F& file, BookMetadataCache::SpineEntry& entry, const 
          readPodChecked(file, entry.tocIndex, fileSize, ioFailure);
 }
 
+constexpr char TOC_SOFT_HYPHEN[] = "\xC2\xAD";
+
+// Compact in one pass; repeated erase() would shift the rest of the title after each break.
+void stripTocSoftHyphens(std::string& title, const size_t firstBreak) {
+  size_t out = firstBreak;
+  for (size_t in = firstBreak + 2; in < title.size();) {
+    if (title[in] == TOC_SOFT_HYPHEN[0] && in + 1 < title.size() && title[in + 1] == TOC_SOFT_HYPHEN[1]) {
+      in += 2;
+    } else {
+      title[out++] = title[in++];
+    }
+  }
+  title.resize(out);
+}
+
+std::string composeTocTitle(const std::string& title) {
+  const auto firstBreak = title.find(TOC_SOFT_HYPHEN);
+  if (firstBreak == std::string::npos) return utf8ComposeNfc(title);
+  std::string cleanTitle(title);
+  stripTocSoftHyphens(cleanTitle, firstBreak);
+  // Compose after stripping so a discretionary break cannot separate a letter from its mark.
+  return utf8ComposeNfc(cleanTitle);
+}
+
 template <typename F>
 bool readTocEntryChecked(F& file, BookMetadataCache::TocEntry& entry, const size_t fileSize,
                          bool* const ioFailure = nullptr) {
@@ -773,7 +797,7 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
 
   // Compose the title to NFC at index time so the cache stores precomposed glyphs;
   // device fonts have no combining-mark positioning, so NFD titles render broken.
-  const TocEntry entry(utf8ComposeNfc(title), href, anchor, level, spineIndex);
+  const TocEntry entry(composeTocTitle(title), href, anchor, level, spineIndex);
   writeTocEntryTo(*passOut, entry);
   tocCount++;
 }
@@ -1017,6 +1041,14 @@ BookMetadataCache::TocEntry BookMetadataCache::getTocEntry(const int index) {
   if (!readTocEntryChecked(bookFile, entry, end, &ioFailure) || bookFile.position() != end) {
     invalidateReadCache(!ioFailure);
     return {};
+  }
+
+  // Old caches can still contain discretionary hyphens. Fix them at read time
+  // without rewriting the cache or invalidating the reader's saved layout.
+  const auto firstBreak = entry.title.find(TOC_SOFT_HYPHEN);
+  if (firstBreak != std::string::npos) {
+    stripTocSoftHyphens(entry.title, firstBreak);
+    entry.title = utf8ComposeNfc(entry.title);
   }
   return entry;
 }
