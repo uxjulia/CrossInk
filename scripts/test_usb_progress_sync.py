@@ -197,7 +197,7 @@ int main() {
  cardOk=false; run(R"({"op":"books","cursor":0})"); assert(reply["error"]=="book_scan_failed"); cardOk=true;
  run(R"({"op":"books","cursor":-1})"); assert(reply["error"]=="invalid_cursor");
  run(R"({"op":"books","cursor":4})"); assert(reply["error"]=="invalid_cursor");
- for(auto path : {"/.crosspoint/book.epub","/../book.epub","//Book.epub","/Books//Book.epub","relative.epub","/Book.txt"}) {
+ for(auto path : {"/.crossink/book.epub","/../book.epub","//Book.epub","/Books//Book.epub","relative.epub","/Book.txt"}) {
    req.clear();reply.clear();req["op"]="export";req["path"]=path;
    UsbProgressSync::handle(req.as<JsonVariantConst>(),reply,renderer);assert(reply["error"]=="invalid_book");
  }
@@ -280,7 +280,7 @@ int main() {
  assert(reply["stats"]["result"]=="ok" && reply["device_id"]=="reader-1" && statsCalls==1);
  run(R"({"op":"extras","kind":"book","path":"/Unread.epub","server":"https://sync.example.com","username":"usb-user","stats":true,"clippings":true})");
  assert(reply["stats"]["result"]=="ok" && reply["clippings"]["result"]=="ok" && clippingCalls==1);
- run(R"({"op":"extras","kind":"book","path":"/.crosspoint/book.epub","server":"https://sync.example.com","username":"usb-user","stats":true,"clippings":true})");
+ run(R"({"op":"extras","kind":"book","path":"/.crossink/book.epub","server":"https://sync.example.com","username":"usb-user","stats":true,"clippings":true})");
  assert(reply["error"]=="invalid_book" && clippingCalls==1);
  run(R"({"op":"extras","kind":"global","device_id":"other-reader","server":"https://sync.example.com","username":"usb-user","stats":true,"clippings":true})");
  assert(reply["error"]=="reader_changed");
@@ -332,5 +332,5 @@ with tempfile.TemporaryDirectory(prefix="crossink-usb-progress-") as tmp:
         stub.write_text('#include "Common.h"\n')
     (tmp / "test.cpp").write_text(TEST)
     binary = tmp / "test"
-    subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-I"+str(tmp), "-I"+str(args.arduinojson), "-I"+str(ROOT / "src"), str(ROOT / "src/network/UsbProgressSync.cpp"), str(tmp / "FsHelpers.cpp"), str(tmp / "test.cpp"), "-o", str(binary)], check=True)
+    subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-I"+str(tmp), "-I"+str(args.arduinojson), "-I"+str(ROOT / "include"), "-I"+str(ROOT / "src"), str(ROOT / "src/network/UsbProgressSync.cpp"), str(tmp / "FsHelpers.cpp"), str(tmp / "test.cpp"), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

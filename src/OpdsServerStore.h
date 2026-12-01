@@ -1,6 +1,7 @@
 #pragma once
 #include <ArduinoJson.h>
 #include <PersistableStore.h>
+#include <StoragePaths.h>
 
 #include <cstdint>
 #include <string>
@@ -47,7 +48,7 @@ class OpdsServerStore : public PersistableStore<OpdsServerStore> {
   friend class PersistableStore<OpdsServerStore>;
 
  public:
-  static const char* getFilePath() { return "/.crosspoint/opds.json"; }
+  static const char* getFilePath() { return CROSSINK_STORAGE_ROOT "/opds.json"; }
   void toJson(JsonDocument& doc) const;
   bool fromJson(JsonVariantConst doc);
   bool loadFromFile();

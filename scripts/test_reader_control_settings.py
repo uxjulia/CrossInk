@@ -24,7 +24,7 @@ SHORTCUT_KEYS = (
 def run(env_name):
     with tempfile.TemporaryDirectory(prefix='reader-control-api-') as directory:
         work = Path(directory)
-        state = work / 'fs_' / '.crosspoint'
+        state = work / 'fs_' / '.crossink'
         state.mkdir(parents=True)
         settings_file = state / 'crossink-settings.json'
         settings_file.write_text(json.dumps({'touchReaderControls': 0, 'longPressButtonBehavior': 1}))

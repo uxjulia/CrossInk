@@ -24,6 +24,8 @@ FetchContent_MakeAvailable(googletest)
 
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
+include_directories(${REPO_ROOT}/include)
+
 # lib/OtShaper, the Indic shaping engine, for tests that shape.
 file(GLOB OT_SHAPER_SOURCES ${REPO_ROOT}/lib/OtShaper/*.cpp)
 set(OT_SHAPER_INCLUDE_DIR ${REPO_ROOT}/lib/OtShaper)

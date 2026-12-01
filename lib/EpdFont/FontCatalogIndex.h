@@ -1,12 +1,14 @@
 #pragma once
 
+#include <StoragePaths.h>
+
 #include <cstddef>
 #include <cstdint>
 
 namespace fontcatalog {
 // Rebuildable cache: separate from user font files and EPUB caches.
-inline constexpr char Path[] = "/.crosspoint/font-catalog.bin";
-inline constexpr char TempPath[] = "/.crosspoint/font-catalog.tmp";
+inline constexpr char Path[] = CROSSINK_STORAGE_ROOT "/font-catalog.bin";
+inline constexpr char TempPath[] = CROSSINK_STORAGE_ROOT "/font-catalog.tmp";
 inline constexpr uint32_t Magic = 0x46434931;
 #if CROSSINK_SCALABLE_FONTS
 inline constexpr uint32_t Mode = 1;

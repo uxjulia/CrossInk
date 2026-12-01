@@ -41,8 +41,8 @@ install a plugin manually.
    such as `/plugins/my-library/my-library/`.
 4. Safely eject the card, put it back in the reader, and open **Home > Plugins**.
 
-`/.crosspoint/plugins/` and `/.plugins/` are also supported. Use just one copy
-of each plugin. If duplicates exist, the reader prefers `.crosspoint/plugins`,
+`/.crossink/plugins/` and `/.plugins/` are also supported. Use just one copy
+of each plugin. If duplicates exist, the reader prefers `.crossink/plugins`,
 then `plugins`, then `.plugins`. Folders starting with a dot may be hidden by
 your computer's file manager.
 

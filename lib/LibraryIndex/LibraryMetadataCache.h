@@ -10,7 +10,7 @@
 // a book is found again by its identity, never by a directory cursor, so files
 // added, moved, or removed in between do not matter.
 //
-// Two files under /.crosspoint:
+// Two files under /.crossink:
 //
 //   library.meta  header, then a fixed open-addressing table of 16-byte slots
 //                 {pathHash, payloadOffset, check}. 65,536 slots is twice the

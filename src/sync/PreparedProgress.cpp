@@ -2,6 +2,7 @@
 
 #include <HalStorage.h>
 #include <Logging.h>
+#include <StoragePaths.h>
 
 #include <cmath>
 #include <cstdio>
@@ -10,7 +11,7 @@
 
 namespace PreparedProgress {
 namespace {
-constexpr const char* DIRECTORY = "/.crosspoint/sync-prepared";
+constexpr const char* DIRECTORY = CROSSINK_STORAGE_ROOT "/sync-prepared";
 std::string recordPath(const std::string& path) {
   char hash[16];
   snprintf(hash, sizeof(hash), "/%08lx.bin", static_cast<unsigned long>(SyncFiles::crc(path.data(), path.size(), 0)));
@@ -34,7 +35,7 @@ bool begin() {
     LOG_ERR("SyncPrep", "Cannot discard previous preparation");
     return false;
   }
-  if ((!Storage.exists("/.crosspoint") && !Storage.mkdir("/.crosspoint")) || !Storage.mkdir(DIRECTORY)) {
+  if ((!Storage.exists(CROSSINK_STORAGE_ROOT) && !Storage.mkdir(CROSSINK_STORAGE_ROOT)) || !Storage.mkdir(DIRECTORY)) {
     LOG_ERR("SyncPrep", "Cannot create preparation directory");
     return false;
   }

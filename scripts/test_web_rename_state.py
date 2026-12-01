@@ -65,7 +65,7 @@ def tree_contents(root: Path) -> dict[str, bytes]:
 def store_path(path: str, kind: str, clipping: bool = False) -> Path:
     crc = zlib.crc32(path.encode("utf-8"))
     directory = "clippings" if clipping else "bookmarks"
-    return Path(".crosspoint") / directory / f"{kind}_{crc}.bin"
+    return Path(".crossink") / directory / f"{kind}_{crc}.bin"
 
 
 def native_hashes(root: Path, paths: list[str]) -> dict[str, int]:
@@ -90,7 +90,7 @@ def cache_path(path: str, kind: str, hashes: dict[str, int]) -> Path:
             value = ((value ^ byte) * 1099511628211) & ((1 << 64) - 1)
     else:
         value = hashes[path]
-    return Path(".crosspoint") / f"{kind}_{value}"
+    return Path(".crossink") / f"{kind}_{value}"
 
 
 def available_port() -> int:
@@ -136,16 +136,16 @@ def run(program: Path) -> None:
             recent.append({"path": old, "title": TITLE, "author": AUTHOR,
                            "coverBmpPath": "/" + str(cache.relative_to(sd) / "thumb.bmp")})
 
-        state_path = sd / ".crosspoint/state.json"
+        state_path = sd / ".crossink/state.json"
         pinned_image = "/books/pinned.bmp"
         (sd / pinned_image.lstrip("/")).write_bytes(b"Pinned image bytes")
         state_path.write_text(json.dumps({"openEpubPath": cases[0][0],
                                          "favoriteSleepImagePath": pinned_image,
                                          "favoriteBootImagePath": pinned_image}))
-        recent_path = sd / ".crosspoint/recent.json"
+        recent_path = sd / ".crossink/recent.json"
         recent.append({"path": "/books/Old recent.epub", "title": "Previous book"})
         recent_path.write_text(json.dumps({"books": recent}))
-        global_stats = sd / ".crosspoint/global_stats.bin"
+        global_stats = sd / ".crossink/global_stats.bin"
         global_stats.write_bytes(b"Global reading history stays intact.")
         port = available_port()
         url = f"http://127.0.0.1:{port}"
@@ -231,7 +231,7 @@ def run(program: Path) -> None:
 
                 # Force recent-store replacement to fail after the book and
                 # cache moved. This must restore both plus staged saved items.
-                blocked_temp = sd / ".crosspoint/recent.json.tmp"
+                blocked_temp = sd / ".crossink/recent.json.tmp"
                 blocked_temp.mkdir()
                 (blocked_temp / "block").write_bytes(b"Cannot replace this directory")
                 unchanged_after_rejection(cases[7][0], cases[7][1], 500)

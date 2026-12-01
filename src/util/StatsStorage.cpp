@@ -4,6 +4,7 @@
 #include <HalStorage.h>
 #include <KOReaderSyncClient.h>
 #include <Logging.h>
+#include <StoragePaths.h>
 #include <strings.h>
 
 #include <algorithm>
@@ -13,7 +14,7 @@
 #include "sync/SyncFiles.h"
 
 namespace {
-constexpr const char* ROOT = "/.crosspoint";
+constexpr const char* ROOT = CROSSINK_STORAGE_ROOT;
 constexpr const char* OWNER = "/stats_origin.bin";
 
 bool validId(const char* id) {

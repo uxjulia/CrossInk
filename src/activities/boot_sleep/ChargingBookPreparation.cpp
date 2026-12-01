@@ -7,6 +7,7 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <MemoryBudget.h>
+#include <StoragePaths.h>
 
 #ifndef SIMULATOR
 #include <InputWake.h>
@@ -22,7 +23,7 @@
 #include "util/FolderBookIterator.h"
 
 namespace {
-constexpr char FRAME_SNAPSHOT[] = "/.crosspoint/charging_frame.tmp";
+constexpr char FRAME_SNAPSHOT[] = CROSSINK_STORAGE_ROOT "/charging_frame.tmp";
 
 bool saveFrameSnapshot(const GfxRenderer& renderer) {
   HalFile file;

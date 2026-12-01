@@ -3,6 +3,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <StoragePaths.h>
 #include <WiFi.h>
 
 #include <cstdio>
@@ -15,7 +16,7 @@
 
 namespace {
 constexpr const char* PLUGIN_HUB_BASE_URL = "https://pluginhub.crosspointreader.com/";
-constexpr const char* PLUGIN_HUB_DIR = "/.crosspoint/plugins/pluginhub";
+constexpr const char* PLUGIN_HUB_DIR = CROSSINK_STORAGE_ROOT "/plugins/pluginhub";
 constexpr const char* PLUGIN_HUB_FILES[] = {"manifest.json", "device.json", "plugin.js", "README.md"};
 
 }  // namespace
@@ -68,7 +69,7 @@ void PluginHubInstallActivity::startBrowse() {
 }
 
 HttpDownloader::DownloadError PluginHubInstallActivity::installPluginHub() {
-  if ((!Storage.exists("/.crosspoint") && !Storage.mkdir("/.crosspoint")) ||
+  if ((!Storage.exists(CROSSINK_STORAGE_ROOT) && !Storage.mkdir(CROSSINK_STORAGE_ROOT)) ||
       (!Storage.exists(PluginLocations::ROOTS[0]) && !Storage.mkdir(PluginLocations::ROOTS[0]))) {
     LOG_ERR("PHUB", "Unable to create plugin root");
     return HttpDownloader::FILE_ERROR;

@@ -31,7 +31,7 @@ bool clearBookCachePreservingUserState(const std::string& path, const bool sourc
 
 namespace {
 
-constexpr char INDEX[] = "/.crosspoint/library.idx";
+constexpr char INDEX[] = "/.crossink/library.idx";
 
 std::string numbered(const char* prefix, const unsigned value) {
   char text[32];
@@ -397,8 +397,8 @@ TEST_F(LibraryBuilderTest, StagingAndIndexWritesAreBatched) {
 
   ASSERT_TRUE(buildLibraryIndex("/", stats, false));
 
-  EXPECT_LT(fake::writesByPath["/.crosspoint/library.stage"], 64u);
-  EXPECT_LT(fake::writesByPath["/.crosspoint/library.new"], 32u);
+  EXPECT_LT(fake::writesByPath["/.crossink/library.stage"], 64u);
+  EXPECT_LT(fake::writesByPath["/.crossink/library.new"], 32u);
 }
 
 TEST_F(LibraryBuilderTest, ParentDuplicateTrackingSurvivesDirectoryRecursion) {
@@ -640,7 +640,7 @@ TEST_F(LibraryBuilderTest, InterruptedUpgradeKeepsValidOldLiveIndexOverStaleBack
   before.close();
   ASSERT_TRUE(downgradeIndexToVersionFive());
 
-  constexpr char BACKUP[] = "/.crosspoint/library.bak";
+  constexpr char BACKUP[] = "/.crossink/library.bak";
   fake::files[BACKUP] = std::make_shared<fake::Node>(*fake::files[INDEX]);
   ClixHeader backupHeader{};
   std::memcpy(&backupHeader, fake::files[BACKUP]->bytes.data(), sizeof(backupHeader));
@@ -747,7 +747,7 @@ TEST_F(LibraryBuilderTest, InterruptedUpgradeRestoresVersionThreeBackup) {
   ASSERT_TRUE(recordAtPath(before, "/a.epub", original));
   before.close();
 
-  constexpr char BACKUP[] = "/.crosspoint/library.bak";
+  constexpr char BACKUP[] = "/.crossink/library.bak";
   fake::files[BACKUP] = std::make_shared<fake::Node>(*fake::files[INDEX]);
   fake::files[BACKUP]->bytes[offsetof(ClixHeader, formatVersion)] = 3;
   fake::files[INDEX]->bytes[0] = 'X';  // Damaged live index after install.
@@ -769,7 +769,7 @@ TEST_F(LibraryBuilderTest, FailedUpgradeKeepsVersionThreeShelfReadable) {
   bookMetadata["/a.epub"].series = "Earthsea";
   initial();
   fake::files[INDEX]->bytes[offsetof(ClixHeader, formatVersion)] = 3;
-  fake::failWritePath = "/.crosspoint/library.new";
+  fake::failWritePath = "/.crossink/library.new";
 
   EXPECT_FALSE(buildLibraryIndex("/", stats, true));
   LibraryIndexFile shelf;
@@ -1030,9 +1030,8 @@ TEST_F(LibraryBuilderTest, EveryAllocationFailureFailsCleanlyOrBuildsTheSameInde
     const bool built = buildLibraryIndex("/", stats, false);
     const bool injected = fake::failureTriggered;
     fake::failAlloc = -1;
-    for (const char* scratch :
-         {"/.crosspoint/library.stage", "/.crosspoint/library.order", "/.crosspoint/library.canon",
-          "/.crosspoint/library.authors", "/.crosspoint/library.runs", "/.crosspoint/library.prior"}) {
+    for (const char* scratch : {"/.crossink/library.stage", "/.crossink/library.order", "/.crossink/library.canon",
+                                "/.crossink/library.authors", "/.crossink/library.runs", "/.crossink/library.prior"}) {
       EXPECT_FALSE(Storage.exists(scratch)) << failAt << ' ' << scratch;
     }
     if (!built) {
@@ -1153,11 +1152,11 @@ TEST_F(LibraryBuilderTest, ReadWriteCloseAndAllocationFailuresRetainPreviousInde
   EXPECT_EQ(fake::files[INDEX]->bytes, old);
   fake::failWrite = -1;
 
-  fake::failWritePath = "/.crosspoint/library.new";
+  fake::failWritePath = "/.crossink/library.new";
   EXPECT_FALSE(buildLibraryIndex("/", stats, true));
   EXPECT_EQ(fake::files[INDEX]->bytes, old);
 
-  fake::failClosePath = "/.crosspoint/library.new";
+  fake::failClosePath = "/.crossink/library.new";
   EXPECT_FALSE(buildLibraryIndex("/", stats, true));
   EXPECT_EQ(fake::files[INDEX]->bytes, old);
 
@@ -1184,8 +1183,8 @@ TEST_F(LibraryBuilderTest, TruncatedPersistedPathHashAbortsAndRetainsTheLiveInde
 
   EXPECT_FALSE(buildLibraryIndex("/", stats, true));
   EXPECT_EQ(fake::files[INDEX]->bytes, corrupted);
-  EXPECT_FALSE(Storage.exists("/.crosspoint/library.stage"));
-  EXPECT_FALSE(Storage.exists("/.crosspoint/library.stage.f"));
+  EXPECT_FALSE(Storage.exists("/.crossink/library.stage"));
+  EXPECT_FALSE(Storage.exists("/.crossink/library.stage.f"));
 }
 
 TEST_F(LibraryBuilderTest, LibrariesPastOldGateAndOldCeilingKeepAllOrders) {
@@ -1248,8 +1247,8 @@ TEST_F(LibraryBuilderTest, BookPastFormatCeilingKeepsPreviousIndex) {
   EXPECT_FALSE(buildLibraryIndex("/", stats, false));
   EXPECT_EQ(stats.failure, BuildFailure::TooManyBooks);
   EXPECT_EQ(fake::files[INDEX]->bytes, previous);
-  EXPECT_FALSE(Storage.exists("/.crosspoint/library.stage"));
-  EXPECT_FALSE(Storage.exists("/.crosspoint/library.stage.f"));
+  EXPECT_FALSE(Storage.exists("/.crossink/library.stage"));
+  EXPECT_FALSE(Storage.exists("/.crossink/library.stage.f"));
 }
 
 TEST_F(LibraryBuilderTest, FormatCeilingLibraryBuildsWithBoundedSortRuns) {
@@ -1303,7 +1302,7 @@ TEST_F(LibraryBuilderTest, DirtyIndexClearsOnSuccessAndRetriesAfterFailure) {
   initial();
   EXPECT_FALSE(libraryIndexNeedsRefresh());
   invalidateLibraryIndex();
-  fake::failOpenPath = "/.crosspoint/library.idx";
+  fake::failOpenPath = "/.crossink/library.idx";
   EXPECT_FALSE(buildLibraryIndex("/", stats, true));
   EXPECT_EQ(stats.failure, BuildFailure::Error);
   EXPECT_TRUE(libraryIndexNeedsRefresh());
@@ -1381,9 +1380,9 @@ TEST_F(LibraryBuilderTest, CancelledScanKeepsPreviousIndexAndSaysWhy) {
   EXPECT_EQ(stats.failure, BuildFailure::Cancelled);
   EXPECT_FALSE(stats.indexReplaced);
   EXPECT_EQ(fake::files[INDEX]->bytes, previous);
-  EXPECT_FALSE(Storage.exists("/.crosspoint/library.stage"));
-  EXPECT_FALSE(Storage.exists("/.crosspoint/library.stage.f"));
-  EXPECT_FALSE(Storage.exists("/.crosspoint/library.new"));
+  EXPECT_FALSE(Storage.exists("/.crossink/library.stage"));
+  EXPECT_FALSE(Storage.exists("/.crossink/library.stage.f"));
+  EXPECT_FALSE(Storage.exists("/.crossink/library.new"));
   EXPECT_TRUE(libraryIndexNeedsRefresh());
 
   // Cancellation belongs to one build: the next one without callbacks completes.
@@ -1529,7 +1528,7 @@ TEST_F(LibraryBuilderTest, SpilledAndInRamSortsBuildIdenticalIndexes) {
   setSortRunCapacityForTesting(20);
   ASSERT_TRUE(buildLibraryIndex("/", stats, true));
   EXPECT_EQ(fake::files[INDEX]->bytes, inRam);
-  EXPECT_FALSE(Storage.exists("/.crosspoint/library.runs"));
+  EXPECT_FALSE(Storage.exists("/.crossink/library.runs"));
 
   // A device without PSRAM now indexes past the old 4,096-book limit too.
   EXPECT_EQ(libraryBookLimit(), CLIX_MAX_RECORDS);
@@ -1578,7 +1577,7 @@ TEST_F(LibraryBuilderTest, ExternalSorterMatchesAFullSortAtEveryRunSize) {
   for (const uint16_t capacity : {uint16_t{0}, uint16_t{40}, uint16_t{97}, uint16_t{1000}}) {
     setSortRunCapacityForTesting(capacity);
     SortConfig config;
-    config.runPath = "/.crosspoint/test.runs";
+    config.runPath = "/.crossink/test.runs";
     config.keyBytes = 72;
     config.load = &SortHarness::load;
     config.loadContext = &harness;
@@ -1608,7 +1607,7 @@ TEST_F(LibraryBuilderTest, ExternalSorterMatchesAFullSortAtEveryRunSize) {
 
 TEST_F(LibraryBuilderTest, ExternalSorterRetriesWithASmallerBufferAfterAllocationFailure) {
   SortConfig config;
-  config.runPath = "/.crosspoint/test.runs";
+  config.runPath = "/.crossink/test.runs";
   ExternalSorter sorter;
   fake::failAlloc = 0;
   ASSERT_TRUE(sorter.begin(config, 3000));
@@ -1636,7 +1635,7 @@ TEST_F(LibraryBuilderTest, SpilledMergeOfEqualLongKeysLoadsEachEntryOnlyAFewTime
   SortHarness harness;
   harness.values.assign(3000, "fiction");
   SortConfig config;
-  config.runPath = "/.crosspoint/test.runs";
+  config.runPath = "/.crossink/test.runs";
   config.keyBytes = 517;
   config.load = &SortHarness::load;
   config.loadContext = &harness;
@@ -1664,7 +1663,7 @@ TEST_F(LibraryBuilderTest, SpilledMergeOfEqualValuesLongerThanTwoSegmentsStaysBo
   SortHarness harness;
   harness.values.assign(3000, "fiction / science fiction / space opera / general");
   SortConfig config;
-  config.runPath = "/.crosspoint/test.runs";
+  config.runPath = "/.crossink/test.runs";
   config.keyBytes = 517;
   config.load = &SortHarness::load;
   config.loadContext = &harness;

@@ -5,6 +5,7 @@
 #include <KOReaderCredentialStore.h>
 #include <Logging.h>
 #include <MD5Builder.h>
+#include <StoragePaths.h>
 #include <esp_mac.h>
 
 #include <array>
@@ -57,8 +58,8 @@ static constexpr uint8_t GLOBAL_STATS_VERSION_V2 = 2;
 static constexpr int GLOBAL_STATS_FILE_SIZE_V2 = 17;
 static constexpr int GLOBAL_STATS_FILE_SIZE_V3 = 159;
 static constexpr int GLOBAL_STATS_FILE_SIZE = static_cast<int>(GlobalReadingStats::CURRENT_FILE_SIZE);
-static constexpr char GLOBAL_STATS_PATH[] = "/.crosspoint/global_stats.bin";
-static constexpr char SYNCED_STATS_DIR[] = "/.crosspoint/synced_stats";
+static constexpr char GLOBAL_STATS_PATH[] = CROSSINK_STORAGE_ROOT "/global_stats.bin";
+static constexpr char SYNCED_STATS_DIR[] = CROSSINK_STORAGE_ROOT "/synced_stats";
 static bool s_blockDestructiveSave = false;
 static uint32_t s_localResetRevision = 0;
 
@@ -70,7 +71,7 @@ std::string serverStreakPath() {
   md5.add("\n");
   md5.add(KOREADER_STORE.getUsername().c_str());
   md5.calculate();
-  return std::string("/.crosspoint/server_streak_") + md5.toString().c_str() + ".bin";
+  return std::string(CROSSINK_STORAGE_ROOT "/server_streak_") + md5.toString().c_str() + ".bin";
 }
 
 bool loadServerStreak(GlobalReadingStats& out) {

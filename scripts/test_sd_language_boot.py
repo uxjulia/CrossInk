@@ -19,7 +19,7 @@ def run(program, installer, output):
     with tempfile.TemporaryDirectory(prefix="crossink-language-boots-") as temporary:
         for case in cases:
             work = Path(temporary) / case
-            state = work / "fs_/.crosspoint"
+            state = work / "fs_/.crossink"
             state.mkdir(parents=True)
             languages = work / "fs_/.crossink/languages"
             languages.mkdir(parents=True)
@@ -78,7 +78,7 @@ def run_ui(program, output):
     navigation = [f"{1000 + i * 500}:{key}" for i, key in enumerate(actions)]
     with tempfile.TemporaryDirectory(prefix="crossink-language-picker-") as temporary:
         work = Path(temporary)
-        state = work / "fs_/.crosspoint"
+        state = work / "fs_/.crossink"
         state.mkdir(parents=True)
         languages = work / "fs_/.crossink/languages"
         languages.mkdir(parents=True)

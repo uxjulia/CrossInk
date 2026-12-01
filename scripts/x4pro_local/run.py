@@ -236,7 +236,7 @@ def main():
                 exported.mkdir(exist_ok=True)
                 try:
                     extracted = subprocess.run(["mcopy", "-s", "-i", str(run / "sd.img") + "@@1048576",
-                        "::/.crosspoint", str(exported)], capture_output=True, timeout=15)
+                        "::/.crossink", str(exported)], capture_output=True, timeout=15)
                     (run / "sd-export.log").write_bytes(extracted.stdout + extracted.stderr)
                     manifest["sd_export_status"] = extracted.returncode
                 except (OSError, subprocess.TimeoutExpired) as error:

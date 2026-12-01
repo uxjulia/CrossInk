@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def check_recovery(program: Path, disabled: bool, release_up_first: bool, text_book: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="crossink-touch-recovery-") as directory:
         work = Path(directory)
-        state = work / "fs_/.crosspoint"
+        state = work / "fs_/.crossink"
         state.mkdir(parents=True)
         book_path = "/book.txt" if text_book else "/book.epub"
         if text_book:

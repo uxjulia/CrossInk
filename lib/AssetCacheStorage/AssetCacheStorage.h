@@ -1,6 +1,7 @@
 #pragma once
 
 #include <HalFlashPartition.h>
+#include <StoragePaths.h>
 
 class HalFile;
 class AssetCacheReadSession;
@@ -22,7 +23,7 @@ class AssetCacheStorage {
   bool map(size_t offset, size_t length, Mapping& mapping) const;
   static void unmap(Mapping& mapping);
   bool usesSd() const { return sd_; }
-  static constexpr const char* SD_PATH = "/.crosspoint/asset-cache.bin";
+  static constexpr const char* SD_PATH = CROSSINK_STORAGE_ROOT "/asset-cache.bin";
 
  private:
   friend class AssetCacheReadSession;

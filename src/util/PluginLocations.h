@@ -1,5 +1,7 @@
 #pragma once
 
+#include <StoragePaths.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -9,11 +11,11 @@
 #include "network/ProtectedPaths.h"
 
 // Plugin folders may live under any of these SD roots; earlier roots win on
-// name collisions. /.crosspoint/plugins is the historical home; /plugins and
+// name collisions. /.crossink/plugins is the private plugin folder; /plugins and
 // /.plugins are friendlier for users copying folders onto the card from a
 // computer.
 namespace PluginLocations {
-inline constexpr const char* ROOTS[] = {"/.crosspoint/plugins", "/plugins", "/.plugins"};
+inline constexpr const char* ROOTS[] = {CROSSINK_STORAGE_ROOT "/plugins", "/plugins", "/.plugins"};
 inline constexpr size_t MAX_PLUGINS = 16;
 inline constexpr size_t MAX_NAME_BYTES = 80;
 inline bool validName(const std::string& name) {

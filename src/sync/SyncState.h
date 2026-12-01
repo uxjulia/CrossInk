@@ -1,5 +1,7 @@
 #pragma once
 
+#include <StoragePaths.h>
+
 #include <cstdint>
 #include <string>
 
@@ -22,12 +24,12 @@ struct SyncScope {
 };
 
 // What the bulk sync actions have already finished for the current server
-// account: /.crosspoint/sync_state.bin. Keyed to base URL plus username; a
+// account: /.crossink/sync_state.bin. Keyed to base URL plus username; a
 // different server or user starts fresh, so its catch-ups and walks run again.
 // Scopes are streamed from the file one at a time, so RAM use does not grow
 // with the scope list.
 struct SyncState {
-  static constexpr const char* PATH = "/.crosspoint/sync_state.bin";
+  static constexpr const char* PATH = CROSSINK_STORAGE_ROOT "/sync_state.bin";
   static constexpr size_t MAX_SCOPES = 32;
 
   std::string baseUrl;

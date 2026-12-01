@@ -54,7 +54,7 @@ def prepare(root, port):
     write_json(plugin / "device.json", dict(title="Network test",
         browse=dict(url=origin + "/catalog", fields=fields, compatibility=dict(requires="requires")),
         download=dict(url="{url}", filename="{title}.epub", dest_dir="/Books"), events=events))
-    settings = tree / ".crosspoint"
+    settings = tree / ".crossink"
     settings.mkdir()
     write_json(settings / "crossink-settings.json", dict(pluginsEnabled=1, uiTheme=1,
                sleepTimeoutMinutes=31, textAntiAliasing=0, hideClock=2))

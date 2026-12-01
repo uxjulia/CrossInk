@@ -204,7 +204,7 @@ Repeat the sync after more reading to update the combined totals. Avoid manually
 copying stats files between readers, since this can count the same history twice.
 
 To stop showing nearby totals on one reader, back up the SD card, then remove
-only `/.crosspoint/synced_stats/` using a computer. This keeps that reader's own
+only `/.crossink/synced_stats/` using a computer. This keeps that reader's own
 stats. Opening Nearby Stats Sync creates the folder again.
 
 To reset this reader's own totals, use **Settings > System > Reading Stats >

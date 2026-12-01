@@ -8,6 +8,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <ProgressMapper.h>
+#include <StoragePaths.h>
 #include <mbedtls/sha256.h>
 
 #include <cmath>
@@ -25,8 +26,8 @@ constexpr size_t MAX_TRACKED = 128;
 constexpr size_t PAGE_SIZE = 4;
 constexpr size_t REQUEST_LIMIT = 12;
 constexpr size_t MAX_XPATH = 512;
-constexpr char DIRECTORY[] = "/.crosspoint/bookmark-sync";
-constexpr char RESPONSE[] = "/.crosspoint/bookmark-sync/reply.tmp";
+constexpr char DIRECTORY[] = CROSSINK_STORAGE_ROOT "/bookmark-sync";
+constexpr char RESPONSE[] = CROSSINK_STORAGE_ROOT "/bookmark-sync/reply.tmp";
 
 struct Key {
   uint16_t spine = 0;
@@ -248,7 +249,7 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
   const auto commit = [&] { return saveState(statePath.c_str(), account, documentKey, state); };
 
   const auto openBook = [&]() -> std::shared_ptr<Epub> {
-    std::shared_ptr<Epub> epub = makeUniqueNoThrow<Epub>(path, "/.crosspoint");
+    std::shared_ptr<Epub> epub = makeUniqueNoThrow<Epub>(path, CROSSINK_STORAGE_ROOT);
     if (!epub || !epub->load(false, true, Epub::XLocationLoadMode::Immediate, true)) return {};
     return epub;
   };

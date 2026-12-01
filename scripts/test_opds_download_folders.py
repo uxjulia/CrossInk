@@ -21,7 +21,7 @@ def run(program: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="crossink-opds-folders-") as directory:
         root = Path(directory)
         sd = root / "fs_"
-        config = sd / ".crosspoint"
+        config = sd / ".crossink"
         config.mkdir(parents=True)
         store = config / "opds.json"
         store.write_text(json.dumps({"servers": [{"name": "Old", "url": "https://old.example/opds"}]}))

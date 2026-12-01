@@ -4,6 +4,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Serialization.h>
+#include <StoragePaths.h>
 #include <uzlib.h>
 
 #include <algorithm>
@@ -17,7 +18,7 @@ constexpr uint8_t PARAGRAPH_ANCHOR_VERSION = 4;
 constexpr uint8_t VERSION = 5;
 // Stored count is uint16_t in v3+, but we keep an in-memory safety cap for ESP32-C3 RAM.
 constexpr uint16_t MAX_BOOKMARKS = 1024;
-constexpr char BOOKMARKS_DIR[] = "/.crosspoint/bookmarks";
+constexpr char BOOKMARKS_DIR[] = CROSSINK_STORAGE_ROOT "/bookmarks";
 constexpr char READ_FOLDER[] = "/Read";
 // Header scans only need small display metadata and an SD path. Reject
 // oversized fields before std::string can request a file-sized allocation.
@@ -533,7 +534,7 @@ bool BookmarkStore::flushSyncChanges() {
 
 std::string BookmarkStore::syncStatePath(const std::string& filePath) {
   const auto crc = uzlib_crc32(filePath.data(), static_cast<unsigned int>(filePath.size()), 0);
-  return "/.crosspoint/bookmark-sync/" + std::to_string(crc);
+  return CROSSINK_STORAGE_ROOT "/bookmark-sync/" + std::to_string(crc);
 }
 
 bool BookmarkStore::syncBlockedByMove(const std::string& filePath) {

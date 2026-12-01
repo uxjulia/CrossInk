@@ -3,6 +3,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <StoragePaths.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -20,7 +21,7 @@ namespace {
 constexpr char DICT_BIN[] = "dictionary.bin";
 std::string lookupDictPathOverride;
 bool lookupDictPathOverrideActive = false;
-constexpr char GLOBAL_DICT_DIR[] = "/.crosspoint";
+constexpr char GLOBAL_DICT_DIR[] = CROSSINK_STORAGE_ROOT;
 
 // Query-only fallback adapted from CrossPoint Reader PR #4396. Never fold
 // index entries/comparators: removing marks changes their lexical order.
@@ -769,14 +770,14 @@ bool DictionaryDefinitionSource::open(const DictLocation& location) {
     return true;
   }
   path_.clear();
-  if (!Storage.ensureDirectoryExists("/.crosspoint")) {
+  if (!Storage.ensureDirectoryExists(CROSSINK_STORAGE_ROOT)) {
     LOG_ERR("DICT", "Cannot create temporary definition directory");
     return false;
   }
   // Each owner gets its own scratch file, so another lookup cannot overwrite
   // the entry being paged. Only the selected entry is written, never the book.
   char temporaryPath[80];
-  snprintf(temporaryPath, sizeof(temporaryPath), "/.crosspoint/dict-entry-%p.tmp", static_cast<void*>(this));
+  snprintf(temporaryPath, sizeof(temporaryPath), CROSSINK_STORAGE_ROOT "/dict-entry-%p.tmp", static_cast<void*>(this));
   path_ = temporaryPath;
   temporary_ = true;
   HalFile output;

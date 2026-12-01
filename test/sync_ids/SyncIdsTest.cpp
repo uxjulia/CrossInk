@@ -95,8 +95,8 @@ TEST_F(SyncIdsTest, EditsForUnrecordedBooksWriteNothing) {
   ASSERT_TRUE(SyncIds::record("/a.epub", a));
   ASSERT_TRUE(SyncIds::removePath("/never-recorded.epub"));
   ASSERT_TRUE(SyncIds::renamePath("/also-not.xtc", "/moved.xtc"));
-  EXPECT_FALSE(Storage.exists("/.crosspoint/sync_ids.bin.bak"));
-  EXPECT_FALSE(Storage.exists("/.crosspoint/sync_ids.bin.tmp"));
+  EXPECT_FALSE(Storage.exists("/.crossink/sync_ids.bin.bak"));
+  EXPECT_FALSE(Storage.exists("/.crossink/sync_ids.bin.tmp"));
 }
 
 TEST_F(SyncIdsTest, RemovingAFolderDropsEveryBookInIt) {
@@ -119,7 +119,7 @@ TEST_F(SyncIdsTest, ACrashBetweenTheSwapRenamesKeepsTheEntries) {
   ASSERT_TRUE(SyncIds::record("/b.epub", b));
   const uint32_t generation = SyncIds::generation();
   // Old file already rotated away, complete new one still named .tmp.
-  ASSERT_TRUE(Storage.rename(SyncIds::PATH, "/.crosspoint/sync_ids.bin.tmp"));
+  ASSERT_TRUE(Storage.rename(SyncIds::PATH, "/.crossink/sync_ids.bin.tmp"));
   EXPECT_EQ(SyncIds::generation(), generation);
   EXPECT_EQ(entries().size(), 2u);
 }

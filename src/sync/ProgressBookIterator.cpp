@@ -3,6 +3,7 @@
 #include <FsHelpers.h>
 #include <LibraryBuilder.h>
 #include <Memory.h>
+#include <StoragePaths.h>
 #include <ZipFile.h>
 
 #include <charconv>
@@ -15,7 +16,7 @@
 #include "activities/reader/EpubReaderUtils.h"
 
 namespace {
-constexpr char CACHE_ROOT[] = "/.crosspoint";
+constexpr char CACHE_ROOT[] = CROSSINK_STORAGE_ROOT;
 constexpr char PATH_FILE[] = "/progress-path.bin";
 constexpr uint8_t VERSION = 1;
 constexpr size_t MAX_BOOK_PATH = 1024;

@@ -31,7 +31,7 @@ std::string draw(const std::string& folder, bool png = false, bool validate = fa
   return selection.path;
 }
 fs::path findDeck() {
-  for (const auto& entry : fs::directory_iterator(test_storage::root + "/.crosspoint/sleep-image-index"))
+  for (const auto& entry : fs::directory_iterator(test_storage::root + "/.crossink/sleep-image-index"))
     if (entry.path().extension() == ".deck") return entry.path();
   assert(false);
   return {};
@@ -283,14 +283,14 @@ int main() {
   std::cout << "Empty folders, failed scan/allocation/write/sync/close/rename and interrupted/corrupt checkpoints\n";
 
   reset();
-  Storage.ensureDirectoryExists("/.crosspoint/sleep-image-index");
+  Storage.ensureDirectoryExists("/.crossink/sleep-image-index");
   test_storage::maxAllocation = 0;
   uint16_t index = 0;
   std::set<uint16_t> large;
   for (int i = 0; i < 50; ++i) {
-    assert(SleepImageDeck::select("/.crosspoint/sleep-image-index/large.idx", 42, UINT16_MAX, index) ==
+    assert(SleepImageDeck::select("/.crossink/sleep-image-index/large.idx", 42, UINT16_MAX, index) ==
            SleepImageDeck::Result::Selected);
-    assert(SleepImageDeck::recordAttempt("/.crosspoint/sleep-image-index/large.idx", 42, UINT16_MAX, index, true));
+    assert(SleepImageDeck::recordAttempt("/.crossink/sleep-image-index/large.idx", 42, UINT16_MAX, index, true));
     assert(large.insert(index).second);
   }
   assert(test_storage::maxAllocation == 8192);
@@ -303,7 +303,7 @@ int main() {
   assert(selection.index == 2);  // Existing boot-screen recent-history policy.
   assert(test_storage::openReaders.empty());
   // Upgrade/corrupt index headers are disposable and must rebuild automatically.
-  for (const auto& entry : fs::directory_iterator(test_storage::root + "/.crosspoint/sleep-image-index")) {
+  for (const auto& entry : fs::directory_iterator(test_storage::root + "/.crossink/sleep-image-index")) {
     if (entry.path().extension() == ".idx") {
       auto old = read(entry.path());
       old[4] = 1;

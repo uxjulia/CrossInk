@@ -3,7 +3,7 @@
 #include "SyncFiles.h"
 
 namespace {
-constexpr const char* PATH = "/.crosspoint/sync_test.bin";
+constexpr const char* PATH = "/.crossink/sync_test.bin";
 
 bool writeValue(const uint32_t value, const std::string& text) {
   SyncFiles::Writer writer(PATH);
@@ -33,8 +33,8 @@ TEST_F(SyncFilesTest, RoundTripsAndKeepsThePreviousVersionAsBackup) {
   EXPECT_EQ(source, SyncFiles::Reader::Source::Main);
   EXPECT_EQ(value, 2u);
   EXPECT_EQ(text, "second");
-  EXPECT_TRUE(Storage.exists("/.crosspoint/sync_test.bin.bak"));
-  EXPECT_FALSE(Storage.exists("/.crosspoint/sync_test.bin.tmp"));
+  EXPECT_TRUE(Storage.exists("/.crossink/sync_test.bin.bak"));
+  EXPECT_FALSE(Storage.exists("/.crossink/sync_test.bin.tmp"));
 }
 
 TEST_F(SyncFilesTest, CorruptMainFallsBackToBackup) {
@@ -67,7 +67,7 @@ TEST_F(SyncFilesTest, NeverWrittenReadsAsMissing) {
 
 TEST_F(SyncFilesTest, FailedSwapKeepsTheCurrentFile) {
   ASSERT_TRUE(writeValue(1, "kept"));
-  Storage.failNextRenameFrom("/.crosspoint/sync_test.bin.tmp");
+  Storage.failNextRenameFrom("/.crossink/sync_test.bin.tmp");
   EXPECT_FALSE(writeValue(2, "lost"));
   uint32_t value = 0;
   std::string text;
@@ -93,7 +93,7 @@ TEST_F(SyncFilesTest, AbandonedWriteLeavesNoTempFile) {
     SyncFiles::Writer writer(PATH);
     ASSERT_TRUE(writer.open() && writer.pod(uint32_t{9}));
   }
-  EXPECT_FALSE(Storage.exists("/.crosspoint/sync_test.bin.tmp"));
+  EXPECT_FALSE(Storage.exists("/.crossink/sync_test.bin.tmp"));
   uint32_t value = 0;
   std::string text;
   ASSERT_TRUE(readValue(value, text));
@@ -104,13 +104,13 @@ TEST_F(SyncFilesTest, CrashBeforeTheFinalRenameKeepsTheNewestWrite) {
   ASSERT_TRUE(writeValue(1, "old"));
   ASSERT_TRUE(writeValue(2, "new"));
   // Power lost after the old file became .bak but before .tmp took its name.
-  ASSERT_TRUE(Storage.rename(PATH, "/.crosspoint/sync_test.bin.tmp"));
+  ASSERT_TRUE(Storage.rename(PATH, "/.crossink/sync_test.bin.tmp"));
   uint32_t value = 0;
   std::string text;
   ASSERT_TRUE(readValue(value, text));
   EXPECT_EQ(value, 2u);
   EXPECT_TRUE(Storage.exists(PATH));  // promoted, so the next write can't discard it
-  EXPECT_FALSE(Storage.exists("/.crosspoint/sync_test.bin.tmp"));
+  EXPECT_FALSE(Storage.exists("/.crossink/sync_test.bin.tmp"));
 }
 
 TEST_F(SyncFilesTest, RecoveringFromTheBackupKeepsItUntilTheNewFileIsInPlace) {
@@ -118,7 +118,7 @@ TEST_F(SyncFilesTest, RecoveringFromTheBackupKeepsItUntilTheNewFileIsInPlace) {
   ASSERT_TRUE(writeValue(2, "new"));
   ASSERT_TRUE(Storage.remove(PATH));
   ASSERT_TRUE(writeValue(3, "rewritten"));
-  EXPECT_TRUE(Storage.exists("/.crosspoint/sync_test.bin.bak"));
+  EXPECT_TRUE(Storage.exists("/.crossink/sync_test.bin.bak"));
   uint32_t value = 0;
   std::string text;
   ASSERT_TRUE(readValue(value, text));
@@ -144,9 +144,9 @@ TEST_F(SyncFilesTest, ChecksumFailureClosesWriterBeforeRemovingScratch) {
   ASSERT_TRUE(writeValue(1, "kept"));
   SyncFiles::Writer writer(PATH);
   ASSERT_TRUE(writer.open() && writer.pod(uint32_t{2}));
-  Storage.failWrites("/.crosspoint/sync_test.bin.tmp");
+  Storage.failWrites("/.crossink/sync_test.bin.tmp");
   EXPECT_FALSE(writer.commit());
-  EXPECT_FALSE(Storage.exists("/.crosspoint/sync_test.bin.tmp"));
+  EXPECT_FALSE(Storage.exists("/.crossink/sync_test.bin.tmp"));
   uint32_t value = 0;
   std::string text;
   ASSERT_TRUE(readValue(value, text));
@@ -160,11 +160,11 @@ TEST_F(SyncFilesTest, FinalSyncAndCloseFailuresNeverPublish) {
     SyncFiles::Writer writer(PATH);
     ASSERT_TRUE(writer.open() && writer.pod(uint32_t{2}));
     if (failSync)
-      Storage.failSync("/.crosspoint/sync_test.bin.tmp");
+      Storage.failSync("/.crossink/sync_test.bin.tmp");
     else
-      Storage.failClose("/.crosspoint/sync_test.bin.tmp");
+      Storage.failClose("/.crossink/sync_test.bin.tmp");
     EXPECT_FALSE(writer.commit());
-    EXPECT_FALSE(Storage.exists("/.crosspoint/sync_test.bin.tmp"));
+    EXPECT_FALSE(Storage.exists("/.crossink/sync_test.bin.tmp"));
     EXPECT_EQ(original, *Storage.bytes(PATH));
   }
 }

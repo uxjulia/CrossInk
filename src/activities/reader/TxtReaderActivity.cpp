@@ -9,6 +9,7 @@
 #include <Memory.h>
 #include <OwnedFileSwap.h>
 #include <Serialization.h>
+#include <StoragePaths.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -1175,7 +1176,7 @@ void TxtReaderActivity::savePageIndexCache() const {
 }
 
 bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, GfxRenderer& renderer) {
-  Txt txt(filePath, "/.crosspoint");
+  Txt txt(filePath, CROSSINK_STORAGE_ROOT);
   if (!txt.load()) {
     LOG_DBG("SLP", "TXT: failed to load %s", filePath.c_str());
     return false;

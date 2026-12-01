@@ -1,6 +1,7 @@
 #pragma once
 #include <ArduinoJson.h>
 #include <PersistableStore.h>
+#include <StoragePaths.h>
 
 #include <mutex>
 #include <optional>
@@ -43,7 +44,7 @@ class WifiCredentialStore : public PersistableStore<WifiCredentialStore> {
   friend class PersistableStore<WifiCredentialStore>;
 
  public:
-  static const char* getFilePath() { return "/.crosspoint/wifi.json"; }
+  static const char* getFilePath() { return CROSSINK_STORAGE_ROOT "/wifi.json"; }
   void toJson(JsonDocument& doc) const;
   bool fromJson(JsonVariantConst doc);
 

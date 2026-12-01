@@ -6,6 +6,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Serialization.h>
+#include <StoragePaths.h>
 #include <Utf8.h>
 #include <uzlib.h>
 
@@ -32,7 +33,7 @@ constexpr uint8_t VERSION = SOURCE_RANGE_VERSION;
 constexpr size_t SCOPE_BYTES = 16;
 constexpr size_t MAX_ID_BYTES = 64;
 constexpr size_t MAX_HEADER_FIELD_BYTES = 4096;
-constexpr char CLIPPINGS_DIR[] = "/.crosspoint/clippings";
+constexpr char CLIPPINGS_DIR[] = CROSSINK_STORAGE_ROOT "/clippings";
 constexpr size_t TEXT_COPY_BUFFER_SIZE = 128;
 
 uint32_t creationTimeUtc() {
@@ -65,7 +66,7 @@ std::string storeFilePathForBook(const std::string& filePath, const std::string&
 }
 
 std::string syncPathForStore(const std::string& storePath) {
-  return std::string("/.crosspoint/clipping-sync") + storePath.substr(storePath.find_last_of('/'));
+  return std::string(CROSSINK_STORAGE_ROOT "/clipping-sync") + storePath.substr(storePath.find_last_of('/'));
 }
 
 void copyBounded(char* dst, const size_t dstSize, const char* src) {
@@ -831,7 +832,7 @@ bool ClippingStore::writeToFile(const Rewrite& rewrite) {
     LOG_ERR("CLIP", "Invalid clipping store metadata");
     return false;
   }
-  Storage.mkdir("/.crosspoint");
+  Storage.mkdir(CROSSINK_STORAGE_ROOT);
   Storage.mkdir(CLIPPINGS_DIR);
 
   const std::string tmpPath = storeFilePath + ".tmp";

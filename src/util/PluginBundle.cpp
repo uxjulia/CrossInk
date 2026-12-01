@@ -5,13 +5,13 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <StoragePaths.h>
 
 #include "PluginEvents.h"
 #include "network/ProtectedPaths.h"
 
 namespace PluginBundle {
 namespace {
-constexpr char JOURNAL[] = "/.crosspoint/plugin-install.txt";
 constexpr size_t COPY_BUFFER = 1024;
 constexpr unsigned MAX_FILES = 128;
 constexpr unsigned MAX_DEPTH = 8;
@@ -20,7 +20,6 @@ std::string sibling(const std::string& path, const char* suffix) {
   const auto slash = path.rfind('/');
   return path.substr(0, slash + 1) + "." + path.substr(slash + 1) + suffix;
 }
-std::string backupPath(const std::string& path) { return sibling(path, ".plugin-old"); }
 bool removeTree(const std::string& path) { return !Storage.exists(path.c_str()) || Storage.removeDir(path.c_str()); }
 
 // One reusable heap buffer avoids a large buffer in every recursion frame.
@@ -74,6 +73,7 @@ bool copyTree(const std::string& from, const std::string& to, uint8_t* buffer, u
 }
 }  // namespace
 
+std::string backupPath(const std::string& path) { return sibling(path, ".plugin-old"); }
 std::string stagingPath(const std::string& destination) { return sibling(destination, ".plugin-part"); }
 
 bool recoverPending() {

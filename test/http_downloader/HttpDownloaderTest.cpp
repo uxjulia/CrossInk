@@ -116,7 +116,7 @@ TEST_P(HttpDownloaderTest, RejectsWrongOffsetsAndChangedSizes) {
     files["/book"] = "old";
     EXPECT_EQ(download(), HttpDownloader::HTTP_ERROR);
     EXPECT_EQ(files["/book"], "old");
-    EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/book"));
+    EXPECT_FALSE(files.count("/.crossink/xfer/http-download/book"));
   }
 }
 TEST_P(HttpDownloaderTest, PartialRangeRequiresAnotherRequest) {
@@ -148,7 +148,7 @@ TEST_P(HttpDownloaderTest, FlushFailureKeepsOriginal) {
   failSync = true;
   EXPECT_EQ(download(), HttpDownloader::FILE_ERROR);
   EXPECT_EQ(files["/book"], "old");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/book"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/book"));
 }
 
 TEST_P(HttpDownloaderTest, CheckpointsEachReceivedBufferBeforePublishing) {
@@ -164,7 +164,7 @@ TEST_P(HttpDownloaderTest, CheckpointsEachReceivedBufferBeforePublishing) {
   ASSERT_EQ(HttpDownloader::downloadToFile("https://example.com/book", "/book", nullptr, nullptr, "", "", options),
             HttpDownloader::OK);
   EXPECT_EQ(files["/book"], std::string(2048, 'x'));
-  EXPECT_EQ(fileSyncCallsByPath["/.crosspoint/xfer/http-download/book"], 5u);
+  EXPECT_EQ(fileSyncCallsByPath["/.crossink/xfer/http-download/book"], 5u);
   EXPECT_EQ(fileSyncCallsByPath[FilePublication::JOURNAL], 1u);
 }
 TEST_P(HttpDownloaderTest, RejectsHttpsDowngradeAndOmitsCrossOriginCredentials) {
@@ -204,11 +204,10 @@ TEST_P(HttpDownloaderTest, SendsIfRangeAndRejectsChangedRepresentation) {
 TEST_P(HttpDownloaderTest, CancelsBetweenRetryAttempts) {
   files["/book"] = "old";
   replies = {{200, "abc", 6, "", false}, {206, "def", 3, "bytes 3-5/6", true}};
-  EXPECT_EQ(download([] { return files["/.crosspoint/xfer/http-download/book"].size() == 3; }),
-            HttpDownloader::ABORTED);
+  EXPECT_EQ(download([] { return files["/.crossink/xfer/http-download/book"].size() == 3; }), HttpDownloader::ABORTED);
   EXPECT_EQ(nextReply, 1u);
   EXPECT_EQ(files["/book"], "old");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/book"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/book"));
 }
 
 TEST_P(HttpDownloaderTest, RetriesTransportFailureWithoutLosingPartialBytes) {
@@ -269,10 +268,10 @@ TEST_P(HttpDownloaderTest, ServerNameFallbacksAndCollisionApproval) {
   files["/Books/Server_Name.epub"] = "old";
   files["/Books/Server_Name.epub.part"] = "personal";
   files["/Books/Server_Name.epub.old"] = "archived";
-  files["/.crosspoint/xfer/http-download/Books/Server_Name.epub"] = "pending";
+  files["/.crossink/xfer/http-download/Books/Server_Name.epub"] = "pending";
   EXPECT_EQ(serverDownload(), HttpDownloader::FILE_EXISTS);
   EXPECT_EQ(files[resolved], "old");
-  EXPECT_EQ(files["/.crosspoint/xfer/http-download/Books/Server_Name.epub"], "pending");
+  EXPECT_EQ(files["/.crossink/xfer/http-download/Books/Server_Name.epub"], "pending");
   nextReply = 0;
   EXPECT_EQ(serverDownload("/Books/Other.epub"), HttpDownloader::FILE_EXISTS);
   nextReply = 0;
@@ -308,19 +307,19 @@ TEST_P(HttpDownloaderTest, ApprovedReplacementPreservesOriginalOnSdOrValidationF
   EXPECT_EQ(serverDownload("/Books/Server_Name.epub", nullptr, [](const std::string&) { return false; }),
             HttpDownloader::HTTP_ERROR);
   EXPECT_EQ(files["/Books/Server_Name.epub"], "old");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/Books/Server_Name.epub"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/Books/Server_Name.epub"));
 }
 TEST_P(HttpDownloaderTest, ServerNameCancellationDeletesOnlyItsPartial) {
   files["/Books/Server_Name.epub"] = "old";
   replies = {named("Server_Name.epub", "abc", 200, 6, false)};
   EXPECT_EQ(serverDownload("/Books/Server_Name.epub",
                            [] {
-                             return files.count("/.crosspoint/xfer/http-download/Books/Server_Name.epub") &&
-                                    files["/.crosspoint/xfer/http-download/Books/Server_Name.epub"].size() == 3;
+                             return files.count("/.crossink/xfer/http-download/Books/Server_Name.epub") &&
+                                    files["/.crossink/xfer/http-download/Books/Server_Name.epub"].size() == 3;
                            }),
             HttpDownloader::ABORTED);
   EXPECT_EQ(files["/Books/Server_Name.epub"], "old");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/Books/Server_Name.epub"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/Books/Server_Name.epub"));
 }
 TEST_P(HttpDownloaderTest, Utf8ExtendedNameAndExtensionCaseArePreserved) {
   auto reply = named();
@@ -418,7 +417,7 @@ TEST_P(HttpDownloaderTest, DeclaredLimitRejectsBeforeOpeningFileOrCallingSink) {
   EXPECT_EQ(HttpDownloader::downloadToFile("https://example.com/book", "/book", nullptr, nullptr, "", "", options),
             HttpDownloader::HTTP_ERROR);
   EXPECT_EQ(files["/book"], "original");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/book"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/book"));
   nextReply = 0;
   size_t received = 0;
   EXPECT_EQ(HttpDownloader::streamUrl(
@@ -456,7 +455,7 @@ TEST_P(HttpDownloaderTest, UnknownLengthLimitChecksEveryChunkBeforeDelivery) {
   files["/book"] = "original";
   EXPECT_EQ(HttpDownloader::downloadToFile("https://example.com/book", "/book", nullptr, nullptr, "", "", options),
             HttpDownloader::HTTP_ERROR);
-  EXPECT_EQ(files["/.crosspoint/xfer/http-download/book"], "ab");
+  EXPECT_EQ(files["/.crossink/xfer/http-download/book"], "ab");
   EXPECT_EQ(files["/book"], "original");
   EXPECT_EQ(nextReply, 1u);
 }
@@ -495,7 +494,7 @@ TEST_P(HttpDownloaderTest, LimitsIncludeResumedBytesAndTotalFromContentRange) {
   EXPECT_EQ(HttpDownloader::downloadToFile("https://example.com/book", "/book", nullptr, nullptr, "", "", options),
             HttpDownloader::OK);
   EXPECT_EQ(files["/book"], "abcdef");
-  files["/.crosspoint/xfer/http-download/book"] = "abc";
+  files["/.crossink/xfer/http-download/book"] = "abc";
   options.resumePartial = true;
   options.maxBytes = 5;
   nextReply = 0;
@@ -503,7 +502,7 @@ TEST_P(HttpDownloaderTest, LimitsIncludeResumedBytesAndTotalFromContentRange) {
   EXPECT_EQ(HttpDownloader::downloadToFile("https://example.com/book", "/book", nullptr, nullptr, "", "", options),
             HttpDownloader::HTTP_ERROR);
   EXPECT_EQ(files["/book"], "abcdef");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/book"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/book"));
 }
 
 TEST_P(HttpDownloaderTest, UrlPolicyAppliesBeforeInitialAndEachRedirectConnection) {
@@ -557,7 +556,7 @@ TEST_P(HttpDownloaderTest, ContextValidatorChecksStagedFileBeforePublication) {
   std::string expected = "wrong";
   options.validationContext = &expected;
   options.validateWithContext = [](const std::string& path, void* context) {
-    EXPECT_EQ(path, "/.crosspoint/xfer/http-download/book");
+    EXPECT_EQ(path, "/.crossink/xfer/http-download/book");
     EXPECT_EQ(files["/book"], "original");
     return files[path] == *static_cast<std::string*>(context);
   };
@@ -566,7 +565,7 @@ TEST_P(HttpDownloaderTest, ContextValidatorChecksStagedFileBeforePublication) {
   EXPECT_EQ(HttpDownloader::downloadToFile("https://example.com/book", "/book", nullptr, nullptr, "", "", options),
             HttpDownloader::HTTP_ERROR);
   EXPECT_EQ(files["/book"], "original");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/book"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/book"));
   expected = "abc";
   nextReply = 0;
   EXPECT_EQ(HttpDownloader::downloadToFile("https://example.com/book", "/book", nullptr, nullptr, "", "", options),
@@ -592,7 +591,7 @@ TEST_P(HttpDownloaderTest, PublicationCleanupFailureReportsFailureAndRecoversWit
 TEST_P(HttpDownloaderTest, FailedPublishAndRollbackLeaveRecoverableOriginal) {
   files["/book"] = "original";
   replies = {{200, "abc", 3}};
-  failRenameSources.insert("/.crosspoint/xfer/http-download/book");
+  failRenameSources.insert("/.crossink/xfer/http-download/book");
   failRenameSources.insert(FilePublication::BACKUP);
   EXPECT_EQ(download(), HttpDownloader::FILE_ERROR);
   EXPECT_FALSE(files.count("/book"));
@@ -620,7 +619,7 @@ TEST_P(HttpDownloaderTest, ExactSizeMismatchNeverValidatesOrPublishesStagedFile)
             HttpDownloader::HTTP_ERROR);
   EXPECT_FALSE(validated);
   EXPECT_EQ(files["/book"], "original");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/book"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/book"));
   EXPECT_EQ(nextReply, 1u);
 }
 
@@ -664,7 +663,7 @@ TEST_P(HttpDownloaderTest, BootRecoveryRemovesOnlyFixedNonresumableStages) {
   files[FilePublication::WS_STAGE] = "partial websocket";
   files[FilePublication::DAV_STAGE] = "partial dav";
   files[FilePublication::USB_SERIAL_STAGE] = "partial serial";
-  files["/.crosspoint/xfer/http-download/book.epub.part"] = "resumable download";
+  files["/.crossink/xfer/http-download/book.epub.part"] = "resumable download";
 
   ASSERT_TRUE(FilePublication::recover());
   EXPECT_TRUE(files.count(FilePublication::HTTP_STAGE));
@@ -680,7 +679,7 @@ TEST_P(HttpDownloaderTest, BootRecoveryRemovesOnlyFixedNonresumableStages) {
   EXPECT_FALSE(files.count(FilePublication::WS_STAGE));
   EXPECT_FALSE(files.count(FilePublication::DAV_STAGE));
   EXPECT_FALSE(files.count(FilePublication::USB_SERIAL_STAGE));
-  EXPECT_EQ(files["/.crosspoint/xfer/http-download/book.epub.part"], "resumable download");
+  EXPECT_EQ(files["/.crossink/xfer/http-download/book.epub.part"], "resumable download");
 #ifdef SIMULATOR
   EXPECT_EQ(filesystemSyncCalls, 0u);
 #else
@@ -762,7 +761,7 @@ TEST_P(HttpDownloaderTest, FailedJournalWritesNeverMoveExistingDestination) {
     if (failure == 2) failClosePaths.insert(FilePublication::JOURNAL);
     if (failure == 3) failRenameSources.insert("/book");
     files["/book"] = "original";
-    const char* staged = "/.crosspoint/xfer/http-download/book";
+    const char* staged = "/.crossink/xfer/http-download/book";
     files[staged] = "replacement";
 
     EXPECT_FALSE(FilePublication::publish(staged, "/book"));
@@ -779,9 +778,8 @@ TEST_P(HttpDownloaderTest, FailedJournalWritesNeverMoveExistingDestination) {
 }
 
 TEST_P(HttpDownloaderTest, RejectsDestinationAliasesAndPathsInsideTransactionDirectory) {
-  for (const char* path :
-       {"/.crosspoint/xfer", "/.crosspoint/xfer/book", "/.crosspoint./xfer/book", "/CROSSP~1/xfer/book",
-        "/CRO~ABCD/xfer/previous", "/.crosspoint/xfer/../book", "/.crosspoint/xfer/destination"}) {
+  for (const char* path : {"/.crossink/xfer", "/.crossink/xfer/book", "/.crossink./xfer/book", "/CROSSP~1/xfer/book",
+                           "/CRO~ABCD/xfer/previous", "/.crossink/xfer/../book", "/.crossink/xfer/destination"}) {
     EXPECT_FALSE(FilePublication::isSafeDestination(path)) << path;
     EXPECT_FALSE(FilePublication::publish("/stage", path)) << path;
   }
@@ -800,11 +798,11 @@ TEST_P(HttpDownloaderTest, LongUnrelatedNamesDoNotBlockTransactionRecovery) {
   EXPECT_TRUE(FilePublication::recover());
 
   files.clear();
-  files["/.crosspoint/epub_0123456789abcdef0123456789abcdef/metadata.bin"] = "cache";
+  files["/.crossink/epub_0123456789abcdef0123456789abcdef/metadata.bin"] = "cache";
   EXPECT_TRUE(FilePublication::recover());
 
-  const char* staged = "/.crosspoint/xfer/http-download/book.epub";
-  files["/.crosspoint/xfer/epub_0123456789abcdef0123456789abcdef/metadata.bin"] = "cache";
+  const char* staged = "/.crossink/xfer/http-download/book.epub";
+  files["/.crossink/xfer/epub_0123456789abcdef0123456789abcdef/metadata.bin"] = "cache";
   files["/book.epub"] = "original";
   files[staged] = "replacement";
 
@@ -842,7 +840,7 @@ TEST_P(HttpDownloaderTest, ExpectedSizePreflightsUnknownLengthBeforeOpeningOrWri
   EXPECT_EQ(fileWriteOpens, 0u);
   EXPECT_EQ(capacityChecks, 1u);
   EXPECT_EQ(files["/book"], "original");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/book"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/book"));
   EXPECT_EQ(nextReply, 1u);
 }
 
@@ -871,7 +869,7 @@ TEST_P(HttpDownloaderTest, ResumedPreflightRequiresOnlyRemainingBytes) {
   options.stageAsPart = options.checkFreeSpace = options.resumePartial = true;
   options.expectedBytes = 6;
   files["/book"] = "original";
-  files["/.crosspoint/xfer/http-download/book"] = "abc";
+  files["/.crossink/xfer/http-download/book"] = "abc";
   cardCapacity = 14;
   cardUsedBytes = 11;  // Existing source and partial are both already on SD.
   replies = {{206, "def", 3, "bytes 3-5/6"}};
@@ -907,7 +905,7 @@ TEST_P(HttpDownloaderTest, UnknownCapacityFallsBackToSdWriteError) {
             HttpDownloader::FILE_ERROR);
   EXPECT_EQ(fileWriteOpens, 1u);
   EXPECT_EQ(files["/book"], "original");
-  EXPECT_FALSE(files.count("/.crosspoint/xfer/http-download/book"));
+  EXPECT_FALSE(files.count("/.crossink/xfer/http-download/book"));
 }
 
 TEST_P(HttpDownloaderTest, UsedCapacityAboveTotalSaturatesWithoutUnsignedWrap) {

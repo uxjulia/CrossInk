@@ -11,6 +11,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback, void*, s
 #include <Logging.h>
 #include <Memory.h>
 #include <ReleaseJsonParser.h>
+#include <StoragePaths.h>
 #include <strings.h>
 
 #include <algorithm>
@@ -45,8 +46,8 @@ constexpr char binSuffix[] = ".bin";
 constexpr size_t VERSION_SEGMENT_COUNT = 4;
 constexpr size_t OTA_PROGRESS_UPDATE_BYTES = 64 * 1024;
 constexpr size_t OTA_HASH_CHUNK = 4096;
-constexpr char OTA_STAGE_DIR[] = "/.crosspoint";
-constexpr char OTA_STAGE_PATH[] = "/.crosspoint/ota-update.bin";
+constexpr char OTA_STAGE_DIR[] = CROSSINK_STORAGE_ROOT;
+constexpr char OTA_STAGE_PATH[] = CROSSINK_STORAGE_ROOT "/ota-update.bin";
 
 struct ParsedVersion {
   int segments[VERSION_SEGMENT_COUNT] = {0, 0, 0, 0};

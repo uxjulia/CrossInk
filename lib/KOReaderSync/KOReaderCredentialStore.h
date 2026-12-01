@@ -2,6 +2,7 @@
 #include <ArduinoJson.h>
 #include <HttpHeader.h>
 #include <PersistableStore.h>
+#include <StoragePaths.h>
 
 #include <array>
 #include <cstdint>
@@ -60,7 +61,7 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   friend class PersistableStore<KOReaderCredentialStore>;
 
  public:
-  static const char* getFilePath() { return "/.crosspoint/koreader.json"; }
+  static const char* getFilePath() { return CROSSINK_STORAGE_ROOT "/koreader.json"; }
   void toJson(JsonDocument& doc) const;
   bool fromJson(JsonVariantConst doc);
 

@@ -18,9 +18,9 @@ void resetForTest();
 }
 
 namespace {
-constexpr const char* CACHE = "/.crosspoint/epub_book";
-constexpr const char* LEGACY_BOOK = "/.crosspoint/epub_book/stats_v6.bin";
-constexpr const char* ROOT_OWNER = "/.crosspoint/stats_origin.bin";
+constexpr const char* CACHE = "/.crossink/epub_book";
+constexpr const char* LEGACY_BOOK = "/.crossink/epub_book/stats_v6.bin";
+constexpr const char* ROOT_OWNER = "/.crossink/stats_origin.bin";
 
 void switchReader(uint8_t device) {
   testMac[5] = device;
@@ -74,7 +74,7 @@ TEST_F(StatsStorageTest, CorruptGlobalSlotsCannotBecomeANewSavedHistoryOrBackup)
   ASSERT_TRUE(history.save());
   history.totalReadingSeconds += 60;
   ASSERT_TRUE(history.save());
-  const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
+  const auto path = StatsStorage::localPath("/.crossink/global_stats.bin");
   for (const auto& slot : {path, path + ".bak"}) Storage.files.at(slot)->bytes.back() ^= 1;
   const auto original = Storage.files.at(path)->bytes;
   const auto previous = Storage.files.at(path + ".bak")->bytes;
@@ -93,7 +93,7 @@ TEST_F(StatsStorageTest, ReadOpenFailurePreservesTheExistingHistory) {
   auto history = GlobalReadingStats::load();
   history.totalReadingSeconds = 97000;
   ASSERT_TRUE(history.save());
-  const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
+  const auto path = StatsStorage::localPath("/.crossink/global_stats.bin");
   const auto bytes = Storage.files.at(path)->bytes;
   faults.failReadPath = path;
   auto unreadable = GlobalReadingStats::load();
@@ -104,7 +104,7 @@ TEST_F(StatsStorageTest, ReadOpenFailurePreservesTheExistingHistory) {
 }
 
 TEST_F(StatsStorageTest, FailedDirectoryReadIsNotTreatedAsANewHistory) {
-  ASSERT_FALSE(StatsStorage::localPath("/.crosspoint/global_stats.bin").empty());
+  ASSERT_FALSE(StatsStorage::localPath("/.crossink/global_stats.bin").empty());
   faults.failScan = true;
   auto unknown = GlobalReadingStats::load();
   EXPECT_TRUE(GlobalReadingStats::recoveryRequired());
@@ -124,7 +124,7 @@ TEST_F(StatsStorageTest, DatedBackupHasAChecksumAndRecoversTheOriginalCounterIde
   GlobalReadingStats snapshot;
   ASSERT_TRUE(GlobalReadingStats::readBackup(backup.c_str(), snapshot));
   EXPECT_EQ(snapshot.counterId.bytes, history.counterId.bytes);
-  const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
+  const auto path = StatsStorage::localPath("/.crossink/global_stats.bin");
   Storage.files.at(path)->bytes.back() ^= 1;
   const auto damaged = Storage.files.at(path)->bytes;
   GlobalReadingStats::load();
@@ -168,7 +168,7 @@ TEST_F(StatsStorageTest, InterruptedExplicitRestoreCannotAppearAsFirstUseAfterRe
   char name[64];
   ASSERT_TRUE(backupGlobalStats(false, name, sizeof(name)));
   const auto backup = std::string("/.crossink-stats-backup/") + name;
-  const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
+  const auto path = StatsStorage::localPath("/.crossink/global_stats.bin");
   Storage.files.at(path)->bytes.back() ^= 1;
   GlobalReadingStats::load();
   faults.failRenameFrom = path;
@@ -228,7 +228,7 @@ TEST_F(StatsStorageTest, PowerLossAfterArchivingHistoryKeepsRecoveryProtectionAc
   char name[64];
   ASSERT_TRUE(backupGlobalStats(false, name, sizeof(name)));
   const auto backup = std::string("/.crossink-stats-backup/") + name;
-  const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
+  const auto path = StatsStorage::localPath("/.crossink/global_stats.bin");
   Storage.files.at(path)->bytes.back() ^= 1;
   GlobalReadingStats::load();
   faults.bytesUntilFailure = 1;  // marker persists, restored stats cannot be written
@@ -283,7 +283,7 @@ TEST_F(StatsStorageTest, LegacyStatsAreClaimedOnceAndNotReclaimedOnAnotherReader
   EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 3600u);
 }
 TEST_F(StatsStorageTest, RootClaimProtectsPreviouslyUnopenedLegacyBooks) {
-  ASSERT_FALSE(StatsStorage::localPath("/.crosspoint/global_stats.bin").empty());
+  ASSERT_FALSE(StatsStorage::localPath("/.crossink/global_stats.bin").empty());
   legacyBook(3600);
   switchReader(6);
   EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 0u);
@@ -300,7 +300,7 @@ TEST_F(StatsStorageTest, ReadOnlyCompletionDoesNotWriteOrMigrate) {
   EXPECT_FALSE(Storage.exists(ROOT_OWNER));
 }
 TEST_F(StatsStorageTest, CompletionSkipsAbsentStatsAndFindsOlderFilesOnTheirOwningReader) {
-  ASSERT_FALSE(StatsStorage::localPath("/.crosspoint/global_stats.bin").empty());
+  ASSERT_FALSE(StatsStorage::localPath("/.crossink/global_stats.bin").empty());
   writeBytes(std::string(CACHE) + "/progress.bin", {1});
   faults = {};
   EXPECT_FALSE(BookReadingStats::peekCompleted(CACHE));
@@ -353,7 +353,7 @@ TEST_F(StatsStorageTest, CompletionFallsBackWhenDirectoryWalkIsIncomplete) {
 TEST_F(StatsStorageTest, CompletionUsesLegacyRecoveryWithoutMixingReadersOrWriting) {
   legacyBook(3600);
   Storage.files.at(LEGACY_BOOK)->bytes[11] = 1;
-  ASSERT_FALSE(StatsStorage::localPath("/.crosspoint/global_stats.bin").empty());
+  ASSERT_FALSE(StatsStorage::localPath("/.crossink/global_stats.bin").empty());
   ASSERT_TRUE(Storage.rename(LEGACY_BOOK, (std::string(LEGACY_BOOK) + ".bak").c_str()));
   writeBytes(std::string(LEGACY_BOOK) + ".tmp", {6});
   EXPECT_TRUE(BookReadingStats::peekCompleted(CACHE));
@@ -418,15 +418,15 @@ TEST_F(StatsStorageTest, DailyHistoryAndAcknowledgementsAreDeviceLocal) {
 }
 TEST_F(StatsStorageTest, GlobalMigrationRetainsBothSlotsAndInterruptedSaves) {
   for (const char* suffix : {"", ".bak", ".tmp"})
-    writeBytes(std::string("/.crosspoint/global_stats.bin") + suffix, {1, 2, 3});
-  const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
+    writeBytes(std::string("/.crossink/global_stats.bin") + suffix, {1, 2, 3});
+  const auto path = StatsStorage::localPath("/.crossink/global_stats.bin");
   ASSERT_FALSE(path.empty());
   for (const char* suffix : {"", ".bak", ".tmp"}) {
     EXPECT_TRUE(Storage.exists((path + suffix).c_str()));
-    EXPECT_FALSE(Storage.exists((std::string("/.crosspoint/global_stats.bin") + suffix).c_str()));
+    EXPECT_FALSE(Storage.exists((std::string("/.crossink/global_stats.bin") + suffix).c_str()));
   }
   switchReader(6);
-  EXPECT_NE(StatsStorage::localPath("/.crosspoint/global_stats.bin"), path);
+  EXPECT_NE(StatsStorage::localPath("/.crossink/global_stats.bin"), path);
 }
 TEST_F(StatsStorageTest, InterruptedMigrationCannotOverwriteRecoveredHistory) {
   legacyBook(3600);
@@ -451,7 +451,7 @@ TEST_F(StatsStorageTest, FailedClaimDoesNotMoveOrOverwriteHistory) {
 TEST_F(StatsStorageTest, CorruptOwnershipFailsClosed) {
   legacyBook(3600);
   writeBytes(ROOT_OWNER, {1, 2, 3});
-  EXPECT_TRUE(StatsStorage::localPath("/.crosspoint/global_stats.bin").empty());
+  EXPECT_TRUE(StatsStorage::localPath("/.crossink/global_stats.bin").empty());
   EXPECT_FALSE(BookReadingStats{}.save(CACHE));
   EXPECT_TRUE(Storage.exists(LEGACY_BOOK));
 }
@@ -475,14 +475,14 @@ TEST_F(StatsStorageTest, ResetBookStatsPreservesOtherReadersHistory) {
   EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 3600u);
 }
 TEST_F(StatsStorageTest, LegacyDirectoryMovePreservesPendingSessions) {
-  const auto owned = StatsStorage::localPath("/.crosspoint/reading_sessions", true);
+  const auto owned = StatsStorage::localPath("/.crossink/reading_sessions", true);
   ASSERT_TRUE(ReadingSessionJournal::save(session()));
-  ASSERT_TRUE(Storage.rename(owned.c_str(), "/.crosspoint/reading_sessions"));
+  ASSERT_TRUE(Storage.rename(owned.c_str(), "/.crossink/reading_sessions"));
   std::vector<ReadingSessionJournal::Record> uploaded;
   ASSERT_TRUE(ReadingSessionJournal::uploadPending(collectSession, &uploaded));
   ASSERT_EQ(uploaded.size(), 1u);
   EXPECT_EQ(uploaded[0].seconds, 60u);
-  EXPECT_FALSE(Storage.exists("/.crosspoint/reading_sessions"));
+  EXPECT_FALSE(Storage.exists("/.crossink/reading_sessions"));
 }
 
 TEST_F(StatsStorageTest, LifetimeTotalsUseOnlyTheCurrentReaderAndResetIsScoped) {
@@ -508,31 +508,31 @@ TEST_F(StatsStorageTest, LifetimeTotalsUseOnlyTheCurrentReaderAndResetIsScoped) 
 }
 
 TEST_F(StatsStorageTest, ReadOnlyCompletionDoesNotPromoteAnInterruptedOriginClaim) {
-  ASSERT_FALSE(StatsStorage::localPath("/.crosspoint/global_stats.bin").empty());
-  ASSERT_TRUE(Storage.rename(ROOT_OWNER, "/.crosspoint/stats_origin.bin.tmp"));
+  ASSERT_FALSE(StatsStorage::localPath("/.crossink/global_stats.bin").empty());
+  ASSERT_TRUE(Storage.rename(ROOT_OWNER, "/.crossink/stats_origin.bin.tmp"));
   legacyBook(3600);
   const auto writes = faults.writes;
   EXPECT_FALSE(BookReadingStats::peekCompleted(CACHE));
   EXPECT_EQ(faults.writes, writes);
   EXPECT_FALSE(Storage.exists(ROOT_OWNER));
-  EXPECT_TRUE(Storage.exists("/.crosspoint/stats_origin.bin.tmp"));
+  EXPECT_TRUE(Storage.exists("/.crossink/stats_origin.bin.tmp"));
   EXPECT_TRUE(Storage.exists(LEGACY_BOOK));
 }
 
 TEST_F(StatsStorageTest, TornInitialRootClaimRetriesWithoutLosingLegacyStats) {
   legacyBook(3600);
-  writeBytes("/.crosspoint/stats_origin.bin.tmp", {1, 2, 3});
+  writeBytes("/.crossink/stats_origin.bin.tmp", {1, 2, 3});
   const auto writes = faults.writes;
   EXPECT_FALSE(BookReadingStats::peekCompleted(CACHE));
   EXPECT_EQ(faults.writes, writes);
-  EXPECT_TRUE(Storage.exists("/.crosspoint/stats_origin.bin.tmp"));
+  EXPECT_TRUE(Storage.exists("/.crossink/stats_origin.bin.tmp"));
   switchReader(5);
   EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 3600u);
   EXPECT_TRUE(Storage.exists(ROOT_OWNER));
-  EXPECT_FALSE(Storage.exists("/.crosspoint/stats_origin.bin.tmp"));
+  EXPECT_FALSE(Storage.exists("/.crossink/stats_origin.bin.tmp"));
 }
 TEST_F(StatsStorageTest, TornInitialBookClaimRetriesUsingTheCardOrigin) {
-  ASSERT_FALSE(StatsStorage::localPath("/.crosspoint/global_stats.bin").empty());
+  ASSERT_FALSE(StatsStorage::localPath("/.crossink/global_stats.bin").empty());
   legacyBook(3600);
   writeBytes(std::string(CACHE) + "/stats_origin.bin.tmp", {1, 2, 3});
   switchReader(6);
@@ -543,7 +543,7 @@ TEST_F(StatsStorageTest, TornInitialBookClaimRetriesUsingTheCardOrigin) {
 }
 TEST_F(StatsStorageTest, UnreadableInitialClaimIsRetainedRatherThanTreatedAsTorn) {
   legacyBook(3600);
-  const std::string temporary = "/.crosspoint/stats_origin.bin.tmp";
+  const std::string temporary = "/.crossink/stats_origin.bin.tmp";
   writeBytes(temporary, {1, 2, 3});
   faults.failReadPath = temporary;
   EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 0u);
@@ -556,23 +556,23 @@ TEST_F(StatsStorageTest, UnreadableInitialClaimIsRetainedRatherThanTreatedAsTorn
 
 TEST_F(StatsStorageTest, EmptyInitialClaimCanRetryAfterPowerLossBeforeTheFirstByte) {
   legacyBook(3600);
-  writeBytes("/.crosspoint/stats_origin.bin.tmp", {});
+  writeBytes("/.crossink/stats_origin.bin.tmp", {});
   switchReader(5);
   EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 3600u);
 }
 TEST_F(StatsStorageTest, UnsupportedCompleteTemporaryClaimIsNeverReplaced) {
-  ASSERT_FALSE(StatsStorage::localPath("/.crosspoint/global_stats.bin").empty());
+  ASSERT_FALSE(StatsStorage::localPath("/.crossink/global_stats.bin").empty());
   auto bytes = Storage.files.at(ROOT_OWNER)->bytes;
   bytes[0] = 2;
   const uint32_t crc = SyncFiles::crc(bytes.data(), 33, 0);
   for (size_t i = 0; i < 4; ++i) bytes[33 + i] = crc >> (8 * i);
   ASSERT_TRUE(Storage.remove(ROOT_OWNER));
-  writeBytes("/.crosspoint/stats_origin.bin.tmp", bytes);
+  writeBytes("/.crossink/stats_origin.bin.tmp", bytes);
   legacyBook(3600);
   switchReader(5);
   EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 0u);
   EXPECT_TRUE(Storage.exists(LEGACY_BOOK));
-  EXPECT_EQ(Storage.files.at("/.crosspoint/stats_origin.bin.tmp")->bytes, bytes);
+  EXPECT_EQ(Storage.files.at("/.crossink/stats_origin.bin.tmp")->bytes, bytes);
   EXPECT_FALSE(Storage.exists(ROOT_OWNER));
 }
 
@@ -604,7 +604,7 @@ TEST_F(StatsStorageTest, LegacyGlobalCollisionDoesNotDisableBookStats) {
   BookReadingStats book;
   book.totalReadingSeconds = 565;
   ASSERT_TRUE(book.save(CACHE));
-  writeBytes("/.crosspoint/global_stats.bin", {1, 2, 3});
+  writeBytes("/.crossink/global_stats.bin", {1, 2, 3});
   switchReader(5);
   ASSERT_TRUE(GlobalReadingStats::loadForUpload(global));
   EXPECT_EQ(global.totalReadingSeconds, 3600u);
@@ -635,8 +635,8 @@ TEST_F(StatsStorageTest, RecreatedLegacyDailyAndSessionDirectoriesDoNotBlockLoca
   ASSERT_TRUE(DailyReadingStats::record(day, 3600));
   ASSERT_TRUE(DailyReadingStats::flush());
   ASSERT_TRUE(ReadingSessionJournal::save(session()));
-  ASSERT_TRUE(Storage.mkdir("/.crosspoint/daily_reading"));
-  ASSERT_TRUE(Storage.mkdir("/.crosspoint/reading_sessions"));
+  ASSERT_TRUE(Storage.mkdir("/.crossink/daily_reading"));
+  ASSERT_TRUE(Storage.mkdir("/.crossink/reading_sessions"));
   switchReader(5);
   ASSERT_TRUE(DailyReadingStats::record(day, 60));
   ASSERT_TRUE(DailyReadingStats::flush());
@@ -651,8 +651,8 @@ TEST_F(StatsStorageTest, RecreatedLegacyDailyAndSessionDirectoriesDoNotBlockLoca
   ASSERT_TRUE(ReadingSessionJournal::uploadPending(collectSession, &sessions));
   ASSERT_EQ(sessions.size(), 1u);
   EXPECT_EQ(sessions[0].seconds, 120u);
-  EXPECT_TRUE(Storage.exists("/.crosspoint/daily_reading"));
-  EXPECT_TRUE(Storage.exists("/.crosspoint/reading_sessions"));
+  EXPECT_TRUE(Storage.exists("/.crossink/daily_reading"));
+  EXPECT_TRUE(Storage.exists("/.crossink/reading_sessions"));
 }
 
 TEST_F(StatsStorageTest, InterruptedMigrationStillRecoversTheNewerLegacyBackup) {
@@ -753,7 +753,7 @@ TEST_F(StatsStorageTest, ResetFailureRetainsThePreviousCounterIdentity) {
 }
 
 TEST_F(StatsStorageTest, UpgradingVersionThreeSlotsRetainsNewestCountersAndLegacyIdentity) {
-  const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
+  const auto path = StatsStorage::localPath("/.crossink/global_stats.bin");
   for (uint32_t seq = 1; seq <= 2; ++seq) {
     std::vector<uint8_t> bytes(167);
     bytes[0] = 3;

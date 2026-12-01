@@ -11,13 +11,13 @@ TEST(PluginManifestClassification, InstallingMarkerQuarantinesOtherwiseValidPlug
 }
 
 TEST(PluginManifestClassification, DirectPluginBundlesMayReuseInstalledRoot) {
-  EXPECT_TRUE(PluginLocations::shouldReuseInstalledBundleDir("/.crosspoint/plugins", "foo"));
+  EXPECT_TRUE(PluginLocations::shouldReuseInstalledBundleDir("/.crossink/plugins", "foo"));
   EXPECT_TRUE(PluginLocations::shouldReuseInstalledBundleDir("/plugins", "foo"));
   EXPECT_TRUE(PluginLocations::shouldReuseInstalledBundleDir("/.plugins", "foo"));
 
   EXPECT_FALSE(PluginLocations::shouldReuseInstalledBundleDir("/downloads", "foo"));
-  EXPECT_FALSE(PluginLocations::shouldReuseInstalledBundleDir("/.crosspoint/plugins", "foo/assets"));
-  EXPECT_FALSE(PluginLocations::shouldReuseInstalledBundleDir("/.crosspoint/plugins", ""));
+  EXPECT_FALSE(PluginLocations::shouldReuseInstalledBundleDir("/.crossink/plugins", "foo/assets"));
+  EXPECT_FALSE(PluginLocations::shouldReuseInstalledBundleDir("/.crossink/plugins", ""));
 }
 
 TEST(PluginManifestClassification, BrowseUrlIsCatalog) {

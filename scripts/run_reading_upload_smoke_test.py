@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def read_sync_ids(fs):
-    """Parses /.crosspoint/sync_ids.bin (docs/file-formats.md), checking every CRC."""
+    """Parses /.crossink/sync_ids.bin (docs/file-formats.md), checking every CRC."""
     import zlib
-    data = (fs / '.crosspoint/sync_ids.bin').read_bytes()
+    data = (fs / '.crossink/sync_ids.bin').read_bytes()
     assert data[0] == 1, 'sync_ids version'
     assert int.from_bytes(data[6:10], 'little') == zlib.crc32(data[:6]), 'sync_ids header crc'
     out, offset = {}, 10
@@ -306,8 +306,8 @@ def main():
                         'folder-ask-skip-landscape', 'folder-ask-exit-held', 'feed-twice', 'feed-parked',
                         'feed-batch-404', 'feed-batch-500'):
                     env['CROSSINK_READING_TEST_PROGRESS_SNAPSHOT'] = '1'
-                (fs / '.crosspoint').mkdir(exist_ok=True)
-                (fs / '.crosspoint/wifi.json').write_text(json.dumps({'lastConnectedSsid':'reading-smoke','credentials':[{'ssid':'reading-smoke','password':''}]}))
+                (fs / '.crossink').mkdir(exist_ok=True)
+                (fs / '.crossink/wifi.json').write_text(json.dumps({'lastConnectedSsid':'reading-smoke','credentials':[{'ssid':'reading-smoke','password':''}]}))
                 env['CROSSPOINT_SIM_WIFI_NETWORKS'] = 'reading-smoke:-40:open'
                 result = subprocess.run([str(args.program.resolve())], cwd=directory, env=env,
                                         capture_output=True, text=True, timeout=120)
@@ -329,7 +329,7 @@ def main():
                 globals_sent = [body for path, body in requests if path == '/api/v1/stats/counters/global']
                 assert mode == 'auth' or not probes, (mode, probes)
                 if mode in ('clippings-download', 'folder-download', 'current-menu-remote-clipping'):
-                    files = list((fs / '.crosspoint/clippings').glob('*.bin'))
+                    files = list((fs / '.crossink/clippings').glob('*.bin'))
                     imported = [f.read_bytes() for f in files if b'/read/unread.epub' in f.read_bytes()]
                     assert len(imported) == 1 and b'other-reader-highlight' in imported[0], files
                     assert b'Selection from another reader' in imported[0]
@@ -444,7 +444,7 @@ def main():
                     assert len(globals_sent) == 1 and len(stats) == 2 and len(clippings) == 1, requests
                     assert [b['document'] for b in progress] == [second_id], requests
                     assert 'Reviewing 1 kept conflict(s)' in log and 'Finished:' not in log, log[-10000:]
-                    assert (fs / '.crosspoint/sync_parked.bin').exists()
+                    assert (fs / '.crossink/sync_parked.bin').exists()
                     if mode == 'folder-ask-exit-held':
                         # Holding Exit through Upload local stops before that upload.
                         assert 'Bulk sync exited at: /read/first.epub' in log, log[-10000:]
@@ -551,7 +551,7 @@ def main():
                     if mode == 'stats-twice':
                         assert log.count('catch-up complete') == 1, log[-10000:]
                     # sync_pending.bin: version byte, entries of (mask, u16 path length, path), CRC32.
-                    data = (fs / '.crosspoint/sync_pending.bin').read_bytes()[1:-4]
+                    data = (fs / '.crossink/sync_pending.bin').read_bytes()[1:-4]
                     bit = 0x02 if mode == 'stats-twice' else 0x04
                     offset = 0
                     while offset < len(data):
@@ -561,7 +561,7 @@ def main():
                         offset += 3 + length
                 if mode.startswith('folder-ask-skip'):
                     # Skip book keeps the unreconciled remote position for a later push to compare with.
-                    parked = (fs / '.crosspoint/sync_parked.bin').read_bytes()
+                    parked = (fs / '.crossink/sync_parked.bin').read_bytes()
                     used = [parked[i:i + 384] for i in range(0, len(parked), 384) if parked[i] == 1]
                     assert len(used) == 1 and used[0][4:20] == hashlib.md5(b'first.epub').digest(), parked[:40]
                 if mode.startswith('feed-'):
@@ -590,7 +590,7 @@ def main():
                         # A failed batch fails each of its books, which stay pending for the next sync.
                         assert not pushed and len(batches) == 1, second
                         assert 'Book sync failed (parts 0x1): /read/sub/second.EPUB' in log, log[-10000:]
-                        pending = (fs / '.crosspoint/sync_pending.bin').read_bytes()
+                        pending = (fs / '.crossink/sync_pending.bin').read_bytes()
                         assert b'/read/sub/second.EPUB' in pending, pending
                     elif mode == 'feed-batch-404':
                         # A server without the batch route: one PUT per book for the rest of the run.
@@ -609,7 +609,7 @@ def main():
                     assert (saved['spine'], saved['page'], saved['pages']) == (0, 7, 10), ('pulled position not applied', saved)
                     assert saved != snapshot['first'], 'pulled position did not change saved progress'
                     # One parked slot: the unknown book (second.EPUB's was resolved).
-                    parked = (fs / '.crosspoint/sync_parked.bin').read_bytes()
+                    parked = (fs / '.crossink/sync_parked.bin').read_bytes()
                     slots = [parked[i:i + 384] for i in range(0, len(parked), 384)]
                     used = [slot for slot in slots if slot[0] == 1]
                     assert len(used) == 1 and used[0][4:20] == bytes.fromhex('ab' * 16), parked[:40]

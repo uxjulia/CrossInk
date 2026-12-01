@@ -5,6 +5,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Serialization.h>
+#include <StoragePaths.h>
 #include <Xtc.h>
 
 #include <algorithm>
@@ -13,13 +14,16 @@
 
 namespace {
 constexpr uint8_t RECENT_BOOKS_FILE_VERSION = 3;
-constexpr char RECENT_BOOKS_FILE_BIN[] = "/.crosspoint/recent.bin";
-constexpr char RECENT_BOOKS_FILE_BAK[] = "/.crosspoint/recent.bin.bak";
+constexpr char RECENT_BOOKS_FILE_BIN[] = CROSSINK_STORAGE_ROOT "/recent.bin";
+constexpr char RECENT_BOOKS_FILE_BAK[] = CROSSINK_STORAGE_ROOT "/recent.bin.bak";
 
-void refreshEpubCoverPath(RecentBook& book) {
-  if (!book.coverBmpPath.empty() && FsHelpers::hasEpubExtension(book.path)) {
+void refreshCoverPath(RecentBook& book) {
+  if (book.coverBmpPath.empty()) return;
+  if (FsHelpers::hasEpubExtension(book.path)) {
     // Artwork references are disposable; history and the book path stay intact.
-    book.coverBmpPath = Epub(book.path, "/.crosspoint").getThumbBmpPath();
+    book.coverBmpPath = Epub(book.path, CROSSINK_STORAGE_ROOT).getThumbBmpPath();
+  } else if (FsHelpers::hasXtcExtension(book.path)) {
+    book.coverBmpPath = Xtc(book.path, CROSSINK_STORAGE_ROOT).getThumbBmpPath();
   }
 }
 }  // namespace
@@ -53,7 +57,7 @@ bool RecentBooksStore::fromJson(JsonVariantConst doc) {
     if (storedCoverState == static_cast<int>(RecentBook::CoverState::Missing)) {
       book.coverState = RecentBook::CoverState::Missing;
     }
-    refreshEpubCoverPath(book);
+    refreshCoverPath(book);
     recentBooks.push_back(book);
   }
 
@@ -182,12 +186,12 @@ RecentBook RecentBooksStore::getDataFromBook(std::string path) const {
   // Use buildIfMissing=false to avoid heavy epub loading on boot; getTitle()/getAuthor() may be
   // blank until the book is opened, and entries with missing title are omitted from recent list.
   if (FsHelpers::hasEpubExtension(lastBookFileName)) {
-    Epub epub(path, "/.crosspoint");
+    Epub epub(path, CROSSINK_STORAGE_ROOT);
     epub.load(false, true, Epub::XLocationLoadMode::Skip);
     return RecentBook{path, epub.getTitle(), epub.getAuthor(), epub.getThumbBmpPath()};
   } else if (FsHelpers::hasXtcExtension(lastBookFileName)) {
     // Handle XTC file
-    Xtc xtc(path, "/.crosspoint");
+    Xtc xtc(path, CROSSINK_STORAGE_ROOT);
     if (xtc.load()) {
       return RecentBook{path, xtc.getTitle(), xtc.getAuthor(), xtc.getThumbBmpPath()};
     }
@@ -269,7 +273,7 @@ bool RecentBooksStore::loadFromBinaryFile() {
       }
 
       RecentBook book{path, title, author, coverBmpPath};
-      refreshEpubCoverPath(book);
+      refreshCoverPath(book);
       recentBooks.push_back(std::move(book));
     }
 

@@ -130,7 +130,7 @@ TEST_F(Journal, KeepsUncertainDataAfterCorruptionAndFailedDelete) {
         return false;
       },
       &rows));
-  const std::string path = "/.crosspoint/reading_sessions/" + std::string(rows[0].id) + ".bin";
+  const std::string path = "/.crossink/reading_sessions/" + std::string(rows[0].id) + ".bin";
   Storage.failNextRemove(path);
   EXPECT_FALSE(uploadPending(collect, &rows));
   EXPECT_TRUE(Storage.exists(path.c_str()));
@@ -211,7 +211,7 @@ TEST_F(Journal, ACorrectedFutureClockDoesNotBlockOtherSessions) {
   EXPECT_FALSE(uploadPending(collect, &rows));
   ASSERT_EQ(rows.size(), 1u);
   EXPECT_STRNE(rows[0].id, future.id);
-  EXPECT_TRUE(Storage.exists("/.crosspoint/reading_sessions/00000000000000000000000000000001.bin"));
+  EXPECT_TRUE(Storage.exists("/.crossink/reading_sessions/00000000000000000000000000000001.bin"));
 }
 TEST_F(Journal, PausedReadingAcrossMidnightKeepsEachDaysMeasuredTime) {
   Session s;
@@ -316,7 +316,7 @@ TEST_F(Journal, ExplicitFlushBypassesDeferralBeforeFiveMinutes) {
 
 TEST_F(Journal, LegacyRecordsUploadWithUnknownEndpoints) {
   auto row = savedRecord(7);
-  const std::string dir = "/.crosspoint/reading_sessions";
+  const std::string dir = "/.crossink/reading_sessions";
   ASSERT_TRUE(Storage.mkdir(dir.c_str()));
   SyncFiles::Writer writer((dir + "/" + row.id + ".bin").c_str());
   ASSERT_TRUE(writer.open() && writer.pod(uint8_t{1}) && writer.write(row.id, 32) && writer.write(row.document, 32) &&

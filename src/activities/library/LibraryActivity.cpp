@@ -12,6 +12,7 @@
 #include <LibraryRecentOrder.h>
 #include <LibraryText.h>
 #include <Memory.h>
+#include <StoragePaths.h>
 #include <Utf8.h>
 #include <Xtc.h>
 
@@ -552,7 +553,7 @@ void LibraryActivity::applyFilter() {
           filteredCount = 0;
           break;
         }
-        cachePath = "/.crosspoint/epub_" + std::to_string(pathHash);
+        cachePath = CROSSINK_STORAGE_ROOT "/epub_" + std::to_string(pathHash);
         if (!Storage.exists(cachePath.c_str())) {
           // Older EPUB caches used std::hash. Reading their stats here avoids
           // requiring the user to open each finished book to migrate its cache.
@@ -561,7 +562,7 @@ void LibraryActivity::applyFilter() {
             filteredCount = 0;
             break;
           }
-          cachePath = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(path));
+          cachePath = CROSSINK_STORAGE_ROOT "/epub_" + std::to_string(std::hash<std::string>{}(path));
         }
       } else if (type == library::FileXtc) {
         if (!readIndexedPath(record)) {
@@ -569,7 +570,7 @@ void LibraryActivity::applyFilter() {
           filteredCount = 0;
           break;
         }
-        cachePath = Xtc(path, "/.crosspoint").getCachePath();
+        cachePath = Xtc(path, CROSSINK_STORAGE_ROOT).getCachePath();
       }
       if (!cachePath.empty() && BookReadingStats::load(cachePath).isCompleted) continue;
     }
@@ -1552,7 +1553,7 @@ bool LibraryActivity::loadGridCover(const int row) {
   const std::string thumbPath = UITheme::getCoverThumbPath(recent->coverBmpPath, gridCoverWidth, gridCoverHeight);
   if (hasValidGridThumb(thumbPath, gridCoverWidth, gridCoverHeight)) return false;
   if (FsHelpers::hasEpubExtension(book.path)) {
-    Epub epub(book.path, "/.crosspoint");
+    Epub epub(book.path, CROSSINK_STORAGE_ROOT);
     if (!epub.load(true, true, Epub::XLocationLoadMode::Skip)) {
       LOG_ERR("LIB", "Cannot load EPUB cover for %s", book.path.c_str());
       return false;
@@ -1569,7 +1570,7 @@ bool LibraryActivity::loadGridCover(const int row) {
     }
     return false;
   }
-  Xtc xtc(book.path, "/.crosspoint");
+  Xtc xtc(book.path, CROSSINK_STORAGE_ROOT);
   if (!xtc.load()) {
     LOG_ERR("LIB", "Cannot load XTC cover for %s", book.path.c_str());
     return false;

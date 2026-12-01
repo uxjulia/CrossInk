@@ -19,7 +19,7 @@ class BundleTest : public testing::Test {
   void SetUp() override {
     bundle_test::root = std::filesystem::temp_directory_path() / ("crossink-bundle-test-" + std::to_string(getpid()));
     std::filesystem::remove_all(bundle_test::root);
-    std::filesystem::create_directories(bundle_test::root / ".crosspoint");
+    std::filesystem::create_directories(bundle_test::root / ".crossink");
     bundle_test::renameCalls = bundle_test::failRename = 0;
     bundle_test::failJournalClose = false;
     subscriptionRefreshes = 0;
@@ -46,7 +46,7 @@ TEST_F(BundleTest, SuccessfulUpdatePreservesExistingLogin) {
   ASSERT_TRUE(PluginBundle::publish(dest));
   EXPECT_EQ(read(std::string(dest) + "/plugin.js"), "new script");
   EXPECT_EQ(read(std::string(dest) + "/token.json"), "saved login");
-  EXPECT_FALSE(Storage.exists("/.crosspoint/plugin-install.txt"));
+  EXPECT_FALSE(Storage.exists("/.crossink/plugin-install.txt"));
   EXPECT_EQ(subscriptionRefreshes, 1);
 }
 TEST_F(BundleTest, FailedRenameNeverLosesInstalledFolder) {
@@ -65,14 +65,14 @@ TEST_F(BundleTest, FailedRenameNeverLosesInstalledFolder) {
 }
 TEST_F(BundleTest, InterruptedSwapRestoresOldFolder) {
   stage();
-  write("/.crosspoint/plugin-install.txt", dest);
+  write("/.crossink/plugin-install.txt", dest);
   ASSERT_TRUE(Storage.rename(dest, "/plugins/.example.plugin-old"));
   ASSERT_TRUE(PluginBundle::recoverPending());
   EXPECT_EQ(read(std::string(dest) + "/plugin.js"), "old script");
 }
 TEST_F(BundleTest, InterruptedCleanupKeepsNewFolder) {
   stage();
-  write("/.crosspoint/plugin-install.txt", dest);
+  write("/.crossink/plugin-install.txt", dest);
   ASSERT_TRUE(Storage.rename(dest, "/plugins/.example.plugin-old"));
   ASSERT_TRUE(Storage.rename(PluginBundle::stagingPath(dest).c_str(), dest));
   ASSERT_TRUE(PluginBundle::recoverPending());

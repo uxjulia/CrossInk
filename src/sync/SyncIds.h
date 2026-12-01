@@ -1,10 +1,12 @@
 #pragma once
 
+#include <StoragePaths.h>
+
 #include <cstdint>
 #include <string>
 
 // Document id -> book path for books touched on this reader:
-// /.crosspoint/sync_ids.bin. The progress pull uses it to turn a change-feed
+// /.crossink/sync_ids.bin. The progress pull uses it to turn a change-feed
 // hash back into a local file without walking the card. It only holds books
 // with saved progress, stats or clippings, never XTC books (no position) and
 // never finished books, so it stays close to "books being read".
@@ -16,7 +18,7 @@
 // removal, compaction) use the SyncFiles .tmp/.bak swap, and a crash between
 // its renames is recovered from the newest complete copy.
 namespace SyncIds {
-constexpr const char* PATH = "/.crosspoint/sync_ids.bin";
+constexpr const char* PATH = CROSSINK_STORAGE_ROOT "/sync_ids.bin";
 constexpr size_t MAX_PATH_LENGTH = 255;
 
 // Identifies this incarnation of the file; changes when it is created anew

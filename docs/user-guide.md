@@ -790,7 +790,7 @@ To add or remove a bookmark: press **Confirm** to open the Reader Menu, open the
 
 To go to a bookmark: open the Reader Menu, open the **Bookmarks** tab, choose **View Bookmarks**, select a bookmark, and press **Confirm**. To delete all of a book's bookmarks, choose **Clear Bookmark List** in the same tab; you will be asked to confirm.
 
-Each book's bookmarks are saved on the SD card in the `.crosspoint/bookmarks` folder.
+Each book's bookmarks are saved on the SD card in the `.crossink/bookmarks` folder.
 
 ### 5.3 Dictionary
 
@@ -820,6 +820,6 @@ For network, upload, and settings problems, see [Troubleshooting](./troubleshoot
 1. Press and release the **Reset** button.
 2. Right after, press and hold the **Back** button and the **Power** button. This skips reopening your last book and goes to the **Home** screen.
 
-**If the Home screen also fails**, the saved settings or cache may be damaged. Turn the device off, put the SD card in a computer, and delete the `.crosspoint` folder on the SD card. This resets settings, reading progress, bookmarks, and caches (see [Data and Cache](./data-cache.md)). To lose less, delete only `crossink-settings.json`, `settings.json`, `state.json`, or the `epub_*` folders inside `.crosspoint/`.
+**If the Home screen also fails**, the saved settings or cache may be damaged. Turn the device off, put the SD card in a computer, and back up the card. To reset settings, remove the affected settings file and its recovery copies from `.crossink/`. For a full reset, follow [Data and Cache](./data-cache.md). Removing the entire `.crossink` folder also removes the migration marker, so the next boot imports any recognized data still in `.crosspoint`.
 
 **If a firmware update went wrong:** Put a working `firmware.bin` on the root of the SD card, turn the device off, then hold **Power** and **Up** while turning it on (use **Down** instead of **Up** on X4 Pro and X4 Classic). CrossInk opens a screen where you pick the `.bin` file to install. You can also reflash over USB; see [Installation](./installation.md).

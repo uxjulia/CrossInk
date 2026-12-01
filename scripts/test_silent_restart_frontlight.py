@@ -46,7 +46,7 @@ def expect_light(output, on, silent):
 def check_state(live_on):
     with tempfile.TemporaryDirectory(prefix="crossink-restart-light-") as directory:
         work = Path(directory)
-        state_dir = work / "fs_/.crosspoint"
+        state_dir = work / "fs_/.crossink"
         state_dir.mkdir(parents=True)
         now = time.gmtime()
         minute = now.tm_hour * 60 + now.tm_min

@@ -88,7 +88,7 @@ def test_host(args, values):
 
 def test_simulator(args, values):
     work = args.output / "simulator"
-    state = work / "fs_/.crosspoint"
+    state = work / "fs_/.crossink"
     state.mkdir(parents=True)
     languages = work / "fs_/.crossink/languages"
     languages.mkdir(parents=True)

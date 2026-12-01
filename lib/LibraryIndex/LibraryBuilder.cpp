@@ -11,6 +11,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <StoragePaths.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -34,19 +35,20 @@
 namespace library {
 namespace {
 
-constexpr char INDEX_PATH[] = "/.crosspoint/library.idx";
-constexpr char NEW_PATH[] = "/.crosspoint/library.new";
-constexpr char BACKUP_PATH[] = "/.crosspoint/library.bak";
-constexpr char STAGE_PATH[] = "/.crosspoint/library.stage";
+constexpr char INDEX_PATH[] = CROSSINK_STORAGE_ROOT "/library.idx";
+constexpr char NEW_PATH[] = CROSSINK_STORAGE_ROOT "/library.new";
+constexpr char BACKUP_PATH[] = CROSSINK_STORAGE_ROOT "/library.bak";
+constexpr char STAGE_PATH[] = CROSSINK_STORAGE_ROOT "/library.stage";
 // Build-only scratch. Each holds 16 bytes or less per book and is streamed, so
 // nothing proportional to the library stays in RAM between phases.
-constexpr char PRIOR_PATH[] = "/.crosspoint/library.prior";      // previous books by path hash
-constexpr char RENAME_PATH[] = "/.crosspoint/library.rename";    // unmatched previous books by size
-constexpr char ORDER_PATH[] = "/.crosspoint/library.order";      // title position -> stage index
-constexpr char AUTHORS_PATH[] = "/.crosspoint/library.authors";  // author-key order for the spelling vote
-constexpr char CANON_PATH[] = "/.crosspoint/library.canon";      // title position -> canonical author's stage index
-constexpr char RUN_PATH[] = "/.crosspoint/library.runs";         // spilled sort runs
-constexpr char CACHE_DIR[] = "/.crosspoint";
+constexpr char PRIOR_PATH[] = CROSSINK_STORAGE_ROOT "/library.prior";      // previous books by path hash
+constexpr char RENAME_PATH[] = CROSSINK_STORAGE_ROOT "/library.rename";    // unmatched previous books by size
+constexpr char ORDER_PATH[] = CROSSINK_STORAGE_ROOT "/library.order";      // title position -> stage index
+constexpr char AUTHORS_PATH[] = CROSSINK_STORAGE_ROOT "/library.authors";  // author-key order for the spelling vote
+constexpr char CANON_PATH[] =
+    CROSSINK_STORAGE_ROOT "/library.canon";                         // title position -> canonical author's stage index
+constexpr char RUN_PATH[] = CROSSINK_STORAGE_ROOT "/library.runs";  // spilled sort runs
+constexpr char CACHE_DIR[] = CROSSINK_STORAGE_ROOT;
 constexpr size_t LIBRARY_IO_BUFFER_SIZE = 4096;
 // Sequential scratch streams need only a sector of buffering each.
 constexpr size_t SCRATCH_IO_BUFFER_SIZE = 512;

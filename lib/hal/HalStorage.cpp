@@ -1,12 +1,13 @@
+#include <StoragePathGuard.h>
 #define HAL_STORAGE_IMPL
-#include "HalStorage.h"
-
 #include <Arduino.h>
 #include <FS.h>  // need to be included before SdFat.h for compatibility with FS.h's File class
 #include <HalClock.h>
 #include <Logging.h>
 #include <SDCardManager.h>
 #include <esp_heap_caps.h>
+
+#include "HalStorage.h"
 #if FREEINK_CAP_USB_MSC
 #include <UsbMassStorage.h>
 #endif
@@ -298,10 +299,15 @@ bool HalStorage::readFileToString(const char* moduleName, const std::string& pat
 }
 
 bool HalStorage::writeFile(const char* path, const String& content) {
+  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
+
   HAL_STORAGE_WRAPPED_CALL(writeFile, path, content);
 }
 
-bool HalStorage::ensureDirectoryExists(const char* path) { HAL_STORAGE_WRAPPED_CALL(ensureDirectoryExists, path); }
+bool HalStorage::ensureDirectoryExists(const char* path) {
+  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
+  HAL_STORAGE_WRAPPED_CALL(ensureDirectoryExists, path);
+}
 
 void HalStorage::installDateTimeCallback(const uint8_t* utcOffsetQuarterHoursBiased) {
   if (!halClock.isAvailable()) return;
@@ -360,6 +366,7 @@ HalFile& HalFile::operator=(HalFile&& other) {
 }
 
 HalFile HalStorage::open(const char* path, const oflag_t oflag) {
+  if (oflag != O_RDONLY && storagepaths::legacyOrAmbiguousRoot(path)) return {};
   FsFile fsFile;
   bool anchorFirstWrite = false;
   {
@@ -387,16 +394,26 @@ HalFile HalStorage::open(const char* path, const oflag_t oflag) {
   return HalFile(std::move(impl));
 }
 
-bool HalStorage::mkdir(const char* path, const bool pFlag) { HAL_STORAGE_WRAPPED_CALL(mkdir, path, pFlag); }
+bool HalStorage::mkdir(const char* path, const bool pFlag) {
+  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
+  HAL_STORAGE_WRAPPED_CALL(mkdir, path, pFlag);
+}
 
 bool HalStorage::exists(const char* path) { HAL_STORAGE_WRAPPED_CALL(exists, path); }
 
-bool HalStorage::remove(const char* path) { HAL_STORAGE_WRAPPED_CALL(remove, path); }
+bool HalStorage::remove(const char* path) {
+  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
+  HAL_STORAGE_WRAPPED_CALL(remove, path);
+}
 bool HalStorage::rename(const char* oldPath, const char* newPath) {
+  if (storagepaths::legacyOrAmbiguousRoot(oldPath) || storagepaths::legacyOrAmbiguousRoot(newPath)) return false;
   HAL_STORAGE_WRAPPED_CALL(rename, oldPath, newPath);
 }
 
-bool HalStorage::rmdir(const char* path) { HAL_STORAGE_WRAPPED_CALL(rmdir, path); }
+bool HalStorage::rmdir(const char* path) {
+  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
+  HAL_STORAGE_WRAPPED_CALL(rmdir, path);
+}
 
 bool HalStorage::openFileForRead(const char* moduleName, const char* path, HalFile& file) {
   file.close();
@@ -431,6 +448,8 @@ bool HalStorage::openFileForRead(const char* moduleName, const String& path, Hal
 }
 
 bool HalStorage::openFileForWrite(const char* moduleName, const char* path, HalFile& file) {
+  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
+
   file.close();
   FsFile fsFile;
   bool ok = false;
@@ -463,6 +482,8 @@ bool HalStorage::openFileForWrite(const char* moduleName, const String& path, Ha
 }
 
 bool HalStorage::removeDir(const char* path) {
+  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
+
   if (!path || path[0] == '\0') {
     return false;
   }

@@ -193,7 +193,7 @@ struct BookmarkListSmokeTest {
         const char* path = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
         require(path != nullptr, "missing metadata fixture");
         {
-          Epub epub(path, "/.crosspoint");
+          Epub epub(path, "/.crossink");
           require(epub.getTitle().empty() && epub.getAuthor().empty(), "constructor unexpectedly loaded metadata");
           require(epub.loadMetadata(title, author) && !title.empty() && !author.empty(), "metadata fixture load");
         }

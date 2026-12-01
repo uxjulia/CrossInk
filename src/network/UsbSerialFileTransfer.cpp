@@ -2,6 +2,7 @@
 
 #include <FilePublication.h>
 #include <Memory.h>
+#include <StoragePaths.h>
 #include <SyncJsonAllocator.h>
 #include <TransferWriteCheckpoint.h>
 
@@ -56,7 +57,7 @@ constexpr uint32_t HEADER_TIMEOUT_MS = 2000;
 constexpr uint32_t CHUNK_TIMEOUT_MS = 45000;
 constexpr uint32_t WRITE_TIMEOUT_MS = 1000;
 constexpr const char* TEMP_UPLOAD_PATH = FilePublication::USB_SERIAL_STAGE;
-constexpr const char* INTERNAL_DIR = "/.crosspoint";
+constexpr const char* INTERNAL_DIR = CROSSINK_STORAGE_ROOT;
 constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTCache"};
 
 #ifndef CROSSINK_FIRMWARE_DEVICE_TYPE
@@ -230,7 +231,7 @@ bool isProtectedPathSegment(const char* name) {
 }
 
 bool isProtectedPath(const char* path) {
-  if (!path || protectedpaths::isSensitivePath(path, false, true)) return true;
+  if (protectedpaths::isSensitivePath(path, false, true)) return true;
 
   int start = 0;
   const int length = strlen(path);

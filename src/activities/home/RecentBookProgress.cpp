@@ -6,6 +6,7 @@
 #include <Logging.h>
 #include <OwnedFileSwap.h>
 #include <Serialization.h>
+#include <StoragePaths.h>
 #include <Txt.h>
 #include <Xtc.h>
 
@@ -121,7 +122,7 @@ float loadEpubSizeProgressPercentFromCachePath(const std::string& cachePath) {
 }
 
 float loadEpubProgressPercent(const RecentBook& book) {
-  Epub epub(book.path, "/.crosspoint");
+  Epub epub(book.path, CROSSINK_STORAGE_ROOT);
   if (!epub.load(false, true)) {
     return -1.0f;
   }
@@ -143,7 +144,7 @@ float loadEpubProgressPercent(const RecentBook& book) {
 }
 
 float loadXtcProgressPercent(const RecentBook& book) {
-  Xtc xtc(book.path, "/.crosspoint");
+  Xtc xtc(book.path, CROSSINK_STORAGE_ROOT);
   if (!xtc.load()) {
     return -1.0f;
   }
@@ -167,7 +168,7 @@ float loadXtcProgressPercent(const RecentBook& book) {
 }
 
 float loadTxtProgressPercent(const RecentBook& book) {
-  Txt txt(book.path, "/.crosspoint");
+  Txt txt(book.path, CROSSINK_STORAGE_ROOT);
   if (!txt.load()) {
     return -1.0f;
   }
@@ -252,7 +253,7 @@ float RecentBookProgress::loadCachedEpubPercent(const RecentBook& book) {
   if (!FsHelpers::hasEpubExtension(book.path)) {
     return -1.0f;
   }
-  const std::string cachePath = Epub::resolveCachePathForFilePath(book.path, "/.crosspoint");
+  const std::string cachePath = Epub::resolveCachePathForFilePath(book.path, CROSSINK_STORAGE_ROOT);
   const float cachedProgress = loadCachedEpubPercentFromCachePath(cachePath);
   if (cachedProgress >= 0.0f) {
     return cachedProgress;

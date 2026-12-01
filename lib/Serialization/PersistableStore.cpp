@@ -3,6 +3,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <ObfuscationUtils.h>
+#include <StoragePaths.h>
 
 #include <cctype>
 
@@ -179,7 +180,7 @@ bool PersistableStoreBase::writeDocToFileAtomic(const char* path, const JsonDocu
     return false;
   }
   if (!recoverAtomicFile(path)) return false;
-  Storage.mkdir("/.crosspoint");
+  Storage.mkdir(CROSSINK_STORAGE_ROOT);
   // Two small cold-path names; stream the JSON instead of allocating its full
   // serialized representation alongside the document on C3.
   const std::string temporary = std::string(path) + ".tmp";

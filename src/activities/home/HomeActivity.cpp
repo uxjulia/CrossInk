@@ -10,6 +10,7 @@
 #include <Memory.h>
 #include <MemoryBudget.h>
 #include <Serialization.h>
+#include <StoragePaths.h>
 #include <Utf8.h>
 #include <Xtc.h>
 
@@ -46,8 +47,8 @@ constexpr uint32_t CAROUSEL_CACHE_MAGIC = 0x43434152;  // "CCAR"
 // Cached frames contain only carousel artwork. Bump this whenever its
 // rendering changes so stale snapshots are rebuilt after OTA.
 constexpr uint16_t CAROUSEL_CACHE_VERSION = 7;
-constexpr char LEGACY_CAROUSEL_CACHE_PATH[] = "/.crosspoint/home_carousel_cache.bin";
-constexpr char CAROUSEL_CACHE_TMP_PATH[] = "/.crosspoint/home_carousel_cache.tmp";
+constexpr char LEGACY_CAROUSEL_CACHE_PATH[] = CROSSINK_STORAGE_ROOT "/home_carousel_cache.bin";
+constexpr char CAROUSEL_CACHE_TMP_PATH[] = CROSSINK_STORAGE_ROOT "/home_carousel_cache.tmp";
 constexpr uint32_t CAROUSEL_FRAME_MIN_FREE_AFTER_ALLOC = 64U * 1024U;
 constexpr uint32_t CAROUSEL_FRAME_MIN_MAX_ALLOC_AFTER_ALLOC = 24U * 1024U;
 constexpr unsigned long HOME_BOOK_SWAP_LONG_PRESS_MS = 1000;
@@ -129,13 +130,13 @@ bool hasHeapForCarouselFrameCache() {
 
 std::string getRecentBookCachePath(const RecentBook& book) {
   if (FsHelpers::hasEpubExtension(book.path)) {
-    return Epub::resolveCachePathForFilePath(book.path, "/.crosspoint");
+    return Epub::resolveCachePathForFilePath(book.path, CROSSINK_STORAGE_ROOT);
   }
   if (FsHelpers::hasXtcExtension(book.path)) {
-    return "/.crosspoint/xtc_" + std::to_string(std::hash<std::string>{}(book.path));
+    return CROSSINK_STORAGE_ROOT "/xtc_" + std::to_string(std::hash<std::string>{}(book.path));
   }
   if (FsHelpers::hasTxtExtension(book.path) || FsHelpers::hasMarkdownExtension(book.path)) {
-    return "/.crosspoint/txt_" + std::to_string(std::hash<std::string>{}(book.path));
+    return CROSSINK_STORAGE_ROOT "/txt_" + std::to_string(std::hash<std::string>{}(book.path));
   }
   return "";
 }
@@ -203,10 +204,10 @@ bool hasThumbnailPlaceholder(const std::string& coverBmpPath) {
 
 std::string getReusableCoverPath(const RecentBook& book) {
   if (FsHelpers::hasEpubExtension(book.path)) {
-    return Epub(book.path, "/.crosspoint").getThumbBmpPath();
+    return Epub(book.path, CROSSINK_STORAGE_ROOT).getThumbBmpPath();
   }
   if (FsHelpers::hasXtcExtension(book.path)) {
-    return Xtc(book.path, "/.crosspoint").getThumbBmpPath();
+    return Xtc(book.path, CROSSINK_STORAGE_ROOT).getThumbBmpPath();
   }
   return book.coverBmpPath;
 }
@@ -341,7 +342,7 @@ std::string exactHomeCoverPath(const RecentBook& book, const Rect& coverRect) {
     return {};
   }
   if (FsHelpers::hasEpubExtension(book.path)) {
-    return Epub(book.path, "/.crosspoint").getAdaptiveThumbBmpPath(coverRect.width, coverRect.height);
+    return Epub(book.path, CROSSINK_STORAGE_ROOT).getAdaptiveThumbBmpPath(coverRect.width, coverRect.height);
   }
   return UITheme::getCoverThumbPath(book.coverBmpPath, coverRect.width, coverRect.height, false);
 }
@@ -397,7 +398,7 @@ void buildCarouselCacheKey(const std::vector<RecentBook>& recentBooks, const Gfx
 
 std::string carouselCachePath(int bookIdx) {
   char path[64];
-  snprintf(path, sizeof(path), "/.crosspoint/home_carousel_cache_%d.bin", bookIdx);
+  snprintf(path, sizeof(path), CROSSINK_STORAGE_ROOT "/home_carousel_cache_%d.bin", bookIdx);
   return path;
 }
 
@@ -557,10 +558,10 @@ bool HomeActivity::loadCoverGridThumbnails() {
     const int height = coverGridUi->thumbHeightFor(i);
     if (book.coverBmpPath.empty()) {
       if (FsHelpers::hasEpubExtension(book.path)) {
-        auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
+        auto epub = makeUniqueNoThrow<Epub>(book.path, CROSSINK_STORAGE_ROOT);
         if (epub) book.coverBmpPath = epub->getThumbBmpPath();
       } else if (FsHelpers::hasXtcExtension(book.path)) {
-        auto xtc = makeUniqueNoThrow<Xtc>(book.path, "/.crosspoint");
+        auto xtc = makeUniqueNoThrow<Xtc>(book.path, CROSSINK_STORAGE_ROOT);
         if (xtc) book.coverBmpPath = xtc->getThumbBmpPath();
       }
       pathsChanged = pathsChanged || !book.coverBmpPath.empty();
@@ -582,7 +583,7 @@ bool HomeActivity::loadCoverGridThumbnails() {
     // fillPopupProgress() refreshes the panel itself.
     GUI.fillPopupProgress(renderer, popupRect, static_cast<int>(100 * i / std::max<size_t>(1, recentBooks.size())));
     if (FsHelpers::hasEpubExtension(book.path)) {
-      auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
+      auto epub = makeUniqueNoThrow<Epub>(book.path, CROSSINK_STORAGE_ROOT);
       if (!epub) {
         LOG_ERR("HOME", "Cannot allocate EPUB for cover grid thumbnail");
         continue;
@@ -591,7 +592,7 @@ bool HomeActivity::loadCoverGridThumbnails() {
         LOG_ERR("HOME", "Cannot create cover grid thumbnail: %s", book.path.c_str());
       }
     } else if (FsHelpers::hasXtcExtension(book.path)) {
-      auto xtc = makeUniqueNoThrow<Xtc>(book.path, "/.crosspoint");
+      auto xtc = makeUniqueNoThrow<Xtc>(book.path, CROSSINK_STORAGE_ROOT);
       if (!xtc) {
         LOG_ERR("HOME", "Cannot allocate XTC for cover grid thumbnail");
         continue;
@@ -669,7 +670,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
 
         if (centerMissing || sideMissing) {
           if (FsHelpers::hasEpubExtension(book.path)) {
-            Epub epub(book.path, "/.crosspoint");
+            Epub epub(book.path, CROSSINK_STORAGE_ROOT);
             showLoadingProgress(10 + progress * progressIncrement);
             if (!epub.load(true, true, Epub::XLocationLoadMode::Skip)) {
               LOG_ERR("HOME", "carousel: failed to load EPUB cache for thumb generation: %s", book.path.c_str());
@@ -699,7 +700,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
             coverRendered = false;
             requestUpdate();
           } else if (FsHelpers::hasXtcExtension(book.path)) {
-            Xtc xtc(book.path, "/.crosspoint");
+            Xtc xtc(book.path, CROSSINK_STORAGE_ROOT);
             if (xtc.load()) {
               showLoadingProgress(10 + progress * progressIncrement);
               bool success = true;
@@ -729,7 +730,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
                                                         : UITheme::getCoverThumbPath(book.coverBmpPath, coverHeight);
         if (coverPath.empty() || !Storage.exists(coverPath.c_str())) {
           if (FsHelpers::hasEpubExtension(book.path)) {
-            Epub epub(book.path, "/.crosspoint");
+            Epub epub(book.path, CROSSINK_STORAGE_ROOT);
             showLoadingProgress(10 + progress * progressIncrement);
             if (!epub.load(true, true, Epub::XLocationLoadMode::Skip)) {
               LOG_ERR("HOME", "failed to load EPUB cache for thumb generation: %s", book.path.c_str());
@@ -750,7 +751,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
             coverRendered = false;
             requestUpdate();
           } else if (FsHelpers::hasXtcExtension(book.path)) {
-            Xtc xtc(book.path, "/.crosspoint");
+            Xtc xtc(book.path, CROSSINK_STORAGE_ROOT);
             if (xtc.load()) {
               showLoadingProgress(10 + progress * progressIncrement);
               const bool success = useExactHomeThumb ? xtc.generateThumbBmp(static_cast<uint16_t>(homeCover.width),
@@ -965,7 +966,7 @@ std::unique_ptr<Activity> HomeActivity::createFrontlightReadingStatsActivity() {
       title = slash == std::string::npos ? path : path.substr(slash + 1);
     }
   }
-  const std::string cachePath = validEpub ? Epub::cachePathForFilePath(path, "/.crosspoint") : std::string{};
+  const std::string cachePath = validEpub ? Epub::cachePathForFilePath(path, CROSSINK_STORAGE_ROOT) : std::string{};
   const bool showBookStats = validEpub && BookStatsTracking::isEnabled(cachePath);
   const BookReadingStats bookStats = showBookStats ? BookReadingStats::load(cachePath) : BookReadingStats{};
   if (!SETTINGS.shouldTrackReadingStats()) return {};
@@ -1200,7 +1201,7 @@ bool HomeActivity::saveCarouselFrameToDisk(uint64_t cacheKeyHash, int bookCount,
   }
   const std::string cachePath = carouselCachePath(bookIdx);
 
-  Storage.mkdir("/.crosspoint");
+  Storage.mkdir(CROSSINK_STORAGE_ROOT);
   if (Storage.exists(CAROUSEL_CACHE_TMP_PATH)) {
     Storage.remove(CAROUSEL_CACHE_TMP_PATH);
   }

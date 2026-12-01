@@ -3,7 +3,7 @@
 #include <gtest/gtest.h>
 
 namespace {
-constexpr char STATE_PATH[] = "/.crosspoint/state.json";
+constexpr char STATE_PATH[] = "/.crossink/state.json";
 }
 
 class CrossPointStateTest : public testing::Test {

@@ -33,7 +33,7 @@ void string(std::string& out, const std::string& value) {
   out += value;
 }
 std::string path() {
-  return "/.crosspoint/clippings/epub_" + std::to_string(uzlib_crc32(BOOK, sizeof(BOOK) - 1, 0)) + ".bin";
+  return "/.crossink/clippings/epub_" + std::to_string(uzlib_crc32(BOOK, sizeof(BOOK) - 1, 0)) + ".bin";
 }
 std::string bytes(const std::string& name) {
   const auto& v = fake::files.at(name)->bytes;

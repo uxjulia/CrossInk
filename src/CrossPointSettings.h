@@ -4,6 +4,7 @@
 #include <Epub/WordSpacing.h>
 #include <HalStorage.h>
 #include <PersistableStore.h>
+#include <StoragePaths.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -818,7 +819,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
 
   bool saveToFile() const;
   bool loadFromFile();
-  static const char* getFilePath() { return "/.crosspoint/crossink-settings.json"; }
+  static const char* getFilePath() { return CROSSINK_STORAGE_ROOT "/crossink-settings.json"; }
   void toJson(JsonDocument& doc) const;
   bool fromJson(JsonVariantConst doc, bool importingCrossPoint = false);
 

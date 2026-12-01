@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def check_resume(program: Path, suffix: str, activity: str, orientation: int) -> None:
     with tempfile.TemporaryDirectory(prefix="crossink-quick-lock-") as directory:
         work = Path(directory)
-        state_dir = work / "fs_" / ".crosspoint"
+        state_dir = work / "fs_" / ".crossink"
         state_dir.mkdir(parents=True)
         book = work / "fs_" / f"book.{suffix}"
         if suffix == "epub":

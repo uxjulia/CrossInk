@@ -7,7 +7,9 @@ nav_order: 16
 
 A cache is a saved copy of work the reader has already done, so it does not have to repeat it. When you open a book for the first time, CrossInk works out where every page break goes and saves the result on the SD card. The next time, the book opens much faster.
 
-Everything is kept in a hidden folder called `.crosspoint` on the SD card. It holds the caches and also your personal data: settings, reading progress, bookmarks, clippings, reading stats, and saved Wi-Fi networks. CrossInk does not change the contents of your book files.
+Everything is kept in a hidden folder called `.crossink` on the SD card. It holds the caches and also your personal data: settings, reading progress, bookmarks, clippings, reading stats, and saved Wi-Fi networks. CrossInk does not change the contents of your book files.
+
+On the first boot with an older card, CrossInk copies saved reader data from `/.crosspoint` into `/.crossink`. The old folder stays available to CrossPoint. CrossInk keeps existing destination files and rebuilds generated book layouts and covers as needed. Leave enough free space for a second copy of your saved data. If the import is interrupted, restart with the same card to resume. After the import completes, future boots use only the new folder.
 
 ## Preparing books while charging
 
@@ -19,7 +21,7 @@ The X4 detects a plugged-in cable even at full charge. The X3 can continue at fu
 
 ## Clearing Cache Data
 
-Deleting the whole `.crosspoint` folder resets everything in it: caches, settings, saved Wi-Fi and server details, bookmarks, recently opened books, reading progress, and reading stats. Only do this if you want a completely fresh start.
+Deleting the whole `.crossink` folder resets everything in it: caches, settings, saved Wi-Fi and server details, bookmarks, recently opened books, reading progress, and reading stats. If an old `.crosspoint` folder is still present, deleting the whole `.crossink` folder also removes the import marker. The next boot will import from that old folder again. To start completely fresh, back up both folders to your computer first and use a card without either folder.
 
 If a book looks wrong after an update, or you want to free up space, you can clear just the book caches without touching your settings or all-time stats:
 
@@ -33,11 +35,11 @@ Each book's cache is tied to the book's location on the SD card. If you move or 
 
 Reader settings such as font, layout, and reading aids normally come from the global Reader settings. If you change a setting while reading a book, only that setting is saved for that book. Every other setting still follows your global choices. A book's render mode is also saved per book, so a troublesome book can be switched to Balanced or Light rendering from the File Browser or Library long-press menu before you open it.
 
-Clippings (highlights) are saved separately from the book cache, in `/.crosspoint/clippings/`, so clearing the reading cache does not remove them. CrossInk also adds each clipping to a readable text file, `/My Clippings.txt`, in the top folder of the SD card. That file only ever grows. If you delete a clipping on the reader, it is removed from the reader but stays in `/My Clippings.txt` until you edit that file yourself.
+Clippings (highlights) are saved separately from the book cache, in `/.crossink/clippings/`, so clearing the reading cache does not remove them. CrossInk also adds each clipping to a readable text file, `/My Clippings.txt`, in the top folder of the SD card. That file only ever grows. If you delete a clipping on the reader, it is removed from the reader but stays in `/My Clippings.txt` until you edit that file yourself.
 
 Deleting a book inside CrossInk also removes its cache. If you delete books from a computer, their old cache folders stay behind until you run **Clear Reading Cache**.
 
-Backups of your all-time reading stats are kept outside `.crosspoint`, in:
+Backups of your all-time reading stats are kept outside `.crossink`, in:
 
 ```text
 /.crossink-stats-backup/
@@ -61,7 +63,7 @@ that counter set's cloud totals stay at the previously reached values.
 
 The Library screen lists the books on your SD card. See the [User Guide](./user-guide.md#34-library-screen) for how to search, sort, and use it. This section covers what it saves.
 
-To make the Library fast, CrossInk keeps an index of your books (titles, authors, file locations, and sort order) in `.crosspoint`. It checks the index against the SD card on the first visit after the reader starts, after you change files in the File Browser, and after a download or file transfer. Other visits reuse the saved index. If you changed files from a computer while the reader stayed on or asleep, choose **Refresh Library** to scan the card again.
+To make the Library fast, CrossInk keeps an index of your books (titles, authors, file locations, and sort order) in `.crossink`. It checks the index against the SD card on the first visit after the reader starts, after you change files in the File Browser, and after a download or file transfer. Other visits reuse the saved index. If you changed files from a computer while the reader stayed on or asleep, choose **Refresh Library** to scan the card again.
 
 - If a Library refresh is interrupted, run **Refresh Library** again to finish updating the list.
 - **Library Settings > Use Book Metadata** chooses between the title and author inside each EPUB and the filename. TXT, Markdown, and XTC files always use the filename.

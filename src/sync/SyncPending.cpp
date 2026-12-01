@@ -3,6 +3,7 @@
 #include <HalStorage.h>
 #include <KOReaderCredentialStore.h>
 #include <Logging.h>
+#include <StoragePaths.h>
 
 #include "CrossPointSettings.h"
 #include "SyncFiles.h"
@@ -12,7 +13,7 @@ namespace SyncPending {
 namespace {
 constexpr uint8_t VERSION = 1;
 constexpr size_t MAX_PATH_LENGTH = 1024;
-constexpr const char* SNAPSHOT_PATH = "/.crosspoint/sync_pending.run";
+constexpr const char* SNAPSHOT_PATH = CROSSINK_STORAGE_ROOT "/sync_pending.run";
 constexpr uint8_t ALL_BITS = PROGRESS_BIT | STATS_BIT | CLIPPINGS_BIT;
 
 // Which bits are worth recording right now.

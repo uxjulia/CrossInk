@@ -13,7 +13,7 @@ SyncServerSupport KOReaderCredentialStore::getServerSupport() const { return Syn
 
 namespace {
 using Client = KOReaderSyncClient;
-constexpr const char* PATH = "/.crosspoint/progress-sync.tmp";
+constexpr const char* PATH = "/.crossink/progress-sync.tmp";
 const std::string DOCUMENT(32, 'a');
 std::string page(size_t textSize = 5, uint32_t cursor = 101) {
   return "{\"cursor\":" + std::to_string(cursor) + ",\"more\":false,\"changes\":[{\"document\":\"" + DOCUMENT +

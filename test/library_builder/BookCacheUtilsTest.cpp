@@ -37,7 +37,7 @@ class BookCacheUtilsTest : public ::testing::Test {
     KOREADER_STORE = {};
     documentHashCalls = 0;
     SETTINGS.trackReadingStats = 1;
-    cachePath = Epub("/a.epub", "/.crosspoint").getCachePath();
+    cachePath = Epub("/a.epub", "/.crossink").getCachePath();
     fake::add(cachePath + "/progress.bin", "progress");
     fake::add(cachePath + "/stats_v6.bin", "stats");
     fake::add(cachePath + "/reader_settings.bin", "settings");
@@ -91,7 +91,7 @@ TEST_F(BookCacheUtilsTest, ClearsDerivedFilesWhileKeepingReadingState) {
 }
 
 TEST_F(BookCacheUtilsTest, ReplacementPreservesParkedReaderCheckpointAndHistory) {
-  const auto txtCache = Txt("/a.txt", "/.crosspoint").getCachePath();
+  const auto txtCache = Txt("/a.txt", "/.crossink").getCachePath();
   fake::add("/a.txt", "updated text");
   fake::add(txtCache + "/progress.bin.bak", "old position");
   fake::add(cachePath + "/dictionary_history.txt.bak", "prior history");

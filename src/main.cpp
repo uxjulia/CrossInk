@@ -22,12 +22,14 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <SPI.h>
+#include <StoragePaths.h>
 #include <TrustedTime.h>
 
 #include <cstdlib>
 
 #include "sync/ProgressBookIterator.h"
 #include "util/PluginEvents.h"
+#include "util/StorageMigration.h"
 #if !defined(SIMULATOR) && !FREEINK_MCU_C3
 #include <XteinkDetect.h>
 #endif
@@ -420,6 +422,16 @@ static bool syncStorageBeforeTransition() {
   return !failure || strcmp(failure, "1") != 0;
 #else
   return !Storage.ready() || Storage.syncFilesystem();
+#endif
+}
+
+static bool stopStorageForSleep() {
+#ifdef SIMULATOR
+  if (!syncStorageBeforeTransition()) return false;
+  Storage.shutdown();
+  return true;
+#else
+  return Storage.shutdown();
 #endif
 }
 
@@ -1048,7 +1060,7 @@ bool handleX4ProHomeKeyShortcuts() {
   return true;
 }
 }  // namespace
-constexpr char SLEEP_FRAME_FILE[] = "/.crosspoint/sleep_frame.bin";
+constexpr char SLEEP_FRAME_FILE[] = CROSSINK_STORAGE_ROOT "/sleep_frame.bin";
 
 static void saveSleepFrameBuffer() {
   HalFile file;
@@ -1378,11 +1390,8 @@ static void sleepWithChargingPreparation(SleepRequest request) {
     usbWakeRequested = holdSleepWhileUsbPowered(monochromeSleepFrame);
   }
   const bool storageStopped = storageSynced && Storage.shutdown();
-#elif defined(SIMULATOR)
-  const bool storageStopped = syncStorageBeforeTransition();
-  if (storageStopped) Storage.shutdown();
 #else
-  const bool storageStopped = Storage.shutdown();
+  const bool storageStopped = stopStorageForSleep();
 #endif
   if (!storageStopped) {
     deepSleepInProgress = false;
@@ -1481,6 +1490,9 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   // Startup notices and minimal-network screens use translated UI text too.
   filenameFontSystem.ensureLoaded(renderer);
 }
+
+static bool storageMigrationFailed = false;
+static unsigned long storageErrorShownAt = 0;
 
 void setup() {
 #ifdef SIMULATOR
@@ -1623,6 +1635,7 @@ void setup() {
 #endif
 
   bool cablePreparation = false;
+  bool migratedOnCableWake = false;
   LOG_INF("BOOT", "Wake route: %s", wakeupRouteName(wakeupReason));
   wakePowerReleasePending = wakeupReason == HalGPIO::WakeupReason::PowerButton;
 #if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
@@ -1649,6 +1662,11 @@ void setup() {
       // early USB sleep route, without opening Home or starting a reader session.
 #ifndef SIMULATOR
       if (deviceSupportsChargePreparation() && Storage.begin()) {
+        migratedOnCableWake = migrateLegacyStorage();
+        if (!migratedOnCableWake) {
+          storageMigrationFailed = true;
+          break;
+        }
         cablePreparation = APP_STATE.loadFromFile() && !APP_STATE.chargePreparationFolder.empty();
         if (cablePreparation) break;
 #if !(FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG)
@@ -1697,7 +1715,7 @@ void setup() {
 
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter
-  if (!cablePreparation && !Storage.begin()) {
+  if (!cablePreparation && !storageMigrationFailed && !Storage.begin()) {
     auto description = StrId::STR_SD_START_FAILED;
 #ifndef SIMULATOR
     switch (Storage.startupError()) {
@@ -1715,6 +1733,14 @@ void setup() {
     LOG_ERR("MAIN", "SD card initialization failed: %s", I18n::getInstance().get(description));
     setupDisplayAndFonts(isSilentReboot, false, useReaderRenderStack);
     activityManager.goToFullScreenMessage(StrId::STR_SD_START_ERROR, description);
+    return;
+  }
+  if (storageMigrationFailed || (!migratedOnCableWake && !migrateLegacyStorage())) {
+    LOG_ERR("MIGRATE", "Storage migration incomplete. Check SD space and restart to retry.");
+    storageMigrationFailed = true;
+    setupDisplayAndFonts(false, false, false);
+    activityManager.goToFullScreenMessage(StrId::STR_SD_START_ERROR, StrId::STR_SD_START_FAILED);
+    storageErrorShownAt = millis();
     return;
   }
   if (!FilePublication::recoverAtBoot()) LOG_ERR("MAIN", "Interrupted SD transfer needs recovery");
@@ -2080,6 +2106,32 @@ static void idleDisplayWhileAwake() {
 }
 
 void loop() {
+  if (storageMigrationFailed) {
+    mappedInputManager.update();
+    activityManager.loop();
+    // Normal sleep saves reader state. The importer must finish before those stores can be written.
+    const bool retry = mappedInputManager.wasReleased(MappedInputManager::Button::Power);
+    if (retry || millis() - storageErrorShownAt >= 60000) {
+      RenderLock lock;
+      if (stopStorageForSleep()) {
+        if (retry) {
+          ESP.restart();
+          return;
+        }
+#ifndef SIMULATOR
+        gpio.stopButtonCapture();
+#endif
+        putTiltSensorToSleepForDeepSleep();
+        display.deepSleep();
+        powerManager.startDeepSleep(gpio);
+      } else {
+        LOG_ERR("MIGRATE", "Could not stop SD storage");
+        storageErrorShownAt = millis();
+      }
+    }
+    delay(50);
+    return;
+  }
   static unsigned long maxLoopDuration = 0;
   const unsigned long loopStartTime = millis();
   static unsigned long lastMemPrint = 0;

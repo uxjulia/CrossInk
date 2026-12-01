@@ -1,4 +1,6 @@
 #pragma once
+#include <StoragePaths.h>
+
 #include "ReadingStatsUtils.h"
 #include "StatsCounterId.h"
 
@@ -9,7 +11,7 @@ struct Counter {
   uint32_t uploaded = 0;
 };
 // Legacy directory; storage resolves it to daily_reading_<reader>.
-constexpr const char* DIRECTORY = "/.crosspoint/daily_reading";
+constexpr const char* DIRECTORY = CROSSINK_STORAGE_ROOT "/daily_reading";
 bool read(uint32_t day, Counter& counter);
 bool write(uint32_t day, const Counter& counter);
 bool record(uint32_t day, uint32_t seconds, bool allowCheckpoint = true);

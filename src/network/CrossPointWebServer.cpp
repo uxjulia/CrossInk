@@ -402,7 +402,7 @@ bool isProtectedPath(const String& path) {
 // Scope the hidden-path exception to its installed folder and legacy storage location.
 std::string_view protectedContentActivationFilename(const std::string_view directory) {
   constexpr char PLUGIN_NAME[] = "protected-content";
-  constexpr std::string_view LEGACY_DIRECTORY = "/.crosspoint";
+  constexpr std::string_view LEGACY_DIRECTORY = CROSSINK_LEGACY_STORAGE_ROOT;
   const size_t slash = directory.rfind('/');
   if (directory != LEGACY_DIRECTORY &&
       (slash == std::string_view::npos || directory.substr(slash + 1) != PLUGIN_NAME)) {
@@ -941,7 +941,8 @@ void CrossPointWebServer::handleStatus() const {
   server->send(200, "application/json", response);
 }
 
-bool CrossPointWebServer::scanFiles(const char* path, const FileVisitor visitor, void* context) const {
+bool CrossPointWebServer::scanFiles(const char* path, const FileVisitor visitor, void* context,
+                                    std::string_view activationFilename) const {
   HalFile root = Storage.open(path);
   if (!root) {
     LOG_DBG("WEB", "Failed to open directory: %s", path);
@@ -963,7 +964,8 @@ bool CrossPointWebServer::scanFiles(const char* path, const FileVisitor visitor,
 
       // Skip hidden items (starting with ".")
       bool shouldHide = (!SETTINGS.showHiddenFiles && fileName.startsWith(".")) ||
-                        protectedpaths::isSensitivePath((String(path) + "/" + fileName).c_str());
+                        (protectedpaths::isSensitivePath((String(path) + "/" + fileName).c_str()) &&
+                         !isProtectedContentStateFile(name, activationFilename));
 
       // Treat OS/device metadata like other hidden items: keep it out of the
       // default view, but let users manage it when Show Hidden Files is enabled.
@@ -1020,7 +1022,7 @@ void CrossPointWebServer::handleFileListData() const {
 
   std::string_view activationFilename;
   if (isProtectedPath(currentPath)) {
-    if (!protectedpaths::isSensitivePath(currentPath.c_str())) {
+    if (currentPath == CROSSINK_LEGACY_STORAGE_ROOT || !protectedpaths::isSensitivePath(currentPath.c_str())) {
       activationFilename = protectedContentActivationFilename(currentPath.c_str());
     }
     if (activationFilename.empty()) {
@@ -1101,7 +1103,7 @@ void CrossPointWebServer::handleFileListData() const {
         }
         context.seenFirst = true;
       },
-      &context);
+      &context, activationFilename);
 
   if (!complete) {
     // A second-pass failure must not be closed into a valid partial array.
@@ -1138,7 +1140,7 @@ void CrossPointWebServer::handleDownload() const {
   if (isProtectedPath(itemPath)) {
     const std::string_view path(itemPath.c_str(), itemPath.length());
     const size_t slash = path.rfind('/');
-    if (protectedpaths::isSensitivePath(itemPath.c_str()) ||
+    if ((path.substr(0, slash) != CROSSINK_LEGACY_STORAGE_ROOT && protectedpaths::isSensitivePath(itemPath.c_str())) ||
         !isProtectedContentStateFile(path.substr(slash + 1),
                                      protectedContentActivationFilename(path.substr(0, slash)))) {
       server->send(403, "text/plain", "Access denied to protected path");
@@ -2789,7 +2791,7 @@ void CrossPointWebServer::handleFontUploadData() {
       filename.replace(' ', '_');
       // Validate filename: rejects path traversal (../, /, \) and enforces
       // a supported font basename with safe path characters. Without
-      // this an attacker could supply "../../.crosspoint/settings.json" as
+      // this an attacker could supply "../../.crossink/settings.json" as
       // a "filename" and have it written outside the fonts directory.
       if (!FontInstaller::isValidCpfontFilename(filename.c_str())) {
         LOG_ERR("WEB", "Invalid font filename: %s", filename.c_str());
