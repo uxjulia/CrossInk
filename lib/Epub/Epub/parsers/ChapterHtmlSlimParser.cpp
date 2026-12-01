@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
+#include <limits>
 #include <new>
 #include <string_view>
 
@@ -3150,8 +3151,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
                     imgStyle.applyOver(CssParser::parseInlineStyle(styleAttr));
                   }
                 }
-                const bool hasCssHeight = imgStyle.hasImageHeight();
-                const bool hasCssWidth = imgStyle.hasImageWidth();
+                const bool validImageDimensions = dims.width > 0 && dims.height > 0;
+                const bool hasCssHeight = validImageDimensions && imgStyle.hasImageHeight();
+                const bool hasCssWidth = validImageDimensions && imgStyle.hasImageWidth();
                 int containerWidth = self->viewportWidth;
                 if (self->currentTextBlock) {
                   const int inset = self->currentTextBlock->getBlockStyle().totalHorizontalInset();
@@ -3160,14 +3162,20 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
                   }
                 }
 
-                if (hasCssHeight && hasCssWidth && dims.width > 0 && dims.height > 0) {
+                if (hasCssHeight || hasCssWidth) {
+                  const auto resolveImageDimension = [&](const CssLength& length, const int percentBase) {
+                    const float pixels =
+                        length.toImagePixels(emSize, percentBase, self->viewportWidth, self->viewportHeight);
+                    // Very large publisher lengths must still fit before the image is fit to the page.
+                    constexpr float maxDimension = static_cast<float>(std::numeric_limits<int>::max() / 2);
+                    return static_cast<int>(std::clamp(pixels + 0.5f, 1.0f, maxDimension));
+                  };
+                  if (hasCssHeight) displayHeight = resolveImageDimension(imgStyle.imageHeight, self->viewportHeight);
+                  if (hasCssWidth) displayWidth = resolveImageDimension(imgStyle.imageWidth, containerWidth);
+                }
+
+                if (hasCssHeight && hasCssWidth) {
                   // Both CSS height and width set: resolve both, then clamp to viewport preserving requested ratio
-                  displayHeight = static_cast<int>(
-                      imgStyle.imageHeight.toPixels(emSize, static_cast<float>(self->viewportHeight)) + 0.5f);
-                  displayWidth =
-                      static_cast<int>(imgStyle.imageWidth.toPixels(emSize, static_cast<float>(containerWidth)) + 0.5f);
-                  if (displayHeight < 1) displayHeight = 1;
-                  if (displayWidth < 1) displayWidth = 1;
                   if (displayWidth > containerWidth || displayHeight > self->viewportHeight) {
                     float scaleX =
                         (displayWidth > containerWidth) ? static_cast<float>(containerWidth) / displayWidth : 1.0f;
@@ -3180,20 +3188,11 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
                     if (displayWidth < 1) displayWidth = 1;
                     if (displayHeight < 1) displayHeight = 1;
                   }
-                } else if (hasCssHeight && !hasCssWidth && dims.width > 0 && dims.height > 0) {
+                } else if (hasCssHeight) {
                   // Use CSS height (resolve % against viewport height) and derive width from aspect ratio
-                  displayHeight = static_cast<int>(
-                      imgStyle.imageHeight.toPixels(emSize, static_cast<float>(self->viewportHeight)) + 0.5f);
-                  if (displayHeight < 1) displayHeight = 1;
+                  displayHeight = std::min<int>(displayHeight, self->viewportHeight);
                   displayWidth =
                       static_cast<int>(displayHeight * (static_cast<float>(dims.width) / dims.height) + 0.5f);
-                  if (displayHeight > self->viewportHeight) {
-                    displayHeight = self->viewportHeight;
-                    // Rescale width to preserve aspect ratio when height is clamped
-                    displayWidth =
-                        static_cast<int>(displayHeight * (static_cast<float>(dims.width) / dims.height) + 0.5f);
-                    if (displayWidth < 1) displayWidth = 1;
-                  }
                   if (displayWidth > containerWidth) {
                     displayWidth = containerWidth;
                     // Rescale height to preserve aspect ratio when width is clamped
@@ -3202,12 +3201,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
                     if (displayHeight < 1) displayHeight = 1;
                   }
                   if (displayWidth < 1) displayWidth = 1;
-                } else if (hasCssWidth && !hasCssHeight && dims.width > 0 && dims.height > 0) {
+                } else if (hasCssWidth) {
                   // Use CSS width (resolve % against container width) and derive height from aspect ratio
-                  displayWidth =
-                      static_cast<int>(imgStyle.imageWidth.toPixels(emSize, static_cast<float>(containerWidth)) + 0.5f);
-                  if (displayWidth > containerWidth) displayWidth = containerWidth;
-                  if (displayWidth < 1) displayWidth = 1;
+                  displayWidth = std::min(displayWidth, containerWidth);
                   displayHeight =
                       static_cast<int>(displayWidth * (static_cast<float>(dims.height) / dims.width) + 0.5f);
                   if (displayHeight > self->viewportHeight) {

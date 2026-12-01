@@ -46,6 +46,7 @@
 - Keep soft hyphens invisible in EPUB chapter titles, including in books that are already indexed (CrossPoint #4659).
 - On devices that support scalable fonts, prepare EPUB text in the direction you are paging, including backward (CrossPoint #4661).
 - Charging preparation refreshes replaced EPUBs, skips writes for prepared books, and leaves space on the SD card. Sync on Sleep runs first, and the Indexing label clears when preparation ends.
+- Display EPUB covers and chapter illustrations at the intended size and proportions when they use page-relative sizing.
 
 ## [v2.0.0] - 2026-11-24
 

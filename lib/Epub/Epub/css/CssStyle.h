@@ -7,7 +7,16 @@
 
 // Matches order of PARAGRAPH_ALIGNMENT in CrossPointSettings
 enum class CssTextAlign : uint8_t { Justify = 0, Left = 1, Center = 2, Right = 3, None = 4 };
-enum class CssUnit : uint8_t { Pixels = 0, Em = 1, Rem = 2, Points = 3, Percent = 4 };
+enum class CssUnit : uint8_t {
+  Pixels = 0,
+  Em = 1,
+  Rem = 2,
+  Points = 3,
+  Percent = 4,
+  ViewportHeight,
+  ViewportWidth,
+  Auto
+};
 enum class CssTextDirection : uint8_t { Ltr = 0, Rtl = 1 };
 
 // Represents a CSS length value with its unit, allowing deferred resolution to pixels
@@ -51,6 +60,14 @@ struct CssLength {
       default:
         return value();
     }
+  }
+
+  // Image dimensions can use either viewport axis independently of the percentage base.
+  [[nodiscard]] float toImagePixels(const float emSize, const float percentBase, const float viewportWidth,
+                                    const float viewportHeight) const {
+    if (unit == CssUnit::ViewportHeight) return value() * (viewportHeight / 100.0f);
+    if (unit == CssUnit::ViewportWidth) return value() * (viewportWidth / 100.0f);
+    return toPixels(emSize, percentBase);
   }
 
   // Resolve to int16_t pixels (for BlockStyle fields)
@@ -335,11 +352,11 @@ struct CssStyle {
       paddingRight = base.paddingRight;
       defined.paddingRight = 1;
     }
-    if (base.hasImageHeight()) {
+    if (base.defined.imageHeight) {
       imageHeight = base.imageHeight;
       defined.imageHeight = 1;
     }
-    if (base.hasImageWidth()) {
+    if (base.defined.imageWidth) {
       imageWidth = base.imageWidth;
       defined.imageWidth = 1;
     }
@@ -400,8 +417,8 @@ struct CssStyle {
   [[nodiscard]] bool hasPaddingBottom() const { return defined.paddingBottom; }
   [[nodiscard]] bool hasPaddingLeft() const { return defined.paddingLeft; }
   [[nodiscard]] bool hasPaddingRight() const { return defined.paddingRight; }
-  [[nodiscard]] bool hasImageHeight() const { return defined.imageHeight; }
-  [[nodiscard]] bool hasImageWidth() const { return defined.imageWidth; }
+  [[nodiscard]] bool hasImageHeight() const { return defined.imageHeight && imageHeight.unit != CssUnit::Auto; }
+  [[nodiscard]] bool hasImageWidth() const { return defined.imageWidth && imageWidth.unit != CssUnit::Auto; }
   [[nodiscard]] bool hasDisplay() const { return defined.display; }
   [[nodiscard]] bool hasBackgroundBlack() const { return defined.backgroundBlack; }
   [[nodiscard]] bool hasVerticalAlign() const { return defined.verticalAlign; }

@@ -418,8 +418,12 @@ CssLength CssParser::interpretLength(std::string_view val) {
   return result;
 }
 
-bool CssParser::tryInterpretLength(std::string_view val, CssLength& out) {
-  val = trimCssWhitespace(val);
+bool CssParser::tryInterpretLength(std::string_view val, CssLength& out, const bool imageDimension) {
+  val = trimCssWhitespace(imageDimension ? stripTrailingImportant(val) : val);
+  if (imageDimension && iequalsAscii(val, "auto")) {
+    out = CssLength{0, CssUnit::Auto};
+    return true;
+  }
   if (val.empty()) {
     out = CssLength{};
     return false;
@@ -450,6 +454,10 @@ bool CssParser::tryInterpretLength(std::string_view val, CssLength& out) {
     unit = CssUnit::Points;
   } else if (unitPart == "%") {
     unit = CssUnit::Percent;
+  } else if (imageDimension && iequalsAscii(unitPart, "vh")) {
+    unit = CssUnit::ViewportHeight;
+  } else if (imageDimension && iequalsAscii(unitPart, "vw")) {
+    unit = CssUnit::ViewportWidth;
   }
 
   out = CssLength{numericValue, unit};
@@ -764,13 +772,13 @@ void CssParser::parseDeclarationIntoStyle(std::string_view decl, CssStyle& style
     }
   } else if (iequalsAscii(name, "height")) {
     CssLength len;
-    if (tryInterpretLength(value, len)) {
+    if (tryInterpretLength(value, len, /*imageDimension=*/true)) {
       style.imageHeight = len;
       style.defined.imageHeight = 1;
     }
   } else if (iequalsAscii(name, "width")) {
     CssLength len;
-    if (tryInterpretLength(value, len)) {
+    if (tryInterpretLength(value, len, /*imageDimension=*/true)) {
       style.imageWidth = len;
       style.defined.imageWidth = 1;
     }

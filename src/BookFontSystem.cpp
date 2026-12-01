@@ -10,11 +10,15 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <numeric>
 
 BookFontSystem bookFontSystem;
 
 namespace {
 constexpr size_t PublisherFontRecordBytes = 52;
+constexpr uint32_t FontHashSeed = 2166136261U;
+
+constexpr uint32_t mixFontHash(const uint32_t hash, const uint32_t value) { return (hash ^ value) * 16777619U; }
 
 struct PublisherFontRecord {
   bool adobeObfuscated = false;
@@ -39,9 +43,7 @@ void writeLittleU32(uint8_t* bytes, const uint32_t value) {
 }
 
 uint32_t recordChecksum(const uint8_t* bytes, const size_t length) {
-  uint32_t hash = 2166136261U;
-  for (size_t i = 0; i < length; ++i) hash = (hash ^ bytes[i]) * 16777619U;
-  return hash;
+  return std::accumulate(bytes, bytes + length, FontHashSeed, mixFontHash);
 }
 
 bool readPublisherFontRecord(const std::string& path, PublisherFontRecord& record) {
@@ -126,7 +128,7 @@ void BookFontSystem::close() {
       Storage.remove(path.c_str());
     }
   }
-  for (auto& face : faces_) face = Face{};
+  std::generate(faces_.begin(), faces_.end(), [] { return Face{}; });
   faceCount_ = 0;
   signature_ = 0;
   requestedFaces_ = 0;
@@ -154,9 +156,9 @@ void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
   book_ = &epub;
   cachePath_ = epub.getCachePath();
   // Invalidate layouts that fell back before Adobe font obfuscation support.
-  signature_ = (2166136261U ^ 1U) * 16777619U;
+  signature_ = mixFontHash(FontHashSeed, 1U);
   // Keep the bounded CSS paths for this session; font bytes are admitted only on demand.
-  for (auto& source : faces) {
+  for (const auto& source : faces) {
     const uint8_t style = (source.bold ? 1 : 0) | (source.italic ? 2 : 0);
     bool duplicate = false;
     for (size_t j = 0; j < faceCount_; ++j)
@@ -166,10 +168,10 @@ void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
     face.family = source.family;
     face.style = style;
     face.href = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(source.href));
-    for (const uint32_t value : {face.family, static_cast<uint32_t>(style)})
-      signature_ = (signature_ ^ value) * 16777619U;
-    for (const unsigned char c : face.href) signature_ = (signature_ ^ c) * 16777619U;
-    signature_ = (signature_ ^ 0U) * 16777619U;
+    signature_ = mixFontHash(mixFontHash(signature_, face.family), style);
+    signature_ = std::accumulate(face.href.begin(), face.href.end(), signature_,
+                                 [](const uint32_t hash, const unsigned char byte) { return mixFontHash(hash, byte); });
+    signature_ = mixFontHash(signature_, 0U);
   }
   renderer.setBookFontResolver(
       this,
@@ -392,13 +394,14 @@ bool BookFontSystem::copyFamilyName(const uint32_t family, char* name, const siz
 
 uint32_t BookFontSystem::faceSignature(const uint32_t mask) const {
   if (!mask) return 0;
-  uint32_t hash = 2166136261U;
+  uint32_t hash = FontHashSeed;
   for (size_t i = 0; i < faceCount_; ++i) {
     if (!(mask & (1U << i))) continue;
     const auto& face = faces_[i];
-    for (const uint32_t value : {face.family, static_cast<uint32_t>(face.style),
-                                 face.font ? face.font->fingerprint() : 0U, static_cast<uint32_t>(face.registered)})
-      hash = (hash ^ value) * 16777619U;
+    hash = mixFontHash(hash, face.family);
+    hash = mixFontHash(hash, face.style);
+    hash = mixFontHash(hash, face.font ? face.font->fingerprint() : 0U);
+    hash = mixFontHash(hash, face.registered);
   }
   return hash;
 }

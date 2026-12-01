@@ -59,7 +59,6 @@ bool FontInstaller::validateCpfontFile(const char* path) {
     return false;
   }
 
-  const bool scalable = fontfiles::isScalable(path);
   uint8_t magic[CPFONT_MAGIC_LEN];
   const int bytesRead = file.read(magic, CPFONT_MAGIC_LEN);
   file.close();
@@ -69,13 +68,16 @@ bool FontInstaller::validateCpfontFile(const char* path) {
     return false;
   }
 
+  if (fontfiles::isScalable(path)) {
 #if CROSSINK_SCALABLE_FONTS
-  if (scalable) {
     HalScalableFont::Info info;
     return HalScalableFont::inspectFile(path, info);
-  }
+#else
+    LOG_ERR("FONT", "Scalable fonts are not supported: %s", path);
+    return false;
 #endif
-  if (scalable || memcmp(magic, "CPFONT\0\0", CPFONT_MAGIC_LEN) != 0) {
+  }
+  if (memcmp(magic, "CPFONT\0\0", CPFONT_MAGIC_LEN) != 0) {
     LOG_ERR("FONT", "Bad magic in: %s", path);
     return false;
   }

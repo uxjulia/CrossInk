@@ -3,6 +3,7 @@
 #include <strings.h>
 
 #include <cstring>
+#include <string_view>
 
 #include "StoragePaths.h"
 
@@ -27,6 +28,11 @@ inline bool isShortAlias(const char* first, const char* last) {
   return true;
 }
 
+inline std::string_view trimPathComponentEnd(const std::string_view component, const std::string_view characters) {
+  const auto last = component.find_last_not_of(characters);
+  return last == std::string_view::npos ? std::string_view{} : component.substr(0, last + 1);
+}
+
 // SdFat accepts mixed case, relative components, trailing dots/spaces and
 // generated short names. Ordinary app paths use the long, absolute spelling.
 inline bool legacyOrAmbiguousRoot(const char* path) {
@@ -38,17 +44,14 @@ inline bool legacyOrAmbiguousRoot(const char* path) {
     while (*end && *end != '/') ++end;
     const char* first = part;
     while (first < end && *first == ' ') ++first;
-    const char* last = end;
-    while (last > first && last[-1] == ' ') --last;
-    const size_t len = static_cast<size_t>(last - first);
-    if (len == 2 && !memcmp(first, "..", 2)) {
+    const auto name = trimPathComponentEnd({first, static_cast<size_t>(end - first)}, " ");
+    if (name == "..") {
       if (depth) --depth;
-    } else if (len && !(len == 1 && *first == '.')) {
-      while (last > first && (last[-1] == '.' || last[-1] == ' ')) --last;
-      const size_t n = static_cast<size_t>(last - first);
+    } else if (!name.empty() && name != ".") {
+      const size_t n = trimPathComponentEnd(name, ". ").size();
       if (!depth && ((n == sizeof(CROSSINK_LEGACY_STORAGE_ROOT) - 2 &&
                       !strncasecmp(first, &CROSSINK_LEGACY_STORAGE_ROOT[1], n)) ||
-                     (n >= 4 && !strncasecmp(first, "cro", 3) && isShortAlias(first, last))))
+                     (n >= 4 && !strncasecmp(first, "cro", 3) && isShortAlias(first, first + n))))
         return true;
       if (n) ++depth;
     }

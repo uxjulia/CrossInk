@@ -305,14 +305,14 @@ struct Import {
   // retry rollback even after the storage migration marker has been published.
   bool importLegacyJournal() {
     constexpr char oldRoot[] = CROSSINK_LEGACY_STORAGE_ROOT;
-    for (const char* name : {"plugin-install.txt", "plugin-install.txt.old"}) {
+    for (const char* journalName : {"plugin-install.txt", "plugin-install.txt.old"}) {
       bool present;
-      if (!FilePublication::directoryContains(oldRoot, name, present)) return false;
+      if (!FilePublication::directoryContains(oldRoot, journalName, present)) return false;
       if (!present) continue;
       // Finish a newer transaction first so both journals get a recovery turn.
       if (!PluginBundle::recoverPending()) return false;
       std::string destination;
-      if (!Storage.readFileToString("PLUG", std::string(oldRoot) + "/" + name, 240, destination)) return false;
+      if (!Storage.readFileToString("PLUG", std::string(oldRoot) + "/" + journalName, 240, destination)) return false;
       const bool privateBundle = destination.size() >= sizeof(oldRoot) && destination[sizeof(oldRoot) - 1] == '/' &&
                                  !strncasecmp(destination.c_str(), oldRoot, sizeof(oldRoot) - 1);
       if (privateBundle) destination.replace(0, sizeof(oldRoot) - 1, CROSSINK_STORAGE_ROOT);
@@ -320,16 +320,16 @@ struct Import {
       if (privateBundle) {
         // A catalog may install outside /plugins. Bring across the committed
         // directory and its parked original before recovery consumes the journal.
-        for (const auto& target : {destination, PluginBundle::backupPath(destination)}) {
-          auto relative = target.substr(sizeof(CROSSINK_STORAGE_ROOT) - 1);
+        const auto importDirectory = [&](const std::string& target) {
+          const auto relative = target.substr(sizeof(CROSSINK_STORAGE_ROOT) - 1);
           const auto slash = relative.rfind('/');
           bool exists;
           if (!FilePublication::directoryContains((oldRoot + relative.substr(0, slash)).c_str(),
                                                   relative.c_str() + slash + 1, exists))
             return false;
-          if (!exists) continue;
-          if (!Storage.ensureDirectoryExists(target.c_str()) || !walk(relative)) return false;
-        }
+          return !exists || (Storage.ensureDirectoryExists(target.c_str()) && walk(relative));
+        };
+        if (!importDirectory(destination) || !importDirectory(PluginBundle::backupPath(destination))) return false;
       }
       HalFile file;
       if (!Storage.openFileForWrite("PLUG", staging, file)) return false;

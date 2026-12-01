@@ -2482,6 +2482,13 @@ unchanged during unchanged terminal reuse or a retry that is still transiently
 partial. Source/version invalidation rebuilds CSS and refreshes layouts under the
 existing invalid-cache policy. Progress files are unaffected.
 
+### CSS rules cache revision 26
+
+Image width and height lengths can store viewport height (`vh`, unit 5),
+viewport width (`vw`, unit 6), or an explicit automatic size (`auto`, unit 7).
+The record size is unchanged. Older CSS and chapter layout caches rebuild on
+book reopen so covers and illustrations use the corrected dimensions.
+
 ### CSS rules cache revision 25
 
 The defined-property mask uses bit 31 for CSS visibility. In the background byte, bit 0 indicates black and bit 1 indicates hidden text. Older rules rebuild on reopen.

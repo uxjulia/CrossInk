@@ -757,10 +757,11 @@ void SettingsActivity::openFilenameFontPicker() {
   // and owned/reused by the popup; too large for the render-task stack.
   std::vector<OptionPopup::Note> notes;
   notes.reserve(filenameFontNames.size());
-  for (const auto& family : filenameFontNames) {
-    notes.emplace_back(family.error == FontLoadError::None ? "" : I18N.get(uiFontErrorString(family.error)),
-                       family.error == FontLoadError::None ? tr(STR_FILENAME_FONT_HINT) : "");
-  }
+  std::transform(filenameFontNames.begin(), filenameFontNames.end(), std::back_inserter(notes), [](const auto& family) {
+    const bool valid = family.error == FontLoadError::None;
+    return OptionPopup::Note(valid ? "" : I18N.get(uiFontErrorString(family.error)),
+                             valid ? tr(STR_FILENAME_FONT_HINT) : "");
+  });
   optionPopup.setOptionNotes(std::move(notes));
   requestUpdate();
 #endif

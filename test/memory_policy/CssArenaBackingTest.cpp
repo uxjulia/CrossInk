@@ -232,6 +232,36 @@ TEST_F(CssArenaBackingTest, CachedDescendantSpecificityAndSourceOrderStayStable)
   ASSERT_TRUE(style.hasMarginTop());
   EXPECT_EQ(style.marginTop.value(), 20);
 }
+TEST_F(CssArenaBackingTest, PreservesViewportUnitsAndExplicitAutomaticDimensionsThroughCache) {
+  const std::string text =
+      "img { height: 20px; width: 100%; } .chapter img { height: 90vh; width: auto; } "
+      ".cover img { height: auto; width: 50vw; }";
+  Storage.put("input.css", {text.begin(), text.end()});
+  FsFile source;
+  ASSERT_TRUE(Storage.openFileForRead("test", "input.css", source));
+  CssParser css("book");
+  ASSERT_TRUE(css.loadFromStream(source));
+  source.close();
+  ASSERT_TRUE(css.saveToCache());
+  css.clear();
+  ASSERT_TRUE(css.loadFromCache());
+
+  const auto chapter = css.resolveStyle("img", "", {{0, "section", "chapter"}});
+  ASSERT_TRUE(chapter.hasImageHeight());
+  EXPECT_FLOAT_EQ(chapter.imageHeight.toImagePixels(16, 800, 480, 800), 720);
+  EXPECT_FALSE(chapter.hasImageWidth());
+
+  auto cover = css.resolveStyle("img", "", {{0, "section", "cover"}});
+  ASSERT_TRUE(cover.hasImageWidth());
+  EXPECT_FLOAT_EQ(cover.imageWidth.toImagePixels(16, 400, 480, 800), 240);
+  EXPECT_FALSE(cover.hasImageHeight());
+
+  cover.applyOver(CssParser::parseInlineStyle("width: AUTO; height: 25px"));
+  EXPECT_FALSE(cover.hasImageWidth());
+  ASSERT_TRUE(cover.hasImageHeight());
+  EXPECT_FLOAT_EQ(cover.imageHeight.toImagePixels(16, 800, 480, 800), 25);
+}
+
 TEST_F(CssArenaBackingTest, ExternalHydrationPreservesInternalAndExternalReserves) {
   createCache();
   for (bool internalPressure : {false, true}) {

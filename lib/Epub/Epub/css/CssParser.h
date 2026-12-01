@@ -67,7 +67,7 @@ class CssParser {
 
   // Bump when CSS cache format or rules change; section caches are invalidated when this changes
   static constexpr uint32_t CSS_CACHE_MAGIC = 0x435843FF;  // bytes: 0xFF, "CXC"
-  static constexpr uint8_t CSS_CACHE_VERSION = 25;
+  static constexpr uint8_t CSS_CACHE_VERSION = 26;
 
   // Source text is streamed, never loaded as one allocation. PSRAM readers
   // can admit larger publisher stylesheets; rule-count and internal-heap
@@ -332,8 +332,8 @@ class CssParser {
   static CssFontVariantCaps interpretFontVariantCaps(std::string_view val);
   static CssTextDecoration interpretDecoration(std::string_view val);
   static CssLength interpretLength(std::string_view val);
-  /** Returns true only when a numeric length was parsed (e.g. 2em, 50%). False for auto/inherit/initial. */
-  static bool tryInterpretLength(std::string_view val, CssLength& out);
+  // Image dimensions also accept viewport units and an explicit auto value.
+  static bool tryInterpretLength(std::string_view val, CssLength& out, bool imageDimension = false);
   static uint32_t selectorHash(std::string_view selector);
   static uint32_t selectorSecondaryHash(std::string_view selector);
   bool lookupRule(std::string_view selector, CssStyle& outStyle) const;

@@ -957,6 +957,46 @@ TEST_F(ChapterHtmlSlimParserTest, UsesOptimizerImageDimensionsWithoutReadingTheC
   EXPECT_FALSE(static_cast<const PageImage&>(*parser.currentPage->elements.front()).isInlineImage());
 }
 
+TEST_F(ChapterHtmlSlimParserTest, FitsCoverToViewportHeightAndKeepsProportions) {
+  epub.optimizerImageAvailable = true;
+  epub.optimizerImageWidth = 522;
+  epub.optimizerImageHeight = 800;
+  const XML_Char* imageAttributes[] = {"src", "cover.jpg", "style", "height: 100vh; width: auto", nullptr};
+
+  ChapterHtmlSlimParser::startElement(&parser, "img", imageAttributes);
+
+  ASSERT_NE(parser.currentPage, nullptr);
+  ASSERT_EQ(parser.currentPage->elements.size(), 1u);
+  ASSERT_EQ(parser.currentPage->elements.front()->getTag(), TAG_PageImage);
+  const auto& image = static_cast<const PageImage&>(*parser.currentPage->elements.front()).getImageBlock();
+  EXPECT_EQ(image.getWidth(), 480);
+  EXPECT_EQ(image.getHeight(), 736);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, UsesAutomaticChapterImageWidthInsteadOfEarlierFullWidth) {
+  epub.optimizerImageAvailable = true;
+  epub.optimizerImageWidth = 357;
+  epub.optimizerImageHeight = 552;
+  HalFile stylesheet;
+  stylesheet.setContents(".picture img { width: 100%; } .chapter-art img { height: 90vh; width: auto; }");
+  ASSERT_TRUE(cssParser.loadFromStream(stylesheet));
+  stylesheet.close();
+  const XML_Char* chapterAttributes[] = {"class", "chapter-art", nullptr};
+  const XML_Char* pictureAttributes[] = {"class", "picture", nullptr};
+  const XML_Char* imageAttributes[] = {"src", "chapter.jpg", nullptr};
+
+  ChapterHtmlSlimParser::startElement(&parser, "div", chapterAttributes);
+  ChapterHtmlSlimParser::startElement(&parser, "div", pictureAttributes);
+  ChapterHtmlSlimParser::startElement(&parser, "img", imageAttributes);
+
+  ASSERT_NE(parser.currentPage, nullptr);
+  ASSERT_EQ(parser.currentPage->elements.size(), 1u);
+  ASSERT_EQ(parser.currentPage->elements.front()->getTag(), TAG_PageImage);
+  const auto& image = static_cast<const PageImage&>(*parser.currentPage->elements.front()).getImageBlock();
+  EXPECT_EQ(image.getWidth(), 466);
+  EXPECT_EQ(image.getHeight(), 720);
+}
+
 TEST_F(ChapterHtmlSlimParserTest, CentersChapterFigureWithJustifiedParagraphs) {
   expectChapterFigureLayout(CssTextAlign::Justify);
 }

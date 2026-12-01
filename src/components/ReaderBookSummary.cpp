@@ -3,6 +3,7 @@
 #include <GfxRenderer.h>
 
 #include <algorithm>
+#include <array>
 #include <string>
 
 #include "UITheme.h"
@@ -25,10 +26,12 @@ int progressWidth(const int width) {
 // built-in font. A long localized line moves only the estimates to a second
 // row, rather than clipping the last estimate.
 int timeLeftFont(const GfxRenderer& renderer, const char* text, const int width) {
-  for (const int fontId : {UI_12_FONT_ID, UI_10_FONT_ID, SMALL_FONT_ID}) {
-    if (renderer.getTextWidth(fontId, text) <= progressWidth(width)) return fontId;
-  }
-  return 0;
+  static constexpr std::array fontIds{UI_12_FONT_ID, UI_10_FONT_ID, SMALL_FONT_ID};
+  const int availableWidth = progressWidth(width);
+  const auto font = std::find_if(fontIds.begin(), fontIds.end(), [&](const int fontId) {
+    return renderer.getTextWidth(fontId, text) <= availableWidth;
+  });
+  return font == fontIds.end() ? 0 : *font;
 }
 }  // namespace
 
