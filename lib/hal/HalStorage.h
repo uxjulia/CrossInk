@@ -42,6 +42,11 @@ class HalStorage {
   bool syncFilesystem();
   uint64_t totalBytes() const;
   uint64_t usedBytes();
+  // Foreground activities are closed while this render-task-owned budget is active.
+  void beginOptionalWrites();
+  bool canStartOptionalWrite();
+  bool optionalWritesFailed();
+  uint64_t endOptionalWrites();
   std::vector<String> listFiles(const char* path = "/", int maxFiles = 200);
   // Read the entire file at `path` into a String. Returns empty string on failure.
   String readFile(const char* path);

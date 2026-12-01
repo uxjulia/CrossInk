@@ -1,4 +1,5 @@
 #include <StoragePathGuard.h>
+#include <StoragePaths.h>
 #define HAL_STORAGE_IMPL
 #include <Arduino.h>
 #include <FS.h>  // need to be included before SdFat.h for compatibility with FS.h's File class
@@ -31,6 +32,18 @@ class HalStorage::UsbDriveContext {
 #endif
 
 namespace {
+constexpr char chargingReserve[] = CROSSINK_STORAGE_ROOT "/charging_reserve.tmp";
+constexpr uint32_t chargingReserveBytes = 1024 * 1024;
+
+// Access under StorageLock. Only the charging task contributes to this result.
+struct OptionalWrites {
+  TaskHandle_t owner = nullptr;
+  uint64_t written = 0;
+  bool reserved = false;
+  bool failed = false;
+  bool active() const { return owner && owner == xTaskGetCurrentTaskHandle(); }
+} optionalWrites;
+
 constexpr uint16_t kFallbackYear = 2024;
 constexpr uint8_t kFallbackMonth = 1;
 constexpr uint8_t kFallbackDay = 1;
@@ -144,7 +157,11 @@ class HalStorage::StorageLock {
 
 bool HalStorage::begin() {
   HalSpiBus::Lock spiLock;
-  return SDCard.begin();
+  const bool mounted = SDCard.ready();
+  if (!SDCard.begin()) return false;
+  if (!mounted && SDCard.exists(chargingReserve) && !SDCard.remove(chargingReserve))
+    LOG_ERR("CHG", "Could not release interrupted SD reservation");
+  return true;
 }
 
 HalStorage::StartupError HalStorage::startupError() const {
@@ -259,6 +276,42 @@ bool HalStorage::syncFilesystem() {
   return SDCard.syncFilesystem();
 }
 
+void HalStorage::beginOptionalWrites() {
+  StorageLock lock;
+  optionalWrites = {};
+  optionalWrites.owner = xTaskGetCurrentTaskHandle();
+}
+bool HalStorage::canStartOptionalWrite() {
+  StorageLock lock;
+  if (!optionalWrites.active() || optionalWrites.failed) return false;
+  if (optionalWrites.reserved) return true;
+  // Allocate clusters without writing 1 MiB of filler. The allocation itself
+  // proves the reserve exists on both FAT and exFAT, even on a nearly full card.
+  auto reserve = SDCard.open(chargingReserve, O_CREAT | O_EXCL | O_WRONLY);
+  const bool created = bool(reserve);
+  const bool allocated = created && reserve.preAllocate(chargingReserveBytes);
+  const bool closed = !created || reserve.close();
+  if (allocated && closed) {
+    optionalWrites.reserved = true;
+    return true;
+  }
+  if (created) SDCard.remove(chargingReserve);
+  optionalWrites.failed = true;
+  LOG_ERR("CHG", "Could not reserve space on SD");
+  return false;
+}
+bool HalStorage::optionalWritesFailed() {
+  StorageLock lock;
+  return optionalWrites.active() && optionalWrites.failed;
+}
+uint64_t HalStorage::endOptionalWrites() {
+  StorageLock lock;
+  if (optionalWrites.reserved && !SDCard.remove(chargingReserve)) LOG_ERR("CHG", "Could not release SD reservation");
+  const auto written = optionalWrites.written;
+  optionalWrites = {};
+  return written;
+}
+
 uint64_t HalStorage::totalBytes() const { return SDCard.sdTotalBytes(); }
 
 uint64_t HalStorage::usedBytes() { HAL_STORAGE_WRAPPED_CALL(sdUsedBytes); }
@@ -301,12 +354,23 @@ bool HalStorage::readFileToString(const char* moduleName, const std::string& pat
 bool HalStorage::writeFile(const char* path, const String& content) {
   if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
 
-  HAL_STORAGE_WRAPPED_CALL(writeFile, path, content);
+  StorageLock lock;
+  const bool ok = SDCard.writeFile(path, content);
+  if (optionalWrites.active()) {
+    if (ok)
+      optionalWrites.written += content.length();
+    else
+      optionalWrites.failed = true;
+  }
+  return ok;
 }
 
 bool HalStorage::ensureDirectoryExists(const char* path) {
   if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
-  HAL_STORAGE_WRAPPED_CALL(ensureDirectoryExists, path);
+  StorageLock lock;
+  const bool ok = SDCard.ensureDirectoryExists(path);
+  if (!ok && optionalWrites.active()) optionalWrites.failed = true;
+  return ok;
 }
 
 void HalStorage::installDateTimeCallback(const uint8_t* utcOffsetQuarterHoursBiased) {
@@ -372,6 +436,7 @@ HalFile HalStorage::open(const char* path, const oflag_t oflag) {
   {
     StorageLock lock;  // ensure thread safety for the duration of this function
     fsFile = SDCard.open(path, oflag);
+    if (!fsFile && (oflag & O_CREAT) && optionalWrites.active()) optionalWrites.failed = true;
     if (fsFile) {
       const bool writable = (oflag & (O_WRONLY | O_RDWR)) != 0;
       anchorFirstWrite = hal_file_write_anchor::required(writable, fsFile.size());
@@ -396,23 +461,35 @@ HalFile HalStorage::open(const char* path, const oflag_t oflag) {
 
 bool HalStorage::mkdir(const char* path, const bool pFlag) {
   if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
-  HAL_STORAGE_WRAPPED_CALL(mkdir, path, pFlag);
+  StorageLock lock;
+  const bool ok = SDCard.mkdir(path, pFlag);
+  if (!ok && optionalWrites.active() && !SDCard.exists(path)) optionalWrites.failed = true;
+  return ok;
 }
 
 bool HalStorage::exists(const char* path) { HAL_STORAGE_WRAPPED_CALL(exists, path); }
 
 bool HalStorage::remove(const char* path) {
   if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
-  HAL_STORAGE_WRAPPED_CALL(remove, path);
+  StorageLock lock;
+  const bool ok = SDCard.remove(path);
+  if (!ok && optionalWrites.active() && SDCard.exists(path)) optionalWrites.failed = true;
+  return ok;
 }
 bool HalStorage::rename(const char* oldPath, const char* newPath) {
   if (storagepaths::legacyOrAmbiguousRoot(oldPath) || storagepaths::legacyOrAmbiguousRoot(newPath)) return false;
-  HAL_STORAGE_WRAPPED_CALL(rename, oldPath, newPath);
+  StorageLock lock;
+  const bool ok = SDCard.rename(oldPath, newPath);
+  if (!ok && optionalWrites.active()) optionalWrites.failed = true;
+  return ok;
 }
 
 bool HalStorage::rmdir(const char* path) {
   if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
-  HAL_STORAGE_WRAPPED_CALL(rmdir, path);
+  StorageLock lock;
+  const bool ok = SDCard.rmdir(path);
+  if (!ok && optionalWrites.active() && SDCard.exists(path)) optionalWrites.failed = true;
+  return ok;
 }
 
 bool HalStorage::openFileForRead(const char* moduleName, const char* path, HalFile& file) {
@@ -456,6 +533,7 @@ bool HalStorage::openFileForWrite(const char* moduleName, const char* path, HalF
   {
     StorageLock lock;  // ensure thread safety for the duration of this function
     ok = SDCard.openFileForWrite(moduleName, path, fsFile);
+    if (!ok && optionalWrites.active()) optionalWrites.failed = true;
   }
   if (!ok) {
     return false;
@@ -584,12 +662,17 @@ int HalFile::read() { HAL_FILE_WRAPPED_CALL(read, ); }
 size_t HalFile::write(const void* buf, size_t count) {
   HalStorage::StorageLock lock;
   assert(impl != nullptr);
+  const bool limited = optionalWrites.active();
   const bool alreadyFailed = impl->writeCheckpointFailed;
   const size_t written =
       hal_file_write_anchor::write(impl->file, impl->firstWriteAnchorPending, impl->growthCheckpointsEnabled,
                                    impl->writeCheckpointFailed, impl->bytesSinceSync, buf, count);
   if (!alreadyFailed && impl->writeCheckpointFailed) {
     LOG_ERR("SD", "Could not checkpoint initial file allocation");
+  }
+  if (limited) {
+    optionalWrites.written += written;
+    if (written != count || impl->writeCheckpointFailed) optionalWrites.failed = true;
   }
   return written;
 }
@@ -604,6 +687,7 @@ bool HalFile::sync() {
   } else if (impl->growthCheckpointsEnabled) {
     impl->writeCheckpointFailed = true;
   }
+  if (!synced && optionalWrites.active()) optionalWrites.failed = true;
   return synced;
 }
 bool HalFile::rename(const char* newPath) { HAL_FILE_WRAPPED_CALL(rename, newPath); }
@@ -623,6 +707,7 @@ bool HalFile::close() {
   const bool writeOk = !impl->writeCheckpointFailed;
   const bool fileClosed = impl->file.close();
   const bool ok = writeOk && fileClosed;
+  if (!ok && optionalWrites.active()) optionalWrites.failed = true;
   impl.reset();
   allocationFailed_ = false;
   iterationFailed_ = false;

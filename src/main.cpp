@@ -1292,13 +1292,14 @@ bool connectForSleepSync() {
   return true;
 }
 
-void runSleepSync(const SleepSyncBook& book) {
+void runSleepSync(const SleepSyncBook& book, [[maybe_unused]] bool preparingBooks = false) {
   if (book.path.empty()) return;
 #if FREEINK_DEVICE_PICCO
   // Preserve the existing USB-powered sleep behavior: the retained frame is
   // used for charge-status repaints, and should not wait on a network join.
-  if (gpio.isUsbConnected()) return;
+  if (!preparingBooks && gpio.isUsbConnected()) return;
 #endif
+  LOG_INF("SLP", "Starting Sync on Sleep");
   const bool wasConnected = hasActiveStationWifiConnection();
   // Reuse a successful plugin connection, but do not repeat a failed join or
   // map EPUB progress when we already know there's no eligible connection.
@@ -1333,6 +1334,7 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   const bool prepare = deviceSupportsChargePreparation() && !APP_STATE.chargePreparationFolder.empty() &&
                        Storage.ready() && ChargingBookPreparation::hasExternalPower();
   SleepSyncBook* sleepSync = nullptr;
+  void (*beforePreparation)(const SleepSyncBook&) = nullptr;
 #ifndef SIMULATOR
   if (prepare && cableBoot) gpio.startButtonCapture();
   if (!prepare) gpio.stopButtonCapture();
@@ -1340,11 +1342,12 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   if (!cableBoot && APP_STATE.lastSleepFromReader && KOREADER_STORE.getSyncOnSleep() &&
       KOREADER_STORE.hasCredentials()) {
     sleepSync = &syncBook;
+    beforePreparation = [](const SleepSyncBook& book) { runSleepSync(book, true); };
   }
 #endif
   ChargingBookPreparation preparation;
   [[maybe_unused]] const bool monochromeSleepFrame =
-      activityManager.goToSleep(request, prepare ? &preparation : nullptr, sleepSync);
+      activityManager.goToSleep(request, prepare ? &preparation : nullptr, sleepSync, beforePreparation);
   trustedtime::note();
   // Reader exit may already have saved this state. Save after the sleep screen
   // appears, skipping an unchanged snapshot while still retrying failed saves.

@@ -22,8 +22,7 @@ inline bool invalidate(const std::string& cachePath) {
   return false;
 }
 
-bool matches(const Epub& epub, GfxRenderer& renderer, const ReaderRenderSpec& spec, int spineCount,
-             const EpubCancellation& cancellation);
+bool matches(const Epub& epub, const ReaderRenderSpec& spec, int spineCount, const EpubCancellation& cancellation);
 void save(const Epub& epub, GfxRenderer& renderer, const ReaderRenderSpec& spec, int spineCount, uint32_t faces,
           const EpubCancellation& cancellation);
 

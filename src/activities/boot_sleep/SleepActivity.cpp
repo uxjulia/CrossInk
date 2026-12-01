@@ -577,6 +577,10 @@ void SleepActivity::onEnter() {
   paintSleepScreen();
 }
 
+bool SleepActivity::needsPreparationSnapshot() const {
+  return SETTINGS.usesQuickResumeSleep(fromTimeout) || SETTINGS.sleepScreen == CrossPointSettings::OVERLAY;
+}
+
 void SleepActivity::paintSleepScreen() {
   monochromeFrame = false;
   const bool renderQuickResume = SETTINGS.usesQuickResumeSleep(fromTimeout);
@@ -1084,7 +1088,10 @@ void SleepActivity::renderLastScreenSleepScreen() const {
   }
   // Only the moon differs from the displayed frame, so a differential FAST
   // update avoids the flashing clean pass on an inverted night-mode page.
-  if (gpio.deviceIsX3()) {
+  if (cleanPreparationFrame) {
+    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+    monochromeFrame = true;
+  } else if (gpio.deviceIsX3()) {
     renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
   } else {
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);

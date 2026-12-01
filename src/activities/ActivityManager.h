@@ -205,7 +205,7 @@ class ActivityManager {
   void goToReaderAndRunMenuAction(std::string path, uint8_t action);
   // Returns true only when sleep rendered a known complete B/W frame.
   bool goToSleep(SleepRequest request = {}, ChargingBookPreparation* preparation = nullptr,
-                 SleepSyncBook* syncBook = nullptr);
+                 SleepSyncBook* syncBook = nullptr, void (*beforePreparation)(const SleepSyncBook&) = nullptr);
   void goToBoot();
   void goToFullScreenMessage(StrId title, StrId message);
   void goToCrashReport();

@@ -22,6 +22,8 @@ class SleepActivity final : public Activity {
   void onEnter() override;
   void showSleepPopup();
   void paintSleepScreen();
+  bool needsPreparationSnapshot() const;
+  void finishChargingScreen(bool showedIndicator) { cleanPreparationFrame = showedIndicator; }
   void setChargingPreparation(ChargingBookPreparation* job) { preparation = job; }
   void discardSavedBackground() {
     quickResumeBackgroundAvailable = false;
@@ -63,6 +65,7 @@ class SleepActivity final : public Activity {
   bool overlayBackgroundAvailable = false;
   bool quickResumeBackgroundAvailable = true;
   bool sleepPopupShown = false;
+  bool cleanPreparationFrame = false;
   std::string currentBookPath;
   bool fromTimeout = false;
   GfxRenderer::Orientation sleepPopupOrientation = GfxRenderer::Orientation::Portrait;

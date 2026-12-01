@@ -45,6 +45,7 @@
 - Keep EPUB body text closer to the selected SD font size and preserve in-book size changes on X3 and X4 when the menu preview is unavailable.
 - Keep soft hyphens invisible in EPUB chapter titles, including in books that are already indexed (CrossPoint #4659).
 - On devices that support scalable fonts, prepare EPUB text in the direction you are paging, including backward (CrossPoint #4661).
+- Charging preparation refreshes replaced EPUBs, skips writes for prepared books, and leaves space on the SD card. Sync on Sleep runs first, and the Indexing label clears when preparation ends.
 
 ## [v2.0.0] - 2026-11-24
 

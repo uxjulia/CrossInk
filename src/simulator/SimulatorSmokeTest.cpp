@@ -5146,6 +5146,26 @@ class SimulatorSmokeTest {
     SETTINGS.screenMarginHorizontal = margin == 5 ? 10 : 5;
     if (!interruptLongChapter()) fail("Interrupted charging build did not save pages after a layout change");
     SETTINGS.screenMarginHorizontal = margin;
+    // Drop USB as soon as writes start. The final blank frame must replace the live indicator.
+    const std::string unplugFolder = "/unplug";
+    const std::string unplugBook = unplugFolder + "/book.epub";
+    std::filesystem::create_directory("fs_" + unplugFolder);
+    std::filesystem::copy_file("fs_" + longBook, "fs_" + unplugBook);
+    static std::string unplugMarker;
+    unplugMarker = "fs_" + Epub(unplugBook, CROSSINK_STORAGE_ROOT).getCachePath() + "/charging-source-v1";
+    APP_STATE.openEpubPath = unplugBook;
+    APP_STATE.chargePreparationFolder = unplugFolder;
+    ChargingBookPreparation unplugged([] { return !std::filesystem::exists(unplugMarker); });
+    if (!activityManager.goToSleep({}, &unplugged) || !unplugged.showedIndicator() || unplugged.pluggedIn())
+      fail("Unplug did not complete the sleep screen after showing Indexing");
+    const auto* pixels = renderer.getFrameBuffer();
+    if (!std::all_of(pixels, pixels + renderer.getBufferSize(), [](uint8_t byte) { return byte == 0xff; }))
+      fail("Unplug left Indexing pixels in the final blank sleep frame");
+    chargeWhileAsleep();
+    ChargingBookPreparation unchanged;
+    if (!activityManager.goToSleep({}, &unchanged) || unchanged.showedIndicator())
+      fail("An unchanged folder displayed Indexing");
+    LOG_INF("SMOKE", "Unplug cleared Indexing and a warm folder left it hidden");
     SETTINGS.shortPwrBtn = CrossPointSettings::WAKE_ONLY;
     SDL_Event powerTap{};
     powerTap.type = SDL_KEYDOWN;
@@ -5197,6 +5217,29 @@ class SimulatorSmokeTest {
     const std::string bytes{std::istreambuf_iterator<char>(chapter), std::istreambuf_iterator<char>()};
     if (bytes.find("pixel.gif") == std::string::npos)
       fail("Charging cancellation committed a chapter without its image");
+    chapter.close();
+    if (bytes.find("Before") == std::string::npos) fail("Original charging fixture missing its text");
+    const auto receipt = cache + "/layout/prepared.bin";
+    if (!EpubReaderActivity::prepareBookWhileCharging(path, renderer, {}) || !Storage.exists(receipt.c_str()))
+      fail("Same-path replacement test needs a completed preparation receipt");
+    const auto source = "fs_" + path;
+    const auto time = std::filesystem::last_write_time(source);
+    if (std::filesystem::file_size(source) != std::filesystem::file_size("fs_/replacement.epub"))
+      fail("Replacement must keep its original size");
+    const auto progress = "fs_" + cache + "/progress.bin";
+    std::ofstream(progress, std::ios::binary) << "saved position";
+    std::filesystem::copy_file("fs_/replacement.epub", source, std::filesystem::copy_options::overwrite_existing);
+    std::filesystem::last_write_time(source, time);
+    if (!EpubReaderActivity::prepareBookWhileCharging(path, renderer, {})) fail("Replacement failed to prepare");
+    std::ifstream revised("fs_" + cache + "/layout/0/0.bin", std::ios::binary);
+    const std::string result{std::istreambuf_iterator<char>(revised), {}};
+    std::ifstream savedProgress(progress, std::ios::binary);
+    if (result.find("Second") == std::string::npos || result.find("Before") != std::string::npos ||
+        std::string(std::istreambuf_iterator<char>(savedProgress), {}) != "saved position")
+      fail("Same-path replacement retained old text or lost reading progress");
+    if (!EpubReaderActivity::prepareBookWhileCharging(path, renderer, {}, [](void*) { return false; }))
+      fail("An unchanged replacement entered the write path");
+    LOG_INF("SMOKE", "Same-size, same-timestamp EPUB replacement refreshed text and preserved progress");
     LOG_INF("SMOKE", "Simulator smoke test passed: charging cancellation preserved the image");
   }
 

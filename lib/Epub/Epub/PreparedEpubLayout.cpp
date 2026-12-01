@@ -77,7 +77,7 @@ bool identify(const Epub& epub, const ReaderRenderSpec& spec, int spineCount, co
   if (!source) return false;
   receipt.sourceSize = source.fileSize64();
   receipt.sourceModified = source.modificationTime();
-  if (!source.close() || !receipt.sourceModified) return false;
+  if (!source.close()) return false;
   receipt.version = ReceiptVersion;
   receipt.layout = Section::completedLayoutIdentity(epub, spec);
   receipt.spineCount = spineCount;
@@ -86,8 +86,7 @@ bool identify(const Epub& epub, const ReaderRenderSpec& spec, int spineCount, co
 
 }  // namespace
 
-bool matches(const Epub& epub, GfxRenderer& renderer, const ReaderRenderSpec& spec, int spineCount,
-             const EpubCancellation& cancellation) {
+bool matches(const Epub& epub, const ReaderRenderSpec& spec, int spineCount, const EpubCancellation& cancellation) {
   auto file = Storage.open(path(epub.getCachePath()).c_str());
   if (!file) return false;
   Receipt saved{};
@@ -98,8 +97,7 @@ bool matches(const Epub& epub, GfxRenderer& renderer, const ReaderRenderSpec& sp
   current.faces = saved.faces;
   current.faceSignature = saved.faceSignature;
   return identify(epub, spec, spineCount, cancellation, current) && saved == current &&
-         inventory(epub, spineCount, cancellation, current.inventory) && current.inventory == saved.inventory &&
-         renderer.restoreBookFonts(saved.faces, saved.faces, saved.faceSignature);
+         inventory(epub, spineCount, cancellation, current.inventory) && current.inventory == saved.inventory;
 }
 
 void save(const Epub& epub, GfxRenderer& renderer, const ReaderRenderSpec& spec, int spineCount, uint32_t faces,

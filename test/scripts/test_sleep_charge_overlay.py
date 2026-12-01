@@ -7,7 +7,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / "src/main.cpp").read_text()
 start = source.index("struct SleepChargeOverlay {")
-end = source.index("\n#endif\n\nvoid enterDeepSleep", start)
+hold = source.index("static bool holdSleepWhileUsbPowered(", start)
+end = source.index("\n}\n#endif", hold) + 2
 production = source[start:end]
 harness = r'''
 

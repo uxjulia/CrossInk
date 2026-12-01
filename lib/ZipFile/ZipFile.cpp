@@ -688,6 +688,24 @@ bool ZipFile::loadZipDetails() {
   return true;
 }
 
+bool ZipFile::directoryFingerprint(uint64_t& hash, bool (*cancel)(void*), void* context) {
+  const ScopedOpenClose zip{*this};
+  if (!zip || !loadZipDetails() || zipDetails.centralDirOffset > zipDetails.eocdOffset ||
+      zipDetails.centralDirSize == 0 ||
+      zipDetails.centralDirSize > zipDetails.eocdOffset - zipDetails.centralDirOffset ||
+      !file.seek(zipDetails.centralDirOffset))
+    return false;
+  uint8_t buffer[256];
+  hash = 14695981039346656037ULL;
+  for (size_t left = zipDetails.centralDirSize; left;) {
+    const size_t n = std::min(left, sizeof(buffer));
+    if ((cancel && cancel(context)) || file.read(buffer, n) != static_cast<int>(n)) return false;
+    for (size_t i = 0; i < n; ++i) hash = (hash ^ buffer[i]) * 1099511628211ULL;
+    left -= n;
+  }
+  return true;
+}
+
 bool ZipFile::open() {
   if (!Storage.openFileForRead("ZIP", filePath, file)) {
     return false;
@@ -991,8 +1009,8 @@ bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t ch
   return streamMember(filename, fileStat, out, chunkSize, allowEarlyStop, started);
 }
 
-bool ZipFile::streamMember(const char* filename, const FileStatSlim& fileStat, Print& out,
-                           const size_t chunkSize, const bool allowEarlyStop, const uint32_t started) {
+bool ZipFile::streamMember(const char* filename, const FileStatSlim& fileStat, Print& out, const size_t chunkSize,
+                           const bool allowEarlyStop, const uint32_t started) {
   const long fileOffset = getDataOffset(fileStat);
   if (fileOffset < 0) return false;
 

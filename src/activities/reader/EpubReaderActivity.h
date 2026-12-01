@@ -721,7 +721,8 @@ class EpubReaderActivity final : public Activity {
   uint16_t getAutoPageTurnIntervalSeconds() const;
 
   static bool prepareBookWhileCharging(const std::string& path, GfxRenderer& renderer,
-                                       const SectionBuildOptions& options);
+                                       const SectionBuildOptions& options, bool (*beginWork)(void*) = nullptr,
+                                       void* workContext = nullptr);
 
   // Renders the last saved page to the frame buffer without flushing to display.
   // Used by SleepActivity to prepare the background for the overlay sleep mode.

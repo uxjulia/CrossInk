@@ -599,6 +599,13 @@ def run_smoke(args: argparse.Namespace) -> int:
                                  '<body><p>Before</p><img src="pixel.gif" alt="Unavailable image"/><p>After</p></body></html>')
                 archive.writestr("pixel.gif", bytes.fromhex(
                     "47494638396101000100800000000000ffffff21f90401000000002c000000000100010000020144003b"))
+            with zipfile.ZipFile(temp_root / "fs_" / "charging-image.epub") as src, \
+                    zipfile.ZipFile(temp_root / "fs_" / "replacement.epub", "w") as dst:
+                for member in src.infolist():
+                    data = src.read(member)
+                    if member.filename == "chapter.xhtml":
+                        data = data.replace(b"Before", b"Second")
+                    dst.writestr(member, data)
         if args.wifi_transmit_power:
             env["CROSSINK_SIMULATOR_SMOKE_WIFI_POWER"] = "1"
         if args.image_display:

@@ -1253,6 +1253,8 @@ size and layout directory fingerprint as 64-bit values. The remaining fields are
 version, section cache version, render settings signature, word layout identity,
 spine count, publisher font mask, and publisher font signature.
 
+The sibling file `charging-source-v1` in the book cache contains the 64-bit little-endian FNV-1a hash of the ZIP central directory, including each member’s CRC. A changed or missing fingerprint rebuilds derived files while preserving reading data. This also applies when a partial book has no receipt.
+
 Replacing or deleting a section through the firmware invalidates the record.
 A missing or mismatched record falls back to individual chapter cache checks.
 

@@ -12,6 +12,8 @@
 #include <Epub/PreparedEpubLayout.h>
 #include <Epub/SpineSizeLookup.h>
 #include <Epub/blocks/TextBlock.h>
+#include <Epub/css/CssCacheSource.h>
+#include <Epub/css/CssParser.h>
 #include <Epub/hyphenation/Hyphenator.h>
 #include <FontCacheManager.h>
 #include <FsHelpers.h>
@@ -20,6 +22,7 @@
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <StoragePaths.h>
+#include <ZipFile.h>
 #if CROSSINK_SCALABLE_FONTS
 #include <HalScalableFont.h>
 #endif
@@ -9474,9 +9477,8 @@ class SleepBookLayout {
     bookFontSystem.close();
 #endif
   }
-  bool load(Epub& epub, GfxRenderer& renderer, const SectionBuildOptions& options = {}) {
-    epub.setupCacheDir();
-
+  bool load(Epub& epub, GfxRenderer& renderer, const SectionBuildOptions& options = {}, bool cachedOnly = false,
+            bool charging = false) {
     const auto readerSettings = EpubReaderActivity::readBookReaderSettings(epub);
     if (readerSettings.hasCustomReaderSettings) {
       applyReaderSettings(readerSettings.readerSettings);
@@ -9489,14 +9491,30 @@ class SleepBookLayout {
                                   : static_cast<uint8_t>(EpubRenderMode::CrossInkDefault);
 
     // Load CSS when embeddedStyle is enabled, as createSectionFile may need it to rebuild the cache.
-    {
+    if (cachedOnly) {
+      // Access checks still run. A missing/partial CSS cache gets the normal repair path.
+      if (!epub.load(false, true, Epub::XLocationLoadMode::Skip)) return false;
+      if (SETTINGS.embeddedStyle) {
+        const auto status = epub.getCssParser()->inspectCache();
+        if (status == CssParser::CacheStatus::RuleLimited) {
+          CssCacheSource::Identity identity{};
+          if (!CssCacheSource::read(epub.getPath(), CssParser::CSS_CACHE_VERSION, CssParser::maxSourceBytes(),
+                                    identity) ||
+              !CssCacheSource::matches(epub.getCachePath(), identity))
+            return false;
+        } else if (status != CssParser::CacheStatus::Complete) {
+          return false;
+        }
+      }
+    } else {
+      epub.setupCacheDir();
       GfxRenderer::FrameBufferLoan loan(renderer);
       if (!epub.load(true, SETTINGS.embeddedStyle == 0, Epub::XLocationLoadMode::Skip)) {
         LOG_DBG("SLP", "EPUB: failed to load %s", epub.getPath().c_str());
         return false;
       }
       if (options.isCancellationRequested()) return false;
-      epub.ensureOptimizerImageIndex();
+      if (!charging) epub.ensureOptimizerImageIndex();
     }
     if (options.isCancellationRequested()) return false;
     ensureReaderSdFontLoaded(renderer, &epub);
@@ -9515,7 +9533,8 @@ class SleepBookLayout {
 }  // namespace
 
 bool EpubReaderActivity::prepareBookWhileCharging(const std::string& path, GfxRenderer& renderer,
-                                                  const SectionBuildOptions& options) {
+                                                  const SectionBuildOptions& options, bool (*beginWork)(void*),
+                                                  void* workContext) {
   if (options.isCancellationRequested() || !MemoryBudget::hasHeapForOptionalEpubRebuild("CHG", "open book", 0))
     return false;
   auto epub = makeUniqueNoThrow<Epub>(path, CROSSINK_STORAGE_ROOT);
@@ -9523,23 +9542,62 @@ bool EpubReaderActivity::prepareBookWhileCharging(const std::string& path, GfxRe
     LOG_ERR("CHG", "Cannot allocate book");
     return false;
   }
+  uint64_t fingerprint;
+  if (!ZipFile(path).directoryFingerprint(fingerprint, options.shouldCancel, options.cancelContext)) return false;
+  const auto cachePath = epub->getCachePath();
+  const auto stamp = cachePath + "/charging-source-v1";
+  auto file = Storage.open(stamp.c_str());
+  uint64_t previous = 0;
+  bool identified = false;
+  if (file) {
+    const bool sized = file.size() == sizeof(previous);
+    const bool read = !sized || file.read(&previous, sizeof(previous)) == sizeof(previous);
+    if (!file.close() || !read) return false;
+    identified = sized;
+  } else if (Storage.exists(stamp.c_str())) {
+    return false;
+  }
+  const bool sameSource = identified && previous == fingerprint;
+  const auto renderSpec = [&] {
+    ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
+    const auto viewport = computeReaderViewportLayout(renderer, false);
+    return readerRenderSpecForProfile(SETTINGS.getReaderFontId(), viewport.viewportWidth, viewport.viewportHeight,
+                                      buildProfileForRenderMode(normalizeRenderMode(SETTINGS.epubRenderMode)));
+  };
+  const auto originalOrientation = renderer.getOrientation();
+  if (sameSource && Storage.exists(prepared_epub_layout::path(epub->getCachePath()).c_str())) {
+    SleepBookLayout cached;
+    epub->setCancellation(&options);
+    if (cached.load(*epub, renderer, options, true, true) &&
+        prepared_epub_layout::matches(*epub, renderSpec(), epub->getSpineItemsCount(), options)) {
+      renderer.setOrientation(originalOrientation);
+      LOG_DBG("CHG", "Reused prepared layout for %s", path.c_str());
+      return true;
+    }
+    // Release metadata and font readers before the sleep screen can reopen the same book.
+  }
+  epub.reset();
+  renderer.setOrientation(originalOrientation);
+  if (options.isCancellationRequested() || (beginWork && !beginWork(workContext))) return false;
+  if (!sameSource) {
+    // Also recovers an interrupted preservation transaction when the cache directory is absent.
+    if (!clearBookCachePreservingUserState(path, identified)) return false;
+    if (!Storage.ensureDirectoryExists(cachePath.c_str()) || !Storage.openFileForWrite("CHG", stamp, file))
+      return false;
+    const bool written = file.write(&fingerprint, sizeof(fingerprint)) == sizeof(fingerprint) && file.sync();
+    if (!file.close() || !written) return false;
+  }
+  epub = makeUniqueNoThrow<Epub>(path, CROSSINK_STORAGE_ROOT);
+  if (!epub) return false;
   epub->setCancellation(&options);
   SleepBookLayout bookLayout;
-  if (!bookLayout.load(*epub, renderer, options)) return false;
-  // Once layout starts, a cancelled image read looks like a broken image to
-  // the parser. Let each parse step finish so any pages we publish are intact.
-  // startBuild still cancels its XHTML stream using SectionBuildOptions.
+  if (!bookLayout.load(*epub, renderer, options, false, true)) return false;
+  // Finish an admitted image parse step before publishing any of its pages.
   epub->setCancellation(nullptr);
-  ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-  const auto viewport = computeReaderViewportLayout(renderer, false);
+  const auto spec = renderSpec();
   const auto mode = normalizeRenderMode(SETTINGS.epubRenderMode);
-  const auto spec = readerRenderSpecForProfile(SETTINGS.getReaderFontId(), viewport.viewportWidth,
-                                               viewport.viewportHeight, buildProfileForRenderMode(mode));
   const int spineCount = epub->getSpineItemsCount();
-  if (prepared_epub_layout::matches(*epub, renderer, spec, spineCount, options)) {
-    LOG_DBG("CHG", "Reused prepared layout for %s", path.c_str());
-    return true;
-  }
+  bool checkedImages = false;
   uint32_t faces = 0;
   bool canSaveReceipt = true;
   for (int spine = 0; spine < spineCount; ++spine) {
@@ -9557,6 +9615,10 @@ bool EpubReaderActivity::prepareBookWhileCharging(const std::string& path, GfxRe
     // loadSectionFile closes its handle before returning, including for partials.
     if (!MemoryBudget::hasHeapForOptionalEpubRebuild("CHG", "prepare chapter", spine)) return false;
     GfxRenderer::FrameBufferLoan loan(renderer);
+    if (!checkedImages) {
+      epub->ensureOptimizerImageIndex();
+      checkedImages = true;
+    }
     if (!chapter->startBuild(spec, options)) return false;
     while (!chapter->isBuildComplete()) {
       if (options.onBuildCheckpoint) options.onBuildCheckpoint();
