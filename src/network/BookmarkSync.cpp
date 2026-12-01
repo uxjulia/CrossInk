@@ -410,6 +410,7 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
   }
   if (!drained) return Result::Cancelled;  // Already checkpointed; resume on the next sleep.
 
+  bool deferred = false;
   bool allMapped = true;
   for (size_t i = 0; i < local.size(); ++i) {
     const auto& bookmark = local[i];
@@ -450,10 +451,20 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
     auto* duplicate = state.index(outgoingId);
     const bool alreadyConfirmed = duplicate && duplicate->status == EntryStatus::Settled;
     if (!pending) {
-      if (!state.append(id, localKey, alreadyConfirmed ? EntryStatus::Settled : EntryStatus::PendingPush))
-        return Result::LowMemory;
+      const auto status = alreadyConfirmed ? EntryStatus::Settled : EntryStatus::PendingPush;
+      if (state.append(id, localKey, status)) {
+        pending = &state.items[state.count - 1];
+      } else if (duplicate && findLocal(local, duplicate->local) == local.size()) {
+        // Transfer the existing reference before the delete pass sees the old local key.
+        pending = duplicate;
+        pending->local = localKey;
+        pending->status = status;
+        pending->deleteAfter = 0;
+      } else {
+        deferred = true;
+        continue;
+      }
       if (!commit()) return Result::InvalidResponse;
-      pending = &state.items[state.count - 1];
     }
     if (alreadyConfirmed) continue;
     auto result = push(client, endpoint, outgoingId, &mapped, &bookmark);
@@ -494,5 +505,6 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
     state.erase(&e);
     if (!commit()) return Result::InvalidResponse;
   }
+  if (deferred) return state.count < MAX_TRACKED ? Result::Cancelled : Result::LowMemory;
   return Result::Ok;
 }

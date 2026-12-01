@@ -141,7 +141,7 @@ std::string getRecentBookCachePath(const RecentBook& book) {
   return "";
 }
 
-BookReadingStats visibleRecentBookStats(const RecentBook& book, BookReadingStats stats) {
+BookReadingStats visibleRecentBookStats(const RecentBook& book, const BookReadingStats& stats) {
   const std::string cachePath = getRecentBookCachePath(book);
   if (!BookStatsTracking::isEnabled(cachePath)) {
     BookReadingStats paceOnly;
@@ -464,7 +464,7 @@ int getHomeMenuSelectionOffset(const std::vector<RecentBook>& recentBooks) {
 // ---------------------------------------------------------------------------
 // Static carousel frame cache — survives HomeActivity re-creation so that
 // returning to home (e.g. after settings) doesn't re-read covers from SD.
-// Freed explicitly in onSelectBook() before entering the reader.
+// Freed explicitly in openHomeBook() before entering the reader.
 // ---------------------------------------------------------------------------
 namespace {
 class CarouselCache {
@@ -830,20 +830,17 @@ void HomeActivity::onEnter() {
       return false;
     }
 
-    for (int i = 0; i < static_cast<int>(recentBooks.size()); ++i) {
-      if (recentBooks[i].path == path) {
-        if (metrics.homeRecentBooksCount == 1 && i > 0 && !coverGridUi) {
-          std::rotate(recentBooks.begin(), recentBooks.begin() + i, recentBooks.end());
-          selectorIndex = 0;
-          lastCarouselBookIndex = 0;
-        } else {
-          selectorIndex = i;
-          lastCarouselBookIndex = i;
-        }
-        return true;
-      }
+    const auto selected =
+        std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });
+    if (selected == recentBooks.end()) return false;
+    if (metrics.homeRecentBooksCount == 1 && selected != recentBooks.begin() && !coverGridUi) {
+      std::rotate(recentBooks.begin(), selected, recentBooks.end());
+      selectorIndex = 0;
+    } else {
+      selectorIndex = static_cast<int>(selected - recentBooks.begin());
     }
-    return false;
+    lastCarouselBookIndex = selectorIndex;
+    return true;
   };
 
   if (!selectInitialBook(initialBookPath)) {
@@ -1297,7 +1294,7 @@ bool HomeActivity::loadCarouselFrameFromDisk(uint64_t cacheKeyHash, int bookCoun
   return true;
 }
 
-int HomeActivity::chooseCarouselEvictionSlot(int centerIdx, int bookCount, std::optional<int> protectedBookIdx) const {
+int HomeActivity::chooseCarouselEvictionSlot(int centerIdx, int bookCount, std::optional<int> protectedBookIdx) {
   for (int i = 0; i < kCarouselFrameCount; ++i) {
     if (gCarouselCache.frames[i] && gCarouselCache.frameBookIdx[i] < 0) {
       return i;
@@ -1388,7 +1385,7 @@ void HomeActivity::loop() {
     }
     if (mappedInput.wasPressed(MappedInputManager::Button::Back)) backPressSeen = true;
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) && backPressSeen && gridHasContinueReading) {
-      onSelectBook(recentBooks.front().path);
+      openHomeBook(recentBooks.front().path);
       return;
     }
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
@@ -1724,7 +1721,7 @@ void HomeActivity::loop() {
   auto activateSelectedHomeItem = [this, visibleBookCount, &activateHomeMenuAction]() {
     const auto& metrics = UITheme::getInstance().getMetrics();
     if (!metrics.homeContinueReadingInMenu && selectorIndex < visibleBookCount) {
-      onSelectBook(recentBooks[selectorIndex].path);
+      openHomeBook(recentBooks[selectorIndex].path);
       return;
     }
 
@@ -1971,7 +1968,7 @@ void HomeActivity::loop() {
 void HomeActivity::activateCoverGridSelection() {
   if (selectorIndex < 0) return;
   if (selectorIndex < static_cast<int>(recentBooks.size())) {
-    onSelectBook(recentBooks[selectorIndex].path);
+    openHomeBook(recentBooks[selectorIndex].path);
     return;
   }
   const int tab = selectorIndex - static_cast<int>(recentBooks.size());
@@ -2259,7 +2256,7 @@ void HomeActivity::renderCarouselFrame(int bookIdx, int slotIdx) {
     LOG_ERR("HOME", "carousel: invalid frame slot %d", slotIdx);
     return;
   }
-  uint8_t* frameBuffer = renderer.getFrameBuffer();
+  const uint8_t* frameBuffer = renderer.getFrameBuffer();
   if (!frameBuffer || !gCarouselCache.frames[slotIdx]) return;
   renderCarouselFrameToCurrentBuffer(bookIdx);
 
@@ -2268,7 +2265,7 @@ void HomeActivity::renderCarouselFrame(int bookIdx, int slotIdx) {
   carouselFrames[slotIdx] = gCarouselCache.frames[slotIdx];
 }
 
-void HomeActivity::onSelectBook(const std::string& path) {
+void HomeActivity::openHomeBook(const std::string& path) {
   // renderCarouselFrame() uses the same static cache on the render task. Hold
   // its lock while invalidating so a book selection cannot free a destination
   // buffer midway through the snapshot copy.
@@ -2300,7 +2297,7 @@ void HomeActivity::onContinueReading() {
       static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
   const int bookIndex = isCarousel ? getHighlightedBookIndex() : 0;
   if (bookIndex >= 0 && bookIndex < static_cast<int>(recentBooks.size())) {
-    onSelectBook(recentBooks[bookIndex].path);
+    openHomeBook(recentBooks[bookIndex].path);
   }
 }
 

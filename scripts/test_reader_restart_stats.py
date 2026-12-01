@@ -22,6 +22,7 @@ FIXTURE = r'''
 #include <cassert>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include "ReadingSessionStats.h"
 #define LOG_ERR(...) ((void)0)
 bool bookFails=false, globalFails=false, dailyFails=false, journalFails=false;
@@ -93,7 +94,12 @@ struct Reader {
   void resumeReadingStatsTimer(const char*){++resumes;}
   void requestUpdate(){++updates;}
 };
+enum class StrId { STR_SAVE_READING_STATS_FAILED, STR_SAVE_PROGRESS_FAILED, STR_SAVE_FOOTNOTE_RETURN_FAILED };
 struct EpubReaderActivity:Reader {
+ struct Builder { void releaseBuildFile(){assert(lockHeld);} };
+ Builder builder;
+ Builder *section=&builder,*nextChapterBuild=&builder;
+ std::optional<StrId> checkpointBeforeRestart();
  bool paceDirty=false;
  bool checkpointReadingStatsBeforeRestart();bool saveProgressBeforeRestart();
  bool retryLayout(int targetPage,int savedPage,int pageCount,const char* stage);
@@ -215,8 +221,14 @@ def main():
                for reader in ("EpubReaderActivity", "XtcReaderActivity")}
     methods = ""
     for reader, source in sources.items():
-        for name in ("checkpointReadingStatsBeforeRestart", "saveProgressBeforeRestart"):
-            methods += method(source, f"bool {reader}::{name}(")
+        methods += method(source, f"bool {reader}::checkpointReadingStatsBeforeRestart(")
+        if reader == "EpubReaderActivity":
+            methods += method(source, f"std::optional<StrId> {reader}::checkpointBeforeRestart(")
+            header = (ROOT / f"src/activities/reader/{reader}.h").read_text()
+            methods += method(header, "bool saveProgressBeforeRestart()").replace(
+                "bool saveProgressBeforeRestart()", f"bool {reader}::saveProgressBeforeRestart()")
+        else:
+            methods += method(source, f"bool {reader}::saveProgressBeforeRestart(")
     epub = sources["EpubReaderActivity"]
     low_memory = method(epub, "  const auto restartForLowMemoryLayout = [this](")
     methods += "bool EpubReaderActivity::retryLayout(int targetPage,int savedPage,int pageCount,const char* stage) "

@@ -86,9 +86,12 @@ class MappedInputManager {
   void setTouchscreenRecoveryOverride(bool enabled) { touchscreenRecoveryOverride = enabled; }
   bool isTouchscreenRecoveryOverrideEnabled() const { return touchscreenRecoveryOverride; }
 #else
+  // Keep the no-touch declarations as instance methods to match the touch-enabled API.
+  // cppcheck-suppress-begin functionStatic
   constexpr void setReaderTouchscreenOverride(bool) {}
   constexpr void setTouchscreenRecoveryOverride(bool) {}
   constexpr bool isTouchscreenRecoveryOverrideEnabled() const { return false; }
+  // cppcheck-suppress-end functionStatic
 #endif
 
   void update() const;
@@ -193,6 +196,8 @@ class MappedInputManager {
   // Reader-menu shortcut: a long press of the capacitive home key.
   bool wasReaderMenuHold() const;
 #else
+  // Keep the no-touch declarations as instance methods to match the touch-enabled API.
+  // cppcheck-suppress-begin functionStatic
   constexpr bool hasTouch() const { return false; }
   constexpr bool hasTouchHardware() const { return false; }
   constexpr bool supportsMultiTouch() const { return false; }
@@ -241,6 +246,7 @@ class MappedInputManager {
   constexpr bool wasReaderHomeGesture() const { return false; }
   constexpr bool wasReaderLightPanelGesture() const { return false; }
   constexpr bool wasReaderMenuHold() const { return false; }
+  // cppcheck-suppress-end functionStatic
 #endif
   // Directions for tabbed menus, derived from the physical button layout.
   Button menuButton(Button direction) const;
@@ -361,8 +367,11 @@ class MappedInputManager {
   mutable unsigned long touchHeldOverrideMs = 0;
   mutable unsigned long touchHeldOverrideAt = 0;
 #else
+  // Keep the no-touch declarations as instance methods to match the touch-enabled API.
+  // cppcheck-suppress-begin functionStatic
   constexpr bool wasBackGesture() const { return false; }
   constexpr bool wasFrontButtonHintTapped(uint8_t) const { return false; }
   constexpr bool wasFrontButtonHintTouchedDown(uint8_t) const { return false; }
+  // cppcheck-suppress-end functionStatic
 #endif
 };

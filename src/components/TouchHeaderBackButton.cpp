@@ -111,7 +111,7 @@ void draw(GfxRenderer& renderer, const Rect& header, const char* title, const bo
   draw(renderer, target, header, title, readerContext, rightReserve, subtitle, verticalOffset, showStatus);
 }
 
-void draw(GfxRenderer& renderer, fui::GfxRendererTarget& target, const Rect& header, const char* title,
+void draw(const GfxRenderer& renderer, fui::GfxRendererTarget& target, const Rect& header, const char* title,
           const bool readerContext, const int rightReserve, const char* subtitle, const int verticalOffset,
           const bool showStatus) {
   Layout back = layout(header);

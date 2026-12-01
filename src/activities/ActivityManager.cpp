@@ -301,7 +301,7 @@ uint8_t actionForTwoFingerDirection(const TwoFingerSwipe::Direction direction) {
 }
 
 #if CROSSINK_APP_CAP_TOUCH
-bool applyLiveTwoFingerLightSwipe(Activity& activity, MappedInputManager& mappedInput, GfxRenderer& renderer,
+bool applyLiveTwoFingerLightSwipe(Activity& activity, MappedInputManager& mappedInput, const GfxRenderer& renderer,
                                   ActivityManager& activityManager, LiveLightSwipeState& state,
                                   LiveLightSwipeState& edgeState) {
   int x1 = 0;
@@ -811,7 +811,7 @@ void ActivityManager::processPendingActivities() {
     }
   }
 
-  if (APP_STATE.hasPendingAlert.load(std::memory_order_acquire) && pendingAction == PendingAction::None) {
+  if (APP_STATE.hasPendingAlert.load(std::memory_order_acquire)) {
     APP_STATE.hasPendingAlert.store(false, std::memory_order_relaxed);
     pushActivity(std::make_unique<AlertActivity>(renderer, mappedInput));
   }

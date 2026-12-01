@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <numeric>
 
 #include "MappedInputManager.h"
 #include "components/CompactHeader.h"
@@ -313,7 +314,7 @@ void drawSectionCard(const GfxRenderer& renderer, const int x, const int y, cons
 }
 
 template <size_t N>
-void drawHorizontalBars(GfxRenderer& renderer, const int x, const int y, const int w, const int h,
+void drawHorizontalBars(const GfxRenderer& renderer, const int x, const int y, const int w, const int h,
                         const std::array<uint32_t, N>& values, const std::array<StrId, N>& labels,
                         const StatsLayout& layout) {
   constexpr int labelLeftPadding = 10;
@@ -333,10 +334,9 @@ void drawHorizontalBars(GfxRenderer& renderer, const int x, const int y, const i
   const int rowGap = layout.barGap + extraPerSlot;
   const int contentTop = y + layout.sectionTitleH + topPadding;
   const int rowStride = rowContentH + rowGap;
-  int maxLabelW = 0;
-  for (size_t i = 0; i < N; ++i) {
-    maxLabelW = std::max(maxLabelW, renderer.getTextWidth(layout.chartLabelFontId, I18N.get(labels[i])));
-  }
+  const int maxLabelW = std::accumulate(labels.begin(), labels.end(), 0, [&](const int maxWidth, const StrId label) {
+    return std::max(maxWidth, renderer.getTextWidth(layout.chartLabelFontId, I18N.get(label)));
+  });
   const int labelColumnW = std::max(layout.chartLabelW, labelLeftPadding + maxLabelW + labelRightPadding);
   const int barX = x + labelColumnW + barLeftGap;
   const int barW = std::max(0, w - labelColumnW - barLeftGap - rightPadding);
@@ -352,7 +352,7 @@ void drawHorizontalBars(GfxRenderer& renderer, const int x, const int y, const i
   }
 }
 
-void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const int w, const int h,
+void drawPerBookStatsCard(const GfxRenderer& renderer, const int x, const int y, const int w, const int h,
                           const std::string& bookTitle, const BookReadingStats& stats, const float progressPercent,
                           const bool hasEstimatedTimeLeft, const uint32_t estimatedTimeLeftSeconds,
                           const StatsLayout& layout) {
@@ -458,8 +458,8 @@ void formatDailyDuration(const uint32_t seconds, char* buf, const size_t len) {
   BookReadingStats::formatDuration(seconds, buf, len);
 }
 
-void drawGlobalStatsCard(GfxRenderer& renderer, const int x, const int y, const int w, const int h, const char* title,
-                         const GlobalReadingStats& stats, const StatsLayout& layout,
+void drawGlobalStatsCard(const GfxRenderer& renderer, const int x, const int y, const int w, const int h,
+                         const char* title, const GlobalReadingStats& stats, const StatsLayout& layout,
                          const DailyReadingStats::Summary* daily = nullptr) {
   renderer.drawRect(x, y, w, h);
   renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);

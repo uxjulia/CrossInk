@@ -184,9 +184,9 @@ class ActivityManager {
 
   // goTo... functions are convenient wrapper for replaceActivity()
   void goToFileTransfer(std::string returnBookPath = {});
-  void goToCalibreWireless(const std::string& returnBookPath = {});
-  void goToJoinNetworkFileTransfer(const std::string& returnBookPath = {});
-  void goToHotspotFileTransfer(const std::string& returnBookPath = {});
+  static void goToCalibreWireless(const std::string& returnBookPath = {});
+  static void goToJoinNetworkFileTransfer(const std::string& returnBookPath = {});
+  static void goToHotspotFileTransfer(const std::string& returnBookPath = {});
   void goToUsbDrive();
   bool resumeFileTransferFromNetworkBoot(uint32_t payload);
   void goToNearbyStatsSync();

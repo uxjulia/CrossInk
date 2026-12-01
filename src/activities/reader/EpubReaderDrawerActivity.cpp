@@ -449,7 +449,7 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
     GlobalSettingsEditCallback endGlobalSettingsEditCallback, void* endGlobalSettingsEditContext,
     const char* dictionaryFontFamilyName, const uint8_t dictionaryFontPointSize, const bool hasDictionaryFontOverride,
     DictionaryFontChangedCallback dictionaryFontChangedCallback, void* dictionaryFontChangedContext,
-    const ReaderDrawerState initialState, std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel)
+    const ReaderDrawerState& initialState, std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel)
     : Activity("EpubReaderDrawer", renderer, mappedInput),
       epub(std::move(epub)),
       previewModel(previewModel),
@@ -2128,11 +2128,10 @@ void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
         raw.push_back(0);
       }
       if (hasDictionaryFontOverride && dictionaryFontFamilyName[0] != '\0') {
-        for (size_t i = 1; i < labels.size(); ++i) {
-          if (labels[i] == dictionaryFontFamilyName) {
-            currentRaw = raw[i];
-            break;
-          }
+        const auto match = std::find_if(labels.begin() + 1, labels.end(),
+                                        [this](const auto& label) { return label == dictionaryFontFamilyName; });
+        if (match != labels.end()) {
+          currentRaw = raw[static_cast<size_t>(std::distance(labels.begin(), match))];
         }
       }
       break;
@@ -2871,9 +2870,8 @@ void EpubReaderDrawerActivity::loop() {
     scrollBy(swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows);
     return;
   }
-  fui::InputSnapshot snap{};
   if (uiReady) {
-    snap = touchSnapshotFrom(mappedInput);
+    auto snap = touchSnapshotFrom(mappedInput);
     // List rows (and the Percent/StablePage keypad, which is buttons only, not a
     // slider) activate on release. Do not route their touch-down edge, otherwise a
     // swipe briefly paints the row where the finger landed as pressed even though it
@@ -3429,8 +3427,14 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
       return I18N.get(WORD_HOLD_LABELS[bookWordHoldAction]);
     case RowId::BookDictionary:
       if (bookDictionaryPath.empty()) return tr(STR_DICT_USE_GLOBAL);
-      for (size_t i = 1; i < dictionaryPaths.size(); ++i) {
-        if (dictionaryPaths[i] == bookDictionaryPath) return dictionaryLabels[i].c_str();
+      {
+        const auto firstDictionary = dictionaryPaths.begin() + (dictionaryPaths.empty() ? 0 : 1);
+        const auto match = std::find_if(firstDictionary, dictionaryPaths.end(),
+                                        [this](const auto& path) { return path == bookDictionaryPath; });
+        if (match != dictionaryPaths.end()) {
+          const auto index = static_cast<size_t>(std::distance(dictionaryPaths.begin(), match));
+          return dictionaryLabels[index].c_str();
+        }
       }
       return tr(STR_UNAVAILABLE);
     case RowId::DictionaryFontFamily:

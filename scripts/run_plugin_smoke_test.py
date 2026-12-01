@@ -28,6 +28,7 @@ def main():
     parser.add_argument('--env', default='x4-pro-simulator')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    program = Path(os.environ.get("PLATFORMIO_BUILD_DIR", ROOT / ".pio/build")).resolve() / args.env / "program"
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='crossink-plugin-smoke-') as directory:
         work = Path(directory)
@@ -207,7 +208,7 @@ def main():
         write('/plugins/xml/device.json', {'title': 'XML directory', 'browse': {'url': origin + '/xml',
               'format': 'xml', 'item': 'file', 'fields': {'title': '@title', 'url': '@url'}}, 'download': {}})
         write('/plugins/bundles/device.json', {'title': 'Plugin catalog', 'browse': {'url': origin + '/bundles',
-              'fields': {'title': 'title', 'id': 'id'}}, 'download': {'dest_dir': '/.crossink/plugins',
+              'fields': {'title': 'title', 'id': 'id'}}, 'download': {'dest_dir': '/.crosspoint/plugins',
               'bundle': {'base': 'base', 'files': 'files', 'subdir': '{id}'}}})
         write('/plugins/installed/manifest.json', {'title': 'Browser tools'})
         write('/plugins/installed/plugin.js', 'old')
@@ -226,7 +227,7 @@ def main():
             'CROSSPOINT_SIM_HTTP_PORT': str(port)}
         log = args.output / 'plugin-smoke.log'
         with log.open('w') as output:
-            process = subprocess.Popen([str(ROOT / '.pio/build' / args.env / 'program')], cwd=work, env=env,
+            process = subprocess.Popen([str(program)], cwd=work, env=env,
                                        stdout=output, stderr=subprocess.STDOUT)
             base = f'http://127.0.0.1:{port}'
             def request(path, body=None, expected=200, headers=None):
@@ -435,7 +436,7 @@ def main():
                 }, encoded_downloads
                 other_env = env | {'CROSSINK_VERIFY_COPIED_KEYS': '1',
                                    'CROSSINK_DEVICE_SECRET_PATH': str(work / 'second-device-secret')}
-                copied = subprocess.run([str(ROOT / '.pio/build' / args.env / 'program')], cwd=work,
+                copied = subprocess.run([str(program)], cwd=work,
                                         env=other_env, stdout=output, stderr=subprocess.STDOUT, timeout=30)
                 assert copied.returncode == 0, 'Copied key accepted or second-device test failed'
 

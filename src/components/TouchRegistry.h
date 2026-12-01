@@ -55,6 +55,8 @@ class TouchRegistry {
     return instance;
   }
 
+  // Keep no-touch stubs as instance methods so the API matches touch builds.
+  // cppcheck-suppress-begin functionStatic
   constexpr void setEnabled(bool) {}
   constexpr bool isEnabled() const { return false; }
   constexpr void beginFrame() {}
@@ -62,5 +64,6 @@ class TouchRegistry {
   constexpr void publish() {}
   constexpr void clear() {}
   constexpr bool hitTest(int, int, Kind, int&) const { return false; }
+  // cppcheck-suppress-end functionStatic
 };
 #endif

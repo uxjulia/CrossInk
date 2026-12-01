@@ -43,8 +43,6 @@ void EpubReaderBookmarkListActivity::onEnter() {
   requestUpdate();
 }
 
-void EpubReaderBookmarkListActivity::onExit() { Activity::onExit(); }
-
 void EpubReaderBookmarkListActivity::deleteSelectedBookmark() {
   if (bookmarks.empty() || selectedIndex < 0 || selectedIndex >= static_cast<int>(bookmarks.size())) return;
   if (!BOOKMARKS.removeBookmarkAt(static_cast<size_t>(selectedIndex))) return;
@@ -108,7 +106,6 @@ void EpubReaderBookmarkListActivity::loop() {
     requestUpdate();
     return;
   }
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
   if (TouchHeaderBackButton::wasTapped(mappedInput, header) ||
@@ -228,7 +225,6 @@ void EpubReaderBookmarkListActivity::buildListScreen(UiApp::ScreenType& screen) 
 
 void EpubReaderBookmarkListActivity::render(RenderLock&&) {
   renderer.clearScreen();
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
   if (mappedInput.hasTouchHardware()) {

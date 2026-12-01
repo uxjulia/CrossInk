@@ -76,6 +76,8 @@ bool importEntry(std::string_view folder, std::string_view name, bool directory)
             (name.find(".clear_preserve_") != name.npos || name.find(".upload_preserve_") != name.npos));
   }
   if (folder == "bookmark-sync") {
+    // Both ends of an interrupted move must remain quarantined after import.
+    if (name.ends_with(".moving")) base = name.substr(0, name.size() - 7);
     return !directory && !base.empty() && base.find_first_not_of("0123456789") == base.npos;
   }
   if (!bookFolder(folder)) return true;
@@ -85,7 +87,7 @@ bool importEntry(std::string_view folder, std::string_view name, bool directory)
                                                   "reading_stats_off", "sync.bin",
                                                   "links.bin",         "bookmarks.bin",
                                                   "stats.bin",         "stats_origin.bin",
-                                                  "progress-path.bin"};
+                                                  "progress-path.bin", "progress_percent.bin"};
   return listed(base, personal) || (base.starts_with("stats") && base.ends_with(".bin"));
 }
 

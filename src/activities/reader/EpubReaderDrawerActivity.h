@@ -51,7 +51,7 @@ class EpubReaderDrawerActivity final : public Activity {
       const char* dictionaryFontFamilyName = nullptr, uint8_t dictionaryFontPointSize = 0,
       bool hasDictionaryFontOverride = false, DictionaryFontChangedCallback dictionaryFontChangedCallback = nullptr,
       void* dictionaryFontChangedContext = nullptr,
-      ReaderDrawerState initialState = initialReaderDrawerState(CROSSINK_APP_CAP_TOUCH),
+      const ReaderDrawerState& initialState = initialReaderDrawerState(CROSSINK_APP_CAP_TOUCH),
       std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel = nullptr);
 
   using SaveBookWordHoldAction = bool (*)(void* ctx, uint8_t action);

@@ -148,7 +148,6 @@ void KeyboardLayoutsActivity::buildListScreen(UiApp::ScreenType& screen) {
 
 void KeyboardLayoutsActivity::render(RenderLock&&) {
   renderer.clearScreen();
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
   if (mappedInput.hasTouchHardware()) {
     TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_KEYBOARD_LAYOUTS), false);

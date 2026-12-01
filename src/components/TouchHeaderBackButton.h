@@ -32,7 +32,7 @@ bool wasTapped(const MappedInputManager& input, const GfxRenderer& renderer);
 bool wasTapped(const MappedInputManager& input, const GfxRenderer& renderer, const char* title);
 void draw(GfxRenderer& renderer, const Rect& header, const char* title, bool readerContext, int rightReserve = 0,
           const char* subtitle = nullptr, int verticalOffset = TITLE_VERTICAL_OFFSET, bool showStatus = true);
-void draw(GfxRenderer& renderer, freeink::ui::GfxRendererTarget& target, const Rect& header, const char* title,
+void draw(const GfxRenderer& renderer, freeink::ui::GfxRendererTarget& target, const Rect& header, const char* title,
           bool readerContext, int rightReserve = 0, const char* subtitle = nullptr,
           int verticalOffset = TITLE_VERTICAL_OFFSET, bool showStatus = true);
 // minRightReserve keeps the title clear of a trailing action (see TRAILING_ACTION_RESERVE).

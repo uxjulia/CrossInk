@@ -17,7 +17,6 @@ class EpubReaderBookmarkListActivity final : public Activity {
   EpubReaderBookmarkListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
   void onEnter() override;
-  void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
   bool isReaderActivity() const override { return true; }

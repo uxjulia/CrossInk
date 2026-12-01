@@ -350,7 +350,7 @@ class ReaderPreviewModel {
            previous.style.isRtl != current.style.isRtl;
   }
 
-  int previewFirstLineIndent(const Line& line, const CssTextAlign alignment) const {
+  static int previewFirstLineIndent(const Line& line, const CssTextAlign alignment) {
     const bool naturalAlignment = alignment == CssTextAlign::Justify || alignment == CssTextAlign::Left;
     if (!naturalAlignment || !line.startsParagraph || !line.sourceIndentVisible || !line.style.textIndentDefined)
       return 0;

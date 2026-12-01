@@ -20,6 +20,7 @@ header = (root / "src/activities/reader/EpubReaderActivity.h").read_text()
 request = header[header.index("void requestUpdate(bool immediate"):]
 assert request.index("idleTtfReady.store(false") < request.index("Activity::requestUpdate(immediate)")
 code = r'''
+#include "IdleTtfLookahead.h"
 #include <atomic>
 #include <cassert>
 #include <cstdint>
@@ -27,7 +28,7 @@ code = r'''
 #define LOG_DBG(...) ((void)0)
 unsigned long millis() { return 100; }
 bool edge = false;
-bool idleFontInputWakePending() { return edge; }
+bool readerInputWakePending() { return edge; }
 struct MemoryBudget {
   static int snapshot() { return 1; }
   static bool hasHeap(int, int, int) { return heap; }
@@ -61,8 +62,9 @@ struct EpubReaderActivity {
   std::unique_ptr<Section> section = std::make_unique<Section>();
   std::atomic<bool> idleTtfReady{true}, pageBufferStale{false};
   const Section* idleTtfSection = section.get();
-  int currentSpineIndex = 0, idleTtfSpine = 0, idleTtfVisiblePage = 0, idleTtfFont = 1;
-  uint8_t idleTtfOffset = 1;
+  int currentSpineIndex = 0, idleTtfFont = 1;
+  IdleTtfLookahead idleTtfLookahead;
+  EpubReaderActivity() { idleTtfLookahead.presented(0, 0, section->pageCount); }
   bool activeFootnotePreview = false, automaticPageTurnActive = false;
   Renderer renderer;
   struct Input { bool pending = false; bool hasPendingActivity() const { return pending; } } mappedInput;
@@ -90,13 +92,13 @@ int main() {
   blocked([](auto& r) { r.activeFootnotePreview = true; });
   blocked([](auto& r) { r.automaticPageTurnActive = true; });
   blocked([](auto& r) { r.mappedInput.pending = true; });
-  blocked([](auto& r) { r.idleTtfOffset = 6; });
+  blocked([](auto& r) { for (int i = 0; i < 5; ++i) r.idleTtfLookahead.advance(); });
   blocked([](auto& r) { r.section->pageCount = 1; });
   edge = true; blocked([](auto&) {}); edge = false;
   MemoryBudget::heap = false; blocked([](auto&) {}); MemoryBudget::heap = true;
   EpubReaderActivity r; FontCacheManager f;
   for (int i = 0; i < 10; ++i) r.idlePrewarmTtf(1, f);
-  assert(f.slices == 5 && r.section->loads == 5 && r.idleTtfOffset == 6);
+  assert(f.slices == 5 && r.section->loads == 5 && r.idleTtfLookahead.targetPage(10) == -1);
   EpubReaderActivity failed; failed.section->failed = true;
   failed.idlePrewarmTtf(1, f); assert(!failed.idleTtfReady && failed.section->loads == 1);
   failed.idlePrewarmTtf(1, f); assert(failed.section->loads == 1);
@@ -104,13 +106,13 @@ int main() {
   raster.idlePrewarmTtf(1, f); assert(!raster.idleTtfReady && raster.idleTtfJob.count == 0);
   EpubReaderActivity resumed; f.result = FontCacheManager::IdleResult::Yielded;
   resumed.idlePrewarmTtf(1, f); resumed.idlePrewarmTtf(1, f);
-  assert(resumed.section->loads == 1 && resumed.idleTtfOffset == 1);
+  assert(resumed.section->loads == 1 && resumed.idleTtfLookahead.targetPage(10) == 1);
 }
 '''
 with tempfile.TemporaryDirectory(prefix="crossink-idle-guards-") as tmp:
     cpp = Path(tmp) / "test.cpp"
     cpp.write_text(code)
     binary = Path(tmp) / "test"
-    subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", str(cpp), "-o", str(binary)], check=True)
+    subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(root / "src/activities/reader"), str(cpp), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
 print("Reader idle TTF lifecycle, input, heap, failure, and lookahead guards passed")

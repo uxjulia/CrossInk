@@ -712,6 +712,8 @@ void LibraryActivity::openSettings() {
   const bool useMetadata = SETTINGS.libraryUseMetadata != 0;
   openDialog(makeUniqueNoThrow<LibrarySettingsActivity>(renderer, mappedInput),
              [this, useMetadata](const ActivityResult&) {
+               // This callback runs after the settings screen may have changed the preference.
+               // cppcheck-suppress knownConditionTrueFalse
                if ((SETTINGS.libraryUseMetadata != 0) != useMetadata) {
                  rebuildIndex(true);
                } else {

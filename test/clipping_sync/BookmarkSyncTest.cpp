@@ -235,6 +235,41 @@ TEST_F(BookmarkSyncExchange, DeliberateLocalReAddSurvivesLostDeleteReply) {
   EXPECT_EQ(book.getBookmarks().size(), 1U);
 }
 
+TEST_F(BookmarkSyncExchange, ReplacementAtCapacityReleasesTheDeletedSlot) {
+  testCredentials.bookmarks = true;
+  for (uint64_t i = 1; i <= 127; ++i) feed.emplace_back(i, liveRow("ko-" + std::to_string(i), i));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Cancelled);
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Cancelled);
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  ASSERT_EQ(pushes, 1U);
+  eraseBookmark();
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.addBookmark(4, 0.5f, 11, "Chapter", 4, "replacement"), BookmarkStore::AddResult::Added);
+  book.unload();
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::Cancelled);
+  EXPECT_EQ(deletes, 1U);
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(pushes, 3U);
+  EXPECT_NE(testHttp.uploaded.find("replacement"), std::string::npos);
+}
+
+TEST_F(BookmarkSyncExchange, ReplacementWithSameRemoteAnchorAtCapacityKeepsTheAnchor) {
+  testCredentials.bookmarks = true;
+  for (uint64_t i = 1; i <= 127; ++i) feed.emplace_back(i, liveRow("ko-" + std::to_string(i), i));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Cancelled);
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Cancelled);
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  eraseBookmark();
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.addBookmark(3, 0.8f, 11, "Chapter", 8), BookmarkStore::AddResult::Added);
+  book.unload();
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(pushes, 1U);
+  EXPECT_EQ(deletes, 0U);
+}
+
 TEST_F(BookmarkSyncExchange, AtCapacityReachesLaterTombstonesWithoutSkippingBlockedImports) {
   testCredentials.bookmarks = true;
   // Start without a local edit so the bounded ledger contains only remote IDs.

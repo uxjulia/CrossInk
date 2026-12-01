@@ -63,13 +63,9 @@ class DictionaryWordSelectActivity final : public Activity {
     navigator.setHighlightSnapshotStorage(&highlightSnapshotStorage_);
   }
 
-  bool blocksGlobalInput() const override {
 #if CROSSINK_APP_CAP_TOUCH
-    return touchSelectionActive_;
-#else
-    return false;
+  bool blocksGlobalInput() const override { return touchSelectionActive_; }
 #endif
-  }
   void onEnter() override;
   void onExit() override;
   void loop() override;
@@ -236,11 +232,13 @@ class DictionaryWordSelectActivity final : public Activity {
   bool mergeHyphenatedWords();
   bool captureCurrentClippingRequest(DictionaryClippingRequest& request) const;
   bool captureClippingRequest();
+#if CROSSINK_APP_CAP_TOUCH
   bool continueTouchSelectionOnNextPage();
   bool selectFirstWordForTouchDrag();
   void finishTouchLookupOnCurrentPage(const std::string& phrase, size_t wordCount,
                                       const DictionaryClippingRequest& request);
   std::string finishTouchLookupPhrase();
+#endif
   void resetCrossPageSelection();
   void finishWithClippingRequest();
   bool appendText(const char* text, size_t length, uint16_t& offset);

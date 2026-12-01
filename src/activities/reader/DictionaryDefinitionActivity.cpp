@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
-#include <numeric>
 #include <optional>
 
 #include "../settings/DictionarySelectActivity.h"
@@ -849,19 +848,6 @@ void DictionaryDefinitionActivity::collectLineSink(void* ctx, const DictLayout::
     self->layoutSegments.push_back(ps);
   }
   self->layoutLines.push_back(std::move(pooled));
-}
-
-// ---------------------------------------------------------------------------
-// Shared helper: measure text width accounting for mixed IPA/non-IPA runs
-// ---------------------------------------------------------------------------
-
-int DictionaryDefinitionActivity::getMixedWidth(std::vector<IpaTextSpan>& ipaRuns, const char* text,
-                                                EpdFontFamily::Style style) {
-  ipaRuns.clear();
-  splitIpaRuns(text, ipaRuns);
-  return std::accumulate(ipaRuns.begin(), ipaRuns.end(), 0, [&](int sum, const IpaTextSpan& run) {
-    return sum + renderer.getTextWidth(getDefinitionFontId(run.isIpa), run.text.c_str(), style);
-  });
 }
 
 // ---------------------------------------------------------------------------

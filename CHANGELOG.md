@@ -47,6 +47,11 @@
 - On devices that support scalable fonts, prepare EPUB text in the direction you are paging, including backward (CrossPoint #4661).
 - Charging preparation refreshes replaced EPUBs, skips writes for prepared books, and leaves space on the SD card. Sync on Sleep runs first, and the Indexing label clears when preparation ends.
 - Display EPUB covers and chapter illustrations at the intended size and proportions when they use page-relative sizing.
+- Install plugins from the published Plugin Hub catalog after upgrading.
+- Keep per-book dictionaries and footnote return positions during charging preparation.
+- Preserve Home reading percentages and interrupted bookmark moves when importing legacy reading data.
+- Sync a replacement bookmark after reaching the 128-entry sync limit.
+- Translate the finished-book sync confirmation and the errors shown when reading statistics or a footnote return position cannot be saved.
 
 ## [v2.0.0] - 2026-11-24
 

@@ -365,7 +365,6 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
   const int titleBlockHeight = titleLineHeight * static_cast<int>(titleLines.size());
   const int reservedTitleBlockHeight = titleLineHeight * 2;
   const int titleY = rect.y + kTitleTopClearance;
-  const int centerTileY = std::max(rect.y + kCoverTopPad, titleY + reservedTitleBlockHeight + kTitleBottomGap);
   const int sideMaxHeight = std::max(kNearSideInnerH, kNearSideOuterH);
   const Rect centerCoverSlotRect = computeCenterCoverSlotRect(renderer, rect, recentBooks);
   const int centerDrawY = centerCoverSlotRect.y;
@@ -445,8 +444,8 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
     for (const auto& line : fallbackTitleLines) {
       const int lineW =
           renderer.getTextWidth(renderer.filenameFontId(UI_10_FONT_ID), line.c_str(), EpdFontFamily::BOLD);
-      renderer.drawText(renderer.filenameFontId(UI_10_FONT_ID), outRect.x + (outRect.width - lineW) / 2, fallbackLineY,
-                        line.c_str(), false, EpdFontFamily::BOLD);
+      renderer.drawText(renderer.filenameFontId(UI_10_FONT_ID), fallbackTitleX + (fallbackTitleW - lineW) / 2,
+                        fallbackLineY, line.c_str(), false, EpdFontFamily::BOLD);
       fallbackLineY += fallbackLineHeight;
     }
     return false;
@@ -545,7 +544,7 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
                            lastCenterCoverRect.height, outlineW, kCornerRadius, true);
 }
 
-void LyraCarouselTheme::drawReadingProgress(GfxRenderer& renderer, Rect rect,
+void LyraCarouselTheme::drawReadingProgress(const GfxRenderer& renderer, Rect rect,
                                             const std::vector<RecentBook>& recentBooks, const BookReadingStats* stats,
                                             float progressPercent) const {
   if (recentBooks.empty()) return;

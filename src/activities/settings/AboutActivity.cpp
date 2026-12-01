@@ -208,6 +208,9 @@ void AboutActivity::confirmExport(bool includeBook) {
 }
 
 void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) {
+  // The value buffer is scratch space passed to snprintf below, so this
+  // callback needs the mutable activity even though it otherwise reads state.
+  // cppcheck-suppress constVariableReference
   auto& self = *static_cast<AboutActivity*>(user);
   const auto& s = self.snapshot;
   auto* buf = self.valueBuffer;

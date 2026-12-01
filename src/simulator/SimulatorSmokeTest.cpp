@@ -5183,6 +5183,10 @@ class SimulatorSmokeTest {
     const auto cache = book.getCachePath();
     RenderLock lock;
 
+    const auto userFiles = {"dictionary.bin", "links.bin", "links.bin.bak"};
+    std::filesystem::create_directories("fs_" + cache);
+    for (const auto name : userFiles) std::ofstream("fs_" + cache + "/" + name, std::ios::binary) << name;
+
     const auto staged = cache + "/book.bin.tmp";
     bool reachedMetadataWrite = false;
     std::pair metadataState{&staged, &reachedMetadataWrite};
@@ -5196,6 +5200,12 @@ class SimulatorSmokeTest {
     if (EpubReaderActivity::prepareBookWhileCharging(path, renderer, metadataOptions) || !reachedMetadataWrite ||
         Storage.exists(staged.c_str()) || Storage.exists((cache + "/book.bin").c_str()))
       fail("Cancelling during book metadata creation did not discard the staged metadata");
+
+    for (const auto name : userFiles) {
+      std::ifstream saved("fs_" + cache + "/" + name, std::ios::binary);
+      if (std::string{std::istreambuf_iterator<char>(saved), {}} != name)
+        fail("First charging preparation lost saved dictionary or footnote state");
+    }
 
     // The whole chapter fits in one parser step. Once the checkpoint admits the step,
     // a subsequent cancellation check inside the image read would drop the image and

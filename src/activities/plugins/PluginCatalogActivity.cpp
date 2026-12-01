@@ -316,6 +316,8 @@ bool PluginCatalogActivity::loadManifest() {
   manifest.dlUser = dl["username"] | "";
   manifest.dlPass = dl["password"] | "";
   manifest.destDir = pluginhttp::inPluginDir(pluginDir, dl["dest_dir"] | "");
+  // Published CrossPoint bundle catalogs install into this private plugin root.
+  if (manifest.destDir == CROSSINK_LEGACY_STORAGE_ROOT "/plugins") manifest.destDir = PluginLocations::ROOTS[0];
   if (!manifest.destDir.empty() && !protectedpaths::isPluginPath(manifest.destDir)) {
     LOG_ERR("PCAT", "dest_dir outside plugin space: %s", manifest.destDir.c_str());
     return false;

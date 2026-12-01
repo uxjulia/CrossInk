@@ -169,7 +169,6 @@ void OptionSelectionActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
 
 void OptionSelectionActivity::render(RenderLock&&) {
   renderer.clearScreen();
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const auto orientation = renderer.getOrientation();
   const bool landscape = readerMode_ && (orientation == GfxRenderer::Orientation::LandscapeClockwise ||
                                          orientation == GfxRenderer::Orientation::LandscapeCounterClockwise);

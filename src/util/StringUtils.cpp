@@ -40,10 +40,9 @@ size_t findSafeExtensionStart(const std::string& name) {
     return std::string::npos;
   }
 
-  for (size_t i = dot + 1; i < name.size(); i++) {
-    if (!std::isalnum(static_cast<unsigned char>(name[i]))) {
-      return std::string::npos;
-    }
+  if (std::any_of(name.begin() + dot + 1, name.end(),
+                  [](const char ch) { return !std::isalnum(static_cast<unsigned char>(ch)); })) {
+    return std::string::npos;
   }
 
   return dot;

@@ -779,6 +779,7 @@ bool DictionaryWordSelectActivity::captureClippingRequest() {
   return true;
 }
 
+#if CROSSINK_APP_CAP_TOUCH
 bool DictionaryWordSelectActivity::selectFirstWordForTouchDrag() {
   const auto* first = navigator.getWordAt(0);
   if (!first) return false;
@@ -793,11 +794,7 @@ void DictionaryWordSelectActivity::finishTouchLookupOnCurrentPage(const std::str
                                                                   const DictionaryClippingRequest& request) {
   pendingClippingRequest_ = request;
   hasPendingClippingRequest_ = true;
-#if CROSSINK_APP_CAP_TOUCH
   showTouchSelectionActions(phrase, wordCount);
-#else
-  controller.lookupOrPopup(phrase, wordCount);
-#endif
 }
 
 bool DictionaryWordSelectActivity::continueTouchSelectionOnNextPage() {
@@ -871,14 +868,12 @@ bool DictionaryWordSelectActivity::continueTouchSelectionOnNextPage() {
     crossPageLookupWordCount_ = prefixWordCount;
     crossPageMergedFirstWord_ = std::move(mergedFirstWord);
     crossPageFirstWordWasMerged_ = firstWordWasMerged;
-#if CROSSINK_APP_CAP_TOUCH
     // The finger is still at the old page's bottom. Keep the new first-word
     // endpoint until it moves again, instead of selecting the whole next page.
     int x = touchDragX_, y = touchDragY_;
     mappedInput.isScreenTouchHeld(x, y);
     resetTouchDragTracking(x, y);
     touchDragOffsetX_ = touchDragOffsetY_ = 0;
-#endif
   }
   requestUpdate();
   return true;
@@ -901,6 +896,8 @@ std::string DictionaryWordSelectActivity::finishTouchLookupPhrase() {
   crossPageLookupPrefix_ += phrase;
   return crossPageLookupPrefix_;
 }
+
+#endif
 
 void DictionaryWordSelectActivity::resetCrossPageSelection() {
   hasCrossPageSelection_ = false;

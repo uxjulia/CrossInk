@@ -2125,7 +2125,6 @@ void SettingsActivity::render(RenderLock&&) {
   renderer.clearScreen();
 
   const auto pageWidth = renderer.getScreenWidth();
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const char* title = settingsHeaderTitle(isFileBrowserView());
 
   if (mappedInput.hasTouchHardware()) {

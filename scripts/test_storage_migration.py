@@ -50,6 +50,7 @@ def run(program, card):
     global_stats = struct.pack("<BIII", 1, 21, 7200, 240)
     book_stats = struct.pack("<BHII", 1, 3, 1500, 42)
     files = {
+        f"{own}/progress_percent.bin": struct.pack("<IBH", 0x45505250, 1, 4250),
         f"{own}/progress.bin": slot(1, 2),
         f"{own}/progress.bin.bak": slot(3, 3),
         f"{own}/stats.bin": book_stats,
@@ -68,6 +69,7 @@ def run(program, card):
         "opds.json": b'{"servers":[]}',
         "unknown.txt": b"foreign data",
         "bookmark-sync/123": b"saved bookmark sync ledger",
+        "bookmark-sync/456.moving": b"1",
         "bookmark-sync/123.bak": b"earlier bookmark sync ledger",
         "bookmark-sync/reply.tmp": b"discard temporary response",
         "xfer/destination": b"/restored.epub",
@@ -96,7 +98,7 @@ def run(program, card):
     assert "bookmark=Chapter 2; clipping=A saved excerpt with café.; book seconds=1500; global seconds=7200" in log, log
     assert "Importing legacy reading data" in log and (new / ".storage-v1").read_bytes() == b"\1", log
     assert snapshot(old) == source
-    for rel in (bookmark, clip, f"{own}/progress.bin", f"{own}/progress.bin.bak"):
+    for rel in (bookmark, clip, "bookmark-sync/456.moving", f"{own}/progress_percent.bin", f"{own}/progress.bin", f"{own}/progress.bin.bak"):
         assert (new / rel).read_bytes() == files[str(rel)], rel
     assert any(p.read_bytes() == book_stats for p in (new / own).glob("stats*.bin"))
     assert any(p.read_bytes() == global_stats for p in new.glob("global_stats*.bin"))

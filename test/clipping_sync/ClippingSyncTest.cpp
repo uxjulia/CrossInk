@@ -118,7 +118,7 @@ StatsUploadClient::StatsUploadClient(Relay* relay, Cancel cancel, void* context,
     : relay(relay), cancel(cancel), cancelContext(context), timeoutMs(timeoutMs) {}
 StatsUploadClient::~StatsUploadClient() = default;
 void StatsUploadClient::close() {}
-Result StatsUploadClient::put(const char*, const char* payload, unsigned, bool, const char*) {
+Result StatsUploadClient::put(const char*, const char* payload, unsigned, unsigned, const char*) {
   if (offline) return Result::Network;
   ++putCount;
   JsonDocument request;
