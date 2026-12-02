@@ -54,6 +54,7 @@
 - Translate the finished-book sync confirmation and the errors shown when reading statistics or a footnote return position cannot be saved.
 - Skip the Loading popup when a cached book opens quickly, including from Home or after sleep (#995).
 - Keep EPUB publisher fonts by default when using **Optimize & Upload** on devices that support them. You can still choose **Remove Embedded Fonts** (inspired by CrossPoint #4666).
+- Fix startup reboot loops caused by unsafe firmware builds. Builds now fail if the flash driver cannot safely copy data while the flash cache is off.
 
 ## [v2.0.0] - 2026-11-24
 
