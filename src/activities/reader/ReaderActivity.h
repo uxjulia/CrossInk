@@ -43,8 +43,7 @@ class ReaderActivity final : public Activity {
  public:
   explicit ReaderActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string initialBookPath,
                           bool suppressInitialBackRelease = false, bool allowFastInitialRefresh = false,
-                          bool cleanImageBaseOnEntry = false,
-                          ReaderOpeningNotice notice = ReaderOpeningNotice::Immediate)
+                          bool cleanImageBaseOnEntry = false, ReaderOpeningNotice notice = ReaderOpeningNotice::Delayed)
       : Activity("Reader", renderer, mappedInput),
         initialBookPath(std::move(initialBookPath)),
         suppressInitialBackRelease(suppressInitialBackRelease),

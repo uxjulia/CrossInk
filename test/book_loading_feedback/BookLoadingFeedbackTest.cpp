@@ -13,6 +13,10 @@ int main() {
   assert(!feedback.showIfPending(renderer));  // Direct reader construction is quiet.
 
   feedback.start();
+  assert(!feedback.showIfPending(renderer));  // The normal open path is quiet until due.
+  testMillis += 299;
+  assert(!feedback.showIfPending(renderer));
+  ++testMillis;
   renderer.available = false;
   assert(!feedback.showIfPending(renderer));  // Never touch lent build scratch.
   renderer.available = true;
@@ -27,6 +31,7 @@ int main() {
 
   feedback.start();
   BookLoadingFeedback handedOff = feedback;
+  testMillis += 300;
   assert(handedOff.showIfPending(renderer));  // Pending feedback survives the reader handoff.
   assert(GUI.draws == 2);
   BookLoadingFeedback afterPopup = handedOff;
@@ -50,7 +55,7 @@ int main() {
   renderer.available = true;
   assert(!feedback.showIfPending(renderer));
 
-  // A quick wake opens silently; a slow one still gets one Loading notice.
+  // Carry the original start time through the reader handoff, including rollover.
   testMillis = UINT32_MAX - 200;
   feedback.start(ReaderOpeningNotice::Delayed);
   testMillis += 299;

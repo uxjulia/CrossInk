@@ -2042,13 +2042,8 @@ void setup() {
     APP_STATE.openEpubPath = "";
     APP_STATE.readerActivityLoadCount++;
     APP_STATE.saveToFile();
-    // Keep a restored Quick Resume page intact; other wakes can show Loading if the open is slow.
-    auto notice = ReaderOpeningNotice::Immediate;
-    if (quickResumeFrameVisible) {
-      notice = ReaderOpeningNotice::Disabled;
-    } else if (isSleepWake) {
-      notice = ReaderOpeningNotice::Delayed;
-    }
+    // Keep a restored Quick Resume page intact; otherwise use the normal loading delay.
+    const auto notice = quickResumeFrameVisible ? ReaderOpeningNotice::Disabled : ReaderOpeningNotice::Delayed;
     activityManager.goToReader(path, false, allowFastInitialReaderRefresh, false, notice);
   }
 

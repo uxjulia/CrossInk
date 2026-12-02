@@ -13,9 +13,9 @@ void BookLoadingFeedback::start(const ReaderOpeningNotice mode) {
 
 bool BookLoadingFeedback::showIfPending(GfxRenderer& renderer) {
   if (notice == ReaderOpeningNotice::Disabled || !renderer.hasFrameBuffer()) return false;
-  // Let a quick wake reopen go straight to the page without clearing the sleep screen.
-  constexpr uint32_t WAKE_LOADING_DELAY_MS = 300;
-  if (notice == ReaderOpeningNotice::Delayed && uint32_t(millis() - startedAt) < WAKE_LOADING_DELAY_MS) return false;
+  // Let a quick open go straight to the page without an extra display refresh.
+  constexpr uint32_t LOADING_DELAY_MS = 300;
+  if (static_cast<uint32_t>(millis() - startedAt) < LOADING_DELAY_MS) return false;
   finish();
   // A prior notice may have a different size or orientation. Replace its pixels.
   renderer.clearScreen();
