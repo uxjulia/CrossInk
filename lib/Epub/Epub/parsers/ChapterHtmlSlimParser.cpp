@@ -3175,18 +3175,19 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
                 }
 
                 if (hasCssHeight && hasCssWidth) {
-                  // Both CSS height and width set: resolve both, then clamp to viewport preserving requested ratio
-                  if (displayWidth > containerWidth || displayHeight > self->viewportHeight) {
-                    float scaleX =
-                        (displayWidth > containerWidth) ? static_cast<float>(containerWidth) / displayWidth : 1.0f;
-                    float scaleY = (displayHeight > self->viewportHeight)
-                                       ? static_cast<float>(self->viewportHeight) / displayHeight
-                                       : 1.0f;
-                    float scale = (scaleX < scaleY) ? scaleX : scaleY;
-                    displayWidth = static_cast<int>(displayWidth * scale + 0.5f);
-                    displayHeight = static_cast<int>(displayHeight * scale + 0.5f);
-                    if (displayWidth < 1) displayWidth = 1;
-                    if (displayHeight < 1) displayHeight = 1;
+                  // Treat both CSS dimensions as a box, not as a stretch target.
+                  // Cover rules can otherwise add a height to width-only chapter art.
+                  displayWidth = std::min(displayWidth, containerWidth);
+                  displayHeight = std::min<int>(displayHeight, self->viewportHeight);
+                  if (static_cast<int64_t>(displayWidth) * dims.height <=
+                      static_cast<int64_t>(displayHeight) * dims.width) {
+                    displayHeight = std::max(
+                        1, static_cast<int>((static_cast<int64_t>(displayWidth) * dims.height + dims.width / 2) /
+                                            dims.width));
+                  } else {
+                    displayWidth = std::max(
+                        1, static_cast<int>((static_cast<int64_t>(displayHeight) * dims.width + dims.height / 2) /
+                                            dims.height));
                   }
                 } else if (hasCssHeight) {
                   // Use CSS height (resolve % against viewport height) and derive width from aspect ratio

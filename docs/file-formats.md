@@ -1260,7 +1260,14 @@ A missing or mismatched record falls back to individual chapter cache checks.
 
 ## `section.bin`
 
-### Version 125 (current development)
+### Version 126 (current development)
+
+EPUB images with both CSS dimensions set now fit inside that box without
+distorting their proportions. Complete sections use version 126 and suspended
+sections use `0xEF` so previously laid-out pages rebuild automatically. The
+binary payload is unchanged.
+
+### Version 125
 
 Inline publisher page markers no longer introduce a space inside a word.
 Complete sections use version 125 and suspended sections use `0xEE` so

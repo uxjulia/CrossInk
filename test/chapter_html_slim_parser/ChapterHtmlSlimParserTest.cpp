@@ -957,6 +957,42 @@ TEST_F(ChapterHtmlSlimParserTest, UsesOptimizerImageDimensionsWithoutReadingTheC
   EXPECT_FALSE(static_cast<const PageImage&>(*parser.currentPage->elements.front()).isInlineImage());
 }
 
+TEST_F(ChapterHtmlSlimParserTest, FitsChapterArtworkWithinMixedStylesheetAndInlineBounds) {
+  epub.optimizerImageAvailable = true;
+  epub.optimizerImageWidth = 537;
+  epub.optimizerImageHeight = 440;
+  HalFile stylesheet;
+  stylesheet.setContents("img { height: 100%; }");
+  ASSERT_TRUE(cssParser.loadFromStream(stylesheet));
+  stylesheet.close();
+  const XML_Char* attrs[] = {"src", "chapter.jpg", "style", "width:70%", nullptr};
+
+  ChapterHtmlSlimParser::startElement(&parser, "img", attrs);
+
+  ASSERT_NE(parser.currentPage, nullptr);
+  ASSERT_EQ(parser.currentPage->elements.size(), 1u);
+  ASSERT_EQ(parser.currentPage->elements.front()->getTag(), TAG_PageImage);
+  const auto& image = static_cast<const PageImage&>(*parser.currentPage->elements.front()).getImageBlock();
+  EXPECT_EQ(image.getWidth(), 336);
+  EXPECT_EQ(image.getHeight(), 275);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, FitsPortraitArtworkToHeightWhenBothBoundsAreSet) {
+  epub.optimizerImageAvailable = true;
+  epub.optimizerImageWidth = 440;
+  epub.optimizerImageHeight = 880;
+  const XML_Char* attrs[] = {"src", "chapter.jpg", "style", "width: 80%; height: 70%", nullptr};
+
+  ChapterHtmlSlimParser::startElement(&parser, "img", attrs);
+
+  ASSERT_NE(parser.currentPage, nullptr);
+  ASSERT_EQ(parser.currentPage->elements.size(), 1u);
+  ASSERT_EQ(parser.currentPage->elements.front()->getTag(), TAG_PageImage);
+  const auto& image = static_cast<const PageImage&>(*parser.currentPage->elements.front()).getImageBlock();
+  EXPECT_EQ(image.getWidth(), 280);
+  EXPECT_EQ(image.getHeight(), 560);
+}
+
 TEST_F(ChapterHtmlSlimParserTest, FitsCoverToViewportHeightAndKeepsProportions) {
   epub.optimizerImageAvailable = true;
   epub.optimizerImageWidth = 522;
