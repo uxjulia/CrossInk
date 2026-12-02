@@ -300,6 +300,8 @@ uint8_t MappedInputManager::mappedFrontButtonFor(const Button button) const {
 
 bool MappedInputManager::shouldUsePowerAsConfirmFallback() const { return !readerMode || powerAsConfirmInReaderMode; }
 
+bool MappedInputManager::isSideButtonSwapActive() const { return mappedSideButtonFor(Button::Up) == HalGPIO::BTN_DOWN; }
+
 bool MappedInputManager::isFrontNavButtonSwapActive() const {
   const uint8_t context = navigationContext.load(std::memory_order_relaxed);
   if (context & MENU_MODE) {

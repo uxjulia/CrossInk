@@ -261,6 +261,7 @@ class MappedInputManager {
   uint32_t buttonSampleTime() const;
   // True when the current navigation context swaps the logical front navigation buttons.
   bool isFrontNavButtonSwapActive() const;
+  bool isSideButtonSwapActive() const;
   Label withBackArrow(const char* text) const;
   Label withPreviousPageArrow(const char* text) const;
   Label withNextPageArrow(const char* text) const;

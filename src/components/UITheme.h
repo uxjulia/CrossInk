@@ -71,6 +71,7 @@ class UITheme {
   static int getTopStatusBarY(const GfxRenderer& renderer);
   static int getButtonHintsReserve(const GfxRenderer& renderer);
   static int getButtonHintsBottomInset(const GfxRenderer& renderer);
+  static constexpr int SIDE_BUTTON_HINT_MARGIN = 4;
   static int getHintSafeX(const GfxRenderer& renderer, int x, int width);
   static Rect getHeaderRect(const GfxRenderer& renderer, int height);
   static Rect getHeaderRect(const GfxRenderer& renderer, int height, const Rect& area);

@@ -18,6 +18,8 @@
 #include "components/SwipeDeleteRow.h"
 #include "util/ButtonNavigator.h"
 
+struct Rect;
+
 class FileBrowserActivity final : public Activity {
  public:
   // Picker modes return their selected path via ActivityResult.
@@ -107,6 +109,8 @@ class FileBrowserActivity final : public Activity {
   static void onSettingsEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onSelectDirectoryEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiApp::ScreenType& screen);
+  bool showsSideButtonHints() const;
+  Rect listHeaderRect() const;
   void selectDirectory();
   void activateSelected();
   void navigateBack();

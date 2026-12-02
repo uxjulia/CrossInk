@@ -1456,15 +1456,26 @@ void FileBrowserActivity::listScreen(UiApp::ScreenType& screen, void* user) {
   static_cast<FileBrowserActivity*>(user)->buildListScreen(screen);
 }
 
+bool FileBrowserActivity::showsSideButtonHints() const {
+  return mode == Mode::PickDirectory && !mappedInput.hasTouchHardware() && entryCount() > 0;
+}
+
+Rect FileBrowserActivity::listHeaderRect() const {
+  if (!showsSideButtonHints()) return TouchHeaderBackButton::headerRect(renderer, mappedInput);
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, false, true);
+  return TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
+}
+
 void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   // Content below the GUI.drawHeader band, above the button hints.
+  const Rect header = listHeaderRect();
   setUiContentMargin(screen, renderer,
-                     fui::Insets{static_cast<int16_t>(TouchHeaderBackButton::contentTop(renderer, mappedInput)), 0,
-                                 static_cast<int16_t>(UITheme::getButtonHintsReserve(renderer)), 0});
+                     fui::Insets{static_cast<int16_t>(std::max(0, header.y) + header.height), 0,
+                                 static_cast<int16_t>(UITheme::getButtonHintsReserve(renderer)), 0},
+                     showsSideButtonHints());
 
   if (mode == Mode::Books && mappedInput.hasTouchHardware()) {
-    const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
     const auto backLayout = TouchHeaderBackButton::layout(header);
     const fui::Rect settingsRect{static_cast<int16_t>(header.x + header.width - backLayout.iconRect.width),
                                  static_cast<int16_t>(backLayout.iconRect.y),
@@ -1649,7 +1660,7 @@ void FileBrowserActivity::render(RenderLock&&) {
                  : ((basepath == "/") ? std::string(tr(STR_SD_CARD)) : basepath.substr(basepath.rfind('/') + 1)));
   // Header via GUI.drawHeader (already FreeInkUI-themed) for the battery
   // indicator; the rest of the screen renders through the app.
-  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
+  const Rect header = listHeaderRect();
   const bool filenameTitle = mode == Mode::Books && basepath != "/";
   if (mappedInput.hasTouchHardware()) {
     const auto spec = uiScaleSpec();
@@ -1681,6 +1692,15 @@ void FileBrowserActivity::render(RenderLock&&) {
       backLabel, confirmLabel, visibleEntries == 0 || mode == Mode::PickDirectory ? "" : tr(STR_DIR_UP),
       mode == Mode::PickDirectory ? tr(STR_SELECT) : (visibleEntries == 0 ? "" : tr(STR_DIR_DOWN)));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  if (showsSideButtonHints()) {
+    const auto orientation = renderer.getOrientation();
+    const bool swapped = mappedInput.isSideButtonSwapActive();
+    const char* up = tr(STR_DIR_UP);
+    const char* down = tr(STR_DIR_DOWN);
+    renderer.setOrientation(GfxRenderer::Portrait);
+    GUI.drawSideButtonHints(renderer, swapped ? down : up, swapped ? up : down);
+    renderer.setOrientation(orientation);
+  }
 
   if (!mappedInput.hasTouch() && mode == Mode::Books && basepath == "/") {
     const int pathLineHeight = renderer.getLineHeight(SMALL_FONT_ID);
