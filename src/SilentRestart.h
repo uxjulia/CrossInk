@@ -45,6 +45,8 @@ static_assert(isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::PLUGINS)),
               "Every network boot target must pass RTC target validation");
 
+bool restartToDataMigration();
+bool restartHomeAfterDataMigration();
 bool silentRestart();                                            // home screen
 bool silentRestartToReader(bool cleanImageBaseOnEntry = false);  // currently-open EPUB (APP_STATE.openEpubPath)
 // Reboots immediately after an activity releases exclusive raw storage.

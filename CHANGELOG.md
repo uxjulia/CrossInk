@@ -18,7 +18,7 @@
 - Return to the reading position sooner after EPUB font and layout changes in Incremental mode. Update Chapter Page Count when background indexing finishes if the display can refresh the status bar on its own.
 - With Incremental indexing, PSRAM devices prepare the first pages of the next EPUB chapter while you read for a smoother chapter turn.
 - Smaller firmware downloads, especially on X3 and X4, by packing built-in glyph records, sharing font and icon data, and including the BMI270 motion driver only on compatible hardware.
-- CrossInk now keeps its private SD files in `/.crossink`. Upgrading copies saved reading data and leaves CrossPoint’s `/.crosspoint` folder intact.
+- CrossInk now keeps its private SD files in `/.crossink`. Choose **Data Migration** on first startup or later in **Settings → System** to copy previous reading data. You can pause and resume, and CrossPoint’s `/.crosspoint` folder stays intact.
 
 ### Fixed
 

@@ -9,6 +9,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import zlib
 
 from test_web_rename_state import ROOT, cache_path, native_hashes, store_fixture, store_path
@@ -29,10 +30,10 @@ def slot(spine, seq):
     return record + struct.pack("<I", zlib.crc32(record))
 
 
-def boot(program, card, **options):
-    env = dict(os.environ, SDL_VIDEODRIVER="dummy", CROSSPOINT_SIM_INPUT_SCRIPT="2500:QUIT", **options)
+def boot(program, card, script="2500:QUIT", **options):
+    env = dict(os.environ, SDL_VIDEODRIVER="dummy", CROSSPOINT_SIM_INPUT_SCRIPT=script, **options)
     result = subprocess.run([program], cwd=card, env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, timeout=15)
+                            stderr=subprocess.STDOUT, timeout=25)
     log = result.stdout.decode(errors="replace")
     assert result.returncode == 0, log
     return log
@@ -90,13 +91,27 @@ def run(program, card):
     obstacle = new / "opds.json"
     obstacle.mkdir()
     source = snapshot(old)
-    assert "Storage migration incomplete" in boot(program, card)
+    # No input: the prompt can remain onscreen indefinitely without touching saved data.
+    log = boot(program, card)
+    assert "Show migration prompt" in log and "Migrating legacy" not in log, log
+    assert not (new / "crossink-settings.json").exists()
+    log = boot(program, card, "500:POWER:900;1700:ENTER;2600:QUIT",
+               CROSSPOINT_SIM_INPUT_SCRIPT_AFTER_WAKE="1100:QUIT")
+    assert "Sleeping from migration screen" in log and log.count("Show migration prompt") == 2, log
+    assert not (new / ".storage-v1.choice").exists() and not (new / "crossink-settings.json").exists()
+    start = "500:DOWN;800:ENTER;2000:QUIT"
+    log = boot(program, card, start)
+    assert "Migration incomplete" in log, log
     assert not (new / ".storage-v1").exists() and snapshot(old) == source
     obstacle.rmdir()
 
-    log = boot(program, card, CROSSINK_SIMULATOR_MIGRATED_BOOK=book)
+    log = boot(program, card)
+    assert "Resume migration prompt" in log and "Migrating legacy" not in log, log
+    log = boot(program, card, "500:DOWN;800:ENTER;1800:ENTER;3500:QUIT",
+               CROSSPOINT_SIM_INPUT_SCRIPT_AFTER_REBOOT="2000:QUIT", CROSSINK_SIMULATOR_MIGRATED_BOOK=book)
+    assert "Migration complete" in log, log
     assert "bookmark=Chapter 2; clipping=A saved excerpt with café.; book seconds=1500; global seconds=7200" in log, log
-    assert "Importing legacy reading data" in log and (new / ".storage-v1").read_bytes() == b"\1", log
+    assert "Migrating legacy reading data" in log and (new / ".storage-v1").read_bytes() == b"\1", log
     assert snapshot(old) == source
     for rel in (bookmark, clip, "bookmark-sync/456.moving", f"{own}/progress_percent.bin", f"{own}/progress.bin", f"{own}/progress.bin.bak"):
         assert (new / rel).read_bytes() == files[str(rel)], rel
@@ -121,10 +136,65 @@ def run(program, card):
     write(new / "state.json", json.dumps(dict(openEpubPath=book, lastSleepFromReader=True)).encode())
     (new / bookmark).unlink()
     log = boot(program, card)
-    assert "Importing legacy reading data" not in log and "index: 3 " in log, log
+    assert "Migrating legacy reading data" not in log and "index: 3 " in log, log
     assert not (new / bookmark).exists() and snapshot(old) == source
     print("PASS: mixed card, failed import and retry, both progress slots, reader resume, bookmarks, "
           "clippings, global/book/daily/session stats, destination precedence, legacy tree unchanged")
+
+
+def test_later(program, card):
+    old, new = card / "fs_/.crosspoint", card / "fs_/.crossink"
+    write(old / "crossink-settings.json", b'{"fontSize":2}')
+    write(old / "plugins/demo/notes.txt", b"original")
+    log = boot(program, card, "500:ENTER;1000:ENTER;2000:QUIT",
+               CROSSPOINT_SIM_INPUT_SCRIPT_AFTER_REBOOT="1500:QUIT")
+    assert (new / ".storage-v1.choice").read_bytes() == b"D" and "Entering activity: Home" in log, log
+    assert not (new / "plugins/demo/notes.txt").exists()
+    write(new / "crossink-settings.json", b'{"fontSize":16,"uiTheme":0}')
+    # Home -> Settings -> System tab -> second-last row (Data Migration).
+    keys = ["UP", "ENTER", "ENTER", "ENTER", "ENTER", "UP", "UP", "ENTER"]
+    script = ";".join(f"{900 + i * 450}:{key}" for i, key in enumerate(keys))
+    log = boot(program, card, script + ";5500:QUIT",
+               CROSSPOINT_SIM_INPUT_SCRIPT_AFTER_REBOOT="700:DOWN;1000:ENTER;2300:QUIT")
+    assert "Entering activity: Settings" in log and "Migration complete" in log, log
+    assert (new / "plugins/demo/notes.txt").read_bytes() == b"original"
+    assert json.loads((new / "crossink-settings.json").read_text())["fontSize"] == 16
+    print("PASS: Later opens Home, Settings > System starts Data Migration and preserves current settings")
+
+
+def test_interruption(program, card):
+    old, new = card / "fs_/.crosspoint", card / "fs_/.crossink"
+    payload = bytes(range(256)) * 65536
+    write(old / "plugins/test/payload", payload)
+    env = dict(os.environ, SDL_VIDEODRIVER="dummy", CROSSPOINT_SIM_INPUT_SCRIPT="400:DOWN;650:ENTER")
+    process = subprocess.Popen([program], cwd=card, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        # Cut power during a real file copy before the staging file is published.
+        deadline = time.monotonic() + 8
+        staging = new / ".storage-v1.part"
+        while not staging.exists() or staging.stat().st_size < 32768:
+            assert process.poll() is None and time.monotonic() < deadline
+            time.sleep(0.005)
+    finally:
+        process.kill()
+        process.wait()
+    assert not (new / ".storage-v1").exists() and not (new / "plugins/test/payload").exists()
+    log = boot(program, card)
+    assert "Resume migration prompt" in log and "Migrating legacy" not in log, log
+    log = boot(program, card, "400:DOWN;650:ENTER;8000:QUIT")
+    assert "Migration complete" in log and (new / "plugins/test/payload").read_bytes() == payload, log
+    assert (old / "plugins/test/payload").read_bytes() == payload
+    print("PASS: interrupted mid-copy, explicit Resume, verified original and destination")
+
+
+def test_directory_error(program, card):
+    sd = card / "fs_"
+    sd.mkdir()
+    # A failed stat during real simulator directory iteration represents an unreadable entry.
+    (sd / ".crosspoint").symlink_to(sd / "unavailable")
+    log = boot(program, card)
+    assert "directory entry failed" in log and "Entering activity: DataMigration" in log, log
+    assert "Entering activity: Home" not in log and not (sd / ".crossink/crossink-settings.json").exists()
 
 
 if __name__ == "__main__":
@@ -132,4 +202,8 @@ if __name__ == "__main__":
     parser.add_argument("--program", type=Path, default=ROOT / ".pio/build/simulator/program")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="crossink-mixed-card-") as directory:
-        run(args.program.resolve(), Path(directory))
+        for name, scenario in (("first-boot", run), ("settings", test_later), ("resume", test_interruption),
+                               ("directory-error", test_directory_error)):
+            card = Path(directory) / name
+            card.mkdir()
+            scenario(args.program.resolve(), card)

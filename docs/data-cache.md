@@ -9,7 +9,7 @@ A cache is a saved copy of work the reader has already done, so it does not have
 
 Everything is kept in a hidden folder called `.crossink` on the SD card. It holds the caches and also your personal data: settings, reading progress, bookmarks, clippings, reading stats, and saved Wi-Fi networks. CrossInk does not change the contents of your book files.
 
-On the first boot with an older card, CrossInk copies saved reader data from `/.crosspoint` into `/.crossink`. The old folder stays available to CrossPoint. CrossInk keeps existing destination files and rebuilds generated book layouts and covers as needed. Leave enough free space for a second copy of your saved data. If the import is interrupted, restart with the same card to resume. After the import completes, future boots use only the new folder.
+On first interactive startup with an older card, **Data Migration** offers to copy saved settings and reading data from `/.crosspoint` to `/.crossink`. Choose **Start** or **Later**. You can return through **Settings → System → Data Migration**. CrossInk keeps existing destination files and the original folder. Leave enough free space for a second copy of the saved data. Pause between files or, after an interruption, choose **Resume migration** on startup. A completed migration runs only once per card.
 
 ## Preparing books while charging
 
@@ -23,7 +23,7 @@ The X4 detects a plugged-in cable even at full charge. The X3 can continue at fu
 
 ## Clearing Cache Data
 
-Deleting the whole `.crossink` folder resets everything in it: caches, settings, saved Wi-Fi and server details, bookmarks, recently opened books, reading progress, and reading stats. If an old `.crosspoint` folder is still present, deleting the whole `.crossink` folder also removes the import marker. The next boot will import from that old folder again. To start completely fresh, back up both folders to your computer first and use a card without either folder.
+Deleting the whole `.crossink` folder resets everything in it: caches, settings, saved Wi-Fi and server details, bookmarks, recently opened books, reading progress, and reading stats. If an old `.crosspoint` folder is still present, deleting the whole `.crossink` folder also removes the import marker. The next boot will offer Data Migration again. To start completely fresh, back up both folders to your computer first and use a card without either folder.
 
 If a book looks wrong after an update, or you want to free up space, you can clear just the book caches without touching your settings or all-time stats:
 

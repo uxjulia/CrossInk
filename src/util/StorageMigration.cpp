@@ -19,6 +19,17 @@
 
 namespace {
 constexpr char marker[] = CROSSINK_STORAGE_ROOT "/.storage-v1";
+constexpr char decision[] = CROSSINK_STORAGE_ROOT "/.storage-v1.choice";
+constexpr char deferred = 'D';
+constexpr char started = 'S';
+constexpr char deferredInterrupted = 'P';
+
+bool saveChoice(char value) {
+  if (!Storage.ensureDirectoryExists(CROSSINK_STORAGE_ROOT)) return false;
+  auto file = Storage.open(decision, O_WRONLY | O_CREAT | O_TRUNC);
+  const bool written = file && file.write(static_cast<uint8_t>(value)) == 1 && file.sync();
+  return file.close() && written;
+}
 constexpr char staging[] = CROSSINK_STORAGE_ROOT "/.storage-v1.part";
 
 template <size_t N>
@@ -94,10 +105,15 @@ bool importEntry(std::string_view folder, std::string_view name, bool directory)
 // One fallible allocation for the whole one-time walk. Close the parent before
 // descending and resume at its saved FAT offset. Stack and open handles stay bounded.
 struct Import {
+  MigrationProgress& progress;
+  MigrationCheckpoint checkpoint;
+  void* context;
+  Import(MigrationProgress& p, MigrationCheckpoint cb, void* ctx) : progress(p), checkpoint(cb), context(ctx) {}
+  const char* currentFolder = "";
   // FAT allows 255 UTF-16 units, each up to three bytes when returned as UTF-8.
-  char name[3 * 255 + 2];
-  uint8_t bytes[512];
-  size_t positions[32];
+  char name[3 * 255 + 2]{};
+  uint8_t bytes[512]{};
+  size_t positions[32]{};
 
   bool writeContents(HalFile& source, HalFile& out) {
     uint64_t remaining = source.fileSize64();
@@ -106,7 +122,10 @@ struct Import {
       const auto n = static_cast<size_t>(std::min<uint64_t>(remaining, sizeof(bytes)));
       if (source.read(bytes, n) != static_cast<int>(n) || out.write(bytes, n) != n) return false;
       remaining -= n;
-      if (++chunks % 64 == 0) delay(1);
+      if (++chunks % 64 == 0) {
+        checkpoint(context, progress, currentFolder);
+        delay(1);
+      }
     }
     return true;
   }
@@ -129,7 +148,10 @@ struct Import {
       }
       equal = !memcmp(bytes, bytes + half, n);
       remaining -= n;
-      if (++chunks % 128 == 0) delay(1);
+      if (++chunks % 128 == 0) {
+        checkpoint(context, progress, currentFolder);
+        delay(1);
+      }
     }
     return other.close() && ok;
   }
@@ -194,12 +216,19 @@ struct Import {
     if (Storage.exists(dest.c_str())) {
       auto existing = Storage.open(dest.c_str());
       const bool file = existing && !existing.isDirectory();
-      return existing.close() && file;
+      if (!existing.close() || !file) return false;
+      ++progress.kept;
+      return true;
     }
     bool add;
     if (!canAddSlot(relative, add)) return false;
-    if (!add) return true;
-    return publishCopy(source, dest);
+    if (!add) {
+      ++progress.kept;
+      return true;
+    }
+    if (!publishCopy(source, dest)) return false;
+    ++progress.copied;
+    return true;
   }
 
   bool publishCopy(HalFile& source, const std::string& dest) {
@@ -247,12 +276,20 @@ struct Import {
     size_t depth = 0;
     size_t entries = 0;
     while (dir && dir.isDirectory()) {
+      currentFolder = relative.c_str();
+      if (!checkpoint(context, progress, currentFolder)) {
+        dir.close();
+        return false;
+      }
       if (++entries % 64 == 0) delay(1);
       auto entry = dir.openNextFile();
       if (!entry) {
         const bool complete = !dir.iterationFailed() && !dir.allocationFailed() && !entry.allocationFailed();
         if (!dir.close() || !complete) return false;
-        if (!depth) return true;
+        if (!depth) {
+          currentFolder = "";
+          return true;
+        }
         relative.erase(relative.rfind('/'));
         dir = Storage.open((CROSSINK_LEGACY_STORAGE_ROOT + relative).c_str());
         if (!dir || !dir.seekSet(positions[--depth])) return false;
@@ -343,46 +380,52 @@ struct Import {
 };
 }  // namespace
 
-bool migrateLegacyStorage() {
-  if (!Storage.ensureDirectoryExists(CROSSINK_STORAGE_ROOT)) return false;
+MigrationStatus storageMigrationStatus() {
   if (Storage.exists(marker)) {
     auto file = Storage.open(marker);
-    if (!file || file.isDirectory()) return false;
-    const bool oneByte = file.fileSize64() == 1;
-    const int value = oneByte ? file.read() : 0;
-    if (!file.close() || value < 0) return false;
-    if (oneByte && value == 1) return true;
-    // A readable but damaged marker can be rebuilt by the restartable import.
-    if (!Storage.remove(marker)) return false;
+    if (!file || file.isDirectory()) return MigrationStatus::Error;
+    const int value = file.fileSize64() == 1 ? file.read() : 0;
+    if (!file.close() || value < 0) return MigrationStatus::Error;
+    if (value == 1) return MigrationStatus::Complete;
   }
-  // exists() alone cannot distinguish an absent source from an SD read error.
-  auto importer = makeUniqueNoThrow<Import>();
-  if (!importer) return false;
-  auto root = Storage.open("/");
-  if (!root || !root.isDirectory()) return false;
-  bool legacy = false;
-  for (auto entry = root.openNextFile();; entry = root.openNextFile()) {
-    if (!entry) {
-      const bool ok = !root.iterationFailed() && !root.allocationFailed() && !entry.allocationFailed();
-      if (!root.close() || !ok) return false;
-      break;
-    }
-    const size_t len = entry.getName(importer->name, sizeof(importer->name));
-    legacy = len && strcasecmp(importer->name, &CROSSINK_LEGACY_STORAGE_ROOT[1]) == 0;
-    if (!entry.close() || !len) return false;
-    if (legacy) {
-      if (!root.close()) return false;
-      break;
-    }
+  if (!Storage.exists(CROSSINK_LEGACY_STORAGE_ROOT)) {
+    bool legacy = false;
+    if (!FilePublication::directoryContains("/", &CROSSINK_LEGACY_STORAGE_ROOT[1], legacy))
+      return MigrationStatus::Error;
+    if (!legacy) return MigrationStatus::Unavailable;
   }
-  if (legacy) {
-    LOG_INF("MIGRATE", "Importing legacy reading data");
-    if (!importer->walk()) return false;
-    if (!importer->recoverLegacyPublication() || !importer->importLegacyJournal()) {
-      LOG_ERR("MIGRATE", "Could not recover legacy SD transaction");
-      return false;
-    }
+  if (!Storage.exists(decision)) return MigrationStatus::Offered;
+  auto file = Storage.open(decision);
+  if (!file || file.isDirectory()) return MigrationStatus::Error;
+  const int value = file.fileSize64() == 1 ? file.read() : 0;
+  if (!file.close() || value < 0) return MigrationStatus::Error;
+  if (value == deferredInterrupted) return MigrationStatus::DeferredInterrupted;
+  return value == deferred ? MigrationStatus::Deferred : MigrationStatus::Interrupted;
+}
+
+bool deferStorageMigration() {
+  const auto status = storageMigrationStatus();
+  if (status == MigrationStatus::Error || status == MigrationStatus::Unavailable) return false;
+  return saveChoice(status == MigrationStatus::Interrupted || status == MigrationStatus::DeferredInterrupted
+                        ? deferredInterrupted
+                        : deferred);
+}
+
+bool migrateLegacyStorage(MigrationProgress& progress, MigrationCheckpoint checkpoint, void* context) {
+  const auto status = storageMigrationStatus();
+  if (status == MigrationStatus::Complete || status == MigrationStatus::Unavailable || status == MigrationStatus::Error)
+    return false;
+  if (!saveChoice(started)) return false;
+  if (Storage.exists(marker) && !Storage.remove(marker)) return false;
+  auto importer = makeUniqueNoThrow<Import>(progress, checkpoint, context);
+  if (!importer) {
+    LOG_ERR("MIGRATE", "Unable to allocate migration buffers");
+    return false;
   }
+  LOG_INF("MIGRATE", "Migrating legacy reading data");
+  if (!importer->walk() || !importer->recoverLegacyPublication() || !importer->importLegacyJournal() ||
+      !checkpoint(context, progress, ""))
+    return false;
   // Same-volume rename publishes the marker only after all copies succeeded.
   auto file = Storage.open(staging, O_WRONLY | O_CREAT | O_TRUNC);
   const bool wrote = file && file.write(uint8_t{1}) == 1 && file.sync();

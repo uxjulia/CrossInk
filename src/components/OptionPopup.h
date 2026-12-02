@@ -176,7 +176,8 @@ class OptionPopup {
     layoutValid = false;
   }
 
-  bool handleInput(MappedInputManager& input, const std::function<void()>& requestUpdate) {
+  bool handleInput(MappedInputManager& input, const std::function<void()>& requestUpdate,
+                   bool confirmOnRelease = false) {
     if (!active) return false;
 
     const int count = static_cast<int>(labels().size());
@@ -309,13 +310,16 @@ class OptionPopup {
     buttonNavigator.onPreviousContinuous([&movePrevious] { movePrevious(true); });
     buttonNavigator.onNextContinuous([&moveNext] { moveNext(true); });
 
-    if (input.wasPressed(MappedInputManager::Button::Confirm)) {
+    // Some boot screens share Power with Confirm and must allow a held Power to sleep.
+    const bool confirmed = confirmOnRelease ? input.wasReleased(MappedInputManager::Button::Confirm)
+                                            : input.wasPressed(MappedInputManager::Button::Confirm);
+    if (confirmed) {
       if (confirmationMode && !footerFocused) {
-        activateSelection(input, requestUpdate, true);
+        activateSelection(input, requestUpdate, !confirmOnRelease);
       } else if (confirmationMode) {
-        confirm(input, requestUpdate, true);
+        confirm(input, requestUpdate, !confirmOnRelease);
       } else {
-        save(input, requestUpdate, true);
+        save(input, requestUpdate, !confirmOnRelease);
       }
       return true;
     } else if (input.wasReleased(MappedInputManager::Button::Back)) {

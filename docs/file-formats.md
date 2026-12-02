@@ -2588,3 +2588,7 @@ Then, for GSUB and then GPOS: `stageCount` and `lookupCount` (`u16` each),
 `stageCount` stages (`u16` lookups before the stage ends, `u8` `ot::Pause`
 run after it, `u8` reserved) and `lookupCount` lookups (`u16` lookup index,
 `u8` lookup flags, `u8` reserved, `u32` mask).
+
+## Data Migration decision
+
+`/.crossink/.storage-v1.choice` stores a one-byte decision on the card. ASCII `D` defers the startup prompt, `S` offers to resume an interrupted migration, and `P` defers an interrupted migration until requested in Settings. A valid completion marker (`/.crossink/.storage-v1` containing the single byte `0x01`) takes precedence. Verified files from earlier attempts stay in place on retry.

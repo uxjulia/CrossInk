@@ -118,6 +118,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "activities/reader/ReadingStatsUtils.h"
 #include "activities/reader/StatsBackup.h"
 #include "activities/settings/AssetDownloadActivity.h"
+#include "activities/settings/DataMigrationActivity.h"
 #include "activities/settings/FontDownloadActivity.h"
 #include "activities/settings/KOReaderAuthActivity.h"
 #include "activities/settings/KOReaderSettingsActivity.h"
@@ -485,6 +486,13 @@ static bool silentRestartToHome(const uint32_t payload, const char* const descri
   LOG_DBG("MAIN", "Silent restart (%s)", description);
   return restartWithSilentToken(SILENT_REBOOT_TARGET_HOME, payload, restoreUsbSerial);
 }
+
+constexpr uint32_t HOME_PAYLOAD_DATA_MIGRATION = 1;
+constexpr uint32_t HOME_PAYLOAD_MIGRATION_FINISHED = 2;
+bool restartHomeAfterDataMigration() {
+  return silentRestartToHome(HOME_PAYLOAD_MIGRATION_FINISHED, "home after migration screen");
+}
+bool restartToDataMigration() { return silentRestartToHome(HOME_PAYLOAD_DATA_MIGRATION, "data migration"); }
 
 bool silentRestart() { return silentRestartToHome(0, "target=home"); }
 
@@ -1494,8 +1502,7 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   filenameFontSystem.ensureLoaded(renderer);
 }
 
-static bool storageMigrationFailed = false;
-static unsigned long storageErrorShownAt = 0;
+static bool migrationScreenActive = false;
 
 void setup() {
 #ifdef SIMULATOR
@@ -1638,7 +1645,6 @@ void setup() {
 #endif
 
   bool cablePreparation = false;
-  bool migratedOnCableWake = false;
   LOG_INF("BOOT", "Wake route: %s", wakeupRouteName(wakeupReason));
   wakePowerReleasePending = wakeupReason == HalGPIO::WakeupReason::PowerButton;
 #if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
@@ -1665,11 +1671,6 @@ void setup() {
       // early USB sleep route, without opening Home or starting a reader session.
 #ifndef SIMULATOR
       if (deviceSupportsChargePreparation() && Storage.begin()) {
-        migratedOnCableWake = migrateLegacyStorage();
-        if (!migratedOnCableWake) {
-          storageMigrationFailed = true;
-          break;
-        }
         cablePreparation = APP_STATE.loadFromFile() && !APP_STATE.chargePreparationFolder.empty();
         if (cablePreparation) break;
 #if !(FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG)
@@ -1718,7 +1719,7 @@ void setup() {
 
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter
-  if (!cablePreparation && !storageMigrationFailed && !Storage.begin()) {
+  if (!cablePreparation && !Storage.begin()) {
     auto description = StrId::STR_SD_START_FAILED;
 #ifndef SIMULATOR
     switch (Storage.startupError()) {
@@ -1738,12 +1739,42 @@ void setup() {
     activityManager.goToFullScreenMessage(StrId::STR_SD_START_ERROR, description);
     return;
   }
-  if (storageMigrationFailed || (!migratedOnCableWake && !migrateLegacyStorage())) {
-    LOG_ERR("MIGRATE", "Storage migration incomplete. Check SD space and restart to retry.");
-    storageMigrationFailed = true;
+  // Offer the choice before any store can publish fresh defaults. Settings enters
+  // the same isolated boot so no background writer competes with migration.
+  const bool requestedMigration =
+      isSilentReboot && snapshotTarget == SILENT_REBOOT_TARGET_HOME && snapshotPayload == HOME_PAYLOAD_DATA_MIGRATION;
+  if (!cablePreparation && !recoveryFirmwareMode && !rebootedFromPanic && (!isSilentReboot || requestedMigration)) {
+    const auto status = storageMigrationStatus();
+    if (requestedMigration || status == MigrationStatus::Offered || status == MigrationStatus::Interrupted ||
+        status == MigrationStatus::Error) {
+      if (requestedMigration && Storage.exists(CROSSINK_STORAGE_ROOT "/crossink-settings.json")) {
+        Frontlight.initializeHardware();
+        SETTINGS.loadFromFile();
+        I18N.begin(SETTINGS.languageCode, SETTINGS.languageCacheGeneration);
+        UITheme::getInstance().reload();
+      }
+      Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth,
+                       requestedMigration && restartFrontlightOn);
+      setupDisplayAndFonts(false, false, true);
+      ButtonNavigator::setMappedInputManager(mappedInputManager);
+      auto activity = makeUniqueNoThrow<DataMigrationActivity>(renderer, mappedInputManager, status);
+      if (activity) {
+        activityManager.replaceActivity(std::move(activity));
+      } else {
+        LOG_ERR("MIGRATE", "Cannot allocate migration screen");
+        activityManager.goToFullScreenMessage(StrId::STR_DATA_MIGRATION, StrId::STR_ERROR_GENERAL_FAILURE);
+      }
+#ifndef SIMULATOR
+      gpio.startButtonCapture();
+#endif
+      migrationScreenActive = true;
+      return;
+    }
+  }
+  if (!Storage.ensureDirectoryExists(CROSSINK_STORAGE_ROOT)) {
+    LOG_ERR("BOOT", "Cannot create private storage folder");
     setupDisplayAndFonts(false, false, false);
     activityManager.goToFullScreenMessage(StrId::STR_SD_START_ERROR, StrId::STR_SD_START_FAILED);
-    storageErrorShownAt = millis();
     return;
   }
   if (!FilePublication::recoverAtBoot()) LOG_ERR("MAIN", "Interrupted SD transfer needs recovery");
@@ -2009,7 +2040,7 @@ void setup() {
       silentRestart();
     }
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_HOME &&
-             APP_STATE.pendingOverlayResume.returnsToBookList()) {
+             snapshotPayload != HOME_PAYLOAD_MIGRATION_FINISHED && APP_STATE.pendingOverlayResume.returnsToBookList()) {
     if (APP_STATE.pendingOverlayResume.origin == PendingOverlayOrigin::Library) {
       activityManager.goToLibrary();
     } else {
@@ -2110,31 +2141,56 @@ static void idleDisplayWhileAwake() {
 #endif
 }
 
-void loop() {
-  if (storageMigrationFailed) {
-    mappedInputManager.update();
-    activityManager.loop();
-    // Normal sleep saves reader state. The importer must finish before those stores can be written.
-    const bool retry = mappedInputManager.wasReleased(MappedInputManager::Button::Power);
-    if (retry || millis() - storageErrorShownAt >= 60000) {
-      RenderLock lock;
-      if (stopStorageForSleep()) {
-        if (retry) {
-          ESP.restart();
-          return;
-        }
-#ifndef SIMULATOR
-        gpio.stopButtonCapture();
+static bool buttonOrTouchActivity() {
+#if CROSSINK_APP_CAP_TOUCH
+  if (gpio.wasTouchActivity()) return true;
 #endif
-        putTiltSensorToSleepForDeepSleep();
-        display.deepSleep();
-        powerManager.startDeepSleep(gpio);
-      } else {
-        LOG_ERR("MIGRATE", "Could not stop SD storage");
-        storageErrorShownAt = millis();
-      }
+  return gpio.wasAnyPressed() || gpio.wasAnyReleased();
+}
+
+// Normal sleep persists reader state. Before migration, those stores have not
+// been loaded, so only flush storage and park the hardware.
+static void loopMigrationScreen() {
+  static unsigned long lastInteraction = millis();
+  mappedInputManager.update();
+  const bool busy = activityManager.preventAutoSleep();
+  if (buttonOrTouchActivity() || busy) lastInteraction = millis();
+  const auto timeout = SETTINGS.getSleepTimeoutMs();
+  auto powerAction = CrossPointSettings::IGNORE;
+  if (powerButtonReleasedSinceWake) {
+    powerAction = getPowerButtonAction();
+  } else if (!gpio.isPressed(HalGPIO::BTN_POWER)) {
+    powerButtonReleasedSinceWake = true;
+  }
+  if (powerAction == CrossPointSettings::SLEEP || powerAction == CrossPointSettings::SLEEP_ONLY ||
+      (timeout && millis() - lastInteraction >= timeout)) {
+    RenderLock lock;
+    GUI.drawPopup(renderer, tr(STR_SLEEPING));
+    if (stopStorageForSleep()) {
+#ifndef SIMULATOR
+      gpio.stopButtonCapture();
+#endif
+      LOG_INF("MIGRATE", "Sleeping from migration screen");
+      Frontlight.setOutputSuspended(true);
+      putTiltSensorToSleepForDeepSleep();
+      display.deepSleep();
+      powerManager.startDeepSleep(gpio);
+    } else {
+      LOG_ERR("MIGRATE", "Could not stop storage for sleep");
+      activityManager.requestUpdate(true);
     }
-    delay(50);
+    lastInteraction = millis();
+    return;
+  }
+  activityManager.loop();
+  if (busy) lastInteraction = millis();  // A foreground copy may take minutes.
+  idleDisplayWhileAwake();
+  delay(10);
+}
+
+void loop() {
+  if (migrationScreenActive) {
+    loopMigrationScreen();
     return;
   }
   static unsigned long maxLoopDuration = 0;
@@ -2218,10 +2274,7 @@ void loop() {
 
   // Notify the active activity before global shortcut and gesture routes consume
   // the input and skip its loop() for this frame.
-  const bool userInputReceived = gpio.wasAnyPressed() || gpio.wasAnyReleased()
-#if CROSSINK_APP_CAP_TOUCH
-                                 || gpio.wasTouchActivity()
-#endif
+  const bool userInputReceived = buttonOrTouchActivity()
 #if FREEINK_DEVICE_PICCO
                                  || slideSwitchChanged
 #endif
