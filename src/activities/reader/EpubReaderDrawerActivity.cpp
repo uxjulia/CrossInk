@@ -1247,25 +1247,33 @@ void EpubReaderDrawerActivity::buildSpacingPane(UiApp::ScreenType& screen) {
   line.decrement = ACTION_STEP;
   line.increment = ACTION_STEP;
   configureReaderSliderScale(line, "70%", "200%");
-  ReaderSliderRowProps word;
-  word.label = tr(STR_WORD_SPACING);
-  word.value = wordSpacingValue(draft.wordSpacing);
-  word.sliderValue =
-      byteToPermille(WordSpacing::sliderValue(draft.wordSpacing), 0, CrossPointSettings::MAX_WORD_SPACING);
-  word.max = 1000;
-  word.sliderAction = ACTION_SLIDER + 3;
-  word.decrement = ACTION_STEP + 3;
-  word.increment = ACTION_STEP + 3;
-  configureReaderSliderScale(word, "-4", "4");
-  line.compact = word.compact = CROSSINK_APP_READER_SAMPLE_PREVIEW && samplePreviewBesideControls();
+  const bool compact = CROSSINK_APP_READER_SAMPLE_PREVIEW && samplePreviewBesideControls();
+  const bool touch = mappedInput.hasTouchHardware();
+  const bool wordFocused = !touch && buttonSliderState.focus == 1;
+  // Cppcheck 2.11 misses the read through the templated dual-row renderer below.
+  // cppcheck-suppress unreadVariable
+  ReaderSliderRowProps word{
+      .label = tr(STR_WORD_SPACING),
+      .value = wordSpacingValue(draft.wordSpacing),
+      .minimumLabel = "-4",
+      .maximumLabel = "4",
+      .sliderValue =
+          byteToPermille(WordSpacing::sliderValue(draft.wordSpacing), 0, CrossPointSettings::MAX_WORD_SPACING),
+      .max = 1000,
+      .sliderAction = ACTION_SLIDER + 3,
+      .decrement = ACTION_STEP + 3,
+      .increment = ACTION_STEP + 3,
+      .captionGap = COMPACT_SLIDER_CAPTION_GAP,
+      .compact = compact,
+      .focused = wordFocused,
+      .editing = wordFocused && buttonSliderState.editing,
+  };
+  line.compact = compact;
   line.captionGap = COMPACT_SLIDER_CAPTION_GAP;
-  word.captionGap = COMPACT_SLIDER_CAPTION_GAP;
-  line.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 0;
-  word.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 1;
+  line.focused = !touch && buttonSliderState.focus == 0;
   line.editing = line.focused && buttonSliderState.editing;
-  word.editing = word.focused && buttonSliderState.editing;
-  if (mappedInput.hasTouchHardware()) alignReaderSliderLabels(screen, line, word);
-  drawDualReaderSliderRows(screen, line, word, !mappedInput.hasTouchHardware());
+  if (touch) alignReaderSliderLabels(screen, line, word);
+  drawDualReaderSliderRows(screen, line, word, !touch);
 }
 
 void EpubReaderDrawerActivity::buildMarginsPane(UiApp::ScreenType& screen) {

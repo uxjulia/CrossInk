@@ -489,7 +489,7 @@ void ActivityManager::begin(const uint32_t renderTaskStackBytes) {
                           &renderTaskHandle,  // Task handle
                           renderTaskCore  // Keep long renders/cover decodes off CPU 0's idle watchdog when available
   );
-  assert(renderTaskHandle != nullptr && "Failed to create render task");
+  assert(renderTaskHandle != nullptr);
   LOG_DBG("ACT", "Render task started with %lu-byte stack", static_cast<unsigned long>(renderTaskStackBytes));
 }
 
@@ -1561,7 +1561,7 @@ RequestUpdateResult ActivityManager::requestUpdateAndWait() {
   // Atomic section to perform checks
   taskENTER_CRITICAL(&renderStateMux);
   auto currTaskHandler = xTaskGetCurrentTaskHandle();
-  auto mutexHolder = xSemaphoreGetMutexHolder(renderingMutex);
+  const auto* mutexHolder = xSemaphoreGetMutexHolder(renderingMutex);
   bool isRenderTask = (currTaskHandler == renderTaskHandle);
   bool alreadyWaiting = (waitingTaskHandle != nullptr);
   bool holdingRenderLock = (mutexHolder == currTaskHandler);
@@ -1615,6 +1615,8 @@ void RenderLock::unlock() {
     // and Quick Lock updates that bypass the activity render task.
     display.powerOffBetweenFrames();
 #endif
+    // FreeRTOS xSemaphoreGive uses a C-style cast inside its macro.
+    // cppcheck-suppress cstyleCast
     xSemaphoreGive(activityManager.renderingMutex);
     isLocked = false;
   }

@@ -212,7 +212,7 @@ class GfxRenderer {
         orientation(Portrait),
         fadingFix(false),
         bitmapScratchMutex_(xSemaphoreCreateMutex()) {
-    assert(bitmapScratchMutex_ != nullptr && "Failed to create GfxRenderer bitmap scratch mutex");
+    assert(bitmapScratchMutex_ != nullptr);
   }
   GfxRenderer(const GfxRenderer&) = delete;
   GfxRenderer& operator=(const GfxRenderer&) = delete;

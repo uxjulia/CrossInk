@@ -607,7 +607,9 @@ bool HomeActivity::loadCoverGridThumbnails() {
 }
 
 void HomeActivity::loadAllBookStats() {
+#if LOG_LEVEL >= 2
   const auto start = millis();
+#endif
   const int count = std::min(static_cast<int>(recentBooks.size()), kMaxCachedBooks);
   for (int i = 0; i < count; ++i) {
     cachedBookStats[i] = loadRecentBookStats(recentBooks[i]);
@@ -1228,7 +1230,9 @@ bool HomeActivity::saveCarouselFrameToDisk(uint64_t cacheKeyHash, int bookCount,
     return false;
   }
 
+#if LOG_LEVEL >= 2
   const auto start = millis();
+#endif
   // Save only the viewed position. Other positions are prepared when selected,
   // so entering Home never renders or writes the entire carousel in advance.
   const bool writeFailed = file.write(carouselFrames[slotIdx], renderer.getBufferSize()) != renderer.getBufferSize();

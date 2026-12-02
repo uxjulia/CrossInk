@@ -33,7 +33,7 @@ class HalFile : public Print {
   HalFile() = default;
   explicit HalFile(std::shared_ptr<HostFileData> data) : data_(std::move(data)) {}
 
-  void flush() {}
+  void flush() override {}
   size_t size() const { return data_ ? data_->bytes.size() : 0; }
   uint32_t modificationTime() const { return data_ ? data_->modified : 0; }
   size_t fileSize() const { return size(); }

@@ -44,7 +44,7 @@ class WebDAVHandler : public RequestHandler {
   static void handleUnlock(WebServer& s);
 
   // Utilities
-  String getRequestPath(WebServer& s) const;
+  String getRequestPath(const WebServer& s) const;
   String getDestinationPath(WebServer& s) const;
   void urlEncodePath(const String& path, String& out) const;
   bool isProtectedPath(const String& path) const;

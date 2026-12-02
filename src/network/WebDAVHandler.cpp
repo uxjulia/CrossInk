@@ -866,7 +866,7 @@ void WebDAVHandler::handleUnlock(WebServer& s) {
 
 // ── Utility functions ────────────────────────────────────────────────────────
 
-String WebDAVHandler::getRequestPath(WebServer& s) const {
+String WebDAVHandler::getRequestPath(const WebServer& s) const {
   String uri = s.uri();
   String decoded = WebServer::urlDecode(uri);
 

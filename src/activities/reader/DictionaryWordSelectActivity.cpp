@@ -1443,9 +1443,9 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
 
       prewarmHighlightGlyphs(currIdx);
 
-      auto setup =
+      const auto highlight =
           navigator.renderHighlightDifferential(renderer, lineHeight, /*prevWordIdx=*/-1, currIdx, foregroundBlack);
-      bool snapshotPrimed = setup.has_value();
+      bool snapshotPrimed = highlight.has_value();
       if (!snapshotPrimed) {
         // Hyphenated wrap or oversize capture. The framebuffer still holds
         // the page, but we cannot prime the snapshot for the differential
@@ -1517,9 +1517,9 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   // it's also the only call site that must pass -1.
   bool snapshotPrimed = false;
   if (currIdx >= 0) {
-    auto setup =
+    const auto highlight =
         navigator.renderHighlightDifferential(renderer, lineHeight, /*prevWordIdx=*/-1, currIdx, foregroundBlack);
-    snapshotPrimed = setup.has_value();
+    snapshotPrimed = highlight.has_value();
   }
   if (!snapshotPrimed) {
     navigator.renderHighlight(renderer, lineHeight, foregroundBlack);

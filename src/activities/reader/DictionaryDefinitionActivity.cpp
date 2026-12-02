@@ -1742,8 +1742,9 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
     const int currIdx = navigator.getCurrentFlatIndex();
     bool snapshotPrimed = false;
     if (currIdx >= 0) {
-      auto setup = navigator.renderHighlightDifferential(renderer, lineHeight, /*prevWordIdx=*/-1, currIdx, true);
-      snapshotPrimed = setup.has_value();
+      const auto highlight =
+          navigator.renderHighlightDifferential(renderer, lineHeight, /*prevWordIdx=*/-1, currIdx, true);
+      snapshotPrimed = highlight.has_value();
     }
     if (!snapshotPrimed) {
       navigator.renderHighlight(renderer, lineHeight, true);

@@ -194,6 +194,8 @@ NearbyStatsSyncActivity::NearbyStatsSyncActivity(GfxRenderer& renderer, MappedIn
 
 NearbyStatsSyncActivity::~NearbyStatsSyncActivity() {
   if (eventMutex_) {
+    // FreeRTOS casts the handle inside this macro.
+    // cppcheck-suppress cstyleCast
     vSemaphoreDelete(eventMutex_);
     eventMutex_ = nullptr;
   }
@@ -381,6 +383,8 @@ void NearbyStatsSyncActivity::enqueueEspNowPacket(const uint8_t* sourceMac, cons
     if (queuedEvent.type == event.type && queuedEvent.sourceMac == event.sourceMac &&
         queuedEvent.deviceMac == event.deviceMac) {
       queuedEvent = event;
+      // FreeRTOS casts the handle inside this macro.
+      // cppcheck-suppress cstyleCast
       xSemaphoreGive(eventMutex_);
       return;
     }
@@ -395,6 +399,8 @@ void NearbyStatsSyncActivity::enqueueEspNowPacket(const uint8_t* sourceMac, cons
     events_[eventTail] = event;
     eventCount_++;
   }
+  // FreeRTOS casts the handle inside this macro.
+  // cppcheck-suppress cstyleCast
   xSemaphoreGive(eventMutex_);
 }
 
@@ -417,6 +423,8 @@ void NearbyStatsSyncActivity::processEvents() {
         eventCount_--;
         hasEvent = true;
       }
+      // FreeRTOS casts the handle inside this macro.
+      // cppcheck-suppress cstyleCast
       xSemaphoreGive(eventMutex_);
     }
 
