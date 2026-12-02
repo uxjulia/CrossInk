@@ -26,8 +26,14 @@ parser.add_argument("--zopfli", dest="zopfli", action="store_true", help="Use Zo
 parser.add_argument("--force-autohint", dest="force_autohint", action="store_true", help="Force FreeType auto-hinter instead of native font hinting. Improves stem width consistency for fonts with weak or no native TrueType hints.")
 parser.add_argument("--pnum", dest="pnum", action="store_true", help="Use proportional numerals (pnum OpenType feature) instead of default tabular figures. Reduces visual gaps between digits in running prose.")
 parser.add_argument("--darken-aa", dest="darken_aa", action="store_true", help="Use darker 2-bit anti-aliasing thresholds for reader fonts.")
+parser.add_argument("--mono-cutoff", type=int, choices=range(1, 16), default=2,
+                    help="Coverage cutoff out of 15 for 1-bit bitmaps (default: 2).")
+parser.add_argument("--mono-primary", action="store_true",
+                    help="Render the primary face in FreeType's 1-bit monochrome mode; keep the usual cutoff for fallbacks.")
 parser.add_argument("--no-default-intervals", action="store_true", help="Export only explicitly requested intervals, without default characters or controls.")
 args = parser.parse_args()
+if args.mono_primary and args.is2Bit:
+    parser.error("--mono-primary requires 1-bit output")
 
 import freetype
 from fontTools.ttLib import TTFont
@@ -299,10 +305,24 @@ def load_glyph(code_point):
         if glyph_index is None:
             glyph_index = face.get_char_index(code_point)
         if glyph_index > 0:
-            face.load_glyph(glyph_index, load_flags)
+            flags = load_flags
+            if args.mono_primary and face_index == 0:
+                flags |= freetype.FT_LOAD_TARGET_MONO
+            face.load_glyph(glyph_index, flags)
             return face
         face_index += 1
     return None
+
+def pack_mono_bitmap(bitmap):
+    # FreeType pads each row to a byte boundary; EpdFont packs across rows.
+    source = bitmap.buffer
+    packed = bytearray((bitmap.width * bitmap.rows + 7) // 8)
+    for y in range(bitmap.rows):
+        for x in range(bitmap.width):
+            if source[y * bitmap.pitch + x // 8] & (0x80 >> (x % 8)):
+                pixel = y * bitmap.width + x
+                packed[pixel // 8] |= 0x80 >> (pixel % 8)
+    return packed
 
 unmerged_intervals = sorted(([] if args.no_default_intervals else intervals) + add_ints)
 intervals = []
@@ -365,22 +385,21 @@ for i_start, i_end in intervals:
 
         # Build out 4-bit greyscale bitmap
         pixels4g = []
-        px = 0
-        for i, v in enumerate(bitmap.buffer):
-            y = i / bitmap.width
-            x = i % bitmap.width
-            if x % 2 == 0:
-                px = (v >> 4)
-            else:
-                px = px | (v & 0xF0)
-                pixels4g.append(px);
-                px = 0
-            # eol
-            if x == bitmap.width - 1 and bitmap.width % 2 > 0:
-                pixels4g.append(px)
-                px = 0
+        is_mono = args.mono_primary and bitmap.pixel_mode == freetype.FT_PIXEL_MODE_MONO
+        if not is_mono:
+            px = 0
+            for i, v in enumerate(bitmap.buffer):
+                x = i % bitmap.width
+                if x % 2 == 0:
+                    px = v >> 4
+                else:
+                    pixels4g.append(px | (v & 0xF0))
+                if x == bitmap.width - 1 and bitmap.width % 2 > 0:
+                    pixels4g.append(px)
 
-        if is2Bit:
+        if is_mono:
+            pixels = pack_mono_bitmap(bitmap)
+        elif is2Bit:
             # Default: 0-3 white, 4-7 light grey, 8-11 dark grey, 12-15 black.
             # --darken-aa lowers the cutoffs to push edge pixels one shade darker.
             # Downsample to 2-bit bitmap
@@ -406,6 +425,7 @@ for i_start, i_end in intervals:
             if (bitmap.width * bitmap.rows) % 4 != 0:
                 px = px << (4 - (bitmap.width * bitmap.rows) % 4) * 2
                 pixels2b.append(px)
+            pixels = pixels2b
 
             # for y in range(bitmap.rows):
             #     line = ''
@@ -417,7 +437,7 @@ for i_start, i_end in intervals:
             #     print(line)
             # print('')
         else:
-            # Downsample to 1-bit bitmap - treat any 2+ as black
+            # Downsample to a 1-bit bitmap using the selected coverage cutoff.
             pixelsbw = []
             px = 0
             pitch = (bitmap.width // 2) + (bitmap.width % 2)
@@ -425,7 +445,7 @@ for i_start, i_end in intervals:
                 for x in range(bitmap.width):
                     px = px << 1
                     bm = pixels4g[y * pitch + (x // 2)]
-                    px += 1 if ((x & 1) == 0 and bm & 0xE > 0) or ((x & 1) == 1 and bm & 0xE0 > 0) else 0
+                    px += int(((bm >> ((x & 1) * 4)) & 0xF) >= args.mono_cutoff)
 
                     if (y * bitmap.width + x) % 8 == 7:
                         pixelsbw.append(px)
@@ -433,6 +453,7 @@ for i_start, i_end in intervals:
             if (bitmap.width * bitmap.rows) % 8 != 0:
                 px = px << (8 - (bitmap.width * bitmap.rows) % 8)
                 pixelsbw.append(px)
+            pixels = pixelsbw
 
             # for y in range(bitmap.rows):
             #     line = ''
@@ -443,8 +464,6 @@ for i_start, i_end in intervals:
             #         line += '#' if (byte >> bit_index) & 1 else '.'
             #     print(line)
             # print('')
-
-        pixels = pixels2b if is2Bit else pixelsbw
 
         # Build output data
         packed = bytes(pixels)

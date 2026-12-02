@@ -57,6 +57,7 @@
 - Preserve EPUB image proportions when both width and height are set, including chapter headers (#996).
 - Fix startup reboot loops caused by unsafe firmware builds. Builds now fail if the flash driver cannot safely copy data while the flash cache is off.
 - Give HTTPS OPDS catalog browsing more room for TLS on X3 and X4, reducing incomplete feed loads when memory is tight (#992).
+- Improve stroke consistency in small Inter menu text.
 
 ## [v2.0.0] - 2026-11-24
 
