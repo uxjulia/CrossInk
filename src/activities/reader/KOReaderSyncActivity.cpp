@@ -975,9 +975,14 @@ void KOReaderSyncActivity::onExit() {
   }
   Activity::onExit();
 
+  const bool returnToHome = !folderSync && APP_STATE.pendingOverlayResume.returnsToHomeAfterBookSync();
+  if (returnToHome) {
+    APP_STATE.pendingOverlayResume.clear();
+    if (!APP_STATE.saveToFile()) LOG_ERR("KOSync", "Could not clear Home sync return");
+  }
   if (wifiActivated && !folderSync) {
     wifiOff();
-    if (APP_STATE.pendingOverlayResume.returnsToBookList()) {
+    if (returnToHome || APP_STATE.pendingOverlayResume.returnsToBookList()) {
       silentRestart();
     } else {
       silentRestartToReader(true);

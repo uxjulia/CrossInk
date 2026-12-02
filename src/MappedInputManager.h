@@ -332,6 +332,7 @@ class MappedInputManager {
     bool pressedThisFrame = false;
     bool releasedThisFrame = false;
     bool longPressFired = false;
+    bool movedBeyondTapSlop = false;
     int startX = 0;
     int startY = 0;
     int currentX = 0;

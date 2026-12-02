@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,6 +13,15 @@ class MappedInputManager;
 class Activity;
 
 namespace BookActions {
+
+constexpr size_t FILE_NAME_BUFFER_SIZE = 500;
+std::vector<FileBrowserActionActivity::MenuItem> buildFileActionItems(const std::string& fullPath);
+// Shared book commands. Each caller owns its list or cover refresh and return navigation.
+bool handleBookAction(Activity& owner, GfxRenderer& renderer, MappedInputManager& mappedInput, FileBrowserAction action,
+                      const std::string& fullPath, const std::string& title, const std::function<void()>& onChanged);
+void promptRenameFile(Activity& owner, GfxRenderer& renderer, MappedInputManager& mappedInput,
+                      const std::string& fullPath, std::function<void(const std::string&)> onRenamed);
+bool deleteFile(const std::string& fullPath);
 
 std::vector<FileBrowserActionActivity::MenuItem> buildBookActionItems(const std::string& fullPath,
                                                                       bool includeRemoveFromRecents);

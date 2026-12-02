@@ -40,6 +40,7 @@ class HomeActivity final : public Activity {
   bool gridHasContinueReading = false;
   int selectorIndex = 0;
   int lastCarouselBookIndex = 0;  // remembered position when leaving carousel row
+  int heldCoverIndex = -1;
   int carouselCoverTouchDownIndex = -1;
   bool carouselCoverTouchDownWasSelected = false;
   // Touch menus use a momentary pressed state. Keep it separate from the
@@ -139,6 +140,9 @@ class HomeActivity final : public Activity {
   // Returns true when Home needs a repaint for new artwork or to clear progress.
   bool loadCoverGridThumbnails();
   void activateCoverGridSelection();
+  bool handleCoverLongPress();
+  void showBookActionMenu(int index);
+  void reloadAfterBookAction(const std::string& bookPath);
   void loadAllBookStats();
   void loadRecentCovers(int coverHeight);
 

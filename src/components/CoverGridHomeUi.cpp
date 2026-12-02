@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "MappedInputManager.h"
+#include "TouchRegistry.h"
 #include "UITheme.h"
 #include "components/icons/listIcons.h"
 
@@ -81,6 +82,13 @@ int CoverGridHomeUi::selectedAction(const MappedInputManager& input) {
   pending = -1;
   fui::ActionEvent event{};
   return routeTouch(input, event) ? pending : -1;
+}
+
+void CoverGridHomeUi::cancelTouch() {
+  fui::InputSnapshot release{};
+  release.touchReleased = true;
+  release.touchX = release.touchY = -1;
+  app.route(release);
 }
 
 void CoverGridHomeUi::screenFn(UiScreen& screen, void* user) { static_cast<CoverGridHomeUi*>(user)->draw(screen); }
@@ -277,6 +285,8 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
 }
 
 bool CoverGridHomeUi::paintFramedCover(fui::DrawTarget& target, fui::Rect rect, size_t index) {
+  TouchRegistry::getInstance().add(Rect{rect.x, rect.y, rect.width, rect.height}, static_cast<int>(index),
+                                   TouchRegistry::Cover);
   constexpr int16_t SHADOW_OFFSET = 2;
   const auto ink = fui::Paint::solid(fui::Color::Black);
   target.fill(fui::Rect{rect.right(), static_cast<int16_t>(rect.y + SHADOW_OFFSET), SHADOW_OFFSET, rect.height}, ink);

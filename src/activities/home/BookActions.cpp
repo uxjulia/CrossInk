@@ -8,9 +8,12 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <KOReaderCredentialStore.h>
+#include <LibraryBuilder.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <SdCardFontSystem.h>
 #include <StoragePaths.h>
+#include <Utf8.h>
 #include <Xtc.h>
 
 #include <algorithm>
@@ -25,12 +28,16 @@
 #include "RecentBookProgress.h"
 #include "RecentBooksStore.h"
 #include "activities/RenderLock.h"
+#include "activities/boot_sleep/ImageFolderIndex.h"
 #include "activities/network/StatsUploadActivity.h"
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/BookStatsActivity.h"
 #include "activities/reader/BookStatsTracking.h"
 #include "activities/reader/EpubReaderActivity.h"
 #include "activities/reader/GlobalReadingStats.h"
+#include "activities/util/ConfirmationActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
+#include "activities/util/OptionSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "sync/BookSyncFile.h"
@@ -90,6 +97,181 @@ std::vector<FileBrowserActionActivity::MenuItem> buildBookActionItems(const std:
     items.push_back({FileBrowserAction::RemoveFromRecents, StrId::STR_REMOVE_FROM_RECENTS_ACTION});
   }
   return items;
+}
+
+std::vector<FileBrowserActionActivity::MenuItem> buildFileActionItems(const std::string& fullPath) {
+  auto items = buildBookActionItems(fullPath, false);
+  items.insert(items.begin(), {FileBrowserAction::Rename, StrId::STR_RENAME});
+  if (canSendNearby(fullPath)) {
+    items.push_back({FileBrowserAction::SendNearby, StrId::STR_SEND_NEARBY_BOOK});
+  }
+  return items;
+}
+
+bool handleBookAction(Activity& owner, GfxRenderer& renderer, MappedInputManager& mappedInput,
+                      const FileBrowserAction action, const std::string& fullPath, const std::string& title,
+                      const std::function<void()>& onChanged) {
+  switch (action) {
+    case FileBrowserAction::ToggleBookStatsTracking: {
+      bool enabled = false;
+      {
+        RenderLock lock(owner);
+        if (!toggleBookStatsTracking(fullPath, enabled)) {
+          const std::string error = std::string(tr(STR_TRACK_READING_STATS)) + " " + tr(STR_FAILED_LOWER);
+          drawToast(renderer, error.c_str());
+        } else {
+          drawToast(renderer, tr(STR_TRACK_READING_STATS), enabled ? tr(STR_ENABLED) : tr(STR_DISABLED));
+        }
+      }
+      delay(1000);
+      onChanged();
+      return true;
+    }
+    case FileBrowserAction::ReadingStats:
+      if (auto stats = createReadingStatsActivity(renderer, mappedInput, fullPath, title)) {
+        owner.startActivityForResult(std::move(stats), [onChanged](const ActivityResult&) { onChanged(); });
+      } else {
+        LOG_ERR("BookActions", "Failed to open reading stats for: %s", fullPath.c_str());
+      }
+      return true;
+    case FileBrowserAction::EpubRenderMode: {
+      const auto currentIndex = epubRenderModeDisplayIndex(EpubReaderActivity::loadBookRenderMode(fullPath));
+      auto picker = makeUniqueNoThrow<OptionSelectionActivity>(renderer, mappedInput, "EpubRenderModeSelect",
+                                                               StrId::STR_EPUB_RENDER_MODE, epubRenderModeOptions(),
+                                                               currentIndex);
+      if (!picker) {
+        LOG_ERR("BookActions", "Cannot allocate render mode picker");
+        return true;
+      }
+      owner.startActivityForResult(std::move(picker), [fullPath, onChanged](const ActivityResult& result) {
+        if (!result.isCancelled) {
+          const auto* selection = std::get_if<OptionSelectionResult>(&result.data);
+          if (selection &&
+              !EpubReaderActivity::saveBookRenderMode(fullPath, epubRenderModeForDisplayIndex(selection->index))) {
+            LOG_ERR("BookActions", "Failed to save render mode for: %s", fullPath.c_str());
+          }
+        }
+        onChanged();
+      });
+      return true;
+    }
+    default:
+      break;
+  }
+
+  bool (*apply)(const std::string&) = nullptr;
+  StrId label;
+  StrId success;
+  switch (action) {
+    case FileBrowserAction::DeleteCache:
+      apply = clearBookCache;
+      label = StrId::STR_DELETE_CACHE;
+      success = StrId::STR_BOOK_CACHE_DELETED;
+      break;
+    case FileBrowserAction::DeleteStats:
+      apply = deleteBookStats;
+      label = StrId::STR_DELETE_BOOK_STATS;
+      success = StrId::STR_BOOK_STATS_DELETED;
+      break;
+    case FileBrowserAction::ResetReaderSettings:
+      apply = resetBookReaderSettings;
+      label = StrId::STR_RESET_BOOK_READER_SETTINGS;
+      success = StrId::STR_BOOK_READER_SETTINGS_RESET;
+      break;
+    default:
+      return false;
+  }
+
+  auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, confirmationHeading(label), title);
+  if (!confirmation) {
+    LOG_ERR("BookActions", "Cannot allocate book action confirmation");
+    return true;
+  }
+  owner.startActivityForResult(std::move(confirmation),
+                               [&renderer, fullPath, apply, label, success, onChanged](const ActivityResult& result) {
+                                 if (result.isCancelled) return;
+                                 if (apply(fullPath)) {
+                                   {
+                                     RenderLock lock;
+                                     drawToast(renderer, I18N.get(success));
+                                   }
+                                   delay(1000);
+                                 } else {
+                                   LOG_ERR("BookActions", "%s failed for: %s", I18N.get(label), fullPath.c_str());
+                                 }
+                                 onChanged();
+                               });
+  return true;
+}
+
+void promptRenameFile(Activity& owner, GfxRenderer& renderer, MappedInputManager& mappedInput,
+                      const std::string& fullPath, std::function<void(const std::string&)> onRenamed) {
+  const auto entry = fullPath.substr(fullPath.find_last_of('/') + 1);
+  const auto dot = entry.rfind('.');
+  const auto extension = dot == std::string::npos ? std::string{} : entry.substr(dot);
+  if (entry.size() <= extension.size() || extension.size() + 1 >= FILE_NAME_BUFFER_SIZE) {
+    LOG_ERR("BookActions", "Invalid rename source: %s", entry.c_str());
+    return;
+  }
+  const auto initialStem = utf8ComposeNfc(entry.substr(0, entry.size() - extension.size()));
+  auto keyboard =
+      makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initialStem,
+                                               FILE_NAME_BUFFER_SIZE - extension.size() - 1, InputType::Text, 1);
+  if (!keyboard) {
+    LOG_ERR("BookActions", "Cannot allocate rename keyboard");
+    return;
+  }
+  owner.startActivityForResult(std::move(keyboard), [fullPath, entry, extension,
+                                                     onRenamed = std::move(onRenamed)](const ActivityResult& result) {
+    if (result.isCancelled) return;
+    const auto* input = std::get_if<KeyboardResult>(&result.data);
+    if (!input) {
+      LOG_ERR("BookActions", "Rename returned an unexpected result");
+      return;
+    }
+    const auto newEntry = input->text + extension;
+    if (newEntry.size() >= FILE_NAME_BUFFER_SIZE || !FsHelpers::isSafePathComponent(newEntry)) {
+      LOG_ERR("BookActions", "Invalid rename target: %s", newEntry.c_str());
+      return;
+    }
+    if (newEntry == utf8ComposeNfc(entry)) return;
+
+    const auto newPath = fullPath.substr(0, fullPath.find_last_of('/') + 1) + newEntry;
+    if (Storage.exists(newPath.c_str())) {
+      LOG_ERR("BookActions", "Rename target already exists: %s", newPath.c_str());
+      return;
+    }
+    const auto migration = BookMoveUtils::renameFilePreservingBookState(fullPath, newPath);
+    if (migration != BookMoveUtils::RenameMigrationResult::Success &&
+        migration != BookMoveUtils::RenameMigrationResult::KeepRenamed) {
+      LOG_ERR("BookActions", "Could not rename file while preserving reader state: %s -> %s", fullPath.c_str(),
+              newPath.c_str());
+      return;
+    }
+    if (migration == BookMoveUtils::RenameMigrationResult::KeepRenamed) {
+      LOG_ERR("BookActions", "Rename kept new path after incomplete state rollback: %s", newPath.c_str());
+    }
+    library::invalidateLibraryIndex();
+    ImageFolderIndex::invalidateForPath(fullPath.c_str());
+    ImageFolderIndex::invalidateForPath(newPath.c_str());
+    sdFontSystem.markRegistryDirtyForPath(fullPath.c_str());
+    sdFontSystem.markRegistryDirtyForPath(newPath.c_str());
+    onRenamed(newPath);
+  });
+}
+
+bool deleteFile(const std::string& fullPath) {
+  if (!Storage.remove(fullPath.c_str())) {
+    LOG_ERR("BookActions", "Failed to delete file: %s", fullPath.c_str());
+    return false;
+  }
+  library::invalidateLibraryIndex();
+  clearFileMetadata(fullPath);
+  SyncPending::removePath(fullPath);
+  BookSyncFile::onDeleted(fullPath);
+  ImageFolderIndex::invalidateForPath(fullPath.c_str());
+  sdFontSystem.markRegistryDirtyForPath(fullPath.c_str());
+  return true;
 }
 
 void syncProgress(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& fullPath,

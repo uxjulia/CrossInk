@@ -4207,6 +4207,138 @@ class SimulatorSmokeTest {
     std::fclose(image);
   }
 
+#if CROSSINK_APP_CAP_TOUCH
+  static std::pair<int, int> homeCoverTouchPoint(const int coverIndex) {
+    RenderLock lock;
+    for (int y = 32; y < renderer.getScreenHeight() - 32; y += 4) {
+      for (int x = 32; x < renderer.getScreenWidth() - 32; x += 4) {
+        int index = -1;
+        if (TouchRegistry::getInstance().hitTest(x, y, TouchRegistry::Cover, index) && index == coverIndex)
+          return {x, y};
+      }
+    }
+    fail("Home cover target %d is unavailable in theme %u", coverIndex, SETTINGS.uiTheme);
+  }
+#endif
+
+  static void verifyHomeCoverMenus() {
+#if CROSSINK_APP_CAP_TOUCH
+    constexpr const char* firstPath = "/books/first-cover.txt";
+    constexpr const char* secondPath = "/books/second-cover.txt";
+    for (const char* path : {secondPath, firstPath}) {
+      if (!Storage.writeFile(path, "Home cover fixture")) fail("Cannot write Home cover fixture");
+      RECENT_BOOKS.addOrUpdateBook(path, path == firstPath ? "First book" : "Second book", {}, {},
+                                   RecentBook::CoverState::Missing);
+    }
+
+    const auto frame = [] {
+      activityManager.loop();
+      mappedInputManager.simulatorClearInputFrame();
+    };
+    for (int theme = 0; theme < CrossPointSettings::UI_THEME_COUNT; ++theme) {
+      SETTINGS.uiTheme = static_cast<uint8_t>(theme);
+      UITheme::getInstance().reload();
+      activityManager.replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInputManager, HomeMenuItem::NONE,
+                                                                     HalDisplay::FAST_REFRESH, firstPath));
+      frame();
+      activityManager.requestUpdateAndWait();
+
+      const bool multipleCovers = theme == CrossPointSettings::LYRA_3_COVERS ||
+                                  theme == CrossPointSettings::LYRA_CAROUSEL || theme == CrossPointSettings::COVER_GRID;
+      const auto [x, y] = homeCoverTouchPoint(multipleCovers ? 1 : 0);
+      uint64_t coverGridBefore = 0;
+      if (theme == CrossPointSettings::COVER_GRID) {
+        RenderLock lock;
+        coverGridBefore = hashBytes(renderer.getFrameBuffer(), renderer.getBufferSize());
+      }
+
+      if (theme == CrossPointSettings::LYRA_CAROUSEL) {
+        mappedInputManager.simulatorInjectTouchDown(x, y);
+        frame();
+        mappedInputManager.simulatorInjectTouchMove(x, y + 70);
+        frame();
+        delay(525);
+        frame();
+        if (!activityManager.isCurrentActivityNamed("Home")) fail("Cover drag opened the book menu");
+        mappedInputManager.simulatorInjectTouchRelease(x, y + 70);
+        frame();
+        // The carousel may have moved the side cover on the drag's touch-down.
+        activityManager.replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInputManager, HomeMenuItem::NONE,
+                                                                       HalDisplay::FAST_REFRESH, firstPath));
+        frame();
+        activityManager.requestUpdateAndWait();
+      }
+
+      mappedInputManager.simulatorInjectTouchDown(x, y);
+      frame();
+      delay(525);
+      frame();
+      const auto* menu = dynamic_cast<FileBrowserActionActivity*>(activityManager.simulatorCurrentActivity());
+      if (!menu || menu->simulatorTitle() != (multipleCovers ? "Second book" : "First book"))
+        fail("Hold opened the wrong book menu in theme %d", theme);
+
+      mappedInputManager.simulatorInjectTouchRelease(x, y);
+      frame();
+      if (!activityManager.isCurrentActivityNamed("FileBrowserAction"))
+        fail("Opening release activated or dismissed the book menu in theme %d", theme);
+
+      activityManager.requestUpdateAndWait();
+      {
+        RenderLock lock;
+        captureStatusBarScreen(("home-cover-menu-" + std::to_string(theme)).c_str());
+      }
+
+      if (theme == CrossPointSettings::CLASSIC) {
+        Rect deleteRect;
+        {
+          RenderLock lock;
+          deleteRect = menu->simulatorOptionRect(1);  // Rename, then Delete.
+        }
+        if (deleteRect.width <= 0 || deleteRect.height <= 0) fail("Delete is missing from the Home book menu");
+        const int deleteX = deleteRect.x + deleteRect.width / 2;
+        const int deleteY = deleteRect.y + deleteRect.height / 2;
+        mappedInputManager.simulatorInjectTouchDown(deleteX, deleteY);
+        frame();
+        mappedInputManager.simulatorInjectTouchRelease(deleteX, deleteY);
+        frame();
+        if (!activityManager.isCurrentActivityNamed("Confirmation") || !Storage.exists(firstPath))
+          fail("Home Delete did not ask for confirmation");
+        mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Back);
+        frame();
+        mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Back);
+        frame();
+        frame();
+        if (!Storage.exists(firstPath)) fail("Cancelling Home Delete removed the book");
+      } else {
+        mappedInputManager.simulatorInjectTouchDown(0, 0);
+        frame();
+        mappedInputManager.simulatorInjectTouchRelease(0, 0);
+        frame();
+      }
+      if (!activityManager.isCurrentActivityNamed("Home")) fail("Book menu did not return to Home in theme %d", theme);
+
+      if (theme == CrossPointSettings::COVER_GRID) {
+        activityManager.requestUpdateAndWait();
+        {
+          RenderLock lock;
+          if (hashBytes(renderer.getFrameBuffer(), renderer.getBufferSize()) != coverGridBefore)
+            fail("Cover Grid retained the long-press highlight after dismissal");
+        }
+        mappedInputManager.simulatorInjectTouchDown(x, y);
+        frame();
+        mappedInputManager.simulatorInjectTouchRelease(x, y);
+        frame();
+        if (!activityManager.isReaderActivity() || activityManager.getCurrentBookPath() != secondPath)
+          fail("Short tap stopped opening the selected Cover Grid book");
+      }
+    }
+    LOG_INF("SMOKE", "Simulator smoke test passed: Home cover menus in all eight themes");
+    std::_Exit(0);
+#else
+    fail("Home cover menus require a touch simulator");
+#endif
+  }
+
   static void verifyIntervalLayout() {
     RenderLock lock;
     applyRequestedTheme();
@@ -8061,6 +8193,7 @@ class SimulatorSmokeTest {
 #if CROSSINK_APP_CAP_TOUCH
     const char* contextMenu = std::getenv("CROSSINK_SIMULATOR_SMOKE_CONTEXT_MENU_SYNC_RETURN");
     const bool fromLibrary = contextMenu && std::string_view(contextMenu) == "library";
+    const bool fromHome = contextMenu && std::string_view(contextMenu) == "home";
     const char* phase = std::getenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE");
     if (!phase) {
       const char* bookPath = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
@@ -8081,11 +8214,33 @@ class SimulatorSmokeTest {
         }
         if (!RECENT_BOOKS.saveToFile()) fail("Cannot save Library sync fixture");
         activityManager.goToLibrary();
+      } else if (fromHome) {
+        RECENT_BOOKS.addOrUpdateBook(bookPath, "Sync EPUB", "", "", RecentBook::CoverState::Missing);
+        activityManager.goHome();
       } else {
         activityManager.goToFileBrowser(bookPath);
       }
       setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "launch", 1);
       settleFrames = 4;
+      return;
+    }
+    if (std::string_view(phase) == "launch" && fromHome) {
+      if (!activityManager.isCurrentActivityNamed("Home")) fail("Expected Home before menu sync");
+      activityManager.requestUpdateAndWait();
+      const auto [x, y] = homeCoverTouchPoint(0);
+      mappedInputManager.simulatorInjectTouchDown(x, y);
+      activityManager.loop();
+      mappedInputManager.simulatorClearInputFrame();
+      delay(525);
+      activityManager.loop();
+      mappedInputManager.simulatorInjectTouchRelease(x, y);
+      activityManager.loop();
+      mappedInputManager.simulatorClearInputFrame();
+      setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "drawer", 1);
+      inputScript = {render("Home cover menu opened", 4), assertActivity("FileBrowserAction")};
+      for (int row = 0; row < 3; ++row) addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+      inputScript.push_back(press(MappedInputManager::Button::Confirm));
+      scriptIndex = 0;
       return;
     }
     if (std::string_view(phase) == "launch" && fromLibrary) {
@@ -8164,9 +8319,12 @@ class SimulatorSmokeTest {
     }
     if (std::string_view(phase) == "network") {
       if (!activityManager.isCurrentActivityNamed("WifiSelection")) fail("Expected Wi-Fi selection after reboot");
-      const auto expectedOrigin = fromLibrary ? PendingOverlayOrigin::Library : PendingOverlayOrigin::FileBrowser;
+      const auto expectedOrigin = fromHome      ? PendingOverlayOrigin::Home
+                                  : fromLibrary ? PendingOverlayOrigin::Library
+                                                : PendingOverlayOrigin::FileBrowser;
       if (APP_STATE.pendingOverlayResume.origin != expectedOrigin ||
-          (!fromLibrary && APP_STATE.pendingOverlayResume.fileBrowserPath != "/books") ||
+          (fromHome && !APP_STATE.pendingOverlayResume.returnsToHomeAfterBookSync()) ||
+          (!fromHome && !fromLibrary && APP_STATE.pendingOverlayResume.fileBrowserPath != "/books") ||
           (fromLibrary && APP_STATE.pendingOverlayResume.libraryQuery != "Sync"))
         fail("Book list return route was lost across network reboot");
       setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "returned", 1);
@@ -8179,6 +8337,15 @@ class SimulatorSmokeTest {
     if (!inputScript.empty()) {
       if (scriptIndex < inputScript.size()) runReaderInputScript();
       return;
+    }
+    if (fromHome) {
+      if (!activityManager.isCurrentActivityNamed("Home") ||
+          activityManager.getCurrentBookPath() != std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"))
+        fail("Sync did not return to the Home book");
+      if (APP_STATE.pendingOverlayResume.origin != PendingOverlayOrigin::None)
+        fail("Home sync return route was not cleared");
+      LOG_INF("SMOKE", "Simulator smoke test passed: Home cover menu sync returns through both reboots");
+      std::_Exit(0);
     }
     if (fromLibrary) {
       auto* library = dynamic_cast<LibraryActivity*>(activityManager.simulatorCurrentActivity());
@@ -10988,6 +11155,8 @@ class SimulatorSmokeTest {
           queueStep("Display status bar editor", SmokeStep::StatusBarEditor, 4);
           break;
         }
+
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_HOME_COVER_MENUS")) verifyHomeCoverMenus();
 
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_HOME_THEMES")) {
           if (!mappedInputManager.hasHomeKey() || !mappedInputManager.hasTouchHardware())

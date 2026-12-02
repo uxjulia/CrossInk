@@ -51,6 +51,11 @@ class FileBrowserActionActivity final : public Activity {
   void loop() override;
   void render(RenderLock&&) override;
 
+#ifdef SIMULATOR
+  const std::string& simulatorTitle() const { return title; }
+  Rect simulatorOptionRect(const int index) const { return optionPopup.simulatorOptionRect(index); }
+#endif
+
  private:
   void finishCancelled();
 

@@ -20,12 +20,14 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../reader/BookReadingStats.h"
 #include "../reader/BookStatsActivity.h"
 #include "../reader/BookStatsTracking.h"
 #include "../reader/EpubReaderUtils.h"
+#include "BookActions.h"
 #include "BookmarkStore.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
@@ -36,6 +38,7 @@
 #include "RecentBookProgress.h"
 #include "RecentBooksStore.h"
 #include "SavedItemsHomeActivity.h"
+#include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 #include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
@@ -930,6 +933,7 @@ void HomeActivity::showNextRecentBookOnHome() {
     return;
   }
 
+  heldCoverIndex = -1;
   std::rotate(recentBooks.begin(), recentBooks.begin() + 1, recentBooks.end());
   selectorIndex = 0;
   lastCarouselBookIndex = 0;
@@ -1361,6 +1365,124 @@ void HomeActivity::preRenderCarouselFrames() {
   if (!loaded) saveCarouselFrameToDisk(newKeyHash, bookCount, initialBookIdx, 0);
 }
 
+bool HomeActivity::handleCoverLongPress() {
+  int x = 0;
+  int y = 0;
+  if (minimalMenuOpen) {
+    heldCoverIndex = -1;
+    return false;
+  }
+  if (mappedInput.wasScreenTouchDown(x, y)) {
+    heldCoverIndex = -1;
+    mappedInput.wasCoverTouchedDown(heldCoverIndex);
+    return false;
+  }
+  if (heldCoverIndex < 0) return false;
+  if (!mappedInput.isScreenTouchHeld(x, y)) {
+    heldCoverIndex = -1;
+    return false;
+  }
+  if (!mappedInput.wasScreenLongPress(x, y)) return false;
+
+  // Use the book from touch-down. Carousel can move the cover before the hold fires.
+  const int bookIndex = std::exchange(heldCoverIndex, -1);
+  mappedInput.suppressCurrentTouchContact();
+  if (coverGridUi) {
+    RenderLock lock(*this);
+    coverGridUi->cancelTouch();
+  }
+  carouselCoverTouchDownIndex = -1;
+  carouselCoverTouchDownWasSelected = false;
+  carouselMenuTouchDownIndex = -1;
+  showBookActionMenu(bookIndex);
+  return true;
+}
+
+void HomeActivity::reloadAfterBookAction(const std::string& bookPath) {
+  auto home =
+      makeUniqueNoThrow<HomeActivity>(renderer, mappedInput, HomeMenuItem::NONE, HalDisplay::FAST_REFRESH, bookPath);
+  if (!home) {
+    LOG_ERR("HOME", "Cannot reload Home after book action");
+    return;
+  }
+  activityManager.replaceActivity(std::move(home));
+}
+
+void HomeActivity::showBookActionMenu(const int index) {
+  std::string path;
+  std::string title;
+  {
+    RenderLock lock(*this);
+    if (index < 0 || index >= getVisibleRecentBookCount()) return;
+    path = recentBooks[index].path;
+    title = recentBooks[index].title;
+  }
+  if (title.empty()) title = path.substr(path.find_last_of('/') + 1);
+
+  auto menu = makeUniqueNoThrow<FileBrowserActionActivity>(renderer, mappedInput, title,
+                                                           BookActions::buildFileActionItems(path));
+  if (!menu) {
+    LOG_ERR("HOME", "Cannot allocate book action menu");
+    return;
+  }
+  startActivityForResult(std::move(menu), [this, path, title](const ActivityResult& result) {
+    if (result.isCancelled) return;
+    const auto* choice = std::get_if<FileBrowserActionResult>(&result.data);
+    if (!choice) {
+      LOG_ERR("HOME", "Book action result missing");
+      return;
+    }
+    const auto action = static_cast<FileBrowserAction>(choice->action);
+    if (BookActions::handleBookAction(*this, renderer, mappedInput, action, path, title,
+                                      [this, path] { reloadAfterBookAction(path); })) {
+      return;
+    }
+    switch (action) {
+      case FileBrowserAction::Rename:
+        BookActions::promptRenameFile(*this, renderer, mappedInput, path,
+                                      [this](const std::string& newPath) { reloadAfterBookAction(newPath); });
+        break;
+      case FileBrowserAction::Delete: {
+        auto confirm =
+            makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_ITEM_CONFIRM), title);
+        if (!confirm) {
+          LOG_ERR("HOME", "Cannot allocate book deletion confirmation");
+          return;
+        }
+        startActivityForResult(std::move(confirm), [this, path](const ActivityResult& confirmation) {
+          if (confirmation.isCancelled || !BookActions::deleteFile(path)) return;
+          RECENT_BOOKS.removeByPath(path);
+          reloadAfterBookAction({});
+        });
+        break;
+      }
+      case FileBrowserAction::SyncProgress: {
+        PendingOverlayResume resume;
+        resume.origin = PendingOverlayOrigin::Home;
+        BookActions::syncProgress(renderer, mappedInput, path, std::move(resume));
+        break;
+      }
+      case FileBrowserAction::SendNearby:
+        activityManager.goToNearbyBookSend(path, false);
+        break;
+      case FileBrowserAction::ToggleCompleted: {
+        bool completed = false;
+        if (BookActions::toggleBookCompleted(path, title, completed)) {
+          {
+            RenderLock lock(*this);
+            BookActions::drawToast(renderer, completed ? tr(STR_MARKED_FINISHED) : tr(STR_MARKED_UNFINISHED));
+          }
+          delay(1000);
+          reloadAfterBookAction(path);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  });
+}
+
 void HomeActivity::loop() {
   if (quickActionsLongPowerHandled) {
     if (!mappedInput.isPressed(MappedInputManager::Button::Power)) {
@@ -1377,7 +1499,11 @@ void HomeActivity::loop() {
     return;
   }
 
-  if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
+  if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) {
+    heldCoverIndex = -1;
+    return;
+  }
+  if (handleCoverLongPress()) return;
 
   if (coverGridUi) {
     const int touched = coverGridUi->selectedAction(mappedInput);

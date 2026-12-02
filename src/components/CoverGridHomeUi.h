@@ -24,6 +24,7 @@ class CoverGridHomeUi final : public UiAppHost<16, 1> {
   void refreshCoverPaths();
   void setSelection(int selection) { selected = selection; }
   int selectedAction(const MappedInputManager& input);
+  void cancelTouch();
   // Exact generation size for a slot, recorded during draw. Rescaling a
   // dithered 1-bit image aliases badly.
   int thumbWidthFor(size_t index) const;
