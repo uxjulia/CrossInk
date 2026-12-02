@@ -52,6 +52,7 @@
 - Preserve Home reading percentages and interrupted bookmark moves when importing legacy reading data.
 - Sync a replacement bookmark after reaching the 128-entry sync limit.
 - Translate the finished-book sync confirmation and the errors shown when reading statistics or a footnote return position cannot be saved.
+- Skip the Loading popup when a cached book reopens quickly after sleep (#995).
 
 ## [v2.0.0] - 2026-11-24
 

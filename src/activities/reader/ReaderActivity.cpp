@@ -59,7 +59,7 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
 
   // First open: building the spine/TOC index (book.bin) takes a couple of seconds. Show the
   // indexing popup so it isn't a silent wait on the home screen. The cachePath/hash is known at
-  // construction, so this check is valid before load(); a cached open loads in a blink -> no popup.
+  // construction, so this check is valid before load().
   const bool uncached = !Storage.exists((epub->getCachePath() + "/book.bin").c_str());
   if (uncached) {
     // The popup replaces the restored Quick Resume frame, so the reader must clean it.
@@ -191,8 +191,7 @@ void ReaderActivity::onEnter() {
     return;
   }
 
-  // Quick Resume already shows the book page. A loading notice would blank it.
-  if (!keepWakeFrame) openingFeedback.start();
+  openingFeedback.start(notice);
 
   if (isImagePreviewFile(initialBookPath)) {
     GUI.drawPopup(renderer, tr(STR_LOADING));

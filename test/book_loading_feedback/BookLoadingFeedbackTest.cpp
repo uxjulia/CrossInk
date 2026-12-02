@@ -1,3 +1,5 @@
+#include <Arduino.h>
+
 #include <cassert>
 
 #include "BookLoadingFeedback.h"
@@ -47,4 +49,25 @@ int main() {
   assert(renderer.clears == 4);
   renderer.available = true;
   assert(!feedback.showIfPending(renderer));
+
+  // A quick wake opens silently; a slow one still gets one Loading notice.
+  testMillis = UINT32_MAX - 200;
+  feedback.start(ReaderOpeningNotice::Delayed);
+  testMillis += 299;
+  assert(!feedback.showIfPending(renderer));
+  BookLoadingFeedback wakeHandoff = feedback;
+  ++testMillis;
+  assert(wakeHandoff.showIfPending(renderer));  // Includes rollover and handoff.
+  assert(!wakeHandoff.showIfPending(renderer));
+  assert(GUI.draws == 5);
+
+  feedback.start(ReaderOpeningNotice::Delayed);
+  feedback.showIndexing(renderer);
+  testMillis += 300;
+  assert(!feedback.showIfPending(renderer));  // Never replace Indexing with Loading.
+  assert(GUI.draws == 6);
+
+  feedback.start(ReaderOpeningNotice::Disabled);
+  testMillis += 300;
+  assert(!feedback.showIfPending(renderer));  // Quick Resume leaves its restored page intact.
 }
