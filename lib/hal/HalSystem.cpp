@@ -51,6 +51,7 @@ struct RiscvPanicRegisters {
   uint32_t ra;
   uint32_t sp;
   uint32_t fp;
+  uint32_t s2;
   uint32_t mcause;
   uint32_t mtval;
   uint32_t mstatus;
@@ -172,6 +173,7 @@ void IRAM_ATTR captureRiscvPanicRegisters(const void* frame, const int core) {
   panicRiscvRegisters.ra = exceptionFrame->ra;
   panicRiscvRegisters.sp = exceptionFrame->sp;
   panicRiscvRegisters.fp = exceptionFrame->s0;
+  panicRiscvRegisters.s2 = exceptionFrame->s2;
   panicRiscvRegisters.mcause = exceptionFrame->mcause;
   panicRiscvRegisters.mtval = exceptionFrame->mtval;
   panicRiscvRegisters.mstatus = exceptionFrame->mstatus;
@@ -195,6 +197,15 @@ void IRAM_ATTR captureRiscvPanicRegisters(const void* frame, const int core) {
     }
   }
   panicRiscvRegisters.captured = PANIC_CAPTURE_MAGIC;
+}
+
+size_t IRAM_ATTR riscvPanicStackRows(uint32_t sp, uint32_t low, uint32_t high) {
+  constexpr uint32_t rowBytes = 8 * sizeof(uint32_t);
+  // A faulting stack pointer is untrusted. Do not read outside the task's
+  // hardware stack bounds or start an unaligned read while handling a panic.
+  if (low >= high || sp < low || sp >= high || sp % sizeof(uint32_t) != 0) return 0;
+  const size_t rows = (high - sp) / rowBytes;
+  return rows < MAX_PANIC_STACK_DEPTH ? rows : MAX_PANIC_STACK_DEPTH;
 }
 #endif
 
@@ -238,28 +249,19 @@ void IRAM_ATTR __wrap_panic_print_backtrace(const void* frame, int core) {
 
   captureRiscvPanicRegisters(frame, core);
 
-  // Copied from components/esp_system/port/arch/riscv/panic_arch.c
-  uint32_t sp = (uint32_t)((RvExcFrame*)frame)->sp;
-  const int per_line = 8;
-  int depth = 0;
-  for (int x = 0; x < 1024; x += per_line * sizeof(uint32_t)) {
-    uint32_t* spp = (uint32_t*)(sp + x);
-    // panic_print_hex(sp + x);
-    // panic_print_str(": ");
-    panicStack[depth].sp = sp + x;
-    for (int y = 0; y < per_line; y++) {
-      // panic_print_str("0x");
-      // panic_print_hex(spp[y]);
-      // panic_print_str(y == per_line - 1 ? "\r\n" : " ");
-      panicStack[depth].spp[y] = spp[y];
-    }
-
-    depth++;
-    if (depth >= MAX_PANIC_STACK_DEPTH) {
-      break;
-    }
-  }
+  // Publish the exception snapshot even if further diagnostics fail.
   panicCaptureMarker = PANIC_CAPTURE_MAGIC;
+  const uint32_t sp = panicRiscvRegisters.sp;
+  const size_t rows = riscvPanicStackRows(sp, panicRiscvRegisters.stackMin, panicRiscvRegisters.stackMax);
+  for (size_t i = 0; i < rows; ++i) {
+    const uint32_t address = sp + i * 8 * sizeof(uint32_t);
+    const auto* words = reinterpret_cast<const volatile uint32_t*>(address);
+    if (!esp_ptr_in_dram(reinterpret_cast<const void*>(address)) ||
+        !esp_ptr_in_dram(reinterpret_cast<const void*>(address + 7 * sizeof(uint32_t))))
+      break;
+    for (size_t j = 0; j < 8; ++j) panicStack[i].spp[j] = words[j];
+    panicStack[i].sp = address;
+  }
 
   __real_panic_print_backtrace(frame, core);
 #endif
@@ -346,9 +348,71 @@ void clearPanic() {
   pauseLogRetention(false);
 }
 
+static const char* panicReasonFromSnapshot() {
+  if (panicMessage[0]) return panicMessage;
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+  if (panicRiscvRegisters.captured == PANIC_CAPTURE_MAGIC) {
+    // Standard synchronous RISC-V exception codes. Do not strip the interrupt
+    // bit: that would mislabel an interrupt as an unrelated CPU exception.
+    switch (panicRiscvRegisters.mcause) {
+      case 0:
+        return "Instruction address misaligned";
+      case 1:
+        return "Instruction access fault";
+      case 2:
+        return "Illegal instruction";
+      case 3:
+        return "Breakpoint";
+      case 4:
+        return "Load address misaligned";
+      case 5:
+        return "Load access fault";
+      case 6:
+        return "Store address misaligned";
+      case 7:
+        return "Store access fault";
+      default:
+        break;
+    }
+  }
+#endif
+#if CONFIG_IDF_TARGET_ARCH_XTENSA
+  if (panicPrimaryCore >= 0 && static_cast<size_t>(panicPrimaryCore) < MAX_PANIC_CORES) {
+    const auto& registers = panicXtensaRegisters[panicPrimaryCore];
+    if (registers.captured == PANIC_CAPTURE_MAGIC) {
+      switch (registers.exccause) {
+        case EXCCAUSE_ILLEGAL:
+          return "Illegal instruction";
+        case EXCCAUSE_INSTR_PROHIBITED:
+          return "Instruction fetch prohibited";
+        case EXCCAUSE_LOAD_PROHIBITED:
+          return "Load prohibited";
+        case EXCCAUSE_STORE_PROHIBITED:
+          return "Store prohibited";
+        default:
+          break;
+      }
+    }
+  }
+#endif
+  switch (esp_reset_reason()) {
+    case ESP_RST_INT_WDT:
+      return "Interrupt watchdog reset";
+    case ESP_RST_TASK_WDT:
+      return "Task watchdog reset";
+    case ESP_RST_WDT:
+      return "Watchdog reset";
+    case ESP_RST_CPU_LOCKUP:
+      return "CPU lockup";
+    default:
+      return "";
+  }
+}
+
 std::string getPanicInfo(bool full) {
+  const char* reason = panicReasonFromSnapshot();
   if (!full) {
-    return panicMessage;
+    return reason;
   } else {
     std::string info;
 
@@ -358,7 +422,7 @@ std::string getPanicInfo(bool full) {
     esp_app_get_elf_sha256(elfSha, sizeof(elfSha));
     info += "\nFirmware ELF SHA256: " + std::string(elfSha);
     info += "\n\nPanic reason: ";
-    info += panicMessage[0] ? panicMessage : "(not captured; see exception registers)";
+    info += reason[0] ? reason : "(not captured; see exception registers)";
     info += "\n\nLast logs:\n" + getLastLogs();
     auto toHex = [](uint32_t value) {
       char buffer[9];
@@ -380,6 +444,7 @@ std::string getPanicInfo(bool full) {
       info += "\nRA (caller): 0x" + toHex(panicRiscvRegisters.ra);
       info += "\nSP (stack pointer): 0x" + toHex(panicRiscvRegisters.sp);
       info += "\nS0/FP (frame pointer): 0x" + toHex(panicRiscvRegisters.fp);
+      info += "\nS2 (saved register): 0x" + toHex(panicRiscvRegisters.s2);
       info += "\nMCAUSE: 0x" + toHex(panicRiscvRegisters.mcause);
       info += "\nMTVAL (fault address/value): 0x" + toHex(panicRiscvRegisters.mtval);
       info += "\nMSTATUS: 0x" + toHex(panicRiscvRegisters.mstatus);

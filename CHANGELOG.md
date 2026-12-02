@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- Show the cause in crash reports when the exception registers identify it but the panic message is missing.
 - Keep the reading percentage visible on Lyra Carousel Home when there is not enough room below the progress bar (#993).
 - Match CrossPoint’s web plugin host, downloads and catalog lists so companion apps can start Protected Content jobs.
 - Skip unnecessary Cover Grid loading for EPUBs without covers when they return to Recents.

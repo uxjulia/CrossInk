@@ -2,6 +2,7 @@
 #include <InputManager.h>
 #include <InputWake.h>
 #include <freertos/semphr.h>
+#include <freertos/task.h>
 
 #include <algorithm>
 #include <cassert>
@@ -19,6 +20,44 @@ int main(int argc, char** argv) {
   input.update();
   const bool analog = board.inputStyle == BoardConfig::InputStyle::XteinkAdcLadder;
   const auto wait = [&](uint32_t ms) { return InputWake::wait(ms, input); };
+  if (strcmp(scenario, "capture-backend") == 0) {
+    static unsigned hookCalls = 0;
+    constexpr uint8_t hookBit = 1u << InputManager::BTN_LEFT;
+    InputManager::setButtonHook([]() -> uint8_t {
+      ++hookCalls;
+      return hookBit;
+    });
+    assert(InputWake::begin());
+    if (analog) {
+      adcLevels[InputManager::BUTTON_ADC_PIN_1] = 2694;  // Confirm
+      adcLevels[InputManager::BUTTON_ADC_PIN_2] = 5;     // Down
+      gpioLevels[board.input.power] = board.input.powerActiveHigh ? HIGH : LOW;
+    }
+    assert(InputWake::startCapture());
+    const uint8_t expected =
+        analog ? (1u << InputManager::BTN_CONFIRM) | (1u << InputManager::BTN_DOWN) | (1u << InputManager::BTN_POWER)
+               : hookBit;
+    const auto initial = InputWake::takeFrame();
+    assert(initial.state == expected && !initial.pressed);
+    assert(analog ? hookCalls == 0 : hookCalls > 0);
+    adcLevels[InputManager::BUTTON_ADC_PIN_1] = adcLevels[InputManager::BUTTON_ADC_PIN_2] = 4095;
+    gpioLevels[board.input.power] = board.input.powerActiveHigh ? LOW : HIGH;
+    // Exercise the worker as well as the initial main-task sample.
+    const auto before = hookCalls;
+    for (int n = 0; n < 2; ++n) {
+      taskRunning = true;
+      try {
+        fakeTask->function(fakeTask->arg);
+      } catch (const FakeTaskYield&) {
+      }
+      taskRunning = false;
+      fakeNow += ButtonInputBuffer::RELEASE_MS;
+    }
+    const auto after = InputWake::takeFrame();
+    assert(analog ? hookCalls == 0 : hookCalls > before);
+    assert(analog ? (after.state == 0 && after.released == expected) : after.state == hookBit);
+    return 0;
+  }
   if (strcmp(scenario, "native-fallback") == 0) {
     assert(!InputWake::begin());
     assert(serviceCalls == 0 && signalCreates == 0);

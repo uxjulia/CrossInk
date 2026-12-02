@@ -37,7 +37,7 @@ uint32_t panicBacktrace[MAX_PANIC_BACKTRACE_DEPTH] = {};
 size_t panicBacktraceDepth = 0;
 uint32_t panicCaptureMarker = 0;
 struct esp_cpu_frame_t {
-    uint32_t mepc, ra, sp, s0, mcause, mtval, mstatus;
+    uint32_t mepc, ra, sp, s0, s2, mcause, mtval, mstatus;
 };
 struct Task { char name[64]; } task;
 using TaskHandle_t = Task*;
@@ -77,20 +77,24 @@ void esp_app_get_elf_sha256(char* buffer, size_t size) {
 std::string getLastLogs() { return "retained logs\n"; }
 void clearLastLogs() {}
 void pauseLogRetention(bool) {}
+enum ResetReason { ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_CPU_LOCKUP };
+ResetReason reason = ESP_RST_PANIC;
+ResetReason esp_reset_reason() { return reason; }
 ''' + registers + r'''
 RiscvPanicRegisters panicRiscvRegisters = {};
-static_assert(sizeof(RiscvPanicRegisters) == 56, "Keep retained C3 diagnostics small");
-''' + function("void IRAM_ATTR captureRiscvPanicRegisters(") + r'''
+static_assert(sizeof(RiscvPanicRegisters) == 60, "Keep retained C3 diagnostics small");
+''' + function("void IRAM_ATTR captureRiscvPanicRegisters(") + function("size_t IRAM_ATTR riscvPanicStackRows(") + r'''
 namespace HalSystem {
-''' + function("void clearPanic()") + function("std::string getPanicInfo(bool full)") + r'''
+''' + function("void clearPanic()") + function("static const char* panicReasonFromSnapshot()") + function("std::string getPanicInfo(bool full)") + r'''
 }
 int main() {
-    const esp_cpu_frame_t frame{0x4236f916, 0x4236ab12, 0x3fcb9150, 8, 27, 0x46112e23, 0x1881};
+    const esp_cpu_frame_t frame{0x4236f916, 0x4236ab12, 0x3fcb9150, 8, 0xAABBCCDD, 27, 0x46112e23, 0x1881};
     std::strcpy(task.name, "loopTask");
     captureRiscvPanicRegisters(&frame, 0);
     assert(panicRiscvRegisters.captured == PANIC_CAPTURE_MAGIC);
     assert(panicRiscvRegisters.mepc == frame.mepc && panicRiscvRegisters.ra == frame.ra);
     assert(panicRiscvRegisters.sp == frame.sp && panicRiscvRegisters.fp == frame.s0);
+    assert(panicRiscvRegisters.s2 == frame.s2);
     assert(panicRiscvRegisters.mcause == frame.mcause && panicRiscvRegisters.mtval == frame.mtval);
     assert(panicRiscvRegisters.mstatus == frame.mstatus);
     // The saved report must use the pre-reboot snapshot, not the new boot's task/bounds.
@@ -102,6 +106,7 @@ int main() {
     assert(report.find("MEPC (faulting instruction): 0x4236F916") != std::string::npos);
     assert(report.find("SP (stack pointer): 0x3FCB9150") != std::string::npos);
     assert(report.find("MCAUSE: 0x0000001B") != std::string::npos);
+    assert(report.find("S2 (saved register): 0xAABBCCDD") != std::string::npos);
     assert(report.find("retained logs") != std::string::npos);
 #if CONFIG_ESP_SYSTEM_HW_STACK_GUARD
     assert(boundLookups == 1);
@@ -148,6 +153,29 @@ int main() {
         captureRiscvPanicRegisters(&frame, 0);
         assert(HalSystem::getPanicInfo(true).find("Stack bounds (hardware guard): (unavailable)") != std::string::npos);
     }
+    // Raw snapshots still explain the fault when ESP-IDF supplied no panic text.
+    auto fault = frame;
+    fault.mcause = 5;
+    fault.mtval = 0x44;
+    captureRiscvPanicRegisters(&fault, 0);
+    assert(HalSystem::getPanicInfo(false) == "Load access fault");
+    assert(HalSystem::getPanicInfo(true).find("Panic reason: Load access fault") != std::string::npos);
+    std::strcpy(panicMessage, "Explicit abort reason");
+    assert(HalSystem::getPanicInfo(false) == "Explicit abort reason");
+    panicMessage[0] = '\0';
+    fault.mcause = 0x80000005;
+    captureRiscvPanicRegisters(&fault, 0);
+    assert(HalSystem::getPanicInfo(false).empty());
+    reason = ESP_RST_TASK_WDT;
+    assert(HalSystem::getPanicInfo(false) == "Task watchdog reset");
+    reason = ESP_RST_PANIC;
+    assert(riscvPanicStackRows(0x1040, 0x1000, 0x1080) == 2);
+    assert(riscvPanicStackRows(0x1041, 0x1000, 0x1080) == 0);
+    assert(riscvPanicStackRows(0x1044, 0x1000, 0x1080) == 1);
+    assert(riscvPanicStackRows(0x0FFC, 0x1000, 0x1080) == 0);
+    assert(riscvPanicStackRows(0x1080, 0x1000, 0x1080) == 0);
+    assert(riscvPanicStackRows(0x1000, 0, 0) == 0);
+    assert(riscvPanicStackRows(0x1000, 0x1000, 0x3000) == MAX_PANIC_STACK_DEPTH);
     HalSystem::clearPanic();
     assert(panicRiscvRegisters.captured == 0);
     report = HalSystem::getPanicInfo(true);

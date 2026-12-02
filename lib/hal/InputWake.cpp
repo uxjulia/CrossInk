@@ -86,23 +86,45 @@ bool waitForSignal(const uint32_t timeoutMs) {
   return xSemaphoreTake(wakeSignal, timeoutMs == 0 || ticks > 0 ? ticks : 1) == pdTRUE;
 }
 
-bool analogButtonsChanged(InputManager& input) {
-  // The SDK diagnostic sampler shares its real ADC bands with normal decoding
-  // and does not mutate button state or consume one-shot events.
+uint8_t readLadderButtons(InputManager& input) {
+  // The SDK owns the ADC bands and maps each ladder to a BTN_* index.
   InputManager::ButtonAdcSample front{}, side{};
   input.readButtonAdc(front, side);
-  for (uint8_t button = InputManager::BTN_BACK; button < InputManager::BTN_POWER; ++button) {
-    const bool pressed = front.button == button || side.button == button;
-    if (pressed != input.isPressed(button)) return true;
+  uint8_t state = 0;
+  for (const int button : {front.button, side.button}) {
+    if (button >= InputManager::BTN_BACK && button < InputManager::BTN_POWER) state |= 1u << button;
   }
   const auto& pins = BoardConfig::ACTIVE.input;
-  return pins.power >= 0 &&
-         ((digitalRead(pins.power) == (pins.powerActiveHigh ? HIGH : LOW)) != input.isPressed(InputManager::BTN_POWER));
+  if (pins.power >= 0) {
+#if FREEINK_MCU_C3
+    // The X3/X4 power pin is already configured as GPIO by InputManager::begin().
+    const int level = gpio_get_level(static_cast<gpio_num_t>(pins.power));
+#else
+    const int level = digitalRead(pins.power);
+#endif
+    if (level == (pins.powerActiveHigh ? HIGH : LOW)) state |= 1u << InputManager::BTN_POWER;
+  }
+  return state;
+}
+
+bool analogButtonsChanged(InputManager& input) {
+  const uint8_t state = readLadderButtons(input);
+  const int last = BoardConfig::ACTIVE.input.power >= 0 ? InputManager::BTN_POWER : InputManager::BTN_DOWN;
+  for (int button = InputManager::BTN_BACK; button <= last; ++button) {
+    if (static_cast<bool>(state & (1u << button)) != input.isPressed(button)) return true;
+  }
+  return false;
 }
 
 uint8_t sampleButtons(uint8_t& pulses, uint32_t& heldMs, uint32_t& powerMs) {
   pulses = 0;
   heldMs = powerMs = 0;
+#if FREEINK_MCU_C3
+  // These Xteink boards have two physical ladders and power, not a touch
+  // controller or a board button hook. Keep callbacks out of the capture task.
+  if (BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::XteinkAdcLadder)
+    return readLadderButtons(captureDecoder);
+#endif
   if (BoardConfig::ACTIVE.inputStyle != BoardConfig::InputStyle::DigitalConfirmPowerHold) {
     // getState() shares the SDK's pin maps and ADC bands. Firmware debounce
     // below runs on capture time, rather than on unpredictable UI polls.
