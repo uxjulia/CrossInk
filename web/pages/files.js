@@ -108,7 +108,7 @@ const MODAL_OUTSIDE_CLICK_FNS = { ...MODAL_CANCEL_FNS, uploadModal: closeUploadM
 
 async function hydrate() {
   // Fetch CrossInk version
-  fetchVersion();
+  ensureDeviceStatus();
 
   // Dismiss only clicks that also began on the backdrop (CrossPoint #3931).
   document.querySelectorAll(".modal-overlay").forEach(function (overlay) {
@@ -1579,6 +1579,9 @@ const X_DEFAULT_REFERENCE_CHARACTERS_PER_PAGE = 1500;
 // Dynamic conversion settings (updated by UI)
 let DEVICE_TARGET = "auto"; // 'auto' | 'X4' | 'X3'
 let DETECTED_DEVICE = null; // populated from /api/status
+let deviceSupportsEmbeddedFonts = false;
+let deviceStatusPromise = null;
+let removeEmbeddedFontsOverride = null;
 let ACTIVE_DEVICE = DEFAULT_DEVICE;
 let MAX_WIDTH = DEFAULT_MAX_WIDTH;
 let MAX_HEIGHT = DEFAULT_MAX_HEIGHT;
@@ -1592,7 +1595,6 @@ const DEFAULT_UPLOAD_SETTINGS = Object.freeze({
   renameFromMetadata: false,
   splitLongSections: true,
   preserveCoverColor: true,
-  removeEmbeddedFonts: true,
   quality: DEFAULT_JPEG_QUALITY,
   referenceCharacters: X_DEFAULT_REFERENCE_CHARACTERS_PER_PAGE,
   deviceTarget: "auto",
@@ -1608,7 +1610,7 @@ function getCurrentUploadSettings() {
     renameFromMetadata: !!document.getElementById("renameFromMetadataToggle")?.checked,
     splitLongSections: !!document.getElementById("splitLongSectionsToggle")?.checked,
     preserveCoverColor: !!document.getElementById("preserveCoverColorToggle")?.checked,
-    removeEmbeddedFonts: !!document.getElementById("removeEmbeddedFontsToggle")?.checked,
+    removeEmbeddedFonts: removeEmbeddedFontsOverride ?? undefined,
     quality: parseInt(document.getElementById("qualitySlider")?.value || JPEG_QUALITY, 10),
     referenceCharacters: parseInt(
       document.getElementById("referenceCharactersInput")?.value || X_DEFAULT_REFERENCE_CHARACTERS_PER_PAGE,
@@ -1629,7 +1631,9 @@ function applyUploadSettings(settings = {}) {
     document.getElementById("renameFromMetadataToggle").checked = !!merged.renameFromMetadata;
     document.getElementById("splitLongSectionsToggle").checked = !!merged.splitLongSections;
     document.getElementById("preserveCoverColorToggle").checked = !!merged.preserveCoverColor;
-    document.getElementById("removeEmbeddedFontsToggle").checked = !!merged.removeEmbeddedFonts;
+    // Existing remembered booleans are choices; a missing value follows this device.
+    removeEmbeddedFontsOverride = typeof settings.removeEmbeddedFonts === "boolean" ? settings.removeEmbeddedFonts : null;
+    updateEmbeddedFontToggle();
     document.getElementById("export-log-checkbox").checked = !!merged.exportLog;
     document.getElementById("rememberUploadSettings").checked = !!settings.rememberSettings;
     document.getElementById("referenceCharactersInput").value = normalizedReferenceCharactersPerPage(
@@ -1700,13 +1704,36 @@ const exportLogCheckbox = document.getElementById("export-log-checkbox");
 // CrossInk version (fetched from API)
 let crosspointVersion = "Unknown";
 
-// Fetch version from API
+function shouldRemoveEmbeddedFonts() {
+  return removeEmbeddedFontsOverride ?? !deviceSupportsEmbeddedFonts;
+}
+
+function updateEmbeddedFontToggle() {
+  const toggle = document.getElementById("removeEmbeddedFontsToggle");
+  if (toggle) toggle.checked = shouldRemoveEmbeddedFonts();
+}
+
+function setRemoveEmbeddedFonts(value) {
+  removeEmbeddedFontsOverride = value;
+  updateUploadSettingsPersistence();
+}
+
+function ensureDeviceStatus() {
+  deviceStatusPromise ??= fetchVersion();
+  return deviceStatusPromise;
+}
+
+// A slow or unavailable device must not block optimization indefinitely.
 async function fetchVersion() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
   try {
-    const response = await fetch("/api/status");
+    const response = await fetch("/api/status", { signal: controller.signal });
     if (response.ok) {
       const data = await response.json();
       crosspointVersion = data.version || "Unknown";
+      deviceSupportsEmbeddedFonts = data.embeddedFonts === true;
+      updateEmbeddedFontToggle();
       if (data.device === "X3" || data.device === "X4") {
         DETECTED_DEVICE = data.device;
         applyDeviceTarget();
@@ -1714,6 +1741,8 @@ async function fetchVersion() {
     }
   } catch (e) {
     console.error("Failed to fetch version:", e);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -4731,7 +4760,7 @@ async function convertEpubFile(file, progressCallback) {
 
   const zip = await JSZip.loadAsync(file);
   await assertEpubHasNoContentEncryption(zip);
-  const removeEmbeddedFonts = document.getElementById("removeEmbeddedFontsToggle")?.checked ?? true;
+  const removeEmbeddedFonts = shouldRemoveEmbeddedFonts();
   if (removeEmbeddedFonts) await removeEmbeddedFontsFromZip(zip);
   const renamed = {};
   zip.forEach((p) => {
@@ -5585,6 +5614,11 @@ async function uploadFile() {
         const origFileSize = file.size;
 
         try {
+          if (removeEmbeddedFontsOverride === null) await ensureDeviceStatus();
+          if (operationCancelled) {
+            if (uploadGeneration === myGeneration) restoreAfterCancel();
+            return;
+          }
           const convertedBlob = await convertEpubFile(file, (percent) => {
             // Pass current quality setting to converter
             progressFill.style.width = percent * 0.5 + "%"; // Conversion takes first 50%

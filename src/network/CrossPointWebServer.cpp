@@ -882,6 +882,11 @@ void CrossPointWebServer::handleStatus() const {
   doc["version"] = AppVersion::version();
   doc["firmwareFamily"] = firmwareidentity::FAMILY;
   doc["pluginApi"] = firmwareidentity::PLUGIN_API_VERSION;
+#if CROSSINK_SCALABLE_FONTS
+  doc["embeddedFonts"] = true;
+#else
+  doc["embeddedFonts"] = false;
+#endif
   doc["pluginCapabilities"] = firmwareidentity::PLUGIN_CAPABILITIES;
   doc["ip"] = ipAddr;
   doc["mode"] = apMode ? "AP" : "STA";

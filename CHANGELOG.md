@@ -53,6 +53,7 @@
 - Sync a replacement bookmark after reaching the 128-entry sync limit.
 - Translate the finished-book sync confirmation and the errors shown when reading statistics or a footnote return position cannot be saved.
 - Skip the Loading popup when a cached book opens quickly, including from Home or after sleep (#995).
+- Keep EPUB publisher fonts by default when using **Optimize & Upload** on devices that support them. You can still choose **Remove Embedded Fonts** (inspired by CrossPoint #4666).
 
 ## [v2.0.0] - 2026-11-24
 

@@ -43,6 +43,7 @@ Response:
   "freeHeap": 123456,
   "uptime": 3600,
   "device": "X4",
+  "embeddedFonts": false,
   "serial": "Not found"
 }
 ```
@@ -55,7 +56,8 @@ Response:
 | `rssi` | number | Wi-Fi RSSI in dBm; `0` in AP mode |
 | `freeHeap` | number | Free heap in bytes |
 | `uptime` | number | Seconds since boot |
-| `device` | string | `"X3"` or `"X4"` hardware detection |
+| `device` | string | `"X3"` or `"X4"` hardware detection, or the board name |
+| `embeddedFonts` | boolean | Whether the firmware supports EPUB publisher fonts. File Manager keeps embedded fonts by default only when this is true; a remembered or manual upload choice takes precedence. |
 | `serial` | string | Device serial number from eFuse, or `"Not found"` when unavailable |
 
 ## File Management
