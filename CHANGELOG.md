@@ -56,6 +56,7 @@
 - Keep EPUB publisher fonts by default when using **Optimize & Upload** on devices that support them. You can still choose **Remove Embedded Fonts** (inspired by CrossPoint #4666).
 - Preserve EPUB image proportions when both width and height are set, including chapter headers (#996).
 - Fix startup reboot loops caused by unsafe firmware builds. Builds now fail if the flash driver cannot safely copy data while the flash cache is off.
+- Give HTTPS OPDS catalog browsing more room for TLS on X3 and X4, reducing incomplete feed loads when memory is tight (#992).
 
 ## [v2.0.0] - 2026-11-24
 

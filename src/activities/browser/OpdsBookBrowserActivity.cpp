@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 #include <utility>
 
 #include "CrossPointSettings.h"
@@ -106,13 +107,6 @@ void OpdsBookBrowserActivity::onEnter() {
   app.on(ACTION_DESCRIPTION, &OpdsBookBrowserActivity::onDescriptionEvent, this);
   app.setScreen(&OpdsBookBrowserActivity::rootScreen, this);
   requestUpdate();
-
-  if (!ensureEntryBuffer()) {
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_MEMORY_ERROR);
-    requestUpdate();
-    return;
-  }
 
 #ifdef SIMULATOR
   // Use deterministic catalog data so the UI can be exercised without WiFi or an OPDS server.
@@ -619,6 +613,7 @@ void OpdsBookBrowserActivity::showLoadingBeforeFetch() {
 
 void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   RenderLock lock;  // Loading is visible; publish the new feed and final state together.
+#ifdef SIMULATOR
   if (!ensureEntryBuffer()) {
     state = BrowserState::ERROR;
     errorMessage = tr(STR_MEMORY_ERROR);
@@ -626,7 +621,6 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     return;
   }
 
-#ifdef SIMULATOR
   clearEntries();
   searchTemplate = "simulator://search?query={searchTerms}";
 
@@ -668,32 +662,62 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   // HttpDownloader can scope Basic auth even for legacy scheme-less entries.
   const std::string authorizationOrigin = UrlUtils::ensureProtocol(server.url);
   LOG_DBG("OPDS", "Fetching: %s", UrlUtils::forLog(url).c_str());
-  OpdsFeedParser parser(entries.get(), MAX_OPDS_FEED_ENTRIES);
-  parser.setPreferredLanguage(I18n::getInstance().getCode());
+  // Without PSRAM, give TLS first use of a large contiguous block. The previous
+  // page's 52-slot array otherwise sits in RAM even while the new response
+  // is negotiating TLS; its descriptions alone reserve about 13 KiB.
+  const bool deferEntries =
+      !psramHeapAvailable() && HttpRedirectPolicy::equalsIgnoreCase(std::string_view{url}.substr(0, 8), "https://");
+  if (deferEntries) entries.reset();
+
+  std::optional<OpdsFeedParser> parser;
+  bool entryAllocationFailed = false;
+  const auto prepareParser = [&]() {
+    if (!ensureEntryBuffer()) {
+      entryAllocationFailed = true;
+      return false;
+    }
+    parser.emplace(entries.get(), MAX_OPDS_FEED_ENTRIES);
+    parser->setPreferredLanguage(I18n::getInstance().getCode());
+    return true;
+  };
+
   HttpRequestDiagnostics diagnostics;
   HttpDownloader::Session requestSession;
   std::string finalFeedUrl;
   auto result = HttpDownloader::OK;
-  if (parser) {
+  if (deferEntries || prepareParser()) {
     HttpDownloader::DownloadOptions downloadOptions;
     downloadOptions.transport = HttpDownloader::Transport::WOLFSSL;
     downloadOptions.authorizationOrigin = authorizationOrigin;
     downloadOptions.session = &requestSession;
     downloadOptions.finalUrl = &finalFeedUrl;
+    downloadOptions.reserveFullRecord = deferEntries;
     result = catalogClient.get(
-        url, [&parser](const uint8_t* data, const size_t len) { return parser.write(data, len) == len; },
+        url,
+        [&](const uint8_t* data, const size_t len) {
+          if (!len) return true;
+          if (!parser && !prepareParser()) return false;
+          return parser->write(data, len) == len;
+        },
         server.username, server.password, std::move(downloadOptions), &diagnostics);
   }
-  parser.flush();  // Finalize before publishing or discarding the bounded entry array.
+  if (entryAllocationFailed) {
+    state = BrowserState::ERROR;
+    errorMessage = tr(STR_MEMORY_ERROR);
+    requestUpdate();
+    return;
+  }
+  if (parser) parser->flush();
 
   // A parser rejection is the cause of a callback-aborted download, rather
   // than a server/connectivity error. Do not hide it behind the HTTP result.
-  if (!parser && (result == HttpDownloader::OK || diagnostics.callbackRejected)) {
+  if ((!parser || !*parser) && (result == HttpDownloader::OK || diagnostics.callbackRejected)) {
     clearEntries();
     state = BrowserState::ERROR;
-    if (parser.getErrorReason() == OpdsParserError::BUFFER_MEMORY) {
+    const auto reason = parser ? parser->getErrorReason() : OpdsParserError::INVALID_INPUT;
+    if (reason == OpdsParserError::BUFFER_MEMORY) {
       errorMessage = tr(STR_OPDS_FEED_BUFFER_MEMORY_ERROR);
-    } else if (parser.getErrorReason() == OpdsParserError::PARSER_MEMORY) {
+    } else if (reason == OpdsParserError::PARSER_MEMORY) {
       errorMessage = tr(STR_MEMORY_ERROR);
     } else {
       errorMessage = tr(STR_PARSE_FEED_FAILED);
@@ -727,11 +751,11 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     return;
   }
 
-  searchTemplate = parser.getSearchTemplate();
+  searchTemplate = parser->getSearchTemplate();
   const std::string& feedBase = finalFeedUrl.empty() ? url : finalFeedUrl;
   searchBaseUrl = feedBase;
-  if (searchTemplate.empty() && !parser.getSearchDescriptionUrl().empty()) {
-    const auto descriptionUrl = UrlUtils::resolveReference(feedBase, parser.getSearchDescriptionUrl());
+  if (searchTemplate.empty() && !parser->getSearchDescriptionUrl().empty()) {
+    const auto descriptionUrl = UrlUtils::resolveReference(feedBase, parser->getSearchDescriptionUrl());
     HttpRedirectPolicy::Url feedOrigin, descriptionOrigin;
     // Linked discovery cannot downgrade an HTTPS catalog. Credentials remain
     // scoped to the configured origin, even for a legitimate external descriptor.
@@ -766,13 +790,13 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     }
   }
   requestSession.reset();
-  const auto& nextUrl = parser.getNextPageUrl();
-  const auto& prevUrl = parser.getPrevPageUrl();
-  entryCount = parser.getEntryCount();
+  const auto& nextUrl = parser->getNextPageUrl();
+  const auto& prevUrl = parser->getPrevPageUrl();
+  entryCount = parser->getEntryCount();
   for (size_t i = 0; i < entryCount; ++i) {
     if (entries[i].type == OpdsEntryType::NAVIGATION) replaceFolderEmoji(entries[i].title);
   }
-  if (parser.wasTruncated()) {
+  if (parser->wasTruncated()) {
     LOG_DBG("OPDS", "Feed truncated to %zu entries", entryCount);
   }
 

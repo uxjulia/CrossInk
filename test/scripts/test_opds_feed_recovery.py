@@ -14,7 +14,7 @@ source = (root / "src/activities/browser/OpdsBookBrowserActivity.cpp").read_text
 
 def function(signature):
     start = source.index(signature)
-    return source[start:source.index("\n}", start) + 2]
+    return source[start:source.index("\n}", start) + 2].replace("psramHeapAvailable()", "mockPsramHeapAvailable()")
 
 
 prefix = r'''
@@ -34,12 +34,15 @@ prefix = r'''
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
 #define LOG_DBG(...) ((void)0)
 #define LOG_ERR(...) ((void)0)
 struct RenderLock {};
+static bool hasPsram = false;
+bool mockPsramHeapAvailable() { return hasPsram; }
 struct I18n { static I18n& getInstance() { static I18n value; return value; } const char* getCode() const { return "en"; } };
 void replaceFolderEmoji(std::string&) {}
 constexpr const char *STR_MEMORY_ERROR = "memory", *STR_NO_SERVER_URL = "no server",
@@ -54,7 +57,7 @@ struct HttpDownloader {
   enum class Transport { WOLFSSL };
   struct Session { void reset() {} };
   struct DownloadOptions { Transport transport; std::string_view authorizationOrigin; Session* session = nullptr;
-    std::string* finalUrl = nullptr; size_t maxBytes = 0; };
+    std::string* finalUrl = nullptr; size_t maxBytes = 0; bool reserveFullRecord = false; };
   static inline std::map<std::string, std::pair<std::string,std::string>> documents;
   static inline std::vector<std::string> urls;
   static inline std::string response, requestedUrl;
@@ -62,6 +65,8 @@ struct HttpDownloader {
   static inline int status = 200;
   static inline bool withheld = false;
   static inline size_t delivered = 0;
+  static inline std::function<void(bool)> beforeReading;
+  static inline std::string expectedAuthorizationOrigin = "http://opds.example/recent";
   static DownloadError streamUrl(const std::string& url, const std::function<bool(const uint8_t*, size_t)>& cb,
                                 std::nullptr_t, const std::string&, const std::string&, DownloadOptions options,
                                 HttpRequestDiagnostics* diagnostics = nullptr) {
@@ -70,7 +75,8 @@ struct HttpDownloader {
     const auto it = documents.find(url);
     const auto& payload = it == documents.end() ? response : it->second.first;
     if (options.finalUrl) *options.finalUrl = it == documents.end() ? url : it->second.second;
-    assert(options.authorizationOrigin == "http://opds.example/recent");
+    assert(options.authorizationOrigin == expectedAuthorizationOrigin);
+    if (beforeReading) beforeReading(options.reserveFullRecord);
     HttpRequestDiagnostics local;
     if (!diagnostics) diagnostics = &local;
     *diagnostics = {}; diagnostics->status = status; diagnostics->attempted = true; diagnostics->authorizationWithheld = withheld;
@@ -124,7 +130,7 @@ main = r'''
 void assertEmpty(const OpdsBookBrowserActivity& browser) {
   assert(browser.entryCount == 0);
   assert(!browser.uiReady && !browser.hasNextPageRow && !browser.hasPrevPageRow);
-  for (size_t i = 0; i < browser.OPDS_BROWSER_ENTRY_CAPACITY; ++i) {
+  for (size_t i = 0; browser.entries && i < browser.OPDS_BROWSER_ENTRY_CAPACITY; ++i) {
     const auto& entry = browser.entries[i];
     assert(entry.title.empty() && entry.author.empty() && entry.href.empty() && entry.id.empty());
     assert(entry.description[0] == '\0');
@@ -268,6 +274,40 @@ int main() {
   HttpDownloader::response = "<feed>" + book + "<link rel='search' type='application/opensearchdescription+xml' href='http://opds.example/insecure'/></feed>";
   browser.fetchFeed("https://opds.example/catalog/index.xml");
   assert(HttpDownloader::urls.size() == callsBefore + 1 && browser.searchTemplate.empty());
+  browser.server.url = "https://opds.example/recent";
+  HttpDownloader::expectedAuthorizationOrigin = browser.server.url;
+  HttpDownloader::beforeReading = [&](bool reserved) {
+    assert(reserved && !browser.entries && !browser.uiReady);
+  };
+  HttpDownloader::response = "<feed>" + book;
+  HttpDownloader::outcome = HttpDownloader::HTTP_ERROR;
+  browser.fetchFeed("");
+  assert(browser.errorMessage == STR_FETCH_FEED_FAILED);
+  assertEmpty(browser);
+
+  HttpDownloader::response.clear();
+  HttpDownloader::status = 401;
+  HttpDownloader::outcome = HttpDownloader::UNAUTHORIZED;
+  browser.fetchFeed("");
+  assert(browser.errorMessage == STR_FEED_UNAUTHORIZED && !browser.entries);
+  assertEmpty(browser);
+
+  HttpDownloader::status = 200;
+  HttpDownloader::outcome = HttpDownloader::OK;
+  browser.fetchFeed("");
+  assert(browser.errorMessage == STR_PARSE_FEED_FAILED && !browser.entries);
+
+  HttpDownloader::response = full;
+  browser.fetchFeed("");
+  assert(browser.entryCount == browser.OPDS_BROWSER_ENTRY_CAPACITY);
+  assert(browser.entries[1].description[0] == 'd');
+  assert(browser.hasNextPageRow && browser.hasPrevPageRow);
+  assert(XmlTestHeap::live == 0);
+  hasPsram = true;
+  HttpDownloader::beforeReading = [&](bool reserved) { assert(!reserved && browser.entries); };
+  browser.fetchFeed("");
+  assert(browser.entryCount == browser.OPDS_BROWSER_ENTRY_CAPACITY);
+  HttpDownloader::beforeReading = {};
   std::puts("OPDS linked OpenSearch, Atom/JSON cleanup, retry, pagination, parser OOM, publication fetch and HTTP errors passed");
 }
 '''
