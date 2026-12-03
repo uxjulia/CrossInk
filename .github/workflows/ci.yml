@@ -85,6 +85,7 @@ jobs:
           python3 test/scripts/test_firmware_recovery_picker.py
           python3 test/scripts/test_crash_task_context.py
           python3 test/scripts/test_verify_release_firmware.py
+          python3 test/scripts/test_run_firmware_bench.py
           cmake -S test/firmware_flash_integrity -B "$RUNNER_TEMP/firmware-integrity"
           cmake --build "$RUNNER_TEMP/firmware-integrity" --parallel 2
           ctest --test-dir "$RUNNER_TEMP/firmware-integrity" --output-on-failure
