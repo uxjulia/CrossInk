@@ -39,6 +39,10 @@ constexpr uint32_t SHAPING_STAMP_BYTES = 7 * sizeof(uint32_t);
 uint32_t wordLayoutIdentity(const ReaderRenderSpec& spec, const std::string& language) {
   uint32_t identity = spec.hyphenationEnabled ? Hyphenator::patternIdentity(language) : 0u;
   if (spec.focusReadingEnabled) identity ^= FocusReading::LAYOUT_IDENTITY;
+  // Existing EPUB overrides now apply to prose only. Invalidate only affected
+  // layouts, including suspended sections; Book's Style and styles-off are unchanged.
+  if (spec.embeddedStyle && spec.paragraphAlignment != static_cast<uint8_t>(CssTextAlign::None))
+    identity ^= 0x50414C31u;
 #if CROSSINK_SCALABLE_FONTS
   // Cached drop caps store their source font size and the width reserved for wrapping.
   if (spec.embeddedStyle && spec.renderMode != EpubRenderMode::Light) identity ^= 0xD40C4401u;

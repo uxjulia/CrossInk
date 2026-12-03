@@ -1147,6 +1147,43 @@ TEST_F(SectionPersistenceTest, OldFocusReadingLayoutIdentityInvalidatesCompleteA
   }
 }
 
+TEST_F(SectionPersistenceTest, ProseAlignmentPolicyRejectsOldCompleteAndSuspendedOverrides) {
+  for (const bool partial : {false, true}) {
+    for (const auto align : {CssTextAlign::Justify, CssTextAlign::None}) {
+      for (const bool embeddedStyle : {false, true}) {
+        SCOPED_TRACE(::testing::Message() << partial << " " << static_cast<int>(align) << " " << embeddedStyle);
+        Storage.reset();
+        SectionHarness harness(EpubRenderMode::Light);
+        harness.spec.renderMode = EpubRenderMode::Light;
+        harness.spec.paragraphAlignment = static_cast<uint8_t>(align);
+        harness.spec.embeddedStyle = embeddedStyle;
+        harness.begin();
+        harness.appendPages(1);
+        if (partial)
+          harness.section.suspendBuild();
+        else
+          ASSERT_TRUE(harness.section.finalizeBuild());
+        {
+          Section current(harness.epub, 0, harness.renderer, sectionCacheSuffixForRenderMode(EpubRenderMode::Light));
+          ASSERT_TRUE(current.loadSectionFile(harness.spec));
+          EXPECT_EQ(current.isPartial(), partial);
+        }
+
+        auto bytes = Storage.bytes(harness.section.filePath);
+        constexpr size_t wordLayoutIdentityOffset = sizeof(uint32_t) + 2 * sizeof(uint8_t) + sizeof(int) +
+                                                    sizeof(float) + 3 * sizeof(bool) + 2 * sizeof(uint16_t);
+        ASSERT_GE(bytes.size(), wordLayoutIdentityOffset + sizeof(testHyphenationIdentity));
+        // Light mode lacks the bitmap/drop-cap identity. The earlier firmware
+        // used just the pattern hash for a layout without Focus Reading.
+        memcpy(bytes.data() + wordLayoutIdentityOffset, &testHyphenationIdentity, sizeof(testHyphenationIdentity));
+        Storage.put(harness.section.filePath, bytes);
+        Section reopened(harness.epub, 0, harness.renderer, sectionCacheSuffixForRenderMode(EpubRenderMode::Light));
+        EXPECT_EQ(reopened.loadSectionFile(harness.spec), !embeddedStyle || align == CssTextAlign::None);
+      }
+    }
+  }
+}
+
 TEST_F(SectionPersistenceTest, PatternChangesDoNotInvalidateDisabledHyphenation) {
   SectionHarness harness;
   harness.spec.hyphenationEnabled = false;

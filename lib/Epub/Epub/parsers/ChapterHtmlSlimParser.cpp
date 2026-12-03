@@ -3495,13 +3495,25 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
 
   const bool blockSpan = strcmp(name, "span") == 0 && self->embeddedStyle && !self->isLightMode() &&
                          !self->tableDepth && cssStyle.hasDisplay() && cssStyle.display == CssDisplay::Block;
-  const bool blockElement = blockSpan || isHeaderOrBlock(name);
+  const CssTextAlign requestedAlign = static_cast<CssTextAlign>(self->paragraphAlignment);
+  const bool preferProseAlignment = self->embeddedStyle && requestedAlign != CssTextAlign::None;
+  const bool semanticNonProse =
+      preferProseAlignment &&
+      (attributeContainsToken(epubTypeAttr, "verse") || attributeContainsToken(epubTypeAttr, "subtitle") ||
+       attributeContainsToken(epubTypeAttr, "epigraph") || attributeContainsToken(epubTypeAttr, "footnote") ||
+       attributeContainsToken(epubTypeAttr, "endnote") || attributeContainsToken(roleAttr, "heading") ||
+       attributeContainsToken(roleAttr, "doc-subtitle") || attributeContainsToken(roleAttr, "doc-epigraph") ||
+       attributeContainsToken(roleAttr, "doc-footnote") || attributeContainsToken(roleAttr, "doc-endnote"));
+  // These tags are normally transparent. Create a block when a caption has
+  // its own alignment, or an aside is explicitly marked as non-prose.
+  const bool alignedFigcaption = preferProseAlignment && strcmp(name, "figcaption") == 0 && cssStyle.hasTextAlign();
+  const bool semanticAside = semanticNonProse && strcmp(name, "aside") == 0;
+  const bool blockElement = blockSpan || alignedFigcaption || semanticAside || isHeaderOrBlock(name);
   BlockStyle fontStyle;
   const bool normalizedBodyFont = self->applyBlockFontSize(cssStyle, name, fontStyle);
   const int blockFontId = self->renderer.getFontIdForSize(self->fontId, fontStyle.fontSize);
   const float emSize = static_cast<float>(self->renderer.getFontAscenderSize(blockFontId));
 
-  const CssTextAlign requestedAlign = static_cast<CssTextAlign>(self->paragraphAlignment);
   auto userAlignmentBlockStyle = BlockStyle::fromCssStyle(cssStyle, emSize, requestedAlign, self->viewportWidth);
   userAlignmentBlockStyle.fontSize = fontStyle.fontSize;
   userAlignmentBlockStyle.fontScale = fontStyle.fontScale;
@@ -3521,18 +3533,39 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     userAlignmentBlockStyle.alignment = requestedAlign == CssTextAlign::None ? CssTextAlign::Justify : requestedAlign;
   }
 
-  // A heading group's subtitle follows the group's alignment even when prose has a reader override.
+  const auto& parentStyle = self->blockStyleBuf_[self->blockStyleCount_ - 1];
+  if (preferProseAlignment && blockElement) {
+    const bool rtl = cssStyle.hasDirection()        ? cssStyle.direction == CssTextDirection::Rtl
+                     : parentStyle.directionDefined ? parentStyle.isRtl
+                                                    : self->effectiveDirection == CssTextDirection::Rtl;
+    const CssTextAlign proseStart = rtl ? CssTextAlign::Right : CssTextAlign::Left;
+    // An explicitly centered or trailing-edge block is often a subtitle,
+    // caption or poem written as a plain p/div. Leave it alone, but do not let
+    // a rule on transparent html/body disable the override for the whole book.
+    const bool styledBlock =
+        cssStyle.hasTextAlign() && cssStyle.textAlign != CssTextAlign::Justify && cssStyle.textAlign != proseStart;
+    const bool nonProseBlock = strcmp(name, "figure") == 0 || strcmp(name, "caption") == 0 || alignedFigcaption ||
+                               strcmp(name, "hgroup") == 0 || strcmp(name, "blockquote") == 0 || preformattedTag ||
+                               strcmp(name, "ul") == 0 || strcmp(name, "ol") == 0 || strcmp(name, "li") == 0 ||
+                               (cssStyle.hasWhiteSpace() && cssStyle.preserveWhitespace) || semanticNonProse;
+    if (nonProseBlock || styledBlock || parentStyle.keepPublisherAlignment) {
+      userAlignmentBlockStyle.keepPublisherAlignment = true;
+      userAlignmentBlockStyle.alignment = cssStyle.hasTextAlign() ? cssStyle.textAlign
+                                          : parentStyle.publisherAlignment != CssTextAlign::None
+                                              ? parentStyle.publisherAlignment
+                                          : preformattedTag && cssStyle.preserveWhitespace ? proseStart
+                                                                                           : CssTextAlign::Justify;
+    }
+  }
+
   if (strcmp(name, "hgroup") == 0) {
     self->headingGroupDepth = self->depth;
-  } else if (self->embeddedStyle && self->headingGroupDepth >= 0 && self->depth == self->headingGroupDepth + 1 &&
-             strcmp(name, "p") == 0) {
-    const auto alignment = cssStyle.hasTextAlign()
-                               ? cssStyle.textAlign
-                               : self->blockStyleBuf_[self->blockStyleCount_ - 1].publisherAlignment;
-    if (alignment != CssTextAlign::None) {
-      userAlignmentBlockStyle.alignment = alignment;
-      userAlignmentBlockStyle.textAlignDefined = true;
-    }
+  } else if (self->embeddedStyle && !preferProseAlignment && self->headingGroupDepth >= 0 &&
+             self->depth == self->headingGroupDepth + 1 && strcmp(name, "p") == 0 && !cssStyle.hasTextAlign() &&
+             parentStyle.publisherAlignment != CssTextAlign::None) {
+    // Keep the existing inherited alignment of Book's Style subtitles.
+    userAlignmentBlockStyle.alignment = parentStyle.publisherAlignment;
+    userAlignmentBlockStyle.textAlignDefined = true;
   }
 
   if (blockSpan && self->headingDepth >= 0) {
@@ -3557,7 +3590,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       userAlignmentBlockStyle.textIndentDefined = true;
       userAlignmentBlockStyle.textIndent = 0;
     }
-    const auto& parentStyle = self->blockStyleBuf_[self->blockStyleCount_ - 1];
     const bool publisherAlignment =
         self->embeddedStyle && (cssStyle.hasTextAlign() || parentStyle.publisherAlignment != CssTextAlign::None);
     if (!publisherAlignment && requestedAlign == CssTextAlign::None) {
@@ -3568,7 +3600,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
 
   if (strcmp(name, "blockquote") == 0) {
     // Give unstyled quotes a visible inset, without letting nested defaults eat the text column.
-    const auto& parentStyle = self->blockStyleBuf_[self->blockStyleCount_ - 1];
     const int existingInset = parentStyle.totalHorizontalInset() + userAlignmentBlockStyle.totalHorizontalInset();
     const int quoteMargin = std::clamp((self->viewportWidth / 2 - existingInset) / 2, 0, static_cast<int>(emSize));
     if (!usePublisherSpacing || !cssStyle.hasMarginLeft()) {
@@ -3683,7 +3714,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     self->startNewTextBlock(accumulated.withoutBottom());
     self->boldUntilDepth = std::min(self->boldUntilDepth, self->depth);
     self->updateEffectiveInlineStyle();
-  } else if (blockSpan || matches(name, BLOCK_TAGS, std::size(BLOCK_TAGS)) || strcmp(name, "caption") == 0) {
+  } else if (blockElement) {
     if (!blockSpan && self->headingOpenerActive) {
       self->headingOpenerActive = false;
     }
@@ -4370,9 +4401,10 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
 
   const bool styleWillChange =
       willPopStyleStack || willClearBold || willClearItalic || willClearUnderline || willClearStrikethrough;
-  const bool blockSpan = strcmp(name, "span") == 0 && self->blockStyleCount_ > 1 &&
-                         self->blockStyleDepths_[self->blockStyleCount_ - 1] == self->depth - 1;
-  const bool headerOrBlockTag = blockSpan || isHeaderOrBlock(name);
+  const bool extraBlockTag =
+      (strcmp(name, "span") == 0 || strcmp(name, "figcaption") == 0 || strcmp(name, "aside") == 0) &&
+      self->blockStyleCount_ > 1 && self->blockStyleDepths_[self->blockStyleCount_ - 1] == self->depth - 1;
+  const bool headerOrBlockTag = extraBlockTag || isHeaderOrBlock(name);
   const bool tableStructuralTag = isTableStructuralTag(name);
 
   if (self->tableDepth > 1 && strcmp(name, "table") == 0) {
@@ -4588,8 +4620,8 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
       self->blockStyleCount_--;
       self->updateEffectiveInlineStyle();
       const bool preformattedTag = strcmp(name, "pre") == 0;
-      if (self->tableDepth == 0 &&
-          (blockSpan || preformattedTag || (!self->isLightMode() && self->renderer.getFontPointSize(self->fontId)))) {
+      if (self->tableDepth == 0 && (extraBlockTag || preformattedTag ||
+                                    (!self->isLightMode() && self->renderer.getFontPointSize(self->fontId)))) {
         if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
           self->makePages();
           self->currentTextBlock.reset();

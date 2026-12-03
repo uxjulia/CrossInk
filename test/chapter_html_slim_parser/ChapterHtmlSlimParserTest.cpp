@@ -1145,6 +1145,117 @@ TEST_F(ChapterHtmlSlimParserTest, FigureWithoutEmbeddedStylesKeepsBlockBoundary)
 }
 
 // Perfidia's scene break: a 27x25 image nested in a French span in a centered p.
+TEST_F(ChapterHtmlSlimParserTest, ExistingAlignmentChoicesApplyOnlyToProse) {
+  const auto fixture = R"EPUB(
+<html xmlns:epub="http://www.idpf.org/2007/ops"><body class="body">
+  <p>Prose</p>
+  <h2 class="edge">Heading</h2>
+  <p class="center">Subtitle</p>
+  <div class="edge"><p>Inherited</p></div>
+  <p class="prose">Following</p>
+  <figure class="center">
+    <img src="art.jpg"/>
+    <figcaption>Inherited Caption</figcaption>
+    <figcaption class="left">Caption</figcaption>
+  </figure>
+  <p epub:type="verse" class="left">Verse<br/>Second</p>
+  <aside epub:type="epigraph" class="left"><p>Epigraph</p></aside>
+  <div dir="rtl"><p class="edge">עברית</p><p class="left">שירה</p></div>
+</body></html>)EPUB";
+  for (const auto align : {CssTextAlign::Justify, CssTextAlign::Left, CssTextAlign::Center, CssTextAlign::Right}) {
+    SCOPED_TRACE(static_cast<int>(align));
+    std::vector<std::unique_ptr<Page>> pages;
+    parser.completePageFn = [&](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t, uint32_t) {
+      pages.push_back(std::move(page));
+    };
+    parser.paragraphAlignment = static_cast<uint8_t>(align);
+    cssParser.rulesBySelector_[".body"] = CssParser::parseInlineStyle("text-align: center");
+    cssParser.rulesBySelector_[".edge"] = CssParser::parseInlineStyle("text-align: right");
+    cssParser.rulesBySelector_[".left"] = CssParser::parseInlineStyle("text-align: left");
+    cssParser.rulesBySelector_[".center"] = CssParser::parseInlineStyle("text-align: center");
+    cssParser.rulesBySelector_[".prose"] = CssParser::parseInlineStyle("text-align: justify");
+    Storage.files[filepath] = fixture;
+    epub.optimizerImageAvailable = true;
+    epub.optimizerImageWidth = 27;
+    epub.optimizerImageHeight = 25;
+
+    // Use a new parse session for each full chapter so no depth/cache state
+    // or picture from a previous alignment can affect the next assertion.
+    ChapterHtmlSlimParser session{epub,
+                                  filepath,
+                                  renderer,
+                                  0,
+                                  1.0f,
+                                  false,
+                                  false,
+                                  static_cast<uint8_t>(align),
+                                  480,
+                                  800,
+                                  false,
+                                  false,
+                                  false,
+                                  0,
+                                  parser.completePageFn,
+                                  true,
+                                  "",
+                                  "",
+                                  0,
+                                  {},
+                                  nullptr,
+                                  &cssParser};
+    ASSERT_TRUE(session.parseAndBuildPages());
+    ASSERT_EQ(pages.size(), 1u);
+    const std::array expected{align,
+                              CssTextAlign::Right,
+                              CssTextAlign::Center,
+                              CssTextAlign::Right,
+                              align,
+                              CssTextAlign::Center,
+                              CssTextAlign::Left,
+                              CssTextAlign::Left,
+                              CssTextAlign::Left,
+                              CssTextAlign::Left,
+                              align,
+                              CssTextAlign::Left};
+    size_t line = 0;
+    size_t images = 0;
+    for (const auto& element : pages[0]->elements) {
+      if (element->getTag() == TAG_PageImage) {
+        EXPECT_EQ(element->xPos, (session.viewportWidth - 27) / 2);
+        ++images;
+      } else if (element->getTag() == TAG_PageLine) {
+        ASSERT_LT(line, expected.size());
+        const auto& style = static_cast<const PageLine&>(*element).getBlock()->getBlockStyle();
+        EXPECT_EQ(style.alignment, expected[line]) << "line " << line;
+        if (line >= expected.size() - 2) EXPECT_TRUE(style.isRtl);
+        ++line;
+      }
+    }
+    EXPECT_EQ(images, 1u);
+    EXPECT_EQ(line, expected.size());
+  }
+}
+
+TEST_F(ChapterHtmlSlimParserTest, BookStyleAndEmbeddedStylesOffRetainExistingAlignment) {
+  const XML_Char* center[] = {"style", "text-align: center", nullptr};
+  const XML_Char* justify[] = {"style", "text-align: justify", nullptr};
+  parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::None);
+  ChapterHtmlSlimParser::startElement(&parser, "p", center);
+  EXPECT_EQ(parser.currentTextBlock->getBlockStyle().alignment, CssTextAlign::Center);
+  ChapterHtmlSlimParser::endElement(&parser, "p");
+  ChapterHtmlSlimParser::startElement(&parser, "p", justify);
+  EXPECT_EQ(parser.currentTextBlock->getBlockStyle().alignment, CssTextAlign::Justify);
+  ChapterHtmlSlimParser::endElement(&parser, "p");
+
+  parser.embeddedStyle = false;
+  parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::Right);
+  ChapterHtmlSlimParser::startElement(&parser, "p", center);
+  EXPECT_EQ(parser.currentTextBlock->getBlockStyle().alignment, CssTextAlign::Right);
+  ChapterHtmlSlimParser::endElement(&parser, "p");
+  ChapterHtmlSlimParser::startElement(&parser, "h2", justify);
+  EXPECT_EQ(parser.currentTextBlock->getBlockStyle().alignment, CssTextAlign::Center);
+}
+
 TEST_F(ChapterHtmlSlimParserTest, HonorsPublisherCenterForImageOnlyParagraphWithReaderJustification) {
   parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::Justify);
   parser.forceParagraphIndents = true;
@@ -1197,11 +1308,12 @@ TEST_F(ChapterHtmlSlimParserTest, InheritsPublisherAlignmentForImageOnlyParagrap
 
 TEST_F(ChapterHtmlSlimParserTest, MixedImageParagraphKeepsReaderAlignment) {
   parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::Left);
-  cssParser.rulesBySelector_["p"] = CssParser::parseInlineStyle("text-align: center");
+  cssParser.rulesBySelector_["body"] = CssParser::parseInlineStyle("text-align: center");
   epub.optimizerImageAvailable = true;
   epub.optimizerImageWidth = 27;
   epub.optimizerImageHeight = 25;
   const XML_Char* imageAttributes[] = {"src", "icon.jpg", nullptr};
+  ChapterHtmlSlimParser::startElement(&parser, "body", nullptr);
   ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
   ChapterHtmlSlimParser::startElement(&parser, "img", imageAttributes);
   ChapterHtmlSlimParser::endElement(&parser, "img");
@@ -1248,11 +1360,12 @@ TEST_F(ChapterHtmlSlimParserTest, ImageOnlyAlignmentWorksAcrossReadingModesAndRe
 
 TEST_F(ChapterHtmlSlimParserTest, ImageOnlyTailAfterFlushedProseKeepsReaderAlignment) {
   parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::Left);
-  cssParser.rulesBySelector_["p"] = CssParser::parseInlineStyle("text-align: center");
+  cssParser.rulesBySelector_["body"] = CssParser::parseInlineStyle("text-align: center");
   epub.optimizerImageAvailable = true;
   epub.optimizerImageWidth = 27;
   epub.optimizerImageHeight = 25;
   const XML_Char* imageAttributes[] = {"src", "icon.jpg", nullptr};
+  ChapterHtmlSlimParser::startElement(&parser, "body", nullptr);
   ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
   ChapterHtmlSlimParser::characterData(&parser, "Before ", 7);
   parser.flushLongTextRunIfNeeded(true, true);
@@ -1308,11 +1421,12 @@ TEST_F(ChapterHtmlSlimParserTest, CentersMultipleImagesTogetherWithinPublisherIn
 
 TEST_F(ChapterHtmlSlimParserTest, ImageAfterLineBreakInMixedParagraphKeepsReaderAlignment) {
   parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::Left);
-  cssParser.rulesBySelector_["p"] = CssParser::parseInlineStyle("text-align: center");
+  cssParser.rulesBySelector_["body"] = CssParser::parseInlineStyle("text-align: center");
   epub.optimizerImageAvailable = true;
   epub.optimizerImageWidth = 27;
   epub.optimizerImageHeight = 25;
   const XML_Char* attributes[] = {"src", "icon.jpg", nullptr};
+  ChapterHtmlSlimParser::startElement(&parser, "body", nullptr);
   ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
   ChapterHtmlSlimParser::characterData(&parser, "Before", 6);
   ChapterHtmlSlimParser::startElement(&parser, "br", nullptr);
@@ -1328,11 +1442,12 @@ TEST_F(ChapterHtmlSlimParserTest, ImageAfterLineBreakInMixedParagraphKeepsReader
 
 TEST_F(ChapterHtmlSlimParserTest, ImageBeforeLineBreakAndCaptionKeepsReaderAlignment) {
   parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::Left);
-  cssParser.rulesBySelector_["p"] = CssParser::parseInlineStyle("text-align: center");
+  cssParser.rulesBySelector_["body"] = CssParser::parseInlineStyle("text-align: center");
   epub.optimizerImageAvailable = true;
   epub.optimizerImageWidth = 27;
   epub.optimizerImageHeight = 25;
   const XML_Char* attributes[] = {"src", "icon.jpg", nullptr};
+  ChapterHtmlSlimParser::startElement(&parser, "body", nullptr);
   ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
   ChapterHtmlSlimParser::startElement(&parser, "img", attributes);
   ChapterHtmlSlimParser::endElement(&parser, "img");
@@ -1346,7 +1461,7 @@ TEST_F(ChapterHtmlSlimParserTest, ImageBeforeLineBreakAndCaptionKeepsReaderAlign
   EXPECT_EQ(parser.currentPage->elements[0]->xPos, 0);
 }
 
-TEST_F(ChapterHtmlSlimParserTest, ImageAfterPreservedNewlineKeepsReaderAlignment) {
+TEST_F(ChapterHtmlSlimParserTest, ImageAfterPreservedNewlineKeepsPublisherAlignment) {
   parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::Left);
   const XML_Char* paragraph[] = {"style", "text-align: center; white-space: pre-wrap", nullptr};
   epub.optimizerImageAvailable = true;
@@ -1361,10 +1476,10 @@ TEST_F(ChapterHtmlSlimParserTest, ImageAfterPreservedNewlineKeepsReaderAlignment
   parser.makePages();
   ASSERT_EQ(parser.currentPage->elements.size(), 2u);
   ASSERT_EQ(parser.currentPage->elements[1]->getTag(), TAG_PageImage);
-  EXPECT_EQ(parser.currentPage->elements[1]->xPos, 0);
+  EXPECT_EQ(parser.currentPage->elements[1]->xPos, (parser.viewportWidth - 27) / 2);
 }
 
-TEST_F(ChapterHtmlSlimParserTest, ImageBeforePreservedNewlineAndCaptionKeepsReaderAlignment) {
+TEST_F(ChapterHtmlSlimParserTest, ImageBeforePreservedNewlineAndCaptionKeepsPublisherAlignment) {
   parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::Left);
   const XML_Char* paragraph[] = {"style", "text-align: center; white-space: pre-wrap", nullptr};
   epub.optimizerImageAvailable = true;
@@ -1379,7 +1494,7 @@ TEST_F(ChapterHtmlSlimParserTest, ImageBeforePreservedNewlineAndCaptionKeepsRead
   parser.makePages();
   ASSERT_EQ(parser.currentPage->elements.size(), 2u);
   ASSERT_EQ(parser.currentPage->elements[0]->getTag(), TAG_PageImage);
-  EXPECT_EQ(parser.currentPage->elements[0]->xPos, 0);
+  EXPECT_EQ(parser.currentPage->elements[0]->xPos, (parser.viewportWidth - 27) / 2);
 }
 
 TEST_F(ChapterHtmlSlimParserTest, ImageOnlyParagraphWithoutEmbeddedStylesKeepsReaderAlignment) {

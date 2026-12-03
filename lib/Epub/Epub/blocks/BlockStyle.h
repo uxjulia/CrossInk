@@ -46,6 +46,9 @@ struct BlockStyle {
   // a full line-height gap when the <br> block stays empty (section-break use case).
   // NOT propagated through getCombinedBlockStyle so it can't leak into sibling blocks.
   bool fromBrElement = false;
+  // Layout-only marker for a figure, quotation, verse or deliberately aligned
+  // container; its descendant blocks should not adopt the prose preference.
+  bool keepPublisherAlignment = false;
 
   // Combined insets (margin + padding)
   [[nodiscard]] int16_t leftInset() const { return marginLeft + paddingLeft; }
