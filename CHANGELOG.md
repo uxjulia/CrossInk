@@ -66,6 +66,7 @@
 - Keep smoothed EPUB text from fading when chapter indexing finishes on UC8179 and UC8279 X4 Pro and X4 Classic displays. The final count appears on the next page redraw.
 - Keep reading time and other statistics visible on narrow screens by sizing text to fit and using compact, localized minute abbreviations.
 - Correct letter spacing in generated fonts when the same pair matches more than one spacing rule (CrossPoint #3795, #4691).
+- Keep spaces visible after EPUB words with positive kerning in SD-card fonts (CrossPoint #4553).
 
 ## [v2.0.0] - 2026-11-24
 

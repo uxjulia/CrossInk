@@ -57,6 +57,18 @@ void FontCacheManager::releaseSdFontCaches() {
   }
 }
 
+void FontCacheManager::beginSdLayoutKerning(const int fontId) {
+  if (const auto it = sdCardFonts_.find(fontId); it != sdCardFonts_.end() && it->second) {
+    it->second->beginLayoutKerning();
+  }
+}
+
+void FontCacheManager::releaseSdLayoutKerning() {
+  for (auto& [id, font] : sdCardFonts_) {
+    if (font) font->releaseLayoutKerning();
+  }
+}
+
 void FontCacheManager::releaseInactiveSdFontCaches(const int activeFontId) {
   if (fontDecompressor_) fontDecompressor_->clearCache();
   const auto active = sdCardFonts_.find(activeFontId);

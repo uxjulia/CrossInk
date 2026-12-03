@@ -102,7 +102,16 @@ class SdCardFont {
 
   // Look up advanceX for a codepoint from the advance table.
   // Returns the 12.4 fixed-point advance, or 0 if not found.
+  struct LayoutMetrics {
+    uint16_t advanceX = 0;
+    uint8_t leftClass = 0;
+    uint8_t rightClass = 0;
+  };
+  LayoutMetrics getLayoutMetrics(uint32_t codepoint, uint8_t style) const;
   uint16_t getAdvance(uint32_t codepoint, uint8_t style) const;
+  int8_t getLayoutKerning(uint8_t style, uint8_t leftClass, uint8_t rightClass) const;
+  void beginLayoutKerning() { layoutKernActive_ = true; }
+  void releaseLayoutKerning();
   bool readAdvance(uint32_t codepoint, uint8_t style, uint16_t* outAdvance) const;
 
   // Returns true if advance table is populated for at least one style.
@@ -329,12 +338,15 @@ class SdCardFont {
   uint32_t overflowCount_ = 0;
   uint32_t overflowNext_ = 0;
 
-  // Compact advance-only table for layout measurement (per-style).
+  // Compact advance and kerning classes for layout measurement (per-style).
   // Built by buildAdvanceTable(), queried by getAdvance().
   struct AdvanceEntry {
     uint32_t codepoint;
     uint16_t advanceX;  // 12.4 fixed-point
+    uint8_t leftClass;
+    uint8_t rightClass;
   };
+  static_assert(sizeof(AdvanceEntry) == 8, "Layout classes must fit the existing advance table padding");
   // Optional content sizes cannot afford the body's per-style advance tables.
   // One shared, fixed-size associative cache keeps metric lookups off the SD card.
   struct ContentMetricsEntry {
@@ -374,6 +386,21 @@ class SdCardFont {
   AdvanceEntry* advanceTable_[MAX_STYLES] = {};
   uint32_t advanceTableSize_[MAX_STYLES] = {};
   uint32_t advanceTableCapacity_[MAX_STYLES] = {};
+  // One budget across the four style tables rather than a per-style cap.
+  static constexpr uint32_t LAYOUT_KERN_MAX_BYTES = 20 * 1024;
+  struct LayoutKern {
+    std::unique_ptr<uint16_t[]> storage;
+    uint8_t rows = 0;
+    uint8_t columns = 0;
+    bool attempted = false;
+  };
+  LayoutKern layoutKern_[MAX_STYLES];
+  uint32_t layoutKernBytes_ = 0;
+  bool layoutKernActive_ = false;
+  void prepareLayoutKerning(uint8_t styleMask);
+  void loadLayoutKerning(uint8_t styleIdx);
+  bool fillLayoutKernClasses(PerStyle& s, HalFile& file, AdvanceEntry* entries, uint32_t count);
+  const AdvanceEntry* findAdvance(uint8_t styleIdx, uint32_t codepoint) const;
   bool advanceTableLookup(uint8_t styleIdx, uint32_t codepoint, uint16_t* outAdvance) const;
   // Grow geometrically so normal layout batches reuse the persistent table
   // instead of repeatedly replacing it. New storage is allocated before the

@@ -1260,7 +1260,13 @@ A missing or mismatched record falls back to individual chapter cache checks.
 
 ## `section.bin`
 
-### Version 126 (current development)
+### Version 127 (current development)
+
+EPUB layout accounts for positive kerning within words using SD-card fonts.
+Complete sections use version 127 and suspended sections use `0x82` so
+previously laid-out pages rebuild automatically. The binary payload is unchanged.
+
+### Version 126
 
 EPUB images with both CSS dimensions set now fit inside that box without
 distorting their proportions. Complete sections use version 126 and suspended

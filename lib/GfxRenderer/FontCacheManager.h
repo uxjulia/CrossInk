@@ -18,6 +18,8 @@ class FontCacheManager {
 
   void clearCache();
   void releaseSdFontCaches();
+  void beginSdLayoutKerning(int fontId);
+  void releaseSdLayoutKerning();
   // Call only between render/layout operations with the render lock held.
   // Keep all caches of the active SD font (including aliases) warm for layout.
   void releaseInactiveSdFontCaches(int activeFontId);

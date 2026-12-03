@@ -2,5 +2,7 @@
 
 class FontCacheManager {
  public:
+  void beginSdLayoutKerning(int) {}
+  void releaseSdLayoutKerning() {}
   void releaseSdFontCaches() {}
 };

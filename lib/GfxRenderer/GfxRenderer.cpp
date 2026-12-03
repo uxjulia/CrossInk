@@ -63,14 +63,17 @@ uint8_t resolveSdCardStyle(const SdCardFont& font, const EpdFontFamily::Style st
 }
 
 int32_t resolveSdCardAdvanceFP(const SdCardFont& sdFont, const EpdFontFamily& font, const uint32_t cp,
-                               const EpdFontFamily::Style style, const uint8_t styleIdx) {
+                               const EpdFontFamily::Style style, const uint8_t styleIdx,
+                               SdCardFont::LayoutMetrics* metrics = nullptr) {
   if (utf8IsVariationSelector(cp)) return 0;
   if (syntheticGlyph::isZeroWidthSpace(cp)) return 0;
   // Missing codepoints may have a replacement advance in the table. Native
   // spaces keep the metadata-only fast path rather than loading glyph bitmaps.
   if (syntheticGlyph::isSpaceFallback(cp) && !font.hasCodepoint(cp, style)) return font.getSpaceAdvanceX(cp, style);
 
-  uint16_t advanceFP = sdFont.getAdvance(cp, styleIdx);
+  const auto cached = sdFont.getLayoutMetrics(cp, styleIdx);
+  if (metrics) *metrics = cached;
+  uint16_t advanceFP = cached.advanceX;
   if (advanceFP != 0 || utf8IsCombiningMark(cp)) {
     return advanceFP;
   }
@@ -1181,11 +1184,12 @@ void GfxRenderer::drawPixel(const int x, const int y, const bool state) const {
 #if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
   if (grayPairMsb_) {
     const uint8_t mask = 1u << bitPosition;
-    if (state) grayPairMsb_[byteIndex] &= static_cast<uint8_t>(~mask);
-    else grayPairMsb_[byteIndex] |= mask;
+    if (state)
+      grayPairMsb_[byteIndex] &= static_cast<uint8_t>(~mask);
+    else
+      grayPairMsb_[byteIndex] |= mask;
   }
 #endif
-
 
   if (state) {
     target[byteIndex] &= ~(1 << bitPosition);  // Clear bit
@@ -3300,8 +3304,8 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
   shaping::PendingGlyph position;
 
   // Advance table fast-path for SD card fonts during layout.
-  // No kerning/ligature lookup — consistent with previous metadataOnly behavior
-  // where kern/lig data was not loaded.
+  // Only positive kerning is needed to stop words drawing wider than their slots.
+  // Do not change the existing ligature policy of the metrics-only path.
   if (sdIt != sdCardFonts_.end() && sdIt->second->hasAdvanceTable()) {
     int widthPx = 0;
     int trackingGaps = 0;
@@ -3315,6 +3319,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
     }
     const auto& font = fontIt->second;
     uint32_t lastCp = 0;
+    uint8_t lastLeftClass = 0;
     bool lastScaledSmallCap = false;
     while (uint32_t cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text))) {
       if (resolved.shaped && position.consume(cp)) continue;
@@ -3324,6 +3329,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
         if (style & (EpdFontFamily::SUP | EpdFontFamily::SUB)) prevAdvanceFP = halfAdvanceFP(prevAdvanceFP);
         position.reset();
         lastCp = cp;
+        lastLeftClass = 0;
         lastScaledSmallCap = false;
         continue;
       }
@@ -3334,10 +3340,15 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
       if (scaledSmallCap) {
         cp = smallCapsUppercaseCodepoint(cp);
       }
-      const int32_t advFP = resolveSdCardAdvanceFP(*sdIt->second, font, cp, style, styleIdx);
+      SdCardFont::LayoutMetrics metrics;
+      const int32_t advFP = resolveSdCardAdvanceFP(*sdIt->second, font, cp, style, styleIdx, &metrics);
       // Snap each glyph separately, as drawing does; retain half-pixel tracking
       // accumulation independently so spacing does not round up at every gap.
-      if (lastCp != 0) widthPx += fp4::toPixel(prevAdvanceFP);
+      if (lastCp != 0) {
+        int32_t kernFP = sdIt->second->getLayoutKerning(styleIdx, lastLeftClass, metrics.rightClass);
+        if (lastScaledSmallCap || scaledSmallCap) kernFP = smallCapsAdvanceFP(kernFP);
+        widthPx += fp4::toPixel(prevAdvanceFP + kernFP);
+      }
       prevAdvanceFP = isSupSub ? halfAdvanceFP(advFP) : (scaledSmallCap ? smallCapsAdvanceFP(advFP) : advFP);
       if (characterSpacing != 0 && characterSpacingBoundary(lastCp, cp)) {
         widthPx += characterSpacingPixels(trackingGaps + 1, characterSpacing) -
@@ -3345,6 +3356,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
         ++trackingGaps;
       }
       lastCp = cp;
+      lastLeftClass = metrics.leftClass;
       lastScaledSmallCap = scaledSmallCap;
     }
     if (followingCp != 0 && lastCp != 0) {
@@ -3354,6 +3366,9 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
         adjustedFollowingCp = smallCapsUppercaseCodepoint(adjustedFollowingCp);
       }
       int32_t kernFP = shaping::isGlyphToken(lastCp) ? 0 : font.getKerning(lastCp, adjustedFollowingCp, style);
+      const auto followingMetrics = sdIt->second->getLayoutMetrics(adjustedFollowingCp, styleIdx);
+      const int32_t layoutKernFP = sdIt->second->getLayoutKerning(styleIdx, lastLeftClass, followingMetrics.rightClass);
+      if (layoutKernFP > 0) kernFP = std::max(kernFP, layoutKernFP);
       if (lastScaledSmallCap || followingScaledSmallCap) {
         kernFP = smallCapsAdvanceFP(kernFP);
       }
