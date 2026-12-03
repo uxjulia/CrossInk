@@ -58,7 +58,7 @@
 - Preserve Home reading percentages and interrupted bookmark moves when importing legacy reading data.
 - Sync a replacement bookmark after reaching the 128-entry sync limit.
 - Translate the finished-book sync confirmation and the errors shown when reading statistics or a footnote return position cannot be saved.
-- Skip the Loading popup when a cached book opens quickly, including from Home or after sleep (#995).
+- Skip the Loading popup on EPUB opens and when other cached books open quickly, including from Home or after sleep (#995).
 - Keep EPUB publisher fonts by default when using **Optimize & Upload** on devices that support them. You can still choose **Remove Embedded Fonts** (inspired by CrossPoint #4666).
 - Preserve EPUB image proportions when both width and height are set, including chapter headers (#996).
 - Fix startup reboot loops caused by unsafe firmware builds. Builds now fail if the flash driver cannot safely copy data while the flash cache is off.
@@ -68,6 +68,7 @@
 - Keep reading time and other statistics visible on narrow screens by sizing text to fit and using compact, localized minute abbreviations.
 - Correct letter spacing in generated fonts when the same pair matches more than one spacing rule (CrossPoint #3795, #4691).
 - Keep spaces visible after EPUB words with positive kerning in SD-card fonts (CrossPoint #4553).
+- Reopen EPUBs directly to a saved page in Incremental mode and keep rebuilt pages after a layout change, even if you leave before the chapter finishes indexing.
 
 ## [v2.0.0] - 2026-11-24
 

@@ -630,11 +630,6 @@ class EpubReaderActivity final : public Activity {
   bool restoreSavedPosition(int deferredDepth = 0);
 
   BookLoadingFeedback openingFeedback;
-  bool showOpeningFeedback() {
-    if (!openingFeedback.showIfPending(renderer)) return false;
-    pagesUntilFullRefresh = 0;
-    return true;
-  }
 
  public:
   explicit EpubReaderActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Epub> epub,

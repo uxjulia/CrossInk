@@ -8,11 +8,12 @@
 
 void BookLoadingFeedback::start(const ReaderOpeningNotice mode) {
   notice = mode;
+  openingIndexingShown = false;
   if (mode == ReaderOpeningNotice::Delayed) startedAt = millis();
 }
 
 bool BookLoadingFeedback::showIfPending(GfxRenderer& renderer) {
-  if (notice == ReaderOpeningNotice::Disabled || !renderer.hasFrameBuffer()) return false;
+  if (notice != ReaderOpeningNotice::Delayed || !renderer.hasFrameBuffer()) return false;
   // Let a quick open go straight to the page without an extra display refresh.
   constexpr uint32_t LOADING_DELAY_MS = 300;
   if (static_cast<uint32_t>(millis() - startedAt) < LOADING_DELAY_MS) return false;
@@ -24,8 +25,10 @@ bool BookLoadingFeedback::showIfPending(GfxRenderer& renderer) {
 }
 
 void BookLoadingFeedback::showIndexing(GfxRenderer& renderer) {
-  finish();
-  if (!renderer.hasFrameBuffer()) return;
+  const bool openingEpub = notice == ReaderOpeningNotice::IndexingOnly;
+  if (!openingEpub) finish();
+  if (!renderer.hasFrameBuffer() || (openingEpub && openingIndexingShown)) return;
+  openingIndexingShown = openingEpub;
   renderer.clearScreen();
   GUI.drawPopup(renderer, tr(STR_INDEXING));
 }

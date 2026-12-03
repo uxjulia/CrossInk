@@ -75,4 +75,15 @@ int main() {
   feedback.start(ReaderOpeningNotice::Disabled);
   testMillis += 300;
   assert(!feedback.showIfPending(renderer));  // Quick Resume leaves its restored page intact.
+
+  feedback.start(ReaderOpeningNotice::IndexingOnly);
+  testMillis += 1000;
+  assert(!feedback.showIfPending(renderer));  // EPUB cache lookup can take longer than the generic delay.
+  feedback.showIndexing(renderer);
+  feedback.showIndexing(renderer);
+  assert(GUI.draws == 7);  // One refresh covers both opening the book and laying out the first chapter.
+  assert(!feedback.showIfPending(renderer));
+  feedback.finish();
+  feedback.showIndexing(renderer);
+  assert(GUI.draws == 8);  // Later chapter changes can still show Indexing.
 }

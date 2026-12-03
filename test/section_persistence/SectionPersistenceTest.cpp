@@ -819,6 +819,36 @@ TEST_F(SectionPersistenceTest, SuspendingIncompatibleBuildKeepsCompleteCacheUnti
   runSuspendedIncompatibleBuildPreservesCompleteCache();
 }
 
+TEST(SectionPersistence, SuspendedForegroundReplacementIsReusableAfterLayoutMismatch) {
+  SectionHarness harness;
+  createPriorCache(harness);
+  const std::string htmlPath = "/cache/content/0/0.html";
+  storeText(htmlPath, "<html><body>valid source for suspended replacement</body></html>");
+  configureParserForOnePage(htmlPath);
+  testParserEmitPage = true;
+  testParserStatus = ChapterHtmlSlimParser::ParseStatus::More;
+
+  ReaderRenderSpec changed = harness.spec;
+  changed.fontId++;
+  {
+    Section replacement(harness.epub, 0, harness.renderer);
+    bool layoutMismatch = false;
+    ASSERT_FALSE(replacement.loadSectionFile(changed, &layoutMismatch));
+    ASSERT_TRUE(layoutMismatch);
+    ASSERT_TRUE(replacement.startBuild(changed));
+    ASSERT_TRUE(replacement.buildSomeMore(1, true));
+    ASSERT_TRUE(replacement.isBuilding());
+    ASSERT_NE(replacement.loadPage(0), nullptr);
+    replacement.keepReplacementLayoutOnSuspend();
+  }  // Leaving the reader suspends the build through the destructor.
+
+  Section reopened(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(reopened.loadSectionFile(changed));
+  ASSERT_TRUE(reopened.isPartial());
+  EXPECT_EQ(reopened.pageCount, 1);
+  EXPECT_NE(reopened.loadPage(0), nullptr);
+}
+
 TEST(SectionCacheRepairStateTest, RemainsStagingUntilCommitOrFailureAndClearsOnSpineChange) {
   SectionCacheRepairState state;
   state.begin(2);

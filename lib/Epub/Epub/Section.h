@@ -64,6 +64,7 @@ class Section {
     bool pageCompletionFailed = false;
     bool previousCacheCompatible = false;
     bool previousCacheCandidate = false;
+    bool keepReplacementLayoutOnSuspend = false;
     bool previousBuildComplete = false;
     uint16_t previousPageCount = 0;
     uint16_t previousBuiltPageCount = 0;
@@ -195,6 +196,8 @@ class Section {
   // pre-existing partial when it covers more pages than this build reached. A
   // completed prefetch may replace a cache known to use different layout settings.
   void suspendBuild(bool replaceIncompatibleLayout = false);
+  // The reader confirmed a layout mismatch and reached its target in the replacement.
+  void keepReplacementLayoutOnSuspend();
   // True when a partial file was loaded: pageCount is a watermark, not the chapter total.
   bool isPartial() const { return partial_; }
 

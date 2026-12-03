@@ -499,20 +499,30 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec, bool* layoutMismatch
       return false;
     }
 
-    if (spec.fontId != fileFontId || spec.lineCompression != fileLineCompression ||
-        spec.extraParagraphSpacing != fileExtraParagraphSpacing ||
-        spec.forceParagraphIndents != fileForceParagraphIndents || spec.paragraphAlignment != fileParagraphAlignment ||
-        spec.viewportWidth != fileViewportWidth || spec.viewportHeight != fileViewportHeight ||
-        spec.hyphenationEnabled != fileHyphenationEnabled ||
-        fileWordLayoutIdentity != wordLayoutIdentity(spec, epub->getLanguage()) ||
-        spec.embeddedStyle != fileEmbeddedStyle || spec.imageRendering != fileImageRendering ||
-        spec.focusReadingEnabled != fileFocusReadingEnabled || spec.guideReadingEnabled != fileGuideReadingEnabled ||
-        spec.ruled != fileRuled || spec.wordSpacing != fileWordSpacing ||
-        spec.characterSpacing != fileCharacterSpacing || static_cast<uint8_t>(spec.renderMode) != fileRenderMode ||
-        spec.publisherFonts != filePublisherFonts || spec.publisherFontSignature != filePublisherFontSignature) {
+    const auto changed = [](const bool different, [[maybe_unused]] const char* field) {
+      if (different) LOG_INF("SCT", "Cached chapter layout changed: %s", field);
+      return different;
+    };
+    if (changed(spec.fontId != fileFontId, "font") ||
+        changed(spec.lineCompression != fileLineCompression, "line height") ||
+        changed(spec.extraParagraphSpacing != fileExtraParagraphSpacing, "paragraph spacing") ||
+        changed(spec.forceParagraphIndents != fileForceParagraphIndents, "paragraph indents") ||
+        changed(spec.paragraphAlignment != fileParagraphAlignment, "alignment") ||
+        changed(spec.viewportWidth != fileViewportWidth || spec.viewportHeight != fileViewportHeight, "page size") ||
+        changed(spec.hyphenationEnabled != fileHyphenationEnabled, "hyphenation") ||
+        changed(fileWordLayoutIdentity != wordLayoutIdentity(spec, epub->getLanguage()), "word layout") ||
+        changed(spec.embeddedStyle != fileEmbeddedStyle, "book styles") ||
+        changed(spec.imageRendering != fileImageRendering, "images") ||
+        changed(spec.focusReadingEnabled != fileFocusReadingEnabled, "Focus Reading") ||
+        changed(spec.guideReadingEnabled != fileGuideReadingEnabled, "Guide Reading") ||
+        changed(spec.ruled != fileRuled, "ruled lines") ||
+        changed(spec.wordSpacing != fileWordSpacing, "word spacing") ||
+        changed(spec.characterSpacing != fileCharacterSpacing, "character spacing") ||
+        changed(static_cast<uint8_t>(spec.renderMode) != fileRenderMode, "render mode") ||
+        changed(spec.publisherFonts != filePublisherFonts || spec.publisherFontSignature != filePublisherFontSignature,
+                "publisher fonts")) {
       file.close();
       if (layoutMismatch) *layoutMismatch = true;
-      LOG_ERR("SCT", "Deserialization failed: Parameters do not match");
       resetLoadedCacheState();
       return false;
     }
@@ -1921,6 +1931,10 @@ bool Section::finalizeBuild() {
   return true;
 }
 
+void Section::keepReplacementLayoutOnSuspend() {
+  if (build_) build_->keepReplacementLayoutOnSuspend = true;
+}
+
 void Section::suspendBuild(const bool replaceIncompatibleLayout) {
   if (!build_) return;
   if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdLayoutKerning();
@@ -1951,7 +1965,8 @@ void Section::suspendBuild(const bool replaceIncompatibleLayout) {
   // Only worth persisting if this build produced pages a pre-existing partial doesn't
   // already cover; otherwise keep the older (bigger) partial and just drop the tmp.
   const bool mayReplaceCache =
-      !build_->previousCacheCandidate || (replaceIncompatibleLayout && !build_->previousCacheCompatible);
+      !build_->previousCacheCandidate ||
+      ((replaceIncompatibleLayout || build_->keepReplacementLayoutOnSuspend) && !build_->previousCacheCompatible);
   const bool worthKeeping = !build_->pageCompletionFailed && builtPageCount_ > 0 &&
                             (partial_ ? builtPageCount_ > partialPageCount_ : mayReplaceCache);
 
