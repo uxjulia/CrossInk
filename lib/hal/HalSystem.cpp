@@ -4,8 +4,10 @@
 
 #include "AppVersion.h"
 #include "Arduino.h"
+#include "FilePublication.h"
 #include "HalStorage.h"
 #include "Logging.h"
+#include "StoragePaths.h"
 #include "esp_app_desc.h"
 #include "esp_debug_helpers.h"
 #include "esp_private/esp_cpu_internal.h"
@@ -86,6 +88,11 @@ RTC_NOINIT_ATTR uint32_t panicCoreCaptureCount;
 // RTC_NOINIT is uninitialized on cold boot, so only this exact marker proves a
 // panic diagnostic was captured before the reset.
 RTC_NOINIT_ATTR volatile uint32_t panicCaptureMarker;
+// A software restart can retry a report whose SD write failed. A cold boot
+// never trusts this retained state, even if the memory happens to match.
+constexpr uint32_t pendingPanicReportMagic = 0x52505450u;
+RTC_NOINIT_ATTR uint32_t pendingPanicReport;
+RTC_NOINIT_ATTR esp_reset_reason_t pendingPanicResetReason;
 
 extern "C" {
 
@@ -270,6 +277,12 @@ void IRAM_ATTR __wrap_panic_print_backtrace(const void* frame, int core) {
 
 namespace HalSystem {
 
+namespace {
+bool retryPendingPanicReport() {
+  return esp_reset_reason() == ESP_RST_SW && pendingPanicReport == pendingPanicReportMagic;
+}
+}  // namespace
+
 void begin() {
 #if defined(BOARD_HAS_PSRAM) && CONFIG_SPIRAM_BOOT_INIT && !defined(SIMULATOR)
   // SD firmware updates replace the app but retain the installed bootloader.
@@ -285,11 +298,14 @@ void begin() {
     }
   }
 #endif
-  // On a panic reboot, preserve diagnostics until checkPanic() has tried to write them to the SD card.
-  // Ordinary boots clear any stale retained diagnostics.
-  if (!isRebootFromPanic()) {
+  const bool panicReboot = isRebootFromPanic();
+  if (!panicReboot && !retryPendingPanicReport()) {
     clearPanic();
   } else {
+    if (panicReboot) {
+      pendingPanicResetReason = esp_reset_reason();
+      pendingPanicReport = pendingPanicReportMagic;
+    }
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
     // The saved per-core data remains available for the report below. A second
     // panic during this boot must start a fresh capture, even if SD writing fails.
@@ -306,31 +322,36 @@ void begin() {
 }
 
 void checkPanic() {
-  if (isRebootFromPanic()) {
-    auto panicInfo = getPanicInfo(true);
-    // The report now owns the old text; capture logs from this boot again even
-    // if the SD card cannot save the report.
-    clearLastLogs();
-    pauseLogRetention(false);
-    auto file = Storage.open("/crash_report.txt", O_WRITE | O_CREAT | O_TRUNC);
-    if (file) {
-      const size_t written = file.write(panicInfo.c_str(), panicInfo.size());
-      file.close();
-      if (written == panicInfo.size()) {
-        // Keep the crash data for CrashActivity, but mark it consumed so a
-        // later watchdog reset cannot be mistaken for this panic.
-        panicCaptureMarker = 0;
-        LOG_INF("SYS", "Dumped panic info to SD card");
-      } else {
-        LOG_ERR("SYS", "Failed to write complete crash report (%zu of %zu bytes)", written, panicInfo.size());
-      }
-    } else {
-      LOG_ERR("SYS", "Failed to open crash_report.txt for writing");
-    }
+  if (pendingPanicReport != pendingPanicReportMagic) return;
+
+  constexpr char stage[] = CROSSINK_STORAGE_ROOT "/crash-report.tmp";
+  constexpr char destination[] = "/crash_report.txt";
+  const auto panicInfo = getPanicInfo(true);
+  HalFile file;
+  if (!Storage.openFileForWrite("SYS", stage, file)) {
+    LOG_ERR("SYS", "Could not stage crash report; diagnostics retained");
+    return;
   }
+  const bool saved =
+      file.write(reinterpret_cast<const uint8_t*>(panicInfo.data()), panicInfo.size()) == panicInfo.size() &&
+      file.sync();
+  const bool closed = file.close();
+  if (!saved || !closed || !FilePublication::publish(stage, destination) || !Storage.syncFilesystem()) {
+    LOG_ERR("SYS", "Could not publish crash report; diagnostics retained");
+    return;
+  }
+
+  // CrashActivity can still show the captured reason. Only a durable report
+  // releases the old logs and consumes the retained report.
+  pendingPanicReport = 0;
+  panicCaptureMarker = 0;
+  clearLastLogs();
+  pauseLogRetention(false);
+  LOG_INF("SYS", "Dumped panic info to SD card");
 }
 
 void clearPanic() {
+  pendingPanicReport = 0;
   panicCaptureMarker = 0;
   panicMessage[0] = '\0';
   for (size_t i = 0; i < MAX_PANIC_STACK_DEPTH; i++) {
@@ -395,7 +416,7 @@ static const char* panicReasonFromSnapshot() {
     }
   }
 #endif
-  switch (esp_reset_reason()) {
+  switch (retryPendingPanicReport() ? pendingPanicResetReason : esp_reset_reason()) {
     case ESP_RST_INT_WDT:
       return "Interrupt watchdog reset";
     case ESP_RST_TASK_WDT:

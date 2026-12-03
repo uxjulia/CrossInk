@@ -78,6 +78,17 @@ jobs:
           python3 scripts/test_eego_a4_release.py
           python3 scripts/test_build_identity.py
 
+      - name: Verify firmware recovery and release provenance
+        if: matrix.environment == 'default'
+        run: |
+          python3 test/scripts/test_pending_firmware_boot.py
+          python3 test/scripts/test_firmware_recovery_picker.py
+          python3 test/scripts/test_crash_task_context.py
+          python3 test/scripts/test_verify_release_firmware.py
+          cmake -S test/firmware_flash_integrity -B "$RUNNER_TEMP/firmware-integrity"
+          cmake --build "$RUNNER_TEMP/firmware-integrity" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/firmware-integrity" --output-on-failure
+
       - name: Verify the web plugin host contract
         if: matrix.environment == 'default'
         run: node test/plugin_host/PluginHostTest.mjs

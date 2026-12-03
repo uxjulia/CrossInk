@@ -43,10 +43,20 @@ jobs:
           ref: ${{ inputs.source_commit || github.sha }}
           submodules: recursive
 
+      - name: Check out verifier from this workflow revision
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: .release-verifier
+          persist-credentials: false
+          sparse-checkout: scripts/verify_release_firmware.py
+          sparse-checkout-cone-mode: false
+
       # Resolve the action from this workflow's commit, even for older firmware sources.
       - uses: $/.github/actions/setup-platformio
         with:
           cache-scope: ${{ matrix.environment }}
+          cache-packages: 'false'
 
       - name: Resolve release-candidate metadata
         id: metadata
@@ -82,11 +92,30 @@ jobs:
           CROSSINK_RC_HASH: ${{ env.RC_HASH_SHORT }}
         run: pio run -j1 -e ${{ matrix.environment }}
 
+      - name: Verify firmware and record build provenance
+        env:
+          BUILD_ENV: ${{ matrix.environment }}
+          FIRMWARE: ${{ matrix.firmware }}
+          CROSSINK_ASSET_BASE_URL: ${{ vars.CROSSINK_ASSET_BASE_URL }}
+          CROSSINK_FONT_BASE_URL: ${{ vars.CROSSINK_FONT_BASE_URL }}
+          CROSSINK_RELEASE_VERSION: "1"
+          CROSSINK_RC_BRANCH: ${{ env.RC_BRANCH_RAW }}
+          CROSSINK_RC_HASH: ${{ env.RC_HASH_SHORT }}
+        run: |
+          build=".pio/build/$BUILD_ENV"
+          python3 .release-verifier/scripts/verify_release_firmware.py record \
+            --source "$RC_HASH" --environment "$BUILD_ENV" \
+            --binary "$build/$FIRMWARE-$RC_BRANCH_SAFE-$RC_HASH_SHORT-RC.bin" \
+            --elf "$build/firmware.elf" --partitions "$build/partitions.bin" \
+            --bootloader "$build/bootloader.bin"
+
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v7
         with:
           name: release-candidate-firmware-${{ matrix.environment }}
-          path: .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
+          path: |
+            .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
+            .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin.provenance.json
           if-no-files-found: error
 
       - name: Upload matching symbols and configuration
@@ -96,6 +125,8 @@ jobs:
           path: |
             .pio/build/${{ matrix.environment }}/firmware.elf
             .pio/build/${{ matrix.environment }}/firmware.map
+            .pio/build/${{ matrix.environment }}/bootloader.bin
+            .pio/build/${{ matrix.environment }}/partitions.bin
             sdkconfig.${{ matrix.environment }}
           if-no-files-found: error
 
@@ -148,12 +179,27 @@ jobs:
           echo "RC_HASH_SHORT=$hash_short" >> "$GITHUB_ENV"
           echo "RC_TAG=$rc_tag" >> "$GITHUB_ENV"
 
+      - name: Check out verifier from this workflow revision
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: .release-verifier
+          persist-credentials: false
+          sparse-checkout: scripts/verify_release_firmware.py
+          sparse-checkout-cone-mode: false
+
       - name: Download firmware artifacts
         uses: actions/download-artifact@v7
         with:
           pattern: release-candidate-firmware-*
           merge-multiple: true
           path: release-candidate-firmware
+
+      - name: Reverify downloaded firmware before publishing
+        run: |
+          python3 .release-verifier/scripts/verify_release_firmware.py verify \
+            --source "$RC_HASH" --directory release-candidate-firmware \
+            --suffix "$RC_BRANCH_SAFE-$RC_HASH_SHORT-RC"
 
       - name: Package SD language files
         run: |
@@ -178,6 +224,7 @@ jobs:
             release-candidate-firmware/crossink-languages-${{ env.RC_TAG }}.zip
             release-candidate-firmware/language-template/english_template.yaml
             release-candidate-firmware/language-template/language-template.json
+            release-candidate-firmware/*.bin.provenance.json
             release-candidate-firmware/firmware-x3-x4-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
             release-candidate-firmware/firmware-sticky-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
             release-candidate-firmware/firmware-x4-pro-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin

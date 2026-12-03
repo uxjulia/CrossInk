@@ -81,6 +81,8 @@ class Activity {
   // Lists use spatial menu directions; text-selection/keyboard screens keep their own navigation rules.
   virtual bool usesMenuButtonOrientation() const { return !isBookReaderActivity(); }
   virtual bool isHomeActivity() const { return false; }
+  // Only a working first-boot destination may accept a pending OTA slot.
+  virtual bool isUsableBootScreen() const { return isHomeActivity(); }
   // The open book uses its vertical swipe actions across the entire page;
   // dialogs and lists retain their normal edge or scroll gestures.
   virtual bool usesFullScreenReaderVerticalSwipes() const { return false; }

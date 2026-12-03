@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <string>
 
 #include "activities/Activity.h"
@@ -44,12 +45,13 @@ class SdFirmwareUpdateActivity : public Activity {
 
   std::string firmwarePath;
   size_t firmwareSize = 0;
-  size_t writtenBytes = 0;
+  std::atomic<unsigned int> progressPercent{0};
   unsigned int lastRenderedPercent = 101;
   std::string errorMessage;
   firmware_flash::Result errorResult = firmware_flash::Result::OK;
 
   void launchPicker();
+  void failActivityAllocation();
   void onPickerResult(const ActivityResult& result);
   bool validateFirmware();
   void setError(firmware_flash::Result result);

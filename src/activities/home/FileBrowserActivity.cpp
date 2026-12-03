@@ -55,6 +55,7 @@ constexpr fui::ActionId ACTION_DELETE = 4;
 constexpr fui::ActionId ACTION_SETTINGS = 2;
 constexpr fui::ActionId ACTION_SELECT_DIRECTORY = 3;
 constexpr size_t INDEX_THRESHOLD = 200;
+constexpr size_t RECOVERY_WINDOW = 32;
 constexpr size_t MAX_VIRTUAL_LIST_ENTRIES = static_cast<size_t>(std::numeric_limits<int16_t>::max());
 constexpr uint32_t FILE_BROWSER_APPEND_MIN_FREE_AFTER_ALLOC = 48U * 1024U;
 constexpr uint32_t FILE_BROWSER_APPEND_MIN_MAX_ALLOC_AFTER_ALLOC = 16U * 1024U;
@@ -237,22 +238,25 @@ bool FileBrowserActivity::loadFilesIntoVector(size_t cap, bool& overflow) {
     return false;
   }
 
-  const auto accept =
-      mode == Mode::PickFirmware ? acceptFirmware : (mode == Mode::PickDirectory ? acceptDirectory : acceptCommon);
+  const auto accept = picksFirmware() ? acceptFirmware : (mode == Mode::PickDirectory ? acceptDirectory : acceptCommon);
 
-  files.reserve(std::min<size_t>(cap, INDEX_THRESHOLD));
+  size_t skip = recoveryOffset;
+  const size_t reserveRows = std::min<size_t>(cap, INDEX_THRESHOLD) + (mode == Mode::PickRecoveryFirmware ? 2 : 0);
+  if (mode == Mode::PickRecoveryFirmware && files.capacity() < reserveRows) {
+    const size_t bytes = reserveRows * sizeof(std::string);
+    if (ESP.getFreeHeap() < bytes + FILE_BROWSER_APPEND_MIN_FREE_AFTER_ALLOC ||
+        ESP.getMaxAllocHeap() < bytes + FILE_BROWSER_APPEND_MIN_MAX_ALLOC_AFTER_ALLOC) {
+      fileListMemoryLimited = true;
+      return false;
+    }
+  }
+  files.reserve(reserveRows);
   for (auto file = root.openNextFile(); file; file = root.openNextFile()) {
     file.getName(fileNameBuffer.get(), NAME_BUFFER_SIZE);
     const bool isDir = file.isDirectory();
     if (!accept(fileNameBuffer.get(), isDir)) {
       file.close();
       continue;
-    }
-
-    if (files.size() >= cap) {
-      overflow = true;
-      file.close();
-      break;
     }
 
     size_t entryLen = std::strlen(fileNameBuffer.get());
@@ -264,6 +268,18 @@ bool FileBrowserActivity::loadFilesIntoVector(size_t cap, bool& overflow) {
       }
       fileNameBuffer[entryLen++] = '/';
       fileNameBuffer[entryLen] = '\0';
+    }
+
+    if (skip) {
+      --skip;
+      file.close();
+      continue;
+    }
+
+    if (files.size() >= cap) {
+      overflow = true;
+      file.close();
+      break;
     }
 
     if (!hasHeapForFileEntryAppend(files, entryLen)) {
@@ -321,6 +337,17 @@ void FileBrowserActivity::loadFilesLocked() {
   if (fileIndex) fileIndex->close();
 
   bool overflow = false;
+  if (mode == Mode::PickRecoveryFirmware) {
+    // A crowded read-only (or full) card cannot supply the on-disk file index.
+    // Keep every candidate reachable, but only hold a small window in RAM.
+    recoveryMore = false;
+    if (loadFilesIntoVector(RECOVERY_WINDOW, recoveryMore) && !fileListMemoryLimited) {
+      FsHelpers::sortFileList(files);
+      if (recoveryOffset) files.insert(files.begin(), tr(STR_PREV_PAGE));
+      if (recoveryMore) files.emplace_back(tr(STR_NEXT_PAGE));
+    }
+    return;
+  }
   if (!loadFilesIntoVector(INDEX_THRESHOLD, overflow)) {
     return;
   }
@@ -339,7 +366,7 @@ void FileBrowserActivity::loadFilesLocked() {
     GUI.drawPopup(renderer, tr(STR_LOADING));
 
     const auto accept =
-        mode == Mode::PickFirmware ? acceptFirmware : (mode == Mode::PickDirectory ? acceptDirectory : acceptCommon);
+        picksFirmware() ? acceptFirmware : (mode == Mode::PickDirectory ? acceptDirectory : acceptCommon);
     if (fileIndex->open(basepath.c_str(), accept)) {
       usingIndex = true;
       return;
@@ -411,7 +438,7 @@ bool FileBrowserActivity::handleFrontlightPanelResult(const FrontlightPanelResul
 }
 
 void FileBrowserActivity::onEnter() {
-  {
+  if (mode != Mode::PickRecoveryFirmware) {
     RenderLock lock(*this);
     filenameFontSystem.ensureLoaded(renderer);
   }
@@ -995,11 +1022,22 @@ void FileBrowserActivity::activateSelected() {
   }
   if (entryCount() == 0) return;
 
+  if (mode == Mode::PickRecoveryFirmware &&
+      ((recoveryOffset && selectorIndex == 0) || (recoveryMore && selectorIndex + 1 == files.size()))) {
+    RenderLock lock(*this);
+    recoveryOffset = selectorIndex == 0 ? recoveryOffset - RECOVERY_WINDOW : recoveryOffset + RECOVERY_WINDOW;
+    loadFilesLocked();
+    selectorIndex = 0;
+    topIndex = 0;
+    listNav.reset();
+    requestUpdate();
+    return;
+  }
   const std::string entry = entryNameAt(selectorIndex);
   const bool isDirectory = (entry.back() == '/');
 
   // Firmware picker: select file -> return path; navigate into directories normally.
-  if (mode == Mode::PickFirmware && !isDirectory) {
+  if (picksFirmware() && !isDirectory) {
     std::string cleanBasePath = basepath;
     if (cleanBasePath.back() != '/') cleanBasePath += "/";
     ActivityResult res{FilePathResult{cleanBasePath + entry}};
@@ -1017,6 +1055,7 @@ void FileBrowserActivity::activateSelected() {
     if (basepath.back() != '/') basepath += "/";
     if (isDirectory) {
       basepath += entry.substr(0, entry.length() - 1);
+      recoveryOffset = 0;
       loadFilesLocked();
       selectorIndex = 0;
       topIndex = 0;
@@ -1246,6 +1285,7 @@ void FileBrowserActivity::navigateBack() {
       const std::string oldPath = basepath;
       basepath.replace(basepath.find_last_of('/'), std::string::npos, "");
       if (basepath.empty()) basepath = "/";
+      recoveryOffset = 0;
       loadFilesLocked();
 
       const std::string dirName = oldPath.substr(oldPath.find_last_of('/') + 1) + "/";
@@ -1393,7 +1433,7 @@ void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
         fileListMemoryLimited
             ? tr(STR_MEMORY_ERROR)
             : (fileListReadFailed ? tr(STR_ERROR_GENERAL_FAILURE)
-                                  : (mode == Mode::PickFirmware ? tr(STR_NO_BIN_FILES) : tr(STR_NO_FILES_FOUND)));
+                                  : (picksFirmware() ? tr(STR_NO_BIN_FILES) : tr(STR_NO_FILES_FOUND)));
     screen.centeredText(emptyMessage, screen.theme().bodyText);
     return;
   }
@@ -1496,7 +1536,7 @@ void FileBrowserActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
 
   std::string folderName =
-      mode == Mode::PickFirmware
+      picksFirmware()
           ? std::string(tr(STR_SELECT_FIRMWARE_FILE))
           : (mode == Mode::PickDirectory
                  ? std::string(I18N.get(directoryPickerTitle))
@@ -1529,7 +1569,7 @@ void FileBrowserActivity::render(RenderLock&&) {
   // In PickFirmware mode, Confirm on a .bin returns the path to the caller (not "open"); show
   // STR_SELECT instead. Directories in the same picker still descend, so keep STR_OPEN there.
   const bool selectingFirmwareFile =
-      mode == Mode::PickFirmware && visibleEntries > 0 && std::string(entryNameAt(selectorIndex)).back() != '/';
+      picksFirmware() && visibleEntries > 0 && std::string(entryNameAt(selectorIndex)).back() != '/';
   const char* confirmLabel = visibleEntries == 0 ? "" : (selectingFirmwareFile ? tr(STR_SELECT) : tr(STR_OPEN));
   const auto labels = mappedInput.mapLabels(
       backLabel, confirmLabel, visibleEntries == 0 || mode == Mode::PickDirectory ? "" : tr(STR_DIR_UP),

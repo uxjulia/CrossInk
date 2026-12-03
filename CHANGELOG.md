@@ -23,6 +23,9 @@
 
 ### Fixed
 
+- Keep SD firmware recovery available even when the card can be read but CrossInk cannot write its settings folder.
+- Check firmware updates against the reader's chip and verify the written firmware before switching to it.
+- Keep the previous crash report if saving the new report fails.
 - Show the cause in crash reports when the exception registers identify it but the panic message is missing.
 - Keep the reading percentage visible on Lyra Carousel Home when there is not enough room below the progress bar (#993).
 - Match CrossPoint’s web plugin host, downloads and catalog lists so companion apps can start Protected Content jobs.

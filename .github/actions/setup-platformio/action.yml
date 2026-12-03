@@ -4,6 +4,10 @@ inputs:
   cache-scope:
     description: Firmware environment or analysis job name
     required: true
+  cache-packages:
+    description: Restore mutable local PlatformIO packages (disable for release builds)
+    required: false
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -17,6 +21,7 @@ runs:
         enable-cache: true
 
     - name: Cache PlatformIO packages
+      if: inputs.cache-packages == 'true'
       uses: actions/cache@v5
       with:
         # The penv is tied to the runner's Python, so recreate it on each job.
@@ -31,6 +36,11 @@ runs:
         # The ESP platform uses this penv for its second pass. Use the same
         # pinned core for the first pass so SCons cannot change mid-build.
         uv venv --python "$pythonLocation/bin/python" "$HOME/.platformio/penv"
-        uv pip install --python "$HOME/.platformio/penv/bin/python" "pioarduino==6.1.19"
+        # Optional framework tools can resolve pioarduino again during a build.
+        # Constrain those uv invocations too, not only the initial install.
+        constraint="$RUNNER_TEMP/crossink-pio-constraint.txt"
+        printf '%s\n' 'pioarduino==6.1.19' > "$constraint"
+        UV_CONSTRAINT="$constraint" uv pip install --python "$HOME/.platformio/penv/bin/python" "pioarduino==6.1.19"
+        echo "UV_CONSTRAINT=$constraint" >> "$GITHUB_ENV"
         echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
         "$HOME/.platformio/penv/bin/pio" --version

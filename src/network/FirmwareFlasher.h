@@ -24,7 +24,7 @@ enum class Result {
   BAD_MAGIC,
   BAD_SEGMENTS,  // segment table malformed or runs past EOF
   BAD_CHECKSUM,  // ESP image XOR checksum mismatch
-  BAD_SHA,       // SHA256 trailer mismatch (hash_appended images)
+  BAD_SHA,       // SHA256 trailer or flashed image digest mismatch
   BAD_CHIP,      // image chip_id doesn't match the running MCU family
   WRONG_BOARD,   // image carries a board tag naming a different board
   BAD_SIZE,      // body+pad+sha length doesn't match file size
@@ -61,20 +61,22 @@ Result flashFromSdPath(const char* sdPath, ProgressCb onProgress, void* ctx);
 // success so the caller can immediately reread it for flashing.
 Result validateImageFile(const char* sdPath, size_t partitionSize);
 
+// Digest of all bytes, including the optional ESP SHA trailer. Only set after
+// a complete successful validation; the installer verifies this against flash.
+struct ValidatedImage {
+  size_t size = 0;
+  uint8_t sha256[32] = {};
+};
+
 // Validate an already-open image and rewind it on success. The caller keeps
 // ownership of `file`, allowing the OTA path to validate and flash the same
 // file object without a pathname re-open window.
-Result validateOpenImageFile(HalFile& file, size_t partitionSize);
+Result validateOpenImageFile(HalFile& file, size_t partitionSize, ValidatedImage& image);
 
 // Flash a file that validateOpenImageFile() has just accepted. This function
 // never reopens `file`; the caller must keep it open until this returns.
-Result flashValidatedFile(HalFile& file, ProgressCb onProgress, void* ctx);
+Result flashValidatedFile(HalFile& file, const ValidatedImage& image, ProgressCb onProgress, void* ctx);
 
 const char* resultName(Result r);
-
-// Returns the chip_id at byte 12 of the running app image, or 0xFFFF when it
-// cannot be read. The running image booted successfully, so its ID is the
-// authoritative compatibility value for candidate firmware.
-uint16_t runningPartitionChipId();
 
 }  // namespace firmware_flash

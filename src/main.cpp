@@ -133,6 +133,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "network/SleepBookSync.h"
 #include "network/WifiUtils.h"
 #endif
+#include "platform/PendingFirmwareBoot.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/PluginBundle.h"
 #ifdef SIMULATOR
@@ -1451,7 +1452,8 @@ void enterDeepSleep(bool fromTimeout) {
   sleepWithChargingPreparation({.trigger = fromTimeout ? SleepTrigger::Timeout : SleepTrigger::PowerButton});
 }
 
-void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, bool useReaderRenderStack) {
+void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, bool useReaderRenderStack,
+                          const bool builtInUiOnly = false) {
 #ifdef SIMULATOR
   (void)seamless;
   display.begin();
@@ -1472,6 +1474,11 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   activityManager.begin(useReaderRenderStack ? ActivityManager::ReaderRenderStackBytes
                                              : NETWORK_RENDER_TASK_STACK_BYTES);
 
+  renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
+  renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
+  renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
+  if (builtInUiOnly) return;  // Recovery must not open SD fonts, caches or other private data.
+
   // Initialize font decompressor for compressed reader fonts
   if (!fontDecompressor.init()) {
     LOG_ERR("MAIN", "Font decompressor init failed");
@@ -1489,9 +1496,6 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   renderer.insertFont(BITTER_14_FONT_ID, bitter14FontFamily.withSize(BITTER_10_FONT_ID, 14));
   renderer.insertFont(BITTER_16_FONT_ID, bitter16FontFamily.withSize(BITTER_10_FONT_ID, 16));
 #endif
-  renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
-  renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
-  renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
   // Network screens can return Home without another reboot. Keep the lookup
   // callback available for the next reader, without loading font data here.
   sdFontSystem.begin(renderer, loadReaderResources);
@@ -1502,7 +1506,17 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   filenameFontSystem.ensureLoaded(renderer);
 }
 
-static bool migrationScreenActive = false;
+static bool isolatedBoot = false;
+
+static void finishBootInput() {
+#ifndef SIMULATOR
+  gpio.startButtonCapture();  // Devices without background capture use the normal polling fallback.
+#endif
+  if (pending_firmware_boot::pending()) {
+    mappedInputManager.update();
+    if (activityManager.paintUsableBootScreen()) pending_firmware_boot::confirm();
+  }
+}
 
 void setup() {
 #ifdef SIMULATOR
@@ -1554,7 +1568,7 @@ void setup() {
 
   // Read-and-clear so a panic later in setup() doesn't loop into silent reboot.
   // Validate the target too — RTC_NOINIT memory is uninitialized on cold boot.
-  const bool isSilentReboot = (silentRebootMagic == SILENT_REBOOT_MAGIC);
+  const bool isSilentReboot = (silentRebootMagic == SILENT_REBOOT_MAGIC) && !pending_firmware_boot::pending();
   const bool hasRestartFrontlight = (silentRebootTarget & SILENT_REBOOT_FRONTLIGHT_VALID) != 0;
   const bool restartFrontlightOn = (silentRebootTarget & SILENT_REBOOT_FRONTLIGHT_ON) != 0;
   silentRebootTarget &= ~(SILENT_REBOOT_FRONTLIGHT_VALID | SILENT_REBOOT_FRONTLIGHT_ON);
@@ -1593,7 +1607,7 @@ void setup() {
   const auto wakeupReason = usbSleepWake ? HalGPIO::WakeupReason::PowerButton : gpio.getWakeupReason();
 #ifndef SIMULATOR
   const bool shortPressWakes = readWakeShortPressFromNvs();
-  if (wakeupReason == HalGPIO::WakeupReason::PowerButton && !usbSleepWake &&
+  if (!pending_firmware_boot::pending() && wakeupReason == HalGPIO::WakeupReason::PowerButton && !usbSleepWake &&
       !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected()) &&
       !gpio.verifyPowerButtonWakeup(shortPressWakes, CrossPointSettings::POWER_BUTTON_LONG_PRESS_MS)) {
     LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
@@ -1661,6 +1675,7 @@ void setup() {
     case HalGPIO::WakeupReason::PowerButton:
       break;
     case HalGPIO::WakeupReason::AfterUSBPower:
+      if (pending_firmware_boot::pending()) break;  // First boot must not go back to sleep before verification.
 #if FREEINK_DEVICE_EEGO_A4
       // Native-USB resets after flashing can report POWERON. Keep A4 awake
       // so a flash or USB Drive exit cannot immediately send it back to sleep.
@@ -1735,15 +1750,34 @@ void setup() {
     }
 #endif
     LOG_ERR("MAIN", "SD card initialization failed: %s", I18n::getInstance().get(description));
-    setupDisplayAndFonts(isSilentReboot, false, useReaderRenderStack);
+    setupDisplayAndFonts(isSilentReboot, false, useReaderRenderStack, recoveryFirmwareMode);
     activityManager.goToFullScreenMessage(StrId::STR_SD_START_ERROR, description);
+    // An unmounted card cannot demonstrate a usable reader or recovery picker.
+    // Keep a managed slot pending; proprietary loaders without OTA states are untouched.
+    return;
+  }
+  if (recoveryFirmwareMode) {
+    // Recovery needs a readable card, not a writable private root, migration,
+    // SD fonts, saved settings, or a completed reader session.
+    isolatedBoot = true;
+    Frontlight.begin(0, 0, false);
+    setupDisplayAndFonts(false, false, true, /*builtInUiOnly=*/true);
+    ButtonNavigator::setMappedInputManager(mappedInputManager);
+    auto picker = makeUniqueNoThrow<SdFirmwareUpdateActivity>(renderer, mappedInputManager, true);
+    if (picker) {
+      activityManager.replaceActivity(std::move(picker));
+    } else {
+      // Do not allocate a second activity on an already exhausted heap.
+      GUI.drawPopup(renderer, tr(STR_MEMORY_ERROR));
+    }
+    finishBootInput();
     return;
   }
   // Offer the choice before any store can publish fresh defaults. Settings enters
   // the same isolated boot so no background writer competes with migration.
   const bool requestedMigration =
       isSilentReboot && snapshotTarget == SILENT_REBOOT_TARGET_HOME && snapshotPayload == HOME_PAYLOAD_DATA_MIGRATION;
-  if (!cablePreparation && !recoveryFirmwareMode && !rebootedFromPanic && (!isSilentReboot || requestedMigration)) {
+  if (!cablePreparation && !rebootedFromPanic && (!isSilentReboot || requestedMigration)) {
     const auto status = storageMigrationStatus();
     if (requestedMigration || status == MigrationStatus::Offered || status == MigrationStatus::Interrupted ||
         status == MigrationStatus::Error) {
@@ -1764,10 +1798,8 @@ void setup() {
         LOG_ERR("MIGRATE", "Cannot allocate migration screen");
         activityManager.goToFullScreenMessage(StrId::STR_DATA_MIGRATION, StrId::STR_ERROR_GENERAL_FAILURE);
       }
-#ifndef SIMULATOR
-      gpio.startButtonCapture();
-#endif
-      migrationScreenActive = true;
+      isolatedBoot = true;
+      finishBootInput();
       return;
     }
   }
@@ -1849,11 +1881,6 @@ void setup() {
 #endif
     sleepWithChargingPreparation(request);
     return;
-  }
-
-  if (recoveryFirmwareMode) {
-    LOG_INF("MAIN", "Recovery firmware mode (%s + POWER held at boot)",
-            (BoardConfig::isX4Pro() || CROSSINK_APP_DEVICE_X4CLASSIC) ? "DOWN" : "UP");
   }
 
   LOG_DBG("MAIN", "Starting CrossInk version %s", AppVersion::version());
@@ -1966,10 +1993,10 @@ void setup() {
       break;
   }
 
-  if (recoveryFirmwareMode) {
-    // Skip normal home/reader routing: jump straight into the SD firmware picker.
-    activityManager.replaceActivity(
-        std::make_unique<SdFirmwareUpdateActivity>(renderer, mappedInputManager, /*recoveryMode=*/true));
+  if (pending_firmware_boot::pending()) {
+    // A first boot must demonstrate a usable navigator. Don't mutate the saved
+    // reader position or silently reboot through a book/network resume first.
+    activityManager.goHome();
   } else if (rebootedFromPanic) {
     // If we rebooted from a panic, go to crash report screen to show the panic info
     activityManager.goToCrashReport();
@@ -2095,9 +2122,7 @@ void setup() {
     gpio.update();
   }
 
-#ifndef SIMULATOR
-  gpio.startButtonCapture();
-#endif
+  finishBootInput();
   allowSleepAt = millis() + 2000;
 }
 
@@ -2148,9 +2173,9 @@ static bool buttonOrTouchActivity() {
   return gpio.wasAnyPressed() || gpio.wasAnyReleased();
 }
 
-// Normal sleep persists reader state. Before migration, those stores have not
-// been loaded, so only flush storage and park the hardware.
-static void loopMigrationScreen() {
+// Migration and firmware recovery run before normal stores are loaded.
+// Sleep must not publish default reader settings or state on these paths.
+static void loopIsolatedBoot() {
   static unsigned long lastInteraction = millis();
   mappedInputManager.update();
   const bool busy = activityManager.preventAutoSleep();
@@ -2170,27 +2195,27 @@ static void loopMigrationScreen() {
 #ifndef SIMULATOR
       gpio.stopButtonCapture();
 #endif
-      LOG_INF("MIGRATE", "Sleeping from migration screen");
+      LOG_INF("BOOT", "Sleeping from isolated startup screen");
       Frontlight.setOutputSuspended(true);
       putTiltSensorToSleepForDeepSleep();
       display.deepSleep();
       powerManager.startDeepSleep(gpio);
     } else {
-      LOG_ERR("MIGRATE", "Could not stop storage for sleep");
+      LOG_ERR("BOOT", "Could not stop storage for sleep");
       activityManager.requestUpdate(true);
     }
     lastInteraction = millis();
     return;
   }
-  activityManager.loop();
+  activityManager.loop(/*isolatedInput=*/true);
   if (busy) lastInteraction = millis();  // A foreground copy may take minutes.
   idleDisplayWhileAwake();
   delay(10);
 }
 
 void loop() {
-  if (migrationScreenActive) {
-    loopMigrationScreen();
+  if (isolatedBoot) {
+    loopIsolatedBoot();
     return;
   }
   static unsigned long maxLoopDuration = 0;

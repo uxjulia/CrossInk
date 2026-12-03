@@ -30,13 +30,16 @@ jobs:
 
       - name: Resolve release version
         id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ inputs.version }}"
+            VERSION="$REQUESTED_VERSION"
           else
             VERSION="${GITHUB_REF_NAME#v}"
           fi
           VERSION="${VERSION#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           echo "release_version=$VERSION" >> "$GITHUB_OUTPUT"
 
   build-release:
@@ -66,12 +69,14 @@ jobs:
       - uses: $/.github/actions/setup-platformio
         with:
           cache-scope: ${{ matrix.environment }}
+          cache-packages: 'false'
 
       - name: Configure release version
         env:
           RELEASE_VERSION: ${{ needs.prepare-release.outputs.release_version }}
         run: |
-          sed -i "/^\[crossink\]$/,/^\[/s/^version = .*/version = $RELEASE_VERSION/" platformio.ini
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          printf '[crossink]\nversion = %s\n' "$RELEASE_VERSION" > platformio.local.ini
 
       - name: Build CrossInk
         env:
@@ -80,11 +85,41 @@ jobs:
           CROSSINK_FONT_BASE_URL: ${{ vars.CROSSINK_FONT_BASE_URL }}
         run: pio run -j1 -e ${{ matrix.environment }}
 
+      - name: Verify firmware and record build provenance
+        env:
+          BUILD_ENV: ${{ matrix.environment }}
+          FIRMWARE: ${{ matrix.firmware }}
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.release_version }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          CROSSINK_ASSET_BASE_URL: ${{ vars.CROSSINK_ASSET_BASE_URL }}
+          CROSSINK_FONT_BASE_URL: ${{ vars.CROSSINK_FONT_BASE_URL }}
+          CROSSINK_RELEASE_VERSION: ${{ needs.prepare-release.outputs.release_version }}
+        run: |
+          build=".pio/build/$BUILD_ENV"
+          python3 scripts/verify_release_firmware.py record \
+            --source "$SOURCE_COMMIT" --environment "$BUILD_ENV" \
+            --binary "$build/$FIRMWARE-v$RELEASE_VERSION.bin" \
+            --elf "$build/firmware.elf" --partitions "$build/partitions.bin" \
+            --bootloader "$build/bootloader.bin"
+
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v7
         with:
           name: release-firmware-${{ matrix.environment }}
-          path: .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-v${{ needs.prepare-release.outputs.release_version }}.bin
+          path: |
+            .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-v${{ needs.prepare-release.outputs.release_version }}.bin
+            .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-v${{ needs.prepare-release.outputs.release_version }}.bin.provenance.json
+          if-no-files-found: error
+
+      - name: Upload matching firmware symbols
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-symbols-${{ matrix.environment }}
+          path: |
+            .pio/build/${{ matrix.environment }}/firmware.elf
+            .pio/build/${{ matrix.environment }}/firmware.map
+            .pio/build/${{ matrix.environment }}/bootloader.bin
+            .pio/build/${{ matrix.environment }}/partitions.bin
           if-no-files-found: error
 
   prepare-language-assets:
@@ -133,6 +168,13 @@ jobs:
           pattern: release-firmware-*
           merge-multiple: true
           path: release-firmware
+
+      - name: Reverify downloaded firmware before publishing
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          python3 scripts/verify_release_firmware.py verify \
+            --source "$SOURCE_COMMIT" --directory release-firmware --suffix "v$RELEASE_VERSION"
 
       - name: Generate release catalog
         run: |
@@ -201,6 +243,7 @@ jobs:
             release-firmware/crossink-languages-${{ env.RELEASE_VERSION }}.zip
             release-firmware/language-template/english_template.yaml
             release-firmware/language-template/language-template.json
+            release-firmware/*.bin.provenance.json
             release-firmware/firmware-x3-x4-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-sticky-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-x4-pro-v${{ env.RELEASE_VERSION }}.bin

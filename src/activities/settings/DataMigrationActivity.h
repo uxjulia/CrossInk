@@ -10,6 +10,7 @@ class DataMigrationActivity final : public Activity {
   void onEnter() override;
   void loop() override;
   bool preventAutoSleep() override { return action != Action::None; }
+  bool isUsableBootScreen() const override { return initial != MigrationStatus::Error; }
   bool blocksGlobalInput() const override { return true; }
   bool allowGlobalHomeGesture() const override { return false; }
   void render(RenderLock&& lock) override;

@@ -12,7 +12,10 @@ uint32_t computeSeqCrc(uint32_t seq) {
 }
 
 bool switchTo(const esp_partition_t* dest) {
-  if (!dest) return false;
+  if (!dest || dest->type != ESP_PARTITION_TYPE_APP || dest->subtype < ESP_PARTITION_SUBTYPE_APP_OTA_0 ||
+      dest->subtype > ESP_PARTITION_SUBTYPE_APP_OTA_0 + 1) {
+    return false;
+  }
 
   const esp_partition_t* otadata =
       esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, nullptr);
@@ -49,15 +52,14 @@ bool switchTo(const esp_partition_t* dest) {
   // ota_seq encoding: (seq - 1) % NUM_OTA_PARTITIONS picks the partition.
   const uint32_t destOtaIdx =
       static_cast<uint32_t>(dest->subtype) - static_cast<uint32_t>(ESP_PARTITION_SUBTYPE_APP_OTA_0);
-  if (destOtaIdx > 15) {
-    LOG_ERR("BOOT", "dest is not an OTA app partition (subtype=0x%02X)", dest->subtype);
+  // 0xFFFFFFFF denotes an erased entry. Do not disturb either selector if
+  // there is no representable higher sequence for this destination.
+  const uint32_t increment = (activeSeq % 2 == destOtaIdx) ? 1 : 2;
+  if (activeSeq >= UINT32_MAX - increment) {
+    LOG_ERR("BOOT", "otadata sequence exhausted");
     return false;
   }
-
-  // Find smallest seq > activeSeq such that (seq-1) % 2 == destOtaIdx,
-  // assuming 2 OTA partitions (matches our partitions.csv with ota_0 + ota_1).
-  uint32_t newSeq = activeSeq + 1;
-  while (((newSeq - 1u) % 2u) != (destOtaIdx % 2u)) ++newSeq;
+  const uint32_t newSeq = activeSeq + increment;
 
   SelectEntry next = {};
   next.ota_seq = newSeq;

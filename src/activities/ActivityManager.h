@@ -178,7 +178,8 @@ class ActivityManager {
   // Scalable-font rasterization also uses the S3 render task stack.
   static constexpr uint32_t ReaderRenderStackBytes = FREEINK_MCU_S3 ? 24576 : 16384;
   void begin(uint32_t renderTaskStackBytes = ReaderRenderStackBytes);
-  void loop();
+  void loop(bool isolatedInput = false);
+  bool paintUsableBootScreen();
 
   // Will replace currentActivity and drop all activities on stack
   void replaceActivity(std::unique_ptr<Activity>&& newActivity);

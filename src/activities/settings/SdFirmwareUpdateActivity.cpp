@@ -5,6 +5,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <esp_ota_ops.h>
 
 #include "MappedInputManager.h"
@@ -24,10 +25,21 @@ void SdFirmwareUpdateActivity::onEnter() {
 }
 
 void SdFirmwareUpdateActivity::launchPicker() {
-  // Reuse the standard file browser, restricted to .bin files only.
-  startActivityForResult(
-      std::make_unique<FileBrowserActivity>(renderer, mappedInput, "/", FileBrowserActivity::Mode::PickFirmware),
-      [this](const ActivityResult& result) { onPickerResult(result); });
+  const auto mode =
+      recoveryMode ? FileBrowserActivity::Mode::PickRecoveryFirmware : FileBrowserActivity::Mode::PickFirmware;
+  auto picker = makeUniqueNoThrow<FileBrowserActivity>(renderer, mappedInput, "/", mode);
+  if (!picker) {
+    failActivityAllocation();
+    return;
+  }
+  startActivityForResult(std::move(picker), [this](const ActivityResult& result) { onPickerResult(result); });
+}
+
+void SdFirmwareUpdateActivity::failActivityAllocation() {
+  RenderLock lock(*this);
+  setError(firmware_flash::Result::OOM);
+  state = State::FAILED;
+  requestUpdate();
 }
 
 void SdFirmwareUpdateActivity::onPickerResult(const ActivityResult& result) {
@@ -44,7 +56,10 @@ void SdFirmwareUpdateActivity::onPickerResult(const ActivityResult& result) {
   const auto* path = std::get_if<FilePathResult>(&result.data);
   if (!path) {
     LOG_ERR("FW", "Picker returned no path");
-    finish();
+    if (recoveryMode)
+      launchPicker();
+    else
+      finish();
     return;
   }
   firmwarePath = path->path;
@@ -152,7 +167,12 @@ void SdFirmwareUpdateActivity::promptConfirmation() {
   const auto pos = body.find_last_of('/');
   if (pos != std::string::npos) body = body.substr(pos + 1);
 
-  startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, heading, body),
+  auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, body);
+  if (!confirmation) {
+    failActivityAllocation();
+    return;
+  }
+  startActivityForResult(std::move(confirmation),
                          [this](const ActivityResult& result) { onConfirmationResult(result); });
 }
 
@@ -170,7 +190,7 @@ void SdFirmwareUpdateActivity::onConfirmationResult(const ActivityResult& result
   {
     RenderLock lock(*this);
     state = State::UPDATING;
-    writtenBytes = 0;
+    progressPercent.store(0);
     lastRenderedPercent = 101;
   }
   requestUpdateAndWait();
@@ -182,22 +202,22 @@ void SdFirmwareUpdateActivity::performUpdate() {
 
   auto progressCb = +[](size_t written, size_t total, void* ctx) {
     auto* self = static_cast<SdFirmwareUpdateActivity*>(ctx);
-    self->writtenBytes = written;
-    self->firmwareSize = total;
+    // Publish one scalar rather than sharing a torn (written, total) pair
+    // with the render task or blocking flash I/O on a slow panel refresh.
+    const auto pct = total ? static_cast<unsigned int>((written * 100ULL) / total) : 0;
+    if (self->progressPercent.exchange(pct) == pct) return;
     // immediate=true: wake the render task directly. We're in a tight sync
     // loop so the main loop won't drain the requestedUpdate flag for us.
     self->requestUpdate(true);
   };
 
   // Re-validate at flash time (TOCTOU): SD is removable, so don't trust the
-  // pre-confirmation pass. The alreadyValidated parameter on the API stays
-  // for callers (e.g. an OTA staging path) where the same byte stream was
-  // just hashed and there's no removable-media gap.
+  // pre-confirmation pass to describe the bytes currently on the card.
   const auto result = firmware_flash::flashFromSdPath(firmwarePath.c_str(), progressCb, this);
   if (result != firmware_flash::Result::OK) {
     LOG_ERR("FW", "flash failed: %s", firmware_flash::resultName(result));
-    setError(result);
     RenderLock lock(*this);
+    setError(result);
     state = State::FAILED;
     requestUpdate();
     return;
@@ -222,7 +242,10 @@ void SdFirmwareUpdateActivity::loop() {
         mappedInput.wasPressed(MappedInputManager::Button::Confirm) || mappedInput.wasScreenTapped(x, y)) {
       if (recoveryMode) {
         // Go back to picker so user can try a different .bin
-        state = State::PICKING;
+        {
+          RenderLock lock(*this);
+          state = State::PICKING;
+        }
         launchPicker();
         return;
       }
@@ -254,7 +277,7 @@ void SdFirmwareUpdateActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_VALIDATING_FIRMWARE));
   } else if (state == State::UPDATING) {
     // Throttle redraws to once per percent.
-    const unsigned int pct = firmwareSize > 0 ? static_cast<unsigned int>((writtenBytes * 100) / firmwareSize) : 0;
+    const unsigned int pct = progressPercent.load();
     if (pct == lastRenderedPercent) {
       return;
     }

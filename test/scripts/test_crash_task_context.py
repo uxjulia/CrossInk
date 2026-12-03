@@ -74,18 +74,82 @@ void esp_app_get_elf_sha256(char* buffer, size_t size) {
     assert(size >= 10);
     std::strcpy(buffer, "fbc1a4038");
 }
-std::string getLastLogs() { return "retained logs\n"; }
-void clearLastLogs() {}
-void pauseLogRetention(bool) {}
-enum ResetReason { ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_CPU_LOCKUP };
-ResetReason reason = ESP_RST_PANIC;
-ResetReason esp_reset_reason() { return reason; }
+bool logsCleared = false, paused = true;
+std::string getLastLogs() { return logsCleared ? "" : "retained logs\n"; }
+void clearLastLogs() { logsCleared = true; }
+void pauseLogRetention(bool state) { paused = state; }
+bool sanitizeLogHead() { return false; }
+enum esp_reset_reason_t {
+    ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_CPU_LOCKUP, ESP_RST_SW, ESP_RST_POWERON
+};
+esp_reset_reason_t reason = ESP_RST_PANIC;
+esp_reset_reason_t esp_reset_reason() { return reason; }
+constexpr uint32_t pendingPanicReportMagic = 0x52505450u;
+uint32_t pendingPanicReport = 0;
+esp_reset_reason_t pendingPanicResetReason = ESP_RST_POWERON;
+#define CROSSINK_STORAGE_ROOT "/.crossink"
+#define LOG_ERR(...) ((void)0)
+#define LOG_INF(...) ((void)0)
+enum class Failure { None, Open, Write, Sync, Close, Publish, VolumeSync };
+Failure failure = Failure::None;
+std::string staged, published = "prior report";
+struct HalFile {
+    size_t write(const uint8_t* data, size_t size) {
+        const size_t count = failure == Failure::Write ? size - 1 : size;
+        staged.assign(reinterpret_cast<const char*>(data), count);
+        return count;
+    }
+    bool sync() { return failure != Failure::Sync; }
+    bool close() { return failure != Failure::Close; }
+};
+struct {
+    bool openFileForWrite(const char*, const char* stage, HalFile&) {
+        assert(std::string(stage) == "/.crossink/crash-report.tmp");
+        return failure != Failure::Open;
+    }
+    bool syncFilesystem() { return failure != Failure::VolumeSync; }
+} Storage;
+namespace FilePublication {
+bool publish(const char*, const char* destination) {
+    assert(std::string(destination) == "/crash_report.txt");
+    if (failure == Failure::Publish) return false;
+    published = staged;
+    return true;
+}
+}
 ''' + registers + r'''
 RiscvPanicRegisters panicRiscvRegisters = {};
 static_assert(sizeof(RiscvPanicRegisters) == 60, "Keep retained C3 diagnostics small");
 ''' + function("void IRAM_ATTR captureRiscvPanicRegisters(") + function("size_t IRAM_ATTR riscvPanicStackRows(") + r'''
 namespace HalSystem {
-''' + function("void clearPanic()") + function("static const char* panicReasonFromSnapshot()") + function("std::string getPanicInfo(bool full)") + r'''
+''' + function("bool retryPendingPanicReport()") + function("void begin()") + function("void checkPanic()") + function("void clearPanic()") + function("static const char* panicReasonFromSnapshot()") + function("std::string getPanicInfo(bool full)") + function("bool isRebootFromPanic()") + r'''
+}
+void verifyPublication() {
+    for (const auto point : {Failure::Open, Failure::Write, Failure::Sync, Failure::Close, Failure::Publish,
+                             Failure::VolumeSync}) {
+        reason = ESP_RST_PANIC;
+        paused = true;
+        logsCleared = false;
+        panicCaptureMarker = PANIC_CAPTURE_MAGIC;
+        published = "prior report";
+        failure = point;
+        HalSystem::begin();
+        HalSystem::checkPanic();
+        assert(pendingPanicReport == pendingPanicReportMagic && panicCaptureMarker == PANIC_CAPTURE_MAGIC);
+        assert(paused && !logsCleared);
+        if (point != Failure::VolumeSync) assert(published == "prior report");
+        reason = ESP_RST_SW;
+        HalSystem::begin();
+        failure = Failure::None;
+        HalSystem::checkPanic();
+        assert(published.find("retained logs") != std::string::npos);
+        assert(!paused && logsCleared && pendingPanicReport == 0 && panicCaptureMarker == 0);
+    }
+    reason = ESP_RST_PANIC;
+    HalSystem::begin();
+    reason = ESP_RST_POWERON;
+    HalSystem::begin();
+    assert(pendingPanicReport == 0);
 }
 int main() {
     const esp_cpu_frame_t frame{0x4236f916, 0x4236ab12, 0x3fcb9150, 8, 0xAABBCCDD, 27, 0x46112e23, 0x1881};
@@ -181,6 +245,7 @@ int main() {
     report = HalSystem::getPanicInfo(true);
     assert(report.find("Detected in task:") == std::string::npos);
     assert(report.find("Stack bounds") == std::string::npos);
+    verifyPublication();
 }
 '''
 

@@ -102,6 +102,23 @@ TEST_F(OtaBootSwitch, FactoryDestinationIsRejectedBeforeErase) {
   EXPECT_FALSE(ota_boot::switchTo(&factory));
   expectNoMutation();
 }
+TEST_F(OtaBootSwitch, UnsupportedOtaIndicesAndDataDestinationsCannotAliasARealSlot) {
+  auto bad = destination0;
+  bad.subtype += 2;
+  EXPECT_FALSE(ota_boot::switchTo(&bad));
+  bad = destination0;
+  bad.type = ESP_PARTITION_TYPE_DATA;
+  EXPECT_FALSE(ota_boot::switchTo(&bad));
+  expectNoMutation();
+}
+TEST_F(OtaBootSwitch, ExhaustedSequenceNeverWrapsOrWritesErasedSentinel) {
+  seedSlot(0, UINT32_MAX - 2);
+  EXPECT_FALSE(ota_boot::switchTo(&destination0));
+  seedSlot(0, UINT32_MAX - 1);
+  EXPECT_FALSE(ota_boot::switchTo(&destination0));
+  EXPECT_FALSE(ota_boot::switchTo(&destination1));
+  expectNoMutation();
+}
 TEST_F(OtaBootSwitch, ErasedMetadataStartsFirstOtaPartitionAtSequenceOne) {
   ASSERT_TRUE(ota_boot::switchTo(&destination0));
   expectEntry(0, 1);

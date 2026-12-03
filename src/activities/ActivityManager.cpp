@@ -553,7 +553,15 @@ void ActivityManager::renderTaskLoop() {
   }
 }
 
-void ActivityManager::loop() {
+bool ActivityManager::paintUsableBootScreen() {
+  // Splash -> Home and recovery -> file browser are deferred replacements.
+  // A notification from rendering a splash or a null activity is not health.
+  processPendingActivities();
+  return currentActivity && currentActivity->isUsableBootScreen() &&
+         requestUpdateAndWait() == RequestUpdateResult::Rendered;
+}
+
+void ActivityManager::loop(const bool isolatedInput) {
   if (currentActivity && currentActivity->requiresExclusiveStorageLoop()) {
     currentActivity->loop();
     // USB Drive normally restarts the device rather than replacing itself. The
@@ -587,7 +595,7 @@ void ActivityManager::loop() {
     }
     mappedInput.setPowerAsConfirmInReaderMode(currentActivity->allowPowerAsConfirmInReaderMode());
 
-    if (currentActivity->blocksGlobalInput()) {
+    if (isolatedInput || currentActivity->blocksGlobalInput()) {
 #if CROSSINK_APP_CAP_TOUCH
       if (edgeLightSwipe.active) finishLiveLightSwipe(edgeLightSwipe, *this);
       if (twoFingerLightSwipe.tracking) finishLiveLightSwipe(twoFingerLightSwipe, *this);
