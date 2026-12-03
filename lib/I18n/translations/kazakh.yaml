@@ -821,6 +821,7 @@ STR_CONFIRM_DELETE_BOOKMARK: "Осы бетбелгіні жою керек пе
 STR_UNKNOWN_CHAPTER: "Белгісіз тарау"
 STR_STATS_TOTAL_TIME: "Жалпы уақыт: "
 STR_STATS_LESS_THAN_MIN: "< 1 мин"
+STR_STATS_MINUTE_SUFFIX: " мин"
 STR_STATS_PAGES_PER_MIN: "Беттер/мин"
 STR_STATS_COMPLETED_LBL: "Оқыған кітаптар"
 STR_STATS_SESSIONS_LBL: "Сеанстар"

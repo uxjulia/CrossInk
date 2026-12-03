@@ -278,21 +278,6 @@ void fillPerspectiveSilhouette(const GfxRenderer& renderer, int x, int y, int wi
   }
 }
 
-void formatCompactReadingTime(uint32_t seconds, char* buf, size_t len) {
-  if (seconds < 60) {
-    snprintf(buf, len, "%s", tr(STR_STATS_LESS_THAN_MIN));
-    return;
-  }
-
-  const uint32_t hours = seconds / 3600;
-  const uint32_t minutes = (seconds % 3600) / 60;
-  if (hours == 0) {
-    snprintf(buf, len, "%lum", static_cast<unsigned long>(minutes));
-  } else {
-    snprintf(buf, len, "%luh %lum", static_cast<unsigned long>(hours), static_cast<unsigned long>(minutes));
-  }
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -587,7 +572,7 @@ void LyraCarouselTheme::drawReadingProgress(const GfxRenderer& renderer, Rect re
     const int timeWidth = footerWidth - (shareLabelRow ? progressLabelW + kDotGap : 0);
     if (timeWidth > 0) {
       char buf[48];
-      formatCompactReadingTime(stats->totalReadingSeconds, buf, sizeof(buf));
+      BookReadingStats::formatDuration(stats->totalReadingSeconds, buf, sizeof(buf));
       const auto timeLabel = renderer.truncatedText(footerLabelFontId, buf, timeWidth, EpdFontFamily::REGULAR);
       renderer.drawText(footerLabelFontId, footerX, infoY, timeLabel.c_str(), true, EpdFontFamily::REGULAR);
     }

@@ -1,5 +1,6 @@
 #include <BookReadingStats.h>
 #include <HalStorage.h>
+#include <I18n.h>
 #include <ReadingPace.h>
 #include <gtest/gtest.h>
 
@@ -487,4 +488,24 @@ TEST_F(BookReadingStatsAtomicTest, AssignsFinishDateFromSystemTimeOnReadersWitho
   EXPECT_EQ(stats.finishedDate.year, 2026);
   EXPECT_EQ(stats.finishedDate.month, 11);
   EXPECT_EQ(stats.finishedDate.day, 30);
+}
+
+TEST(BookReadingStatsDuration, FormatsSubMinuteMinutesAndHours) {
+  char buf[40];
+  BookReadingStats::formatDuration(59, buf, sizeof(buf));
+  EXPECT_STREQ(buf, "< 1m");
+  BookReadingStats::formatDuration(60, buf, sizeof(buf));
+  EXPECT_STREQ(buf, "1m");
+  BookReadingStats::formatDuration(3600, buf, sizeof(buf));
+  EXPECT_STREQ(buf, "1h 0m");
+  BookReadingStats::formatDuration(64 * 3600 + 40 * 60, buf, sizeof(buf));
+  EXPECT_STREQ(buf, "64h 40m");
+}
+
+TEST(BookReadingStatsDuration, UsesLocalizedUtf8SuffixWithSpacing) {
+  char buf[40];
+  testStatsMinuteSuffix = " хв";
+  BookReadingStats::formatDuration(64 * 3600 + 40 * 60, buf, sizeof(buf));
+  EXPECT_STREQ(buf, "64h 40 хв");
+  testStatsMinuteSuffix = "m";
 }

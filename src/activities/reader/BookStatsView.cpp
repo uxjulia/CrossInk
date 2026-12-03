@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <numeric>
 
+#include "BookStatsTextFit.h"
 #include "MappedInputManager.h"
 #include "components/CompactHeader.h"
 #include "components/TouchActionButtons.h"
@@ -290,19 +291,56 @@ float pagesPerMinute(const uint32_t totalPagesTurned, const uint32_t totalReadin
 void drawCenteredLabel(const GfxRenderer& renderer, const int fontId, const int x, const int w, const int y,
                        const char* text, const bool bold = false) {
   const auto style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-  const auto visible = renderer.truncatedText(fontId, text, std::max(1, w - 8), style);
-  const int textWidth = renderer.getTextWidth(fontId, visible.c_str(), style);
-  renderer.drawText(fontId, x + (w - textWidth) / 2, y, visible.c_str(), true, style);
+  const int width = std::max(1, w - 8);
+  const auto measure = [&](int font, const char* value) { return renderer.getTextWidth(font, value, style); };
+  int selected = fontId;
+  if (fontId == UI_12_FONT_ID) {
+    selected =
+        BookStatsTextFit::chooseFont(std::array{UI_12_FONT_ID, UI_10_FONT_ID, SMALL_FONT_ID}, text, width, measure);
+  } else if (fontId == UI_10_FONT_ID) {
+    selected = BookStatsTextFit::chooseFont(std::array{UI_10_FONT_ID, SMALL_FONT_ID}, text, width, measure);
+  }
+  const int top = y + (renderer.getLineHeight(fontId) - renderer.getLineHeight(selected)) / 2;
+  if (const int fullWidth = measure(selected, text); fullWidth <= width) {
+    renderer.drawText(selected, x + (w - fullWidth) / 2, top, text, true, style);
+  } else {
+    const auto visible = renderer.truncatedText(selected, text, width, style);
+    renderer.drawText(selected, x + (w - measure(selected, visible.c_str())) / 2, top, visible.c_str(), true, style);
+  }
 }
 
 void drawStatCell(const GfxRenderer& renderer, const int x, const int w, const int y, const int h, const char* value,
                   const char* label) {
+  constexpr int gap = 4;
+  const int width = std::max(1, w - 8);
   const int valueLineH = renderer.getLineHeight(UI_12_FONT_ID);
-  const int labelLineH = renderer.getLineHeight(SMALL_FONT_ID);
-  const int totalTextH = valueLineH + 4 + labelLineH;
-  const int textY = y + (h - totalTextH) / 2;
-  drawCenteredLabel(renderer, UI_12_FONT_ID, x, w, textY, value, true);
-  drawCenteredLabel(renderer, SMALL_FONT_ID, x, w, textY + valueLineH + 4, label);
+  const int smallLineH = renderer.getLineHeight(SMALL_FONT_ID);
+  const auto valueWidth = [&](const char* text) {
+    return renderer.getTextWidth(SMALL_FONT_ID, text, EpdFontFamily::BOLD);
+  };
+  const auto labelWidth = [&](const char* text) { return renderer.getTextWidth(SMALL_FONT_ID, text); };
+  const auto valueLines = valueWidth(value) > width && h >= 3 * smallLineH + gap
+                              ? BookStatsTextFit::split(value, width, valueWidth)
+                              : std::array<std::string, 2>{};
+  const int labelValueH = valueLines[0].empty() ? valueLineH : 2 * smallLineH;
+  const auto labelLines = labelWidth(label) > width && h >= labelValueH + 2 * smallLineH + gap
+                              ? BookStatsTextFit::split(label, width, labelWidth)
+                              : std::array<std::string, 2>{};
+  const int labelH = labelLines[0].empty() ? smallLineH : 2 * smallLineH;
+  const int textY = y + (h - (labelValueH + gap + labelH)) / 2;
+  if (valueLines[0].empty()) {
+    drawCenteredLabel(renderer, UI_12_FONT_ID, x, w, textY, value, true);
+  } else {
+    drawCenteredLabel(renderer, SMALL_FONT_ID, x, w, textY, valueLines[0].c_str(), true);
+    drawCenteredLabel(renderer, SMALL_FONT_ID, x, w, textY + smallLineH, valueLines[1].c_str(), true);
+  }
+  const int labelY = textY + labelValueH + gap;
+  if (labelLines[0].empty()) {
+    drawCenteredLabel(renderer, SMALL_FONT_ID, x, w, labelY, label);
+  } else {
+    drawCenteredLabel(renderer, SMALL_FONT_ID, x, w, labelY, labelLines[0].c_str());
+    drawCenteredLabel(renderer, SMALL_FONT_ID, x, w, labelY + smallLineH, labelLines[1].c_str());
+  }
 }
 
 void drawSectionCard(const GfxRenderer& renderer, const int x, const int y, const int w, const int h, const char* title,
@@ -449,10 +487,10 @@ void drawPerBookStatsCard(const GfxRenderer& renderer, const int x, const int y,
                finished ? tr(STR_STATS_FINISHED_DATE) : tr(STR_STATS_EST_FINISH_DATE));
 }
 
-// A day with no reading is a real zero, not "< 1 min".
+// A day with no reading is a real zero, not "less than a minute".
 void formatDailyDuration(const uint32_t seconds, char* buf, const size_t len) {
   if (seconds == 0) {
-    snprintf(buf, len, "0 min");
+    snprintf(buf, len, "0%s", tr(STR_STATS_MINUTE_SUFFIX));
     return;
   }
   BookReadingStats::formatDuration(seconds, buf, len);

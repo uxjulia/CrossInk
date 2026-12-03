@@ -203,7 +203,7 @@ void formatCompactDuration(const uint32_t seconds, char* buf, const size_t len) 
   }
   const uint32_t minutes = (seconds + 30u) / 60u;
   if (minutes < 60) {
-    snprintf(buf, len, "%lu min", static_cast<unsigned long>(minutes));
+    snprintf(buf, len, "%lu%s", static_cast<unsigned long>(minutes), tr(STR_STATS_MINUTE_SUFFIX));
     return;
   }
   const uint32_t hours = minutes / 60u;
@@ -211,7 +211,8 @@ void formatCompactDuration(const uint32_t seconds, char* buf, const size_t len) 
   if (remainder == 0) {
     snprintf(buf, len, "%luh", static_cast<unsigned long>(hours));
   } else {
-    snprintf(buf, len, "%luh %lum", static_cast<unsigned long>(hours), static_cast<unsigned long>(remainder));
+    snprintf(buf, len, "%luh %lu%s", static_cast<unsigned long>(hours), static_cast<unsigned long>(remainder),
+             tr(STR_STATS_MINUTE_SUFFIX));
   }
 }
 
