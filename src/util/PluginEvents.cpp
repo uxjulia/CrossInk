@@ -1,5 +1,6 @@
 #include "PluginEvents.h"
 
+#include <Arduino.h>
 #include <ArduinoJson.h>
 #include <FilePublication.h>
 #include <HalStorage.h>
@@ -25,6 +26,7 @@ static uint32_t esp_random() { return std::random_device{}(); }
 #include <vector>
 
 #include "CrossPointSettings.h"
+#include "PluginDrainBudget.h"
 #include "PluginEventOutbox.h"
 #include "PluginHttp.h"
 #include "PluginLocations.h"
@@ -310,7 +312,7 @@ std::string drainSubstituted(std::string tpl, const std::string& token, const pl
 // `token` is shared across the drain: a 401-minted refresh persists to the
 // remaining lines instead of re-minting per line.
 bool deliverLine(const DrainManifest& mf, const std::string& lineText, std::string& token,
-                 const pluginhttp::Headers& config, GfxRenderer* renderer, uint32_t deadline = 0) {
+                 const pluginhttp::Headers& config, GfxRenderer* renderer, SleepDrainBudget* sleepBudget = nullptr) {
   JsonDocument doc;
   if (deserializeJson(doc, lineText) != DeserializationError::Ok) return true;  // corrupt line: drop
   const int e = eventFromName(doc["e"] | "");
@@ -338,12 +340,12 @@ bool deliverLine(const DrainManifest& mf, const std::string& lineText, std::stri
     for (auto& kv : meta) kv.first = "{meta." + kv.first + "}";
   }
 
-  const auto expired = [deadline]() { return deadline && static_cast<int32_t>(millis() - deadline) >= 0; };
-  const auto timeout = [deadline]() -> uint32_t {
-    if (!deadline) return 30000;
-    const int32_t remaining = static_cast<int32_t>(deadline - millis());
-    return remaining > 0 ? static_cast<uint32_t>(remaining) : 1;
+  // Only the time limit can interrupt a request already in flight.
+  const auto expired = [sleepBudget] { return sleepBudget && sleepBudget->remainingTime(millis()) == 0; };
+  const auto timeout = [sleepBudget]() -> uint32_t {
+    return sleepBudget ? std::max(sleepBudget->remainingTime(millis()), uint32_t{1}) : 30000;
   };
+  const auto beginAttempt = [sleepBudget] { return !sleepBudget || sleepBudget->beginAttempt(millis()); };
   const auto run = [&](const std::string& tok) {
     if (expired()) return -1;
     pluginhttp::Headers headers;
@@ -364,7 +366,7 @@ bool deliverLine(const DrainManifest& mf, const std::string& lineText, std::stri
       // Stream to a sibling temp and swap it in only on a clean 2xx, so a
       // 404/500 error body can never replace an existing dest (e.g. /sleep.bmp).
       std::string tmp;
-      if (!FilePublication::stagePath(dest, "plugin-event", tmp)) return -1;
+      if (!FilePublication::stagePath(dest, "plugin-event", tmp) || !beginAttempt()) return -1;
       const int st = pluginhttp::requestToFile(
           nullptr, drainSubstituted(handler->req.url, tok, config, meta, vars, ts, id), handler->req.method,
           drainSubstituted(handler->req.body, tok, config, meta, vars, ts, id), headers, tmp.c_str(),
@@ -377,6 +379,7 @@ bool deliverLine(const DrainManifest& mf, const std::string& lineText, std::stri
       }
       return st;
     }
+    if (!beginAttempt()) return -1;
     String response;
     return pluginhttp::request(nullptr, drainSubstituted(handler->req.url, tok, config, meta, vars, ts, id),
                                handler->req.method,
@@ -386,7 +389,7 @@ bool deliverLine(const DrainManifest& mf, const std::string& lineText, std::stri
 
   int status = run(token);
   // A password-grant token expires; on 401/403 mint a fresh one and retry once.
-  if ((status == 401 || status == 403) && mf.hasPasswordGrant()) {
+  if ((status == 401 || status == 403) && mf.hasPasswordGrant() && beginAttempt()) {
     std::string minted;
     // Same template vocabulary as the delivery request (e.g. a {cfg.*} client
     // secret in an auth header).
@@ -415,6 +418,8 @@ bool deliverLine(const DrainManifest& mf, const std::string& lineText, std::stri
 }  // namespace
 
 enum class DrainMode { Ordered, Sleep, Connect };
+constexpr size_t MAX_SLEEP_HTTP_ATTEMPTS = 4;
+constexpr uint32_t SLEEP_HTTP_WINDOW_MS = 10000;
 constexpr size_t MAX_SLEEP_CONNECT_DELIVERIES = 4;  // Match CrossPoint's default ordered drain.
 
 static int queuedEvent(const std::string& raw, size_t start, size_t end) {
@@ -422,13 +427,14 @@ static int queuedEvent(const std::string& raw, size_t start, size_t end) {
   if (deserializeJson(event, raw.data() + start, end - start) != DeserializationError::Ok) return -1;
   return eventFromName(event["e"] | "");
 }
-static void drainQueued(GfxRenderer* renderer, size_t maxEvents, DrainMode mode, uint32_t deadline = 0) {
+static void drainQueued(GfxRenderer* renderer, size_t maxEvents, DrainMode mode,
+                        SleepDrainBudget* sleepBudget = nullptr) {
   if (!SETTINGS.pluginsEnabled) return;
   std::lock_guard<std::mutex> guard(outboxMutex);
   size_t budget = maxEvents;
-  const auto expired = [deadline]() { return deadline && static_cast<int32_t>(millis() - deadline) >= 0; };
+  const auto canAttempt = [sleepBudget] { return !sleepBudget || sleepBudget->available(millis()); };
   for (const auto& sub : subscribers) {
-    if (budget == 0 || expired()) break;
+    if (budget == 0 || !canAttempt()) break;
     if (sub.name[0] == '\0') continue;
     const std::string path = outboxPath(sub);
     if (!DownloadFileSwap::recover(path) || !Storage.exists(path.c_str())) continue;
@@ -457,7 +463,7 @@ static void drainQueued(GfxRenderer* renderer, size_t maxEvents, DrainMode mode,
       // Replay opt-in events in queue order. A failure stalls only this
       // subscriber. Keep all skipped, failed, and unattempted lines on disk.
       bool changed = false;
-      for (size_t start = 0; start < raw.size() && budget > 0 && !expired();) {
+      for (size_t start = 0; start < raw.size() && budget > 0 && canAttempt();) {
         size_t nl = raw.find('\n', start);
         if (nl == std::string::npos) nl = raw.size();
         const size_t end = nl < raw.size() ? nl + 1 : nl;
@@ -466,7 +472,7 @@ static void drainQueued(GfxRenderer* renderer, size_t maxEvents, DrainMode mode,
           start = end;
           continue;
         }
-        if (!deliverLine(mf, raw.substr(start, nl - start), token, config, renderer, deadline)) break;
+        if (!deliverLine(mf, raw.substr(start, nl - start), token, config, renderer, sleepBudget)) break;
         // The suffix slides into this offset; each source line is parsed once.
         raw.erase(start, end - start);
         changed = true;
@@ -496,7 +502,7 @@ static void drainQueued(GfxRenderer* renderer, size_t maxEvents, DrainMode mode,
       }
       if (selected != std::string::npos) {
         --budget;
-        if (deliverLine(mf, raw.substr(selected, end - selected), token, config, renderer, deadline)) {
+        if (deliverLine(mf, raw.substr(selected, end - selected), token, config, renderer, sleepBudget)) {
           raw.erase(selected, end - selected);
           if (raw.empty())
             Storage.remove(path.c_str());
@@ -572,9 +578,9 @@ bool deliverSleepEvents() {
     }
   }
   if (WiFi.status() == WL_CONNECTED) {
-    const uint32_t deadline = millis() + 10000;
-    drainQueued(nullptr, MAX_EVENT_PLUGINS, DrainMode::Sleep, deadline);
-    drainQueued(nullptr, MAX_SLEEP_CONNECT_DELIVERIES, DrainMode::Connect, deadline);
+    SleepDrainBudget budget(MAX_SLEEP_HTTP_ATTEMPTS, millis(), SLEEP_HTTP_WINDOW_MS);
+    drainQueued(nullptr, MAX_EVENT_PLUGINS, DrainMode::Sleep, &budget);
+    drainQueued(nullptr, MAX_SLEEP_CONNECT_DELIVERIES, DrainMode::Connect, &budget);
   }
   return attemptedJoin;
 }

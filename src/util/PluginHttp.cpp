@@ -25,7 +25,7 @@ freeink::SecureHttpClient* openClient(freeink::SecureHttpClient* session, freein
                                       const std::string& url, const pluginhttp::Headers& headers, uint32_t timeoutMs,
                                       const std::function<bool()>& shouldAbort) {
   freeink::SecureHttpClient& http = session ? *session : tmp;
-  if (!pluginhttp::validHeaders(headers)) return nullptr;
+  if ((shouldAbort && shouldAbort()) || !pluginhttp::validHeaders(headers)) return nullptr;
   http.setUserAgent("CrossInk");
   // Same trust posture as every other SecureNet consumer: no CA bundle ships
   // with the transport, so verification is skipped; traffic stays encrypted.
@@ -35,6 +35,7 @@ freeink::SecureHttpClient* openClient(freeink::SecureHttpClient* session, freein
     LOG_ERR("PHTP", "Plugin connection failed");
     return nullptr;
   }
+  if (shouldAbort && shouldAbort()) return nullptr;
   // Copy headers only after TLS setup has released its temporary allocations.
   for (const auto& h : headers) http.addHeader(h.first, h.second);
   return &http;

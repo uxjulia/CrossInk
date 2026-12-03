@@ -70,6 +70,7 @@
 - Keep spaces visible after EPUB words with positive kerning in SD-card fonts (CrossPoint #4553).
 - Reopen EPUBs directly to a saved page in Incremental mode and keep rebuilt pages after a layout change, even if you leave before the chapter finishes indexing.
 - Use less memory to open and refresh the Font Downloads catalog, especially on X3 and X4 (adapted from CrossPoint #4695).
+- Limit plugin network requests before sleep, including failed requests and sign-in retries, so remaining events can wait for the next connection (CrossPoint #3908).
 
 ## [v2.0.0] - 2026-11-24
 
