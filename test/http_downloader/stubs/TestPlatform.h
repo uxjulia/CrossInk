@@ -44,8 +44,13 @@ auto makeUniqueNoThrow(size_t n) {
   return std::unique_ptr<T>(new std::remove_extent_t<T>[n]);
 }
 template <class T>
+inline size_t uniqueObjectAllocations = 0;
+template <class T>
+inline bool failUniqueObjectAllocation = false;
+template <class T>
 auto makeUniqueNoThrow() {
-  return std::unique_ptr<T>(new T());
+  ++uniqueObjectAllocations<T>;
+  return failUniqueObjectAllocation<T> ? std::unique_ptr<T>{} : std::make_unique<T>();
 }
 inline constexpr int O_WRONLY = 1, O_APPEND = 2;
 inline std::map<std::string, std::string> files;

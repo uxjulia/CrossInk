@@ -93,6 +93,7 @@ void OpdsBookBrowserActivity::onEnter() {
   navigationHistory.clear();
   searchTemplate = "";
   searchBaseUrl.clear();
+  searchDescriptionUrl.clear();
   currentPath = "";
   selectorIndex = 0;
   errorMessage.clear();
@@ -280,7 +281,7 @@ void OpdsBookBrowserActivity::loop() {
     } else if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
       navigateBack();
     } else if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
-      if (!searchTemplate.empty() && selectorIndex == 0) launchSearch();
+      if (hasSearch() && selectorIndex == 0) launchSearch();
     }
 
     // Touch goes through the FreeInkApp: render() registered every tap target
@@ -375,7 +376,7 @@ void OpdsBookBrowserActivity::screenHeader(UiApp::ScreenType& screen, const bool
   if (useTouchBackHeader) {
     const Rect headerRect = TouchHeaderBackButton::headerRect(renderer, mappedInput);
     const auto backLayout = TouchHeaderBackButton::layout(headerRect);
-    const bool showSearch = withSearch && !searchTemplate.empty();
+    const bool showSearch = withSearch && hasSearch();
     TouchHeaderBackButton::draw(renderer, uiTarget, headerRect,
                                 server.name.empty() ? tr(STR_OPDS_BROWSER) : server.name.c_str(), false,
                                 showSearch ? static_cast<int>(backLayout.iconRect.width + 8) : 0);
@@ -406,7 +407,7 @@ void OpdsBookBrowserActivity::screenHeader(UiApp::ScreenType& screen, const bool
     fui::HeaderProps header;
     header.title = server.name.empty() ? tr(STR_OPDS_BROWSER) : server.name.c_str();
     header.borderEdges = fui::EdgeBottom;
-    if (withSearch && !searchTemplate.empty()) {
+    if (withSearch && hasSearch()) {
       header.trailingIcon = fui::bitmapFromIcon(icon_search_32);
       header.trailingAction = ACTION_SEARCH;
       // Optically align the icon with the title glyphs: text hangs low in its
@@ -570,7 +571,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
                                   !entries[selectorIndex].indirect && !entries[selectorIndex].unsupportedAcquisition)
                                      ? tr(STR_DOWNLOAD)
                                      : tr(STR_OPEN);
-      const char* searchLabel = (!searchTemplate.empty() && selectorIndex == 0) ? tr(STR_SEARCH) : tr(STR_DIR_UP);
+      const char* searchLabel = (hasSearch() && selectorIndex == 0) ? tr(STR_SEARCH) : tr(STR_DIR_UP);
       labels =
           mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, searchLabel, tr(STR_DIR_DOWN));
       break;
@@ -623,6 +624,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
 
   clearEntries();
   searchTemplate = "simulator://search?query={searchTerms}";
+  searchDescriptionUrl.clear();
 
   if (path.empty()) {
     appendEntry(OpdsEntry{OpdsEntryType::NAVIGATION, "Browse fiction", "", "/fiction", ""});
@@ -752,41 +754,15 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   }
 
   searchTemplate = parser->getSearchTemplate();
-  const std::string& feedBase = finalFeedUrl.empty() ? url : finalFeedUrl;
-  searchBaseUrl = feedBase;
+  searchBaseUrl = finalFeedUrl.empty() ? url : finalFeedUrl;
+  searchDescriptionUrl.clear();
   if (searchTemplate.empty() && !parser->getSearchDescriptionUrl().empty()) {
-    const auto descriptionUrl = UrlUtils::resolveReference(feedBase, parser->getSearchDescriptionUrl());
+    const auto descriptionUrl = UrlUtils::resolveReference(searchBaseUrl, parser->getSearchDescriptionUrl());
     HttpRedirectPolicy::Url feedOrigin, descriptionOrigin;
-    // Linked discovery cannot downgrade an HTTPS catalog. Credentials remain
-    // scoped to the configured origin, even for a legitimate external descriptor.
-    if (HttpRedirectPolicy::parseUrl(feedBase, feedOrigin) &&
+    if (HttpRedirectPolicy::parseUrl(searchBaseUrl, feedOrigin) &&
         HttpRedirectPolicy::parseUrl(descriptionUrl, descriptionOrigin) &&
         HttpRedirectPolicy::isAllowedRedirect(feedOrigin, descriptionOrigin)) {
-      OpenSearchDescParser description;
-      HttpDownloader::DownloadOptions options;
-      options.transport = HttpDownloader::Transport::WOLFSSL;
-      options.authorizationOrigin = authorizationOrigin;
-      options.session = &requestSession;
-      options.maxBytes = 16 * 1024;
-      std::string finalDescriptionUrl;
-      options.finalUrl = &finalDescriptionUrl;
-      const auto fetched = catalogClient.get(
-          descriptionUrl,
-          [&description](const uint8_t* bytes, size_t size) { return description.write(bytes, size) == size; },
-          server.username, server.password, options);
-      description.flush();
-      if (fetched == HttpDownloader::OK && !description.error() && !description.getTemplate().empty()) {
-        const std::string& descriptionBase = finalDescriptionUrl.empty() ? descriptionUrl : finalDescriptionUrl;
-        const auto resolved =
-            UrlUtils::resolveReference(descriptionBase, expandOpdsSearchTemplate(description.getTemplate(), ""));
-        HttpRedirectPolicy::Url target;
-        if (HttpRedirectPolicy::parseUrl(resolved, target) &&
-            HttpRedirectPolicy::isAllowedRedirect(feedOrigin, target)) {
-          searchTemplate = description.getTemplate();
-          searchBaseUrl = descriptionBase;
-        }
-      } else
-        LOG_ERR("OPDS", "Linked search description unavailable");
+      searchDescriptionUrl = descriptionUrl;
     }
   }
   requestSession.reset();
@@ -1176,6 +1152,7 @@ void OpdsBookBrowserActivity::restoreCatalogAfterDownload() {
 }
 
 void OpdsBookBrowserActivity::launchSearch() {
+  if (!hasSearch()) return;
   state = BrowserState::SEARCH_INPUT;
   requestUpdate();
 
@@ -1190,13 +1167,68 @@ void OpdsBookBrowserActivity::launchSearch() {
   });
 }
 
+bool OpdsBookBrowserActivity::ensureSearchTemplate() {
+  if (!searchTemplate.empty()) return true;
+  if (searchDescriptionUrl.empty()) return false;
+
+  // Only pay for a second connection when someone searches. The caller has
+  // already hidden and cleared the old catalog, so HTTPS can reclaim its
+  // fixed-size entry array on devices without PSRAM.
+  if (!psramHeapAvailable() &&
+      HttpRedirectPolicy::equalsIgnoreCase(std::string_view{searchDescriptionUrl}.substr(0, 8), "https://")) {
+    entries.reset();
+  }
+  const auto authorizationOrigin = UrlUtils::ensureProtocol(server.url);
+  OpenSearchDescParser description;
+  HttpDownloader::DownloadOptions options;
+  options.transport = HttpDownloader::Transport::WOLFSSL;
+  options.authorizationOrigin = authorizationOrigin;
+  options.maxBytes = 16 * 1024;
+  std::string finalDescriptionUrl;
+  options.finalUrl = &finalDescriptionUrl;
+  const auto fetched = catalogClient.get(
+      searchDescriptionUrl,
+      [&description](const uint8_t* bytes, size_t size) { return description.write(bytes, size) == size; },
+      server.username, server.password, options);
+  description.flush();
+  if (fetched != HttpDownloader::OK || description.error() || description.getTemplate().empty()) {
+    LOG_ERR("OPDS", "Linked search description unavailable");
+    return false;
+  }
+
+  HttpRedirectPolicy::Url feedOrigin, descriptionOrigin, target;
+  const auto resolved =
+      UrlUtils::resolveReference(finalDescriptionUrl, expandOpdsSearchTemplate(description.getTemplate(), ""));
+  if (!HttpRedirectPolicy::parseUrl(searchBaseUrl, feedOrigin) ||
+      !HttpRedirectPolicy::parseUrl(finalDescriptionUrl, descriptionOrigin) ||
+      !HttpRedirectPolicy::isAllowedRedirect(feedOrigin, descriptionOrigin) ||
+      !HttpRedirectPolicy::parseUrl(resolved, target) || !HttpRedirectPolicy::isAllowedRedirect(feedOrigin, target)) {
+    LOG_ERR("OPDS", "Linked search description or template violates redirect policy");
+    return false;
+  }
+
+  searchTemplate = description.getTemplate();
+  searchBaseUrl = std::move(finalDescriptionUrl);
+  return true;
+}
+
 void OpdsBookBrowserActivity::performSearch(const std::string& query) {
-  if (query.empty() || searchTemplate.empty()) {
+  if (query.empty() || !hasSearch()) {
     state = BrowserState::BROWSING;
     requestUpdate();
     return;
   }
 
+  showLoadingBeforeFetch();
+  {
+    RenderLock lock;
+    if (!ensureSearchTemplate()) {
+      state = BrowserState::ERROR;
+      errorMessage = tr(STR_LIBRARY_SEARCH_FAILED);
+      requestUpdate();
+      return;
+    }
+  }
   const std::string expanded = expandOpdsSearchTemplate(searchTemplate, opdsPercentEncode(query));
   const std::string feedUrl =
       searchBaseUrl.empty() ? UrlUtils::buildUrl(UrlUtils::ensureProtocol(server.url), currentPath) : searchBaseUrl;
@@ -1204,8 +1236,6 @@ void OpdsBookBrowserActivity::performSearch(const std::string& query) {
 
   navigationHistory.push_back(currentPath);
   currentPath = url;
-
-  showLoadingBeforeFetch();
   fetchFeed(url);
 }
 

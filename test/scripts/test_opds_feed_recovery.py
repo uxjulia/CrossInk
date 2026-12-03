@@ -50,7 +50,7 @@ constexpr const char *STR_MEMORY_ERROR = "memory", *STR_NO_SERVER_URL = "no serv
   *STR_FEED_UNAUTHORIZED = "unauthorized", *STR_FEED_REDIRECTED = "redirected",
   *STR_FEED_SERVER_ERROR = "server error", *STR_FEED_UNREACHABLE = "unreachable",
   *STR_FETCH_FEED_FAILED = "fetch", *STR_PREV_PAGE = "previous", *STR_NEXT_PAGE = "next",
-  *STR_NO_ENTRIES = "empty";
+  *STR_NO_ENTRIES = "empty", *STR_LIBRARY_SEARCH_FAILED = "search unavailable";
 const char* tr(const char* text) { return text; }
 struct HttpDownloader {
   enum DownloadError { OK, HTTP_ERROR, UNAUTHORIZED, FILE_ERROR };
@@ -108,9 +108,11 @@ struct OpdsBookBrowserActivity {
   bool uiReady = true, hasPrevPageRow = false, hasNextPageRow = false;
   int selectorIndex = 0, topIndex = 0;
   BrowserState state = BrowserState::ERROR;
-  std::string errorMessage, searchTemplate, searchBaseUrl, currentPath;
+  std::string errorMessage, searchTemplate, searchDescriptionUrl, searchBaseUrl, currentPath;
   std::vector<std::string> navigationHistory;
-  void showLoadingBeforeFetch() {}
+  void showLoadingBeforeFetch() { clearEntries(); }
+  bool hasSearch() const { return !searchTemplate.empty() || !searchDescriptionUrl.empty(); }
+  bool ensureSearchTemplate();
   void performSearch(const std::string&);
   struct { std::string url = "http://opds.example/recent", username, password; } server;
   struct Input {
@@ -258,22 +260,49 @@ int main() {
   HttpDownloader::documents["http://opds.example/search/description.xml"] = {
     "<OpenSearchDescription><Url type='application/atom+xml' template='results?q={searchTerms}'/></OpenSearchDescription>",
     "http://opds.example/redirected/description.xml"};
+  const auto callsBeforeLinkedFeed = HttpDownloader::urls.size();
   browser.fetchFeed("http://opds.example/catalog/index.xml");
   assert(browser.entryCount == 1 && browser.state == OpdsBookBrowserActivity::BrowserState::BROWSING);
-  assert(browser.searchTemplate == "results?q={searchTerms}");
-  assert(browser.searchBaseUrl == "http://opds.example/redirected/description.xml");
+  assert(HttpDownloader::urls.size() == callsBeforeLinkedFeed + 1);
+  assert(browser.hasSearch() && browser.searchTemplate.empty());
+  assert(browser.searchDescriptionUrl == "http://opds.example/search/description.xml");
+  assert(browser.searchBaseUrl == "http://opds.example/catalog/index.xml");
+  browser.performSearch("");
+  assert(HttpDownloader::urls.size() == callsBeforeLinkedFeed + 1 && browser.entryCount == 1);
   HttpDownloader::response = "<feed>" + book + "</feed>";
   browser.performSearch("a & café");
   assert(HttpDownloader::requestedUrl == "http://opds.example/redirected/results?q=a%20%26%20caf%C3%A9");
+  assert(HttpDownloader::urls.size() == callsBeforeLinkedFeed + 3);
+  assert(HttpDownloader::urls[callsBeforeLinkedFeed + 1] == "http://opds.example/search/description.xml");
   HttpDownloader::response = "<feed>" + book + "<link rel='search' type='application/opensearchdescription+xml' href='../search/description.xml'/></feed>";
   HttpDownloader::documents["http://opds.example/search/description.xml"].first = "<invalid>";
   browser.fetchFeed("http://opds.example/catalog/index.xml");
-  assert(browser.entryCount == 1 && browser.searchTemplate.empty());
+  assert(browser.entryCount == 1 && browser.hasSearch() && browser.searchTemplate.empty());
+  const auto previousHistory = browser.navigationHistory;
+  const auto previousPath = browser.currentPath;
+  const auto beforeBadSearch = HttpDownloader::urls.size();
+  browser.performSearch("bad");
+  assert(HttpDownloader::urls.size() == beforeBadSearch + 1 && browser.errorMessage == STR_LIBRARY_SEARCH_FAILED);
+  assert(browser.navigationHistory == previousHistory && browser.currentPath == previousPath);
   HttpDownloader::documents.clear();
   const auto callsBefore = HttpDownloader::urls.size();
   HttpDownloader::response = "<feed>" + book + "<link rel='search' type='application/opensearchdescription+xml' href='http://opds.example/insecure'/></feed>";
   browser.fetchFeed("https://opds.example/catalog/index.xml");
-  assert(HttpDownloader::urls.size() == callsBefore + 1 && browser.searchTemplate.empty());
+  assert(HttpDownloader::urls.size() == callsBefore + 1 && !browser.hasSearch());
+  HttpDownloader::response = "<feed>" + book + "<link rel='search' type='application/opensearchdescription+xml' href='/search'/></feed>";
+  HttpDownloader::documents["https://opds.example/search"] = {
+    "<OpenSearchDescription><Url type='application/atom+xml' template='http://opds.example/s?q={searchTerms}'/></OpenSearchDescription>",
+    "https://opds.example/search"};
+  browser.fetchFeed("https://opds.example/catalog/index.xml");
+  assert(browser.hasSearch());
+  const auto beforeDowngrade = HttpDownloader::urls.size();
+  HttpDownloader::beforeReading = [&](bool reserved) {
+    assert(!reserved && !browser.entries && !browser.uiReady);
+  };
+  browser.performSearch("not over HTTP");
+  assert(HttpDownloader::urls.size() == beforeDowngrade + 1 && browser.errorMessage == STR_LIBRARY_SEARCH_FAILED);
+  HttpDownloader::beforeReading = nullptr;
+  HttpDownloader::documents.clear();
   browser.server.url = "https://opds.example/recent";
   HttpDownloader::expectedAuthorizationOrigin = browser.server.url;
   HttpDownloader::beforeReading = [&](bool reserved) {
@@ -317,6 +346,7 @@ with tempfile.TemporaryDirectory(prefix="crossink-opds-recovery-") as temp:
     harness = temp / "recovery.cpp"
     harness.write_text(prefix + "\n".join(function(signature) for signature in (
         "void OpdsBookBrowserActivity::fetchFeed(",
+        "bool OpdsBookBrowserActivity::ensureSearchTemplate(",
         "void OpdsBookBrowserActivity::performSearch(",
         "bool OpdsBookBrowserActivity::loadPublication(",
         "bool OpdsBookBrowserActivity::ensureEntryBuffer(",

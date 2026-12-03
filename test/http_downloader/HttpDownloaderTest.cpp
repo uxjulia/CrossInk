@@ -1,4 +1,5 @@
 #include <FilePublication.h>
+#include <OpdsAuthChallenge.h>
 #include <OpdsParser.h>
 #include <gtest/gtest.h>
 
@@ -26,6 +27,8 @@ class HttpDownloaderTest : public testing::TestWithParam<HttpDownloader::Transpo
     filesystemSyncCalls = 0;
     cardCapacity = cardUsedBytes = 0;
     fileWriteOpens = capacityChecks = 0;
+    uniqueObjectAllocations<OpdsAuthChallenge> = 0;
+    failUniqueObjectAllocation<OpdsAuthChallenge> = false;
     fileSyncCallsByPath.clear();
     failRemovePaths.clear();
     failRenameSources.clear();
@@ -1162,6 +1165,52 @@ TEST_P(HttpDownloaderTest, NegotiatesBasicOnceWithoutLeakingChallengeToFeed) {
   EXPECT_FALSE(requests[0].count("Authorization"));
   EXPECT_TRUE(requests[1].count("Authorization"));
   EXPECT_EQ(client.get("https://example.com/next", sink, "synthetic", "fixture", options), HttpDownloader::OK);
+  EXPECT_TRUE(requests[2].count("Authorization"));
+  EXPECT_EQ(uniqueObjectAllocations<OpdsAuthChallenge>, 1u);
+}
+
+TEST_P(HttpDownloaderTest, DoesNotAllocateChallengeParserForSuccessfulFeedOrHeaderOnly401) {
+  Reply authenticate{401, "", 0};
+  authenticate.authenticate = "Basic realm=\"fixture\"";
+  replies = {{200, "public", 6}, authenticate, {200, "private", 7}};
+  OpdsCatalogClient client;
+  HttpDownloader::DownloadOptions options;
+  options.transport = GetParam();
+  options.authorizationOrigin = "https://example.com/catalog";
+  auto sink = [](const uint8_t*, size_t) { return true; };
+  EXPECT_EQ(client.get("https://example.com/public", sink, "synthetic", "fixture", options), HttpDownloader::OK);
+  EXPECT_EQ(uniqueObjectAllocations<OpdsAuthChallenge>, 0u);
+  EXPECT_EQ(client.get("https://example.com/private", sink, "synthetic", "fixture", options), HttpDownloader::OK);
+  EXPECT_EQ(uniqueObjectAllocations<OpdsAuthChallenge>, 0u);
+  ASSERT_EQ(requests.size(), 3u);
+  EXPECT_FALSE(requests[0].count("Authorization"));
+  EXPECT_FALSE(requests[1].count("Authorization"));
+  EXPECT_TRUE(requests[2].count("Authorization"));
+}
+
+TEST_P(HttpDownloaderTest, AllocationFailureAllowsOnlyTheExplicitBasicHeader) {
+  const std::string auth = R"({"authentication":[{"type":"http://opds-spec.org/auth/basic"}]})";
+  Reply authenticate{401, auth, auth.size()};
+  OpdsCatalogClient client;
+  HttpDownloader::DownloadOptions options;
+  options.transport = GetParam();
+  options.authorizationOrigin = "https://example.com/catalog";
+  auto sink = [](const uint8_t*, size_t) { return true; };
+  replies = {authenticate};
+  failUniqueObjectAllocation<OpdsAuthChallenge> = true;
+  EXPECT_EQ(client.get("https://example.com/private", sink, "synthetic", "fixture", options),
+            HttpDownloader::UNAUTHORIZED);
+  EXPECT_EQ(uniqueObjectAllocations<OpdsAuthChallenge>, 1u);
+  ASSERT_EQ(requests.size(), 1u);
+  EXPECT_FALSE(requests[0].count("Authorization"));
+
+  authenticate.authenticate = "Basic realm=\"fixture\"";
+  replies.push_back(authenticate);
+  replies.push_back({200, "private", 7});
+  EXPECT_EQ(client.get("https://example.com/private", sink, "synthetic", "fixture", options), HttpDownloader::OK);
+  EXPECT_EQ(uniqueObjectAllocations<OpdsAuthChallenge>, 2u);
+  ASSERT_EQ(requests.size(), 3u);
+  EXPECT_FALSE(requests[1].count("Authorization"));
   EXPECT_TRUE(requests[2].count("Authorization"));
 }
 TEST_P(HttpDownloaderTest, RejectsUnsupportedMalformedAndForeignChallenges) {

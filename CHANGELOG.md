@@ -61,7 +61,7 @@
 - Keep EPUB publisher fonts by default when using **Optimize & Upload** on devices that support them. You can still choose **Remove Embedded Fonts** (inspired by CrossPoint #4666).
 - Preserve EPUB image proportions when both width and height are set, including chapter headers (#996).
 - Fix startup reboot loops caused by unsafe firmware builds. Builds now fail if the flash driver cannot safely copy data while the flash cache is off.
-- Give HTTPS OPDS catalog browsing more room for TLS on X3 and X4, reducing incomplete feed loads when memory is tight (#992).
+- Give HTTPS OPDS catalog browsing more room for TLS on X3 and X4, and only load linked search metadata when you search (#992).
 - Improve stroke consistency in small Inter menu text.
 - Keep smoothed EPUB text from fading when chapter indexing finishes on UC8179 and UC8279 X4 Pro and X4 Classic displays. The final count appears on the next page redraw.
 - Keep reading time and other statistics visible on narrow screens by sizing text to fit and using compact, localized minute abbreviations.
