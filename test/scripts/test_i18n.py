@@ -62,7 +62,7 @@ class I18nTest(unittest.TestCase):
             )
             executable = output / "check"
             include_dirs = [
-                output, ROOT / "test/language_cache/stubs", ROOT / "include", ROOT / "lib/I18n",
+                output, ROOT / "test/language_cache/stubs", ROOT / "lib/I18n",
                 ROOT / "lib/LanguageCache", ROOT / "lib/AssetCacheStorage", ROOT / "lib/HalFlashPartition", ROOT / "lib/Memory",
             ]
             subprocess.run(

@@ -30,14 +30,13 @@ parts = [function("lib/Epub/Epub.cpp", signature) for signature in (
     "std::string Epub::getAdaptiveThumbBmpPath(",
 )]
 parts += [function("lib/Epub/Epub/blocks/ImageBlock.cpp", "std::string getCachePath(")]
-parts += [function("src/RecentBooksStore.cpp", "void refreshCoverPath(")]
+parts += [function("src/RecentBooksStore.cpp", "void refreshEpubCoverPath(")]
 parts += [function("src/components/UITheme.cpp", "std::string UITheme::getCoverThumbPath(const std::string& coverBmpPath, int width")]
 
 with tempfile.TemporaryDirectory(prefix="crossink-image-revision-") as directory:
     directory = Path(directory)
     (directory / "production.inc").write_text("\n".join(parts))
     (directory / "test.cpp").write_text(r'''
-#include "include/StoragePaths.h"
 #include <cassert>
 #include <cstdint>
 #include <set>
@@ -56,16 +55,10 @@ struct Epub {
   std::string getThumbBmpPath(int, int) const;
   std::string getAdaptiveThumbBmpPath(int, int) const;
 };
-struct Xtc {
-  std::string root;
-  Xtc(const std::string&, const char* root) : root(root) {}
-  std::string getThumbBmpPath() const { return root + "/xtc-thumb.bmp"; }
-};
 struct RecentBook {
   std::string path, title, author, coverBmpPath;
 };
 namespace FsHelpers {
-bool hasXtcExtension(const std::string& path) { return path.ends_with(".xtc"); }
 bool hasEpubExtension(const std::string& path) { return path.ends_with(".epub"); }
 }
 struct {
@@ -77,7 +70,7 @@ struct UITheme {
 };
 #include "production.inc"
 int main() {
-  Epub epub("/book.epub", "/.crossink");
+  Epub epub("/book.epub", "/.crosspoint");
   // Upgrade with old covers and both historical thumbnail names still on SD.
   Storage.files = {"/cache/cover.bmp", "/cache/cover_crop_picco_image.bmp",
                    "/cache/thumb_120x180.bmp", "/cache/thumb_180.bmp",
@@ -101,20 +94,20 @@ int main() {
   }
   assert(Storage.exists("/cache/img_0_1.pxc"));  // Legacy pixels remain bypassed.
   RecentBook book{"/book.epub", "Saved title", "Saved author", "/cache/thumb_[WIDTH]x[HEIGHT].bmp"};
-  refreshCoverPath(book);
+  refreshEpubCoverPath(book);
   assert(book.path == "/book.epub" && book.title == "Saved title" && book.author == "Saved author");
   assert(book.coverBmpPath == epub.getThumbBmpPath());
-  // A concrete old saved path is refreshed too.
+  // A concrete old saved path is refreshed too; other formats keep their path.
   book.coverBmpPath = "/cache/thumb_120x180.bmp";
-  refreshCoverPath(book);
+  refreshEpubCoverPath(book);
   assert(book.coverBmpPath == epub.getThumbBmpPath());
   const auto current = book.coverBmpPath;
-  refreshCoverPath(book);
+  refreshEpubCoverPath(book);
   assert(book.coverBmpPath == current);
   book.path = "/book.xtc";
   book.coverBmpPath = "/cache/xtc.bmp";
-  refreshCoverPath(book);
-  assert(book.coverBmpPath == "/.crossink/xtc-thumb.bmp");
+  refreshEpubCoverPath(book);
+  assert(book.coverBmpPath == "/cache/xtc.bmp");
   // Once regenerated, all consumers resolve the same new file.
   Storage.files.insert(thumbnail);
   book.coverBmpPath = current;

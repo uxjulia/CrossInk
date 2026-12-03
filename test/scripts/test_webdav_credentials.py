@@ -20,7 +20,6 @@ normalise = source[start:source.index('\n}', start) + 2]
 with tempfile.TemporaryDirectory(prefix='crossink-webdav-') as folder:
     folder = Path(folder)
     (folder / 'Production.inc').write_text(
-        '#include <StoragePathGuard.h>\n' +
         without_includes('lib/FsHelpers/TransferWriteCheckpoint.h') + '\n' +
         without_includes('src/network/ProtectedPaths.h') + '\n' +
         'namespace FsHelpers {\n' + normalise + '\n}\n' +
@@ -28,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='crossink-webdav-') as folder:
         without_includes('src/network/WebDAVHandler.cpp'))
     executable = folder / 'test'
     subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
-                    '-fsanitize=address,undefined', '-I' + str(folder), '-I' + str(ROOT / 'include'),
+                    '-fsanitize=address,undefined', '-I' + str(folder),
                     str(ROOT / 'test/webdav_credentials/WebDAVCredentialsTest.cpp'),
                     '-o', str(executable)], check=True)
     subprocess.run([str(executable)], check=True)

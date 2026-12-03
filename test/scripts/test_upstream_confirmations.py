@@ -52,7 +52,7 @@ template<class T, class... Args> auto makeUniqueNoThrow(Args&&... args) {
   return failAllocation ? std::unique_ptr<T>{} : std::make_unique<T>(std::forward<Args>(args)...);
 }
 struct UiListActivity { int forwarded = 0; bool handleButtons() { ++forwarded; return false; } };
-namespace PluginLocations { constexpr const char* ROOTS[] = {"/.crossink/plugins", "/plugins", "/.plugins"}; }
+namespace PluginLocations { constexpr const char* ROOTS[] = {"/.crosspoint/plugins", "/plugins", "/.plugins"}; }
 struct StorageDouble {
   std::set<std::string> folders;
   std::vector<std::string> removed;
@@ -105,7 +105,7 @@ main = r'''
 int main() {
   PluginCatalogActivity activity;
   activity.installedPlugins = {{"same", "First copy", "/plugins/same"}, {"next", "Next plugin", "/.plugins/next"}};
-  Storage.folders = {"/plugins/same", "/.crossink/plugins/same", "/.plugins/next"};
+  Storage.folders = {"/plugins/same", "/.crosspoint/plugins/same", "/.plugins/next"};
   activity.confirmUninstallPlugin(0);
   assert(activity.prompts == 0); // Hub install row
   activity.onRowLongPress(1);
@@ -115,7 +115,7 @@ int main() {
   activity.confirmUninstallPlugin(1);
   activity.callback({false});
   assert(Storage.removed == std::vector<std::string>{"/plugins/same"});
-  assert(Storage.folders.contains("/.crossink/plugins/same"));
+  assert(Storage.folders.contains("/.crosspoint/plugins/same"));
   assert(activity.pickerReturnName == "next");
   for (const auto name : {"..", "a/b", "a\\b", ""}) {
     activity.installedPlugins[0] = {name, "Unsafe", std::string("/plugins/") + name};

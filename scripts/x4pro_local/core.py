@@ -199,7 +199,7 @@ def fixture(destination, name, network=False):
     tree = destination / "files"
     tree.mkdir()
     if network:
-        wifi = tree / ".crossink/wifi.json"
+        wifi = tree / ".crosspoint/wifi.json"
         wifi.parent.mkdir(parents=True, exist_ok=True)
         write_json(wifi, dict(lastConnectedSsid="PICSimLabWifi", credentials=[dict(ssid="PICSimLabWifi", password="")]))
     if name != "blank-home":
@@ -450,7 +450,7 @@ class Native:
             self.qmp.call("cont")
 
     def settings(self):
-        return json.loads(self.sd_file("/.crossink/crossink-settings.json"))
+        return json.loads(self.sd_file("/.crosspoint/crossink-settings.json"))
 
     def close(self):
         try:

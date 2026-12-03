@@ -1,7 +1,6 @@
 #pragma once
 #include <ArduinoJson.h>
 #include <PersistableStore.h>
-#include <StoragePaths.h>
 
 #include <atomic>
 #include <cstdint>
@@ -63,7 +62,7 @@ class CrossPointState : public PersistableStore<CrossPointState> {
   bool saveToFile() const;
 
   bool loadFromFile();
-  static const char* getFilePath() { return CROSSINK_STORAGE_ROOT "/state.json"; }
+  static const char* getFilePath() { return "/.crosspoint/state.json"; }
   void toJson(JsonDocument& doc) const;
   bool fromJson(JsonVariantConst doc);
   uint16_t pendingBookmarkSpine = UINT16_MAX;

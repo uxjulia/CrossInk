@@ -4,7 +4,6 @@
 #include <Logging.h>
 #include <PersistableStore.h>
 #include <Serialization.h>
-#include <StoragePaths.h>
 #include <uzlib.h>
 
 #include <algorithm>
@@ -12,9 +11,9 @@
 
 namespace {
 constexpr uint8_t STATE_FILE_VERSION = 5;
-constexpr char STATE_FILE_BIN[] = CROSSINK_STORAGE_ROOT "/state.bin";
-constexpr char STATE_FILE_JSON[] = CROSSINK_STORAGE_ROOT "/state.json";
-constexpr char STATE_FILE_BAK[] = CROSSINK_STORAGE_ROOT "/state.bin.bak";
+constexpr char STATE_FILE_BIN[] = "/.crosspoint/state.bin";
+constexpr char STATE_FILE_JSON[] = "/.crosspoint/state.json";
+constexpr char STATE_FILE_BAK[] = "/.crosspoint/state.bin.bak";
 
 // Hash the existing JSON snapshot without retaining another serialized copy.
 class StateCrcWriter {

@@ -1,7 +1,6 @@
 #pragma once
 #include <ArduinoJson.h>
 #include <PersistableStore.h>
-#include <StoragePaths.h>
 
 #include <string>
 #include <vector>
@@ -32,7 +31,7 @@ class RecentBooksStore : public PersistableStore<RecentBooksStore> {
  public:
   static constexpr int MAX_RECENT_BOOKS = 18;
 
-  static const char* getFilePath() { return CROSSINK_STORAGE_ROOT "/recent.json"; }
+  static const char* getFilePath() { return "/.crosspoint/recent.json"; }
   void toJson(JsonDocument& doc) const;
   bool fromJson(JsonVariantConst doc);
   bool saveToFile() const;

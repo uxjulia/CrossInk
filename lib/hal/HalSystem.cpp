@@ -7,7 +7,6 @@
 #include "FilePublication.h"
 #include "HalStorage.h"
 #include "Logging.h"
-#include "StoragePaths.h"
 #include "esp_app_desc.h"
 #include "esp_debug_helpers.h"
 #include "esp_private/esp_cpu_internal.h"
@@ -324,7 +323,7 @@ void begin() {
 void checkPanic() {
   if (pendingPanicReport != pendingPanicReportMagic) return;
 
-  constexpr char stage[] = CROSSINK_STORAGE_ROOT "/crash-report.tmp";
+  constexpr char stage[] = "/.crosspoint/crash-report.tmp";
   constexpr char destination[] = "/crash_report.txt";
   const auto panicInfo = getPanicInfo(true);
   HalFile file;

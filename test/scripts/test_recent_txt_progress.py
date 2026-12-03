@@ -30,7 +30,6 @@ with tempfile.TemporaryDirectory(prefix="crossink-txt-progress-") as directory:
     directory = Path(directory)
     (directory / "production.inc").write_text(constants + "\n" + function)
     (directory / "test.cpp").write_text(r'''
-#include <StoragePaths.h>
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -108,7 +107,7 @@ int main() {
 ''')
     executable = directory / "test"
     subprocess.run(["c++", "-std=c++20", "-Wall", "-Wextra", "-Werror",
-                    "-fsanitize=address,undefined", "-I" + str(ROOT / "include"), str(directory / "test.cpp"),
+                    "-fsanitize=address,undefined", str(directory / "test.cpp"),
                     "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
 print("PASS: TXT/Markdown progress, spacing header, stale/truncated indexes, explicit closes")

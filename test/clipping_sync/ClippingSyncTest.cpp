@@ -26,7 +26,7 @@ bool offline = false;
 std::string forcedReply;
 
 std::string storePath(const std::string& book = BOOK) {
-  return "/.crossink/clippings/epub_" + std::to_string(uzlib_crc32(book.data(), book.size(), 0)) + ".bin";
+  return "/.crosspoint/clippings/epub_" + std::to_string(uzlib_crc32(book.data(), book.size(), 0)) + ".bin";
 }
 
 std::string scope() {
@@ -92,8 +92,8 @@ class ClippingSync : public ::testing::Test {
     CLIPPINGS.unload();
     maxClippingTestArrayAllocation = SIZE_MAX;
     EXPECT_EQ(openBookmarkReaders, 0);
-    EXPECT_FALSE(Storage.files.contains("/.crossink/clipping-sync/download.tmp"));
-    EXPECT_FALSE(Storage.files.contains("/.crossink/clipping-sync/upload.tmp"));
+    EXPECT_FALSE(Storage.files.contains("/.crosspoint/clipping-sync/download.tmp"));
+    EXPECT_FALSE(Storage.files.contains("/.crosspoint/clipping-sync/upload.tmp"));
     EXPECT_EQ(Storage.files.at("/My Clippings.txt"), "local export\n");
   }
   void load() { ASSERT_TRUE(CLIPPINGS.loadForBook(BOOK, "Title", "Author", "epub")); }

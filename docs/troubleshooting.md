@@ -74,11 +74,11 @@ The page shows read-only details such as the device model, firmware version, scr
 
 ### Sharing Settings for Support
 
-When you report a problem, it helps to share your settings. CrossInk keeps global preferences (reader defaults, controls, status bars, library options, and so on) in `/.crossink/crossink-settings.json` on the SD card. This file does not include hardware details or per-book settings.
+When you report a problem, it helps to share your settings. CrossInk keeps global preferences (reader defaults, controls, status bars, library options, and so on) in `/.crosspoint/crossink-settings.json` on the SD card. This file does not include hardware details or per-book settings.
 
 Some values, such as your device name, font names, and transfer folder paths, could reveal private information. Look through the file and remove anything you do not want to share.
 
-Do not share the whole `.crossink` folder. It also holds saved Wi-Fi, OPDS, and KOReader details (including passwords, which are only lightly scrambled, not encrypted), plus your reading history, bookmarks, and clippings. Use the support export below instead.
+Do not share the whole `.crosspoint` folder. It also holds saved Wi-Fi, OPDS, and KOReader details (including passwords, which are only lightly scrambled, not encrypted), plus your reading history, bookmarks, and clippings. Use the support export below instead.
 
 ### Export Support Information
 

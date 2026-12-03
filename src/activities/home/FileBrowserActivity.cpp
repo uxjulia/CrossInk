@@ -10,7 +10,6 @@
 #include <LibraryBuilder.h>
 #include <Memory.h>
 #include <SdCardFontSystem.h>
-#include <StoragePathGuard.h>
 #include <Txt.h>
 #include <Utf8.h>
 #include <Xtc.h>
@@ -129,24 +128,22 @@ bool isSupportedBrowserFile(std::string_view filename) {
 }
 
 bool acceptCommon(const char* name, bool isDir) {
-  if ((isDir && !strcasecmp(name, &CROSSINK_LEGACY_STORAGE_ROOT[1])) || isMacOSMetadataEntry(name) ||
-      isWindowsMetadataEntry(name) || (!SETTINGS.showHiddenFiles && name[0] == '.')) {
+  if (isMacOSMetadataEntry(name) || isWindowsMetadataEntry(name) || (!SETTINGS.showHiddenFiles && name[0] == '.')) {
     return false;
   }
   return isDir || isSupportedBrowserFile(name);
 }
 
 bool acceptFirmware(const char* name, bool isDir) {
-  if ((isDir && !strcasecmp(name, &CROSSINK_LEGACY_STORAGE_ROOT[1])) || isMacOSMetadataEntry(name) ||
-      isWindowsMetadataEntry(name) || (!SETTINGS.showHiddenFiles && name[0] == '.')) {
+  if (isMacOSMetadataEntry(name) || isWindowsMetadataEntry(name) || (!SETTINGS.showHiddenFiles && name[0] == '.')) {
     return false;
   }
   return isDir || FsHelpers::checkFileExtension(std::string_view{name}, ".bin");
 }
 
 bool acceptDirectory(const char* name, const bool isDir) {
-  return isDir && strcasecmp(name, &CROSSINK_LEGACY_STORAGE_ROOT[1]) != 0 && !isMacOSMetadataEntry(name) &&
-         !isWindowsMetadataEntry(name) && (SETTINGS.showHiddenFiles || name[0] != '.');
+  return isDir && !isMacOSMetadataEntry(name) && !isWindowsMetadataEntry(name) &&
+         (SETTINGS.showHiddenFiles || name[0] != '.');
 }
 
 std::string buildFullPath(std::string basepath, const std::string& entry) {
@@ -209,9 +206,7 @@ FileBrowserActivity::FileBrowserActivity(GfxRenderer& renderer, MappedInputManag
     : Activity("FileBrowser", renderer, mappedInput),
       mode(mode),
       directoryPickerTitle(directoryPickerTitle),
-      basepath(initialPath.empty() || storagepaths::legacyOrAmbiguousRoot(initialPath.c_str())
-                   ? "/"
-                   : std::move(initialPath)),
+      basepath(initialPath.empty() ? "/" : std::move(initialPath)),
       uiTarget(makeUiTarget(renderer)),
       app(uiTarget, uiTarget.deviceContext()) {}
 

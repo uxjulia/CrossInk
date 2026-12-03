@@ -1,4 +1,3 @@
-
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -70,7 +69,7 @@ struct StorageMock {
   }
 } Storage;
 namespace FilePublication {
-constexpr char copyStage[] = "/.crossink/xfer/dav-copy";
+constexpr char copyStage[] = "/.crosspoint/xfer/dav-copy";
 bool recover() { return true; }
 bool stagePath(const char*, const char*, std::string& path) {
   path = copyStage;

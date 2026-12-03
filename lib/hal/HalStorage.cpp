@@ -1,14 +1,12 @@
-#include <StoragePathGuard.h>
-#include <StoragePaths.h>
 #define HAL_STORAGE_IMPL
+#include "HalStorage.h"
+
 #include <Arduino.h>
 #include <FS.h>  // need to be included before SdFat.h for compatibility with FS.h's File class
 #include <HalClock.h>
 #include <Logging.h>
 #include <SDCardManager.h>
 #include <esp_heap_caps.h>
-
-#include "HalStorage.h"
 #if FREEINK_CAP_USB_MSC
 #include <UsbMassStorage.h>
 #endif
@@ -32,7 +30,7 @@ class HalStorage::UsbDriveContext {
 #endif
 
 namespace {
-constexpr char chargingReserve[] = CROSSINK_STORAGE_ROOT "/charging_reserve.tmp";
+constexpr char chargingReserve[] = "/.crosspoint/charging_reserve.tmp";
 constexpr uint32_t chargingReserveBytes = 1024 * 1024;
 
 // Access under StorageLock. Only the charging task contributes to this result.
@@ -352,8 +350,6 @@ bool HalStorage::readFileToString(const char* moduleName, const std::string& pat
 }
 
 bool HalStorage::writeFile(const char* path, const String& content) {
-  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
-
   StorageLock lock;
   const bool ok = SDCard.writeFile(path, content);
   if (optionalWrites.active()) {
@@ -366,7 +362,6 @@ bool HalStorage::writeFile(const char* path, const String& content) {
 }
 
 bool HalStorage::ensureDirectoryExists(const char* path) {
-  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
   StorageLock lock;
   const bool ok = SDCard.ensureDirectoryExists(path);
   if (!ok && optionalWrites.active()) optionalWrites.failed = true;
@@ -430,7 +425,6 @@ HalFile& HalFile::operator=(HalFile&& other) {
 }
 
 HalFile HalStorage::open(const char* path, const oflag_t oflag) {
-  if (oflag != O_RDONLY && storagepaths::legacyOrAmbiguousRoot(path)) return {};
   FsFile fsFile;
   bool anchorFirstWrite = false;
   {
@@ -460,7 +454,6 @@ HalFile HalStorage::open(const char* path, const oflag_t oflag) {
 }
 
 bool HalStorage::mkdir(const char* path, const bool pFlag) {
-  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
   StorageLock lock;
   const bool ok = SDCard.mkdir(path, pFlag);
   if (!ok && optionalWrites.active() && !SDCard.exists(path)) optionalWrites.failed = true;
@@ -470,14 +463,12 @@ bool HalStorage::mkdir(const char* path, const bool pFlag) {
 bool HalStorage::exists(const char* path) { HAL_STORAGE_WRAPPED_CALL(exists, path); }
 
 bool HalStorage::remove(const char* path) {
-  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
   StorageLock lock;
   const bool ok = SDCard.remove(path);
   if (!ok && optionalWrites.active() && SDCard.exists(path)) optionalWrites.failed = true;
   return ok;
 }
 bool HalStorage::rename(const char* oldPath, const char* newPath) {
-  if (storagepaths::legacyOrAmbiguousRoot(oldPath) || storagepaths::legacyOrAmbiguousRoot(newPath)) return false;
   StorageLock lock;
   const bool ok = SDCard.rename(oldPath, newPath);
   if (!ok && optionalWrites.active()) optionalWrites.failed = true;
@@ -485,7 +476,6 @@ bool HalStorage::rename(const char* oldPath, const char* newPath) {
 }
 
 bool HalStorage::rmdir(const char* path) {
-  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
   StorageLock lock;
   const bool ok = SDCard.rmdir(path);
   if (!ok && optionalWrites.active() && SDCard.exists(path)) optionalWrites.failed = true;
@@ -525,8 +515,6 @@ bool HalStorage::openFileForRead(const char* moduleName, const String& path, Hal
 }
 
 bool HalStorage::openFileForWrite(const char* moduleName, const char* path, HalFile& file) {
-  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
-
   file.close();
   FsFile fsFile;
   bool ok = false;
@@ -560,8 +548,6 @@ bool HalStorage::openFileForWrite(const char* moduleName, const String& path, Ha
 }
 
 bool HalStorage::removeDir(const char* path) {
-  if (storagepaths::legacyOrAmbiguousRoot(path)) return false;
-
   if (!path || path[0] == '\0') {
     return false;
   }

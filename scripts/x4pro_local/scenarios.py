@@ -15,7 +15,7 @@ def cache_path():
     value = 14695981039346656037
     for byte in BOOK.encode():
         value = ((value ^ byte) * 1099511628211) & 0xffffffffffffffff
-    return f"/.crossink/epub_{value}/progress.bin"
+    return f"/.crosspoint/epub_{value}/progress.bin"
 
 
 def progress(n):

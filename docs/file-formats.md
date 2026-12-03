@@ -1,13 +1,13 @@
 # File Formats
 
-These formats describe the SD-card cache files under `/.crossink/epub_<hash>/`.
+EPUB cache paths are relative to `/.crosspoint/epub_<hash>/`, which also holds reading progress and per-book settings.
 All POD fields are written in the ESP32 little-endian representation used by
 `Serialization.h`; strings are length-prefixed UTF-8 unless a format notes a
 fixed-size char buffer.
 
 ## Server reading streak
 
-`/.crossink/server_streak_<source>.bin` caches the combined CrossPoint Sync
+`/.crosspoint/server_streak_<source>.bin` caches the combined CrossPoint Sync
 calendar. `<source>` is the MD5 of the server base URL, a newline, and sync
 username; no password is stored. The version 1 payload is 99 bytes: version
 (`uint8_t`), anchor day since 2000-01-01 (`uint32_t`), 92 history bytes (bit N is
@@ -22,7 +22,7 @@ Nearby. Existing stats/cache versions stay unchanged; no cache reset is needed.
 
 ## Bookmark file safety
 
-Bookmark files under `/.crossink/bookmarks/` retain their existing binary
+Bookmark files under `/.crosspoint/bookmarks/` retain their existing binary
 versions (2–5). No format bump or cache reset is required.
 
 Writes go to `<file>.tmp`, are checked, synced and closed, then replace the
@@ -41,7 +41,7 @@ them with a potentially incomplete legacy subset.
 
 ### Bookmark sync ledger
 
-For EPUBs with bookmark sync, `/.crossink/bookmark-sync/<path-crc32>`
+For EPUBs with bookmark sync, `/.crosspoint/bookmark-sync/<path-crc32>`
 is a separate atomic sync file. The checksum-protected version 2 record
 contains the server/account and remote document fingerprints, a revision cursor,
 a separate tombstone-scan cursor used at capacity, and up to 128
@@ -68,7 +68,7 @@ clears its local ledger without sending remote bookmark tombstones.
 
 ## Settings: menu navigation
 
-`menuNavigation` in `/.crossink/crossink-settings.json` selects Directional
+`menuNavigation` in `/.crosspoint/crossink-settings.json` selects Directional
 (`0`, the default) or Classic (`1`) button navigation in global Settings and
 the EPUB reader menu. This is a global preference, shared with the in-reader
 Controls screen. Missing or invalid values retain the current value, which is
@@ -156,7 +156,7 @@ cannot revive history from a previous session. This new sidecar does not change
 EPUB layout cache formats. As with in-memory Back history, changing font or
 layout may shift the destination page.
 
-## `/.crossink/home_carousel_cache_<index>.bin`
+## `/.crosspoint/home_carousel_cache_<index>.bin`
 
 ### Version 7
 
@@ -182,7 +182,7 @@ other positions in advance. The development version 7 combined
 `home_carousel_cache.bin` is removed after the first successful write. Cache
 regeneration is automatic; EPUB layout caches and reading history are unaffected.
 
-## `/.crossink/ttf-rendering.json`
+## `/.crosspoint/ttf-rendering.json`
 
 This user-owned JSON file stores only custom TTF families whose raster settings
 differ from CrossInk's defaults. Each entry is keyed by the installed family name
@@ -219,7 +219,7 @@ Section pages retain the CSS family and point size per word. Cache replay checks
 the saved face signature, then registers only the exact sizes requested when
 those words are rendered.
 
-## `/.crossink/sleep_<hash>.bmp`
+## `/.crosspoint/sleep_<hash>.bmp`
 
 Custom sleep images are converted to native 1-bit or 2-bit BMPs using the selected
 Fit/Crop mode. The rebuildable cache key includes the source path, a streamed
@@ -229,7 +229,7 @@ even when FAT timestamps and file sizes are unchanged on devices without a clock
 only after a successful close. Removing these files forces conversion on next use.
 No EPUB cache reset is needed.
 
-## `/.crossink/sleep-image-index/<directory-hash>-{bmp,all}.idx`
+## `/.crosspoint/sleep-image-index/<directory-hash>-{bmp,all}.idx`
 
 ### Version 2
 
@@ -320,9 +320,9 @@ displayed for boundary protection. Each attempt writes a synced temporary
 checkpoint and publishes it through the shared atomic
 file helper, retaining `.bak` until publication succeeds. A remaining backup is
 recovered before reading; a malformed or checksum-invalid checkpoint starts a
-fresh deck. Deleting `/.crossink/sleep-image-index/` resets indexes and decks.
+fresh deck. Deleting `/.crosspoint/sleep-image-index/` resets indexes and decks.
 
-## `/.crossink/library.idx`
+## `/.crosspoint/library.idx`
 
 ### Version 9
 
@@ -409,7 +409,7 @@ sorted runs to the card when a library outgrows it, and the previous index is
 matched through a sorted file rather than an in-RAM table. While building, the
 transient files `library.stage`, `library.stage.f`, `library.prior`,
 `library.rename`, `library.order`, `library.authors`, `library.canon`, and
-`library.runs` live in `/.crossink`; every build removes them when it ends. If
+`library.runs` live in `/.crosspoint`; every build removes them when it ends. If
 the scan finds another book beyond the limit, the rebuild fails and keeps the
 previous index instead of publishing a partial shelf.
 
@@ -482,7 +482,7 @@ the index" lookups), the filename, then five length-prefixed fields —
 display author, title, the pre-spelling-harmonisation source author, series,
 and genre. Version 6 appends the four-byte series position.
 
-## `/.crossink/library.meta` and `/.crossink/library.metd`
+## `/.crosspoint/library.meta` and `/.crosspoint/library.metd`
 
 ### Version 2
 
@@ -747,7 +747,7 @@ CRC-valid `.tmp` exists (power lost between the two renames), that newest copy
 is renamed into place and used; otherwise it falls back to `.bak`. If nothing
 valid remains the file starts fresh (see below). Integers are little-endian.
 
-### `/.crossink/sync_pending.bin` (version 1)
+### `/.crosspoint/sync_pending.bin` (version 1)
 
 Books whose local state changed since their last successful upload.
 
@@ -765,7 +765,7 @@ empty. The file is never deleted; an empty list is just the version byte. If it
 and its backup are both unreadable after a catch-up has completed, the catch-ups
 in `sync_state.bin` are reset so they run again.
 
-### `/.crossink/sync_state.bin` (version 2)
+### `/.crosspoint/sync_state.bin` (version 2)
 
 | Field                    | Type                    | Notes                                                             |
 | ------------------------ | ----------------------- | ----------------------------------------------------------------- |
@@ -791,7 +791,7 @@ base URL or username reads as a fresh state (catch-ups and first walks run
 again). Scopes are streamed one at a time, so RAM use does not grow with the
 list.
 
-### `/.crossink/sync_ids.bin` (version 1)
+### `/.crosspoint/sync_ids.bin` (version 1)
 
 Document id -> book path for books with saved progress, stats or clippings on
 this reader, read by the progress pull. XTC books and finished books are never
@@ -817,7 +817,7 @@ between the two renames, a `.tmp` with a valid header is promoted, else the
 `.bak`. Copies of a file in binary mode share an id, so an id can map to several
 paths.
 
-### `/.crossink/sync_parked.bin` (slot version 1)
+### `/.crosspoint/sync_parked.bin` (slot version 1)
 
 Remote positions from the change feed that the pull could not apply: books not
 on this reader (or not in `sync_ids.bin`), books never opened here, failed
@@ -870,13 +870,13 @@ record and backup, retaining the catch-up and first-walk stamps. Saved data is
 queued for sync again; the next document lookup recalculates the id even when
 the replacement has the same file size. No binary format version changes.
 
-## `/.crossink/clippings/<bookType>_<crc32(path)>.bin`
+## `/.crosspoint/clippings/<bookType>_<crc32(path)>.bin`
 
 ### Versions 1-7
 
 Clipping files store the per-book EPUB clipping list used by the reader. A
 saved clipping is also what CrossInk renders as an in-reader highlight; there is
-no separate highlight file. The file lives in `/.crossink/clippings/` instead
+no separate highlight file. The file lives in `/.crosspoint/clippings/` instead
 of the EPUB render-cache directory so clearing/rebuilding layout cache does not
 delete user clippings.
 
@@ -885,7 +885,7 @@ The current implementation only writes EPUB clipping files, so `bookType` is
 example:
 
 ```text
-/.crossink/clippings/epub_1234567890.bin
+/.crosspoint/clippings/epub_1234567890.bin
 ```
 
 Binary layout:
@@ -981,7 +981,7 @@ trusting another device's page layout. Missing offsets remain unknown.
 Two-way sync exchanges these per-book records, including tombstones, through
 `/api/v1/clippings/:document?cursor=…&limit=1&format=reader`. The v2 revision
 cursor pages even changes made in the same second. Each applied page checkpoints a cursor in a CRC-protected
-`/.crossink/clipping-sync/epub_<crc32(path)>.bin` sidecar (version `uint8_t=2`, 16 ASCII hex bytes of scope
+`/.crosspoint/clipping-sync/epub_<crc32(path)>.bin` sidecar (version `uint8_t=2`, 16 ASCII hex bytes of scope
 fingerprint, `uint64_t` revision, trailing CRC32). Its scope hashes the server
 URL, username and document ID; changed accounts/servers/documents or lost sidecars
 restart at zero. Failed writes replay safely by ID; Back is checked between
@@ -1057,11 +1057,11 @@ Reading stats now use device-qualified paths. The qualifier is the same hardware
 identity used by stats uploads: `crossink-` followed by the twelve lowercase hex
 MAC digits. Only the current reader's paths are read, updated, reset, or uploaded:
 
-- `/.crossink/global_stats_<reader>.bin` (and `.bak`/`.tmp`).
+- `/.crosspoint/global_stats_<reader>.bin` (and `.bak`/`.tmp`).
 - Per-book `stats_v8_<reader>.bin`, older versioned variants, and
   `stats_<reader>.bin` inside the book cache directory.
-- `/.crossink/daily_reading_<reader>/` for daily counters.
-- `/.crossink/reading_sessions_<reader>/` for the session outbox.
+- `/.crosspoint/daily_reading_<reader>/` for daily counters.
+- `/.crosspoint/reading_sessions_<reader>/` for the session outbox.
 
 Ownership is carried by the path, including when just one device-qualified file is copied.
 Copied files remain stored for their original reader; the receiving reader starts
@@ -1070,7 +1070,7 @@ adding to the original reader's totals on the server. Foreign pending sessions
 are retained rather than uploaded under the receiving reader's identity.
 
 For pre-ownership firmware, `stats_origin.bin` records the legacy owner at the
-`.crossink` root, and in a book cache when its legacy stats are encountered.
+`.crosspoint` root, and in a book cache when its legacy stats are encountered.
 Its SyncFiles payload is version 1 (`uint8_t`) followed by the zero-padded
 32-byte reader ID and the standard trailing CRC32. The root claim protects legacy
 books not opened yet; the per-book claim also survives a cache-folder-only copy.
@@ -1997,7 +1997,7 @@ acceptance checks, not implied by host workspace accounting.
 
 ### COIX version 1
 
-The local index is `/.crossink/epub_<hash>/optimizer-images.idx`. Its header is:
+The local index is `/.crosspoint/epub_<hash>/optimizer-images.idx`. Its header is:
 
 | Offset | Bytes | Field                            |
 | ------ | ----- | -------------------------------- |
@@ -2053,7 +2053,7 @@ affected EPUB layouts. Section-cache serialization is unchanged. Existing
 `.cpfont` files remain supported; see [scalable fonts](scalable-fonts.md) for
 limits and lifecycle.
 
-## `/.crossink/font-catalog.bin`
+## `/.crosspoint/font-catalog.bin`
 
 ### Versions 1–4
 
@@ -2098,7 +2098,7 @@ on version 2. The binary layout is unchanged.
 
 ### Daily reading counters (v2)
 
-Device-local counters live in `/.crossink/daily_reading/YYYY-MM.a.bin` and
+Device-local counters live in `/.crosspoint/daily_reading/YYYY-MM.a.bin` and
 `YYYY-MM.b.bin`. Each month uses at most two 264-byte snapshots, regardless of
 how many days were read (dates support 2000–2099). All integers are little-endian:
 
@@ -2223,7 +2223,7 @@ publication and is restored before settings are loaded or saved.
 ### SD-backed cache on PSRAM devices
 
 On PSRAM devices with a missing or undersized `spiffs` partition, including the
-stock Picco layout, CrossInk uses `/.crossink/asset-cache.bin`. The image is
+stock Picco layout, CrossInk uses `/.crosspoint/asset-cache.bin`. The image is
 `0x360000` bytes. The two UI language slots occupy its last 128 KiB. Two
 equal-sized hyphenation banks occupy the preceding bytes.
 
@@ -2298,7 +2298,7 @@ the bank with older firmware drops the extension without deleting its SD sources
 
 ## OPDS server filenames
 
-Each server in `/.crossink/opds.json` stores `filenameFormat` (`author_title` or
+Each server in `/.crosspoint/opds.json` stores `filenameFormat` (`author_title` or
 `title_author`) and `useServerFilename` (boolean, default `false`). When enabled,
 a safe server filename takes precedence; otherwise the selected format is used.
 Legacy `filenameFormat: "server_filename"` loads as `author_title` with the toggle
@@ -2307,11 +2307,11 @@ binary settings version change is required.
 
 ## OPDS server download folders
 
-`/.crossink/opds.json` stores an optional `downloadFolder` string on each entry in `servers`. Missing or empty means inherit the global `opdsDownloadFolder` setting; `/` explicitly selects SD root. Other values are normalized absolute SD folder paths (at most 63 UTF-8 bytes). Existing files need no migration. No EPUB cache or settings binary format change is required.
+`/.crosspoint/opds.json` stores an optional `downloadFolder` string on each entry in `servers`. Missing or empty means inherit the global `opdsDownloadFolder` setting; `/` explicitly selects SD root. Other values are normalized absolute SD folder paths (at most 63 UTF-8 bytes). Existing files need no migration. No EPUB cache or settings binary format change is required.
 
 ### KOReader server configuration v3
 
-`/.crossink/koreader.json` adds `serverType` (0: CrossPoint, 1: KOSync, 2: Other) and up to two `headers` entries with `name` and device-obfuscated `value_obf`. Version 2 configurations retain their URL and opt-ins; the hosted default maps to CrossPoint and custom URLs to KOSync. The pre-v2 legacy-server migration remains separate. No EPUB cache layout changes.
+`/.crosspoint/koreader.json` adds `serverType` (0: CrossPoint, 1: KOSync, 2: Other) and up to two `headers` entries with `name` and device-obfuscated `value_obf`. Version 2 configurations retain their URL and opt-ins; the hosted default maps to CrossPoint and custom URLs to KOSync. The pre-v2 legacy-server migration remains separate. No EPUB cache layout changes.
 
 ### EPUB explicit-dash wrapping
 
@@ -2332,7 +2332,7 @@ Intervals with an unavailable/corrected clock remain in the existing counters
 but do not produce fabricated dated sessions. The outbox is independent of book
 cache cleanup and follows the configured KOReader document identity at capture.
 
-`/.crossink/reading_sessions/<32-lowercase-hex-id>.bin` uses SyncFiles atomic
+`/.crosspoint/reading_sessions/<32-lowercase-hex-id>.bin` uses SyncFiles atomic
 writes, CRC validation, and `.tmp`/`.bak` recovery. Fields are written separately
 in the firmware's little-endian integer representation, without struct padding:
 
@@ -2428,9 +2428,9 @@ is versioned and validated in retained RAM; it adds no SD/NVS file format.
 
 ### Temporary bulk-sync preparation
 
-`/.crossink/sync-prepared/` holds disposable version-1 records for one explicit Sync Books/Folder run. It is cleared before preparation and when the activity finishes. A path-CRC filename is checked against the full stored book path. Each record uses the SyncFiles trailing CRC, starts with a version byte and path string16, then the saved spine/page/page-count (u16), visible offset (u32), offset-present byte, document/XPath strings16, percentage (float), device string16, and optional metadata. Metadata has a presence byte, filename/title/authors/ISBN/ASIN/series strings16, and optional series index (presence byte plus float). Reading validates the saved-position fields against current progress; these files never replace pending flags or acknowledge an upload.
+`/.crosspoint/sync-prepared/` holds disposable version-1 records for one explicit Sync Books/Folder run. It is cleared before preparation and when the activity finishes. A path-CRC filename is checked against the full stored book path. Each record uses the SyncFiles trailing CRC, starts with a version byte and path string16, then the saved spine/page/page-count (u16), visible offset (u32), offset-present byte, document/XPath strings16, percentage (float), device string16, and optional metadata. Metadata has a presence byte, filename/title/authors/ISBN/ASIN/series strings16, and optional series index (presence byte plus float). Reading validates the saved-position fields against current progress; these files never replace pending flags or acknowledge an upload.
 
-Clipping uploads use `/.crossink/clipping-sync/upload.tmp` as a disposable JSON body. It is fully written and closed before TLS, read in bounded chunks, and removed on every exit. Existing persistent progress and clipping formats are unchanged.
+Clipping uploads use `/.crosspoint/clipping-sync/upload.tmp` as a disposable JSON body. It is fully written and closed before TLS, read in bounded chunks, and removed on every exit. Existing persistent progress and clipping formats are unchanged.
 
 ## Sync diagnostic logs
 
@@ -2601,7 +2601,3 @@ Then, for GSUB and then GPOS: `stageCount` and `lookupCount` (`u16` each),
 `stageCount` stages (`u16` lookups before the stage ends, `u8` `ot::Pause`
 run after it, `u8` reserved) and `lookupCount` lookups (`u16` lookup index,
 `u8` lookup flags, `u8` reserved, `u32` mask).
-
-## Data Migration decision
-
-`/.crossink/.storage-v1.choice` stores a one-byte decision on the card. ASCII `D` defers the startup prompt, `S` offers to resume an interrupted migration, and `P` defers an interrupted migration until requested in Settings. A valid completion marker (`/.crossink/.storage-v1` containing the single byte `0x01`) takes precedence. Verified files from earlier attempts stay in place on retry.

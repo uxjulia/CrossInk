@@ -16,7 +16,7 @@ int main() {
   assert(mkdtemp(temporary));
   const std::filesystem::path root(temporary);
   const auto flashPath = root / "factory.bin";
-  const auto sdPath = root / ".crossink/asset-cache.bin";
+  const auto sdPath = root / ".crosspoint/asset-cache.bin";
   assert(setenv("CROSSINK_LANGUAGE_FLASH", flashPath.c_str(), 1) == 0);
   assert(setenv("CROSSINK_TEST_SD", temporary, 1) == 0);
   const std::string factory(0x14000, '\x5a');

@@ -5,7 +5,6 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
-#include <StoragePaths.h>
 
 #include <algorithm>
 
@@ -87,7 +86,7 @@ void SavedItemsHomeActivity::reloadSavedBooks() {
       // Older completion moves could erase the saved title and author. Recover
       // display metadata without loading CSS, page layouts or location indexes.
       // Keep the EPUB parser off the activity task's small stack.
-      auto epub = makeUniqueNoThrow<Epub>(entry.bookPath, CROSSINK_STORAGE_ROOT);
+      auto epub = makeUniqueNoThrow<Epub>(entry.bookPath, "/.crosspoint");
       std::string title;
       std::string author;
       if (epub && epub->loadMetadata(title, author)) {

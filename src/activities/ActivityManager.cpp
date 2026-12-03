@@ -1,7 +1,5 @@
 #include "ActivityManager.h"
 
-#include <StoragePaths.h>
-
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
 #include "util/BatteryDiagnosticLog.h"
 #endif
@@ -102,10 +100,9 @@ FrontlightPanelContext buildFrontlightPanelContext(Activity& activity, GfxRender
   if (context.activeReaderBook) {
     if (FsHelpers::hasEpubExtension(currentPath)) {
       context.showReadingStatsAction =
-          BookStatsTracking::isEnabled(Epub::cachePathForFilePath(currentPath, CROSSINK_STORAGE_ROOT));
+          BookStatsTracking::isEnabled(Epub::cachePathForFilePath(currentPath, "/.crosspoint"));
     } else if (FsHelpers::hasXtcExtension(currentPath)) {
-      context.showReadingStatsAction =
-          BookStatsTracking::isEnabled(Xtc(currentPath, CROSSINK_STORAGE_ROOT).getCachePath());
+      context.showReadingStatsAction = BookStatsTracking::isEnabled(Xtc(currentPath, "/.crosspoint").getCachePath());
     }
     context.bookTitle = activity.getCurrentBookTitle();
     context.bookPath = currentPath;
@@ -138,7 +135,7 @@ FrontlightPanelContext buildFrontlightPanelContext(Activity& activity, GfxRender
   float progress = -1.0f;
   if (source == FrontlightBookSource::LastBook) {
     statsTitle = context.bookTitle;
-    cachePath = Epub::cachePathForFilePath(context.bookPath, CROSSINK_STORAGE_ROOT);
+    cachePath = Epub::cachePathForFilePath(context.bookPath, "/.crosspoint");
     if (BookStatsTracking::isBookEnabled(cachePath))
       bookStats = BookReadingStats::load(cachePath);
     else {

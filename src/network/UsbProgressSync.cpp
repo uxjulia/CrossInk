@@ -8,7 +8,6 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <ProgressMapper.h>
-#include <StoragePaths.h>
 #include <Utf8.h>
 
 #include <cmath>
@@ -245,7 +244,7 @@ void handle(JsonVariantConst request, JsonDocument& response, GfxRenderer& rende
   const std::string path = request["path"] | "";
   if (!validPath(path) || !Storage.exists(path.c_str())) return fail(response, "invalid_book");
   EpubReaderUtils::Progress saved;
-  const std::string cache = Epub::resolveCachePathForFilePath(path, CROSSINK_STORAGE_ROOT);
+  const std::string cache = Epub::resolveCachePathForFilePath(path, "/.crosspoint");
   const bool hasSaved = EpubReaderUtils::loadProgressPath(cache + "/progress.bin", saved, "USBSync");
   const bool allowRecovery = request["allow_recovery"] | false;
   if (!hasSaved && !allowRecovery) return fail(response, "no_saved_progress");
@@ -333,7 +332,7 @@ void handle(JsonVariantConst request, JsonDocument& response, GfxRenderer& rende
 
   // Mapping requires shared ownership, as in ReadingSyncUpload. One EPUB lives
   // for this explicit request; its existing loader owns the metadata buffers.
-  std::shared_ptr<Epub> epub = makeUniqueNoThrow<Epub>(path, CROSSINK_STORAGE_ROOT);
+  std::shared_ptr<Epub> epub = makeUniqueNoThrow<Epub>(path, "/.crosspoint");
   if (!epub) return fail(response, "low_memory");
   if (allowRecovery) epub->setupCacheDir();
   if (!epub->load(true, true, Epub::XLocationLoadMode::Immediate, true)) return fail(response, "book_load_failed");

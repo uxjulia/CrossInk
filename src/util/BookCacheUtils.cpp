@@ -3,7 +3,6 @@
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <Logging.h>
-#include <StoragePaths.h>
 #include <Txt.h>
 #include <Xtc.h>
 
@@ -79,13 +78,13 @@ constexpr char STATS_SUFFIX[] = ".bin";
 
 std::string getBookCachePath(const std::string& path) {
   if (FsHelpers::hasEpubExtension(path)) {
-    return Epub(path, CROSSINK_STORAGE_ROOT).getCachePath();
+    return Epub(path, "/.crosspoint").getCachePath();
   }
   if (FsHelpers::hasXtcExtension(path)) {
-    return Xtc(path, CROSSINK_STORAGE_ROOT).getCachePath();
+    return Xtc(path, "/.crosspoint").getCachePath();
   }
   if (FsHelpers::hasTxtExtension(path)) {
-    return Txt(path, CROSSINK_STORAGE_ROOT).getCachePath();
+    return Txt(path, "/.crosspoint").getCachePath();
   }
   return "";
 }
@@ -295,7 +294,7 @@ bool recoverInterruptedPreservation(const std::string& cachePath, const Preserve
     LOG_ERR("BookCache", "Missing stats recovery temp prefix: %s", cachePath.c_str());
     return false;
   }
-  // Normal clears do not enumerate the potentially large /.crossink folder.
+  // Normal clears do not enumerate the potentially large /.crosspoint folder.
   // A marker is synced before any stats file is moved out of its cache.
   if (!Storage.exists(statsRecoveryMarkerPath(cachePath, statsTmpPrefix).c_str())) return true;
 
@@ -376,13 +375,13 @@ bool preserveUserStateFiles(const std::string& cachePath, const std::vector<Reso
 
 bool clearBookCacheForPath(const std::string& path) {
   if (FsHelpers::hasEpubExtension(path)) {
-    return Epub(path, CROSSINK_STORAGE_ROOT).clearCache();
+    return Epub(path, "/.crosspoint").clearCache();
   }
   if (FsHelpers::hasXtcExtension(path)) {
-    return Xtc(path, CROSSINK_STORAGE_ROOT).clearCache();
+    return Xtc(path, "/.crosspoint").clearCache();
   }
   if (FsHelpers::hasTxtExtension(path)) {
-    return Txt(path, CROSSINK_STORAGE_ROOT).clearCache();
+    return Txt(path, "/.crosspoint").clearCache();
   }
   return false;
 }

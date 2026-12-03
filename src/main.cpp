@@ -22,14 +22,12 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <SPI.h>
-#include <StoragePaths.h>
 #include <TrustedTime.h>
 
 #include <cstdlib>
 
 #include "sync/ProgressBookIterator.h"
 #include "util/PluginEvents.h"
-#include "util/StorageMigration.h"
 #if !defined(SIMULATOR) && !FREEINK_MCU_C3
 #include <XteinkDetect.h>
 #endif
@@ -118,7 +116,6 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "activities/reader/ReadingStatsUtils.h"
 #include "activities/reader/StatsBackup.h"
 #include "activities/settings/AssetDownloadActivity.h"
-#include "activities/settings/DataMigrationActivity.h"
 #include "activities/settings/FontDownloadActivity.h"
 #include "activities/settings/KOReaderAuthActivity.h"
 #include "activities/settings/KOReaderSettingsActivity.h"
@@ -487,13 +484,6 @@ static bool silentRestartToHome(const uint32_t payload, const char* const descri
   LOG_DBG("MAIN", "Silent restart (%s)", description);
   return restartWithSilentToken(SILENT_REBOOT_TARGET_HOME, payload, restoreUsbSerial);
 }
-
-constexpr uint32_t HOME_PAYLOAD_DATA_MIGRATION = 1;
-constexpr uint32_t HOME_PAYLOAD_MIGRATION_FINISHED = 2;
-bool restartHomeAfterDataMigration() {
-  return silentRestartToHome(HOME_PAYLOAD_MIGRATION_FINISHED, "home after migration screen");
-}
-bool restartToDataMigration() { return silentRestartToHome(HOME_PAYLOAD_DATA_MIGRATION, "data migration"); }
 
 bool silentRestart() { return silentRestartToHome(0, "target=home"); }
 
@@ -1069,7 +1059,7 @@ bool handleX4ProHomeKeyShortcuts() {
   return true;
 }
 }  // namespace
-constexpr char SLEEP_FRAME_FILE[] = CROSSINK_STORAGE_ROOT "/sleep_frame.bin";
+constexpr char SLEEP_FRAME_FILE[] = "/.crosspoint/sleep_frame.bin";
 
 static void saveSleepFrameBuffer() {
   HalFile file;
@@ -1757,7 +1747,7 @@ void setup() {
     return;
   }
   if (recoveryFirmwareMode) {
-    // Recovery needs a readable card, not a writable private root, migration,
+    // Recovery needs a readable card, not a writable data folder,
     // SD fonts, saved settings, or a completed reader session.
     isolatedBoot = true;
     Frontlight.begin(0, 0, false);
@@ -1773,38 +1763,8 @@ void setup() {
     finishBootInput();
     return;
   }
-  // Offer the choice before any store can publish fresh defaults. Settings enters
-  // the same isolated boot so no background writer competes with migration.
-  const bool requestedMigration =
-      isSilentReboot && snapshotTarget == SILENT_REBOOT_TARGET_HOME && snapshotPayload == HOME_PAYLOAD_DATA_MIGRATION;
-  if (!cablePreparation && !rebootedFromPanic && (!isSilentReboot || requestedMigration)) {
-    const auto status = storageMigrationStatus();
-    if (requestedMigration || status == MigrationStatus::Offered || status == MigrationStatus::Interrupted ||
-        status == MigrationStatus::Error) {
-      if (requestedMigration && Storage.exists(CROSSINK_STORAGE_ROOT "/crossink-settings.json")) {
-        Frontlight.initializeHardware();
-        SETTINGS.loadFromFile();
-        I18N.begin(SETTINGS.languageCode, SETTINGS.languageCacheGeneration);
-        UITheme::getInstance().reload();
-      }
-      Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth,
-                       requestedMigration && restartFrontlightOn);
-      setupDisplayAndFonts(false, false, true);
-      ButtonNavigator::setMappedInputManager(mappedInputManager);
-      auto activity = makeUniqueNoThrow<DataMigrationActivity>(renderer, mappedInputManager, status);
-      if (activity) {
-        activityManager.replaceActivity(std::move(activity));
-      } else {
-        LOG_ERR("MIGRATE", "Cannot allocate migration screen");
-        activityManager.goToFullScreenMessage(StrId::STR_DATA_MIGRATION, StrId::STR_ERROR_GENERAL_FAILURE);
-      }
-      isolatedBoot = true;
-      finishBootInput();
-      return;
-    }
-  }
-  if (!Storage.ensureDirectoryExists(CROSSINK_STORAGE_ROOT)) {
-    LOG_ERR("BOOT", "Cannot create private storage folder");
+  if (!Storage.ensureDirectoryExists("/.crosspoint")) {
+    LOG_ERR("BOOT", "Cannot create storage folder");
     setupDisplayAndFonts(false, false, false);
     activityManager.goToFullScreenMessage(StrId::STR_SD_START_ERROR, StrId::STR_SD_START_FAILED);
     return;
@@ -2067,7 +2027,7 @@ void setup() {
       silentRestart();
     }
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_HOME &&
-             snapshotPayload != HOME_PAYLOAD_MIGRATION_FINISHED && APP_STATE.pendingOverlayResume.returnsToBookList()) {
+             APP_STATE.pendingOverlayResume.returnsToBookList()) {
     if (APP_STATE.pendingOverlayResume.origin == PendingOverlayOrigin::Library) {
       activityManager.goToLibrary();
     } else {
@@ -2173,7 +2133,7 @@ static bool buttonOrTouchActivity() {
   return gpio.wasAnyPressed() || gpio.wasAnyReleased();
 }
 
-// Migration and firmware recovery run before normal stores are loaded.
+// Firmware recovery runs before normal stores are loaded.
 // Sleep must not publish default reader settings or state on these paths.
 static void loopIsolatedBoot() {
   static unsigned long lastInteraction = millis();

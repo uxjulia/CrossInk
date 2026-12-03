@@ -12,7 +12,6 @@
 #include <I18n.h>
 #include <Memory.h>
 #include <PNGdec.h>
-#include <StoragePaths.h>
 // PNGdec's bundled zlib internals leak this macro into later FreeInkUI headers.
 #undef local
 #include <Xtc.h>
@@ -279,10 +278,10 @@ RecentBook recentBookForPath(const std::string& path) {
 
 std::string bookStatsCachePathFor(const std::string& path) {
   if (FsHelpers::hasEpubExtension(path)) {
-    return Epub::cachePathForFilePath(path, CROSSINK_STORAGE_ROOT);
+    return Epub::cachePathForFilePath(path, "/.crosspoint");
   }
   if (FsHelpers::hasXtcExtension(path)) {
-    return Xtc(path, CROSSINK_STORAGE_ROOT).getCachePath();
+    return Xtc(path, "/.crosspoint").getCachePath();
   }
   return {};
 }
@@ -308,7 +307,7 @@ std::string loadChapterTitleForPath(const std::string& path) {
     return {};
   }
 
-  Epub epub(path, CROSSINK_STORAGE_ROOT);
+  Epub epub(path, "/.crosspoint");
   if (!epub.load(false, true, Epub::XLocationLoadMode::Skip)) {
     return {};
   }
@@ -710,8 +709,7 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
   const std::string key = path + '|' + std::to_string(fingerprint) + '|' + std::to_string(renderer.getScreenWidth()) +
                           'x' + std::to_string(renderer.getScreenHeight()) + (crop ? "|c" : "|f") +
                           coverToneSuffix(toneProfile) + "|v2";
-  const std::string cachePath =
-      CROSSINK_STORAGE_ROOT "/sleep_" + std::to_string(std::hash<std::string>{}(key)) + ".bmp";
+  const std::string cachePath = "/.crosspoint/sleep_" + std::to_string(std::hash<std::string>{}(key)) + ".bmp";
   if (!Storage.exists(cachePath.c_str())) {
     const std::string tmpPath = cachePath + ".tmp";
     FsFile out;

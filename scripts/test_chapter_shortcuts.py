@@ -68,7 +68,7 @@ def run(env, kind, case, mode='select', program=None, logs=None):
     name = f'{env}-{kind}-{case}-{mode}'
     with tempfile.TemporaryDirectory(prefix='chapter-runtime-') as tmp:
         work=Path(tmp)
-        fs=work/'fs_'; state=fs/'.crossink'; state.mkdir(parents=True)
+        fs=work/'fs_'; state=fs/'.crosspoint'; state.mkdir(parents=True)
         suffix = 'xtc' if kind=='xtc-empty' else kind
         book=fs/f'book.{suffix}'
         if kind=='epub': epub(book)

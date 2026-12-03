@@ -3,7 +3,6 @@
 #include <Arduino.h>
 #include <Logging.h>
 #include <Memory.h>
-#include <StoragePaths.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -13,8 +12,8 @@
 namespace library {
 namespace {
 
-constexpr char SLOT_PATH[] = CROSSINK_STORAGE_ROOT "/library.meta";
-constexpr char PAYLOAD_PATH[] = CROSSINK_STORAGE_ROOT "/library.metd";
+constexpr char SLOT_PATH[] = "/.crosspoint/library.meta";
+constexpr char PAYLOAD_PATH[] = "/.crosspoint/library.metd";
 constexpr char CACHE_MAGIC[4] = {'C', 'L', 'M', '1'};
 // Bump when the set of extracted fields changes, so old entries are re-parsed.
 constexpr uint8_t CACHE_VERSION = 2;             // ID-resolved EPUB3 series metadata

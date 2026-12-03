@@ -2,7 +2,6 @@
 
 #include <HalStorage.h>
 #include <Logging.h>
-#include <StoragePaths.h>
 #include <strings.h>
 
 #include <algorithm>
@@ -15,17 +14,17 @@
 // leaves its destination recorded in a closed, synced journal. Only this
 // firmware-owned directory is used for transaction metadata.
 namespace FilePublication {
-inline constexpr char DIRECTORY[] = CROSSINK_STORAGE_ROOT "/xfer";
-inline constexpr char JOURNAL[] = CROSSINK_STORAGE_ROOT "/xfer/destination";
-inline constexpr char BACKUP[] = CROSSINK_STORAGE_ROOT "/xfer/previous";
-inline constexpr char HTTP_STAGE[] = CROSSINK_STORAGE_ROOT "/xfer/http";
-inline constexpr char WS_STAGE[] = CROSSINK_STORAGE_ROOT "/xfer/ws";
-inline constexpr char DAV_STAGE[] = CROSSINK_STORAGE_ROOT "/xfer/dav";
-inline constexpr char USB_SERIAL_STAGE[] = CROSSINK_STORAGE_ROOT "/usb-upload.tmp";
+inline constexpr char DIRECTORY[] = "/.crosspoint/xfer";
+inline constexpr char JOURNAL[] = "/.crosspoint/xfer/destination";
+inline constexpr char BACKUP[] = "/.crosspoint/xfer/previous";
+inline constexpr char HTTP_STAGE[] = "/.crosspoint/xfer/http";
+inline constexpr char WS_STAGE[] = "/.crosspoint/xfer/ws";
+inline constexpr char DAV_STAGE[] = "/.crosspoint/xfer/dav";
+inline constexpr char USB_SERIAL_STAGE[] = "/.crosspoint/usb-upload.tmp";
 inline std::mutex publicationMutex;
 
 inline bool prepare() {
-  return Storage.ensureDirectoryExists(CROSSINK_STORAGE_ROOT) && Storage.ensureDirectoryExists(DIRECTORY);
+  return Storage.ensureDirectoryExists("/.crosspoint") && Storage.ensureDirectoryExists(DIRECTORY);
 }
 
 inline bool readEntryName(HalFile& entry, char* shortName, const size_t shortCapacity, const char*& name) {
@@ -77,7 +76,7 @@ inline bool isSafeDestination(const char* path) {
     if (*c < 32 || *c == 127 || *c == '\\') return false;
   }
 
-  bool inStorageRoot = false;
+  bool inCrosspoint = false;
   bool hasSegment = false;
   int depth = 0;
   for (const char* segment = path + 1; *segment;) {
@@ -94,14 +93,14 @@ inline bool isSafeDestination(const char* path) {
     hasSegment = true;
 
     if (depth == 0) {
-      inStorageRoot = equalsIgnoreCase(first, end, &CROSSINK_STORAGE_ROOT[1]) || isAliasFor(first, end, "CRO");
-    } else if (depth == 1 && inStorageRoot) {
+      inCrosspoint = equalsIgnoreCase(first, end, ".crosspoint") || isAliasFor(first, end, "CRO");
+    } else if (depth == 1 && inCrosspoint) {
       if (equalsIgnoreCase(first, end, "xfer")) return false;
     }
     ++depth;
     segment = next;
   }
-  return hasSegment && !(inStorageRoot && depth == 1);
+  return hasSegment && !(inCrosspoint && depth == 1);
 }
 
 // `exists()` returns false both for a missing name and for a failed volume
@@ -187,13 +186,13 @@ inline bool recoverLocked() {
   } else {
     if (transferDirectory) transferDirectory.close();
     bool xferExists = false;
-    if (!directoryContains(CROSSINK_STORAGE_ROOT, "xfer", xferExists)) {
-      bool storageRootExists = false;
-      if (!directoryContains("/", &CROSSINK_STORAGE_ROOT[1], storageRootExists)) {
+    if (!directoryContains("/.crosspoint", "xfer", xferExists)) {
+      bool crosspointExists = false;
+      if (!directoryContains("/", ".crosspoint", crosspointExists)) {
         LOG_ERR("XFER", "Could not inspect interrupted transfer state");
         return false;
       }
-      if (!storageRootExists) return true;
+      if (!crosspointExists) return true;
       LOG_ERR("XFER", "Could not inspect interrupted transfer state");
       return false;
     }

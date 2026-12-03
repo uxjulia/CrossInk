@@ -131,8 +131,8 @@ TEST_F(BookmarkSyncExchange, AckIdempotenceAndAccountScopedTombstones) {
 TEST_F(BookmarkSyncExchange, MissingFileIsNotAnIntentionalDeleteAll) {
   testCredentials.bookmarks = true;
   ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
-  for (const auto& name : Storage.listFiles("/.crossink/bookmarks"))
-    Storage.remove(("/.crossink/bookmarks/" + name).c_str());
+  for (const auto& name : Storage.listFiles("/.crosspoint/bookmarks"))
+    Storage.remove(("/.crosspoint/bookmarks/" + name).c_str());
   EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::InvalidResponse);
   EXPECT_EQ(deletes, 0U);
 }

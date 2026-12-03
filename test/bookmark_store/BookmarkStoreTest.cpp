@@ -50,7 +50,7 @@ void string(std::string& bytes, const std::string& value) {
 }
 std::string storePath(const std::string& book, bool legacy = false) {
   const auto hash = legacy ? std::hash<std::string>{}(book) : uzlib_crc32(book.data(), book.size(), 0);
-  return "/.crossink/bookmarks/epub_" + std::to_string(hash) + ".bin";
+  return "/.crosspoint/bookmarks/epub_" + std::to_string(hash) + ".bin";
 }
 std::string fixture(const std::string& book, uint16_t count, uint8_t version = 5, uint16_t first = 0,
                     const std::string& title = "Title") {

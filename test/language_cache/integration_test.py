@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix="crossink-language-") as temporary:
     factory_flash = b"\xa5" * 0x14000
     (base / "flash.bin").write_bytes(factory_flash)
     assert run("boot", "ZZ-CUSTOM").startswith("EN|English|Settings|")
-    sd_cache = base / "sd/.crossink/asset-cache.bin"
+    sd_cache = base / "sd/.crosspoint/asset-cache.bin"
     assert not sd_cache.exists()
     env["CROSSINK_TEST_BATCHED_INSTALL"] = "1"
     # Use a real multi-string language so per-string syncs would exceed the cap.

@@ -40,7 +40,7 @@ StarDict files with `idxoffsetbits=64` are parsed, but entries whose definition 
 
 For `.dict.dz`, `DictZip` reads the embedded random-access chunk table and extracts
 only the requested entry. `DictionaryDefinitionSource` owns an SD scratch file
-under `/.crossink/dict-entry-*.tmp`; page turns and SD-font preparation reuse
+under `/.crosspoint/dict-entry-*.tmp`; page turns and SD-font preparation reuse
 that file, including font fallback and modal reflow without reinflating. It is removed on definition replacement, activity exit, or extraction
 failure. No permanent uncompressed dictionary or new index format is created.
 The decompressor uses four separately allocated 8KB history segments, about 4KB

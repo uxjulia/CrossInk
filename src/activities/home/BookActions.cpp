@@ -12,7 +12,6 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <SdCardFontSystem.h>
-#include <StoragePaths.h>
 #include <Utf8.h>
 #include <Xtc.h>
 
@@ -54,10 +53,10 @@ bool hasReadingStats(const std::string& path) {
 
 std::string bookStatsCachePath(const std::string& path) {
   if (FsHelpers::hasEpubExtension(path)) {
-    return Epub(path, CROSSINK_STORAGE_ROOT).getCachePath();
+    return Epub(path, "/.crosspoint").getCachePath();
   }
   if (FsHelpers::hasXtcExtension(path)) {
-    return Xtc(path, CROSSINK_STORAGE_ROOT).getCachePath();
+    return Xtc(path, "/.crosspoint").getCachePath();
   }
   return "";
 }
@@ -308,7 +307,7 @@ void syncProgress(GfxRenderer& renderer, MappedInputManager& mappedInput, const 
     // A never-opened book needs its spine/TOC cache for progress mapping.
     // Keep parsing off the network boot and release this fallible allocation
     // before TLS; no CSS, page layout, or resident location tables are needed.
-    auto epub = makeUniqueNoThrow<Epub>(fullPath, CROSSINK_STORAGE_ROOT);
+    auto epub = makeUniqueNoThrow<Epub>(fullPath, "/.crosspoint");
     if (!epub || !epub->load(true, true, Epub::XLocationLoadMode::Skip, true)) {
       LOG_ERR("BookActions", "Could not prepare sync metadata: %s", fullPath.c_str());
       drawToast(renderer, tr(STR_SYNC_FAILED_MSG));
@@ -343,7 +342,7 @@ bool canSendNearby(const std::string& path) {
 
 void clearFileMetadata(const std::string& fullPath) {
   if (FsHelpers::hasEpubExtension(fullPath)) {
-    Epub(fullPath, CROSSINK_STORAGE_ROOT).clearCache();
+    Epub(fullPath, "/.crosspoint").clearCache();
     BookmarkStore::deleteForFilePath(fullPath, "epub");
     ClippingStore::deleteForFilePath(fullPath, "epub");
   } else if (FsHelpers::hasXtcExtension(fullPath)) {
@@ -445,13 +444,13 @@ bool isBookCompletedForList(const std::string& fullPath) {
   if (FsHelpers::hasEpubExtension(fullPath)) {
     // Epub's constructor may rename a legacy cache folder; list rendering
     // should only read, so probe the stable path and then the legacy one.
-    cachePath = Epub::cachePathForFilePath(fullPath, CROSSINK_STORAGE_ROOT);
+    cachePath = Epub::cachePathForFilePath(fullPath, "/.crosspoint");
     if (!Storage.exists(cachePath.c_str())) {
-      cachePath = CROSSINK_STORAGE_ROOT "/epub_" + std::to_string(std::hash<std::string>{}(fullPath));
+      cachePath = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(fullPath));
       if (!Storage.exists(cachePath.c_str())) return false;
     }
   } else if (FsHelpers::hasXtcExtension(fullPath)) {
-    cachePath = Xtc(fullPath, CROSSINK_STORAGE_ROOT).getCachePath();
+    cachePath = Xtc(fullPath, "/.crosspoint").getCachePath();
     if (!Storage.exists(cachePath.c_str())) return false;
   } else {
     return false;
@@ -479,8 +478,8 @@ bool toggleBookCompleted(const std::string& fullPath, const std::string& display
     return false;
   }
 
-  Epub epub(fullPath, CROSSINK_STORAGE_ROOT);
-  Xtc xtc(fullPath, CROSSINK_STORAGE_ROOT);
+  Epub epub(fullPath, "/.crosspoint");
+  Xtc xtc(fullPath, "/.crosspoint");
   std::string cachePath;
   if (isEpub) {
     epub.setupCacheDir();

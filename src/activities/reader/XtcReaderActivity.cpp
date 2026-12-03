@@ -14,7 +14,6 @@
 #include <I18n.h>
 #include <Memory.h>
 #include <OwnedFileSwap.h>
-#include <StoragePaths.h>
 
 #include <algorithm>
 #include <optional>
@@ -1620,7 +1619,7 @@ void XtcReaderActivity::loadProgress() {
 }
 
 bool XtcReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, const GfxRenderer& renderer) {
-  Xtc xtc(filePath, CROSSINK_STORAGE_ROOT);
+  Xtc xtc(filePath, "/.crosspoint");
   if (!xtc.load()) {
     LOG_DBG("SLP", "XTC: failed to load %s", filePath.c_str());
     return false;

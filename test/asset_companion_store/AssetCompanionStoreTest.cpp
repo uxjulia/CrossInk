@@ -99,7 +99,7 @@ const std::string rev(40, 'a'), prefix = "snapshots/" + rev + "/", base = "https
 AssetCatalog::Catalog catalog;
 AssetDownloadService::Endpoints endpoints{base.c_str(), ""};
 AssetDownloadService::Callbacks callbacks{nullptr, [](void*) { return cancel; }, nullptr, nullptr};
-std::string root() { return "/.crossink/asset-sources/" + std::string(catalog.entries[0].sha256) + "/" + rev; }
+std::string root() { return "/.crosspoint/asset-sources/" + std::string(catalog.entries[0].sha256) + "/" + rev; }
 void reset() {
   files.clear();
   directories.clear();

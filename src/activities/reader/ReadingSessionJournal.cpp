@@ -3,7 +3,6 @@
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <Logging.h>
-#include <StoragePaths.h>
 #ifndef SIMULATOR
 #include <esp_system.h>
 #else
@@ -19,7 +18,7 @@
 
 namespace ReadingSessionJournal {
 namespace {
-constexpr const char* DIRECTORY = CROSSINK_STORAGE_ROOT "/reading_sessions";
+constexpr const char* DIRECTORY = "/.crosspoint/reading_sessions";
 constexpr uint8_t VERSION = 2;
 
 bool hexId(const char* id) {

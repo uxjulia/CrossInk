@@ -122,7 +122,7 @@ TEST_F(DailyReading, SummarizesTodayAndSevenCalendarDays) {
   EXPECT_EQ(summary.sevenDayAverageSeconds, 14u);  // (70 + 30) / 7
 
   ASSERT_TRUE(flush());
-  for (const char* path : {"/.crossink/daily_reading/2026-11.a.bin", "/.crossink/daily_reading/2026-11.b.bin"}) {
+  for (const char* path : {"/.crosspoint/daily_reading/2026-11.a.bin", "/.crosspoint/daily_reading/2026-11.b.bin"}) {
     Storage.files[path]->bytes[20] ^= 1;
   }
   resetForTest();

@@ -1,5 +1,6 @@
-#include <StoragePaths.h>
 #ifdef SIMULATOR
+
+#include "SimulatorSmokeTest.h"
 
 #include <Epub.h>
 #include <Epub/WordSpacing.h>
@@ -32,7 +33,6 @@
 #include "PluginSmokeTest.h"
 #include "ReadingUploadSmokeTest.h"
 #include "SilentRestart.h"
-#include "SimulatorSmokeTest.h"
 #include "StatsUploadSmokeTest.h"
 #include "UpstreamFeatureSmokeTest.h"
 #include "util/DictionaryRegistry.h"
@@ -1718,7 +1718,7 @@ struct StatusBarFeatureSmokeTest {
       renderer.setOrientation(static_cast<GfxRenderer::Orientation>(orientation));
       // A known page count isolates input routing from TXT pagination and SD caches.
       TxtReaderActivity reader(renderer, mappedInputManager,
-                               std::make_unique<Txt>("/books/tap-routing.txt", "/.crossink"), 1);
+                               std::make_unique<Txt>("/books/tap-routing.txt", "/.crosspoint"), 1);
       reader.totalPages = 20;
       int top, right, bottom, left;
       renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
@@ -1766,7 +1766,7 @@ struct StatusBarFeatureSmokeTest {
       if (file.write(reinterpret_cast<const uint8_t*>(line.data()), line.size()) != line.size()) return false;
     }
     file.close();
-    auto book = std::make_unique<Txt>(path, "/.crossink");
+    auto book = std::make_unique<Txt>(path, "/.crosspoint");
     if (!book->load()) return false;
     book->setupCacheDir();
     TxtReaderActivity reader(renderer, mappedInputManager, std::move(book), 1);
@@ -1789,7 +1789,7 @@ struct StatusBarFeatureSmokeTest {
       capture("txt-hidden-" + std::to_string(mask));
     }
     if (!reader.saveProgress(reader.currentPage)) return false;
-    auto reopened = std::make_unique<Txt>(path, "/.crossink");
+    auto reopened = std::make_unique<Txt>(path, "/.crosspoint");
     if (!reopened->load()) return false;
     TxtReaderActivity second(renderer, mappedInputManager, std::move(reopened), 1);
     second.render(std::move(lock));
@@ -1803,7 +1803,7 @@ struct StatusBarFeatureSmokeTest {
     if (!second.saveProgress(second.currentPage)) return false;
     SETTINGS.topReaderStatusBar.hidden = true;
     SETTINGS.bottomReaderStatusBar.hidden = true;
-    auto closedBook = std::make_unique<Txt>(path, "/.crossink");
+    auto closedBook = std::make_unique<Txt>(path, "/.crosspoint");
     if (!closedBook->load()) return false;
     TxtReaderActivity third(renderer, mappedInputManager, std::move(closedBook), 1);
     third.render(std::move(lock));
@@ -1874,7 +1874,7 @@ struct StatusBarFeatureSmokeTest {
     }
     if (file.write(pixels.data(), pixels.size()) != pixels.size()) return false;
     file.close();
-    auto book = std::make_unique<Xtc>("/books/status-feature.xtc", "/.crossink");
+    auto book = std::make_unique<Xtc>("/books/status-feature.xtc", "/.crosspoint");
     if (!book->load()) return false;
     XtcReaderActivity reader(renderer, mappedInputManager, std::move(book), 1);
     SETTINGS.xtcStatusBarMode = CrossPointSettings::XTC_STATUS_BAR_BOTH;
@@ -1902,12 +1902,12 @@ struct DictionaryPagingSmokeTest {
     using C = CrossPointSettings;
     std::string definition;
     for (int i = 0; i < 60; ++i) definition += "Dictionary power button paging keeps this definition readable.\n";
-    if (!Storage.writeFile("/.crossink/paging-dictionary.dict", definition.c_str()) ||
-        !Storage.writeFile("/.crossink/paging-dictionary.ifo",
+    if (!Storage.writeFile("/.crosspoint/paging-dictionary.dict", definition.c_str()) ||
+        !Storage.writeFile("/.crosspoint/paging-dictionary.ifo",
                            "StarDict's dict ifo file\nbookname=Paging\nsametypesequence=m\n"))
       return false;
     DictLocation location;
-    location.folderPath = "/.crossink/paging-dictionary";
+    location.folderPath = "/.crosspoint/paging-dictionary";
     location.size = static_cast<uint32_t>(definition.size());
     location.found = true;
     const bool compressed = getenv("CROSSINK_SIMULATOR_SMOKE_DICTZIP") != nullptr;
@@ -2083,7 +2083,7 @@ struct ScreenCalibrationSmokeTest {
     book.path = "/books/calibration.epub";
     book.title = "A long book title that wraps onto two lines inside the calibrated screen";
     book.author = "An author with a long name";
-    Epub epub(book.path, "/.crossink");
+    Epub epub(book.path, "/.crosspoint");
     Storage.mkdir(epub.getCachePath().c_str());
     if (!themeCoverFixture(epub, MinimalMetrics::homeCoverImageWidth, MinimalMetrics::homeCoverImageHeight) ||
         !themeCoverFixture(epub, DashboardMetrics::homeCoverImageWidth, DashboardMetrics::homeCoverImageHeight))
@@ -2244,7 +2244,7 @@ struct ScreenCalibrationSmokeTest {
   static bool themeCoverGeneration(const StatusBarFeatureSmokeTest::Capture& capture) {
     RecentBook book;
     book.path = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
-    Epub epub(book.path, "/.crossink");
+    Epub epub(book.path, "/.crosspoint");
     if (!epub.load(true, true, Epub::XLocationLoadMode::Skip) || !epub.hasCoverImage()) return false;
     book.coverBmpPath = epub.getThumbBmpPath();
     HomeActivity home(renderer, mappedInputManager);
@@ -2314,7 +2314,7 @@ struct ScreenCalibrationSmokeTest {
     written &= file.write(reinterpret_cast<const uint8_t*>(&page), sizeof(page)) == sizeof(page);
     written &= file.write(pixels, bytes) == bytes;
     file.close();
-    Xtc xtc(bookPath, "/.crossink");
+    Xtc xtc(bookPath, "/.crosspoint");
     if (!written || !xtc.load()) return false;
     RecentBook book;
     book.path = bookPath;
@@ -2423,10 +2423,10 @@ struct ScreenCalibrationSmokeTest {
 
       // Returning from selection must restore old full-size labels from the book,
       // rather than letting an inactive marker erase an oversized white rectangle.
-      const char* path = "/.crossink/hints-dictionary";
+      const char* path = "/.crosspoint/hints-dictionary";
       constexpr char definitionText[] = "Reader text remains visible around the hints.";
-      if (!Storage.writeFile("/.crossink/hints-dictionary.dict", definitionText) ||
-          !Storage.writeFile("/.crossink/hints-dictionary.ifo",
+      if (!Storage.writeFile("/.crosspoint/hints-dictionary.dict", definitionText) ||
+          !Storage.writeFile("/.crosspoint/hints-dictionary.ifo",
                              "StarDict's dict ifo file\nbookname=Hints\nsametypesequence=m\n"))
         return false;
       DictLocation location;
@@ -2474,9 +2474,9 @@ struct ScreenCalibrationSmokeTest {
           "Calibration keeps long dictionary definitions readable inside the visible screen, "
           "including the final line on each page.\n";
     }
-    const char* dictionaryPath = "/.crossink/calibration-dictionary";
-    if (!Storage.writeFile("/.crossink/calibration-dictionary.dict", definition.c_str()) ||
-        !Storage.writeFile("/.crossink/calibration-dictionary.ifo",
+    const char* dictionaryPath = "/.crosspoint/calibration-dictionary";
+    if (!Storage.writeFile("/.crosspoint/calibration-dictionary.dict", definition.c_str()) ||
+        !Storage.writeFile("/.crosspoint/calibration-dictionary.ifo",
                            "StarDict's dict ifo file\nbookname=Calibration\nsametypesequence=m\n"))
       return false;
     DictLocation dictionaryLocation;
@@ -3134,7 +3134,7 @@ struct ScreenCalibrationSmokeTest {
     for (int i = 0; i < 600; ++i)
       if (file.write(reinterpret_cast<const uint8_t*>(line), sizeof(line) - 1) != sizeof(line) - 1) return false;
     file.close();
-    auto book = std::make_unique<Txt>(path, "/.crossink");
+    auto book = std::make_unique<Txt>(path, "/.crosspoint");
     if (!book->load()) return false;
     book->setupCacheDir();
     TxtReaderActivity reader(renderer, mappedInputManager, std::move(book), 1);
@@ -3211,12 +3211,12 @@ struct ReaderMenuOrientationSmokeTest {
     return saved.totalReadingSeconds == 60 && saved.counterId.bytes == reset.counterId.bytes;
   }
   static bool resetCounters() {
-    auto epub = std::make_unique<Epub>("/books/counter.epub", "/.crossink");
+    auto epub = std::make_unique<Epub>("/books/counter.epub", "/.crosspoint");
     const auto epubCache = epub->getCachePath();
     EpubReaderActivity epubReader(renderer, mappedInputManager, std::move(epub),
                                   EpubReaderActivity::BookReaderSettingsData{}, 1);
     if (!resetCounter(epubReader, epubCache)) return false;
-    auto xtc = std::make_unique<Xtc>("/books/counter.xtc", "/.crossink");
+    auto xtc = std::make_unique<Xtc>("/books/counter.xtc", "/.crosspoint");
     const auto xtcCache = xtc->getCachePath();
     XtcReaderActivity xtcReader(renderer, mappedInputManager, std::move(xtc), 1);
     return resetCounter(xtcReader, xtcCache);
@@ -5149,7 +5149,7 @@ class SimulatorSmokeTest {
     if (APP_STATE.chargePreparationFolder != "/books") fail("Could not select parent Books folder");
     APP_STATE.chargePreparationFolder.clear();
     if (!APP_STATE.loadFromFile() || APP_STATE.chargePreparationFolder != "/books") fail("Charging folder lost");
-    Epub book(path, "/.crossink");
+    Epub book(path, "/.crosspoint");
     const std::string cache = book.getCachePath();
     SETTINGS.sleepScreen = CrossPointSettings::BLANK;
     const std::string previousBook = APP_STATE.openEpubPath;
@@ -5170,12 +5170,12 @@ class SimulatorSmokeTest {
     APP_STATE.openEpubPath = priority;
     const auto [cablePainted, cableWoke] = chargeWhileAsleep(SleepTrigger::CableBoot);
     if (cablePainted || cableWoke) fail("Charging cable boot replaced its retained sleep screen");
-    const Epub priorityBook(priority, CROSSINK_STORAGE_ROOT);
+    const Epub priorityBook(priority, "/.crosspoint");
     const auto priorityChapter = priorityBook.getCachePath() + "/layout/0/0.bin";
     if (!Storage.exists(priorityChapter.c_str())) fail("Charging session skipped the open EPUB outside the folder");
     const auto priorityStamp = std::filesystem::last_write_time("fs_" + priorityChapter);
     for (const auto& expected : expectedBooks) {
-      Epub prepared(expected, "/.crossink");
+      Epub prepared(expected, "/.crosspoint");
       if (!prepared.load(false, true, Epub::XLocationLoadMode::Skip) || prepared.getSpineItemsCount() < 1)
         fail("Missing book metadata for %s", expected.c_str());
       const auto preparedCache = prepared.getCachePath();
@@ -5197,7 +5197,7 @@ class SimulatorSmokeTest {
     }
     if (visited != expectedBooks.size()) fail("Skip traversal lost valid siblings or visited an excluded book");
     for (const auto& excluded : {hidden, deep}) {
-      const Epub skipped(excluded, "/.crossink");
+      const Epub skipped(excluded, "/.crosspoint");
       if (Storage.exists(skipped.getCachePath().c_str())) fail("Charging session scanned %s", excluded.c_str());
     }
     if (APP_STATE.openEpubPath != priority) fail("Charging session changed the current book");
@@ -5208,7 +5208,7 @@ class SimulatorSmokeTest {
     std::filesystem::copy_file("fs_" + path, "fs_" + added);
     chargeWhileAsleep(SleepTrigger::CableBoot);
     if (std::filesystem::last_write_time("fs_" + first) != stamp) fail("Rewrote a prepared chapter");
-    Epub addedBook(added, "/.crossink");
+    Epub addedBook(added, "/.crosspoint");
     if (!Section(addedBook, 0, renderer).getCachedPageCount()) fail("Did not prepare the newly added EPUB");
 
     const auto originalMargin = SETTINGS.screenMarginHorizontal;
@@ -5242,7 +5242,7 @@ class SimulatorSmokeTest {
     if (!Storage.exists(first.c_str())) fail("Interrupted chapter was not prepared on retry");
 
     const std::string longBook = "/charging-partial/book.epub";
-    Epub partialBook(longBook, "/.crossink");
+    Epub partialBook(longBook, "/.crosspoint");
     Section shortChapter(partialBook, 0, renderer);
     Section longChapter(partialBook, 1, renderer);
     struct StopDuringChapter {
@@ -5284,7 +5284,7 @@ class SimulatorSmokeTest {
     std::filesystem::create_directory("fs_" + unplugFolder);
     std::filesystem::copy_file("fs_" + longBook, "fs_" + unplugBook);
     static std::string unplugMarker;
-    unplugMarker = "fs_" + Epub(unplugBook, CROSSINK_STORAGE_ROOT).getCachePath() + "/charging-source-v1";
+    unplugMarker = "fs_" + Epub(unplugBook, "/.crosspoint").getCachePath() + "/charging-source-v1";
     APP_STATE.openEpubPath = unplugBook;
     APP_STATE.chargePreparationFolder = unplugFolder;
     ChargingBookPreparation unplugged([] { return !std::filesystem::exists(unplugMarker); });
@@ -5311,7 +5311,7 @@ class SimulatorSmokeTest {
 
   static void verifyChargingImageCancellation() {
     const std::string path = "/charging-image.epub";
-    const Epub book(path, "/.crossink");
+    const Epub book(path, "/.crosspoint");
     const auto cache = book.getCachePath();
     RenderLock lock;
 
@@ -5832,8 +5832,8 @@ class SimulatorSmokeTest {
         SETTINGS.tapToHideStatusBar) {
       fail("Reader controls settings round-trip mismatch");
     }
-    constexpr char CROSSINK_SETTINGS_FILE_BAK[] = "/.crossink/crossink-settings.json.bak";
-    constexpr char LEGACY_SETTINGS_FILE_JSON[] = "/.crossink/settings.json";
+    constexpr char CROSSINK_SETTINGS_FILE_BAK[] = "/.crosspoint/crossink-settings.json.bak";
+    constexpr char LEGACY_SETTINGS_FILE_JSON[] = "/.crosspoint/settings.json";
     const char* const crossInkSettingsPath = CrossPointSettings::getFilePath();
     const bool hadCrossInkSettings = Storage.exists(crossInkSettingsPath);
     const String savedCrossInkSettings = hadCrossInkSettings ? Storage.readFile(crossInkSettingsPath) : String();
@@ -6442,7 +6442,7 @@ class SimulatorSmokeTest {
   }
 
   static bool writeProgressSnapshot(const char* bookPath, const char* outputPath = "/progress-result.json") {
-    const Epub epub(bookPath, "/.crossink");
+    const Epub epub(bookPath, "/.crosspoint");
     EpubReaderUtils::Progress progress;
     if (!EpubReaderUtils::loadProgress(epub, progress, "SMOKE")) return false;
     JsonDocument snapshot;
@@ -6925,8 +6925,8 @@ class SimulatorSmokeTest {
 
   static void verifyCachedHomeProgressMigration() {
     const RecentBook book{"/books/legacy-home-smoke.epub", "Legacy Home smoke", {}, {}};
-    const std::string legacy = "/.crossink/epub_" + std::to_string(std::hash<std::string>{}(book.path));
-    const std::string current = Epub::cachePathForFilePath(book.path, "/.crossink");
+    const std::string legacy = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(book.path));
+    const std::string current = Epub::cachePathForFilePath(book.path, "/.crosspoint");
     if (legacy == current || Storage.exists(book.path.c_str())) fail("Invalid legacy Home fixture");
     if (!Storage.mkdir(legacy.c_str())) fail("Cannot create legacy Home cache");
     RecentBookProgress::saveCachedEpubPercent(legacy, 42.5f);
@@ -6971,7 +6971,7 @@ class SimulatorSmokeTest {
 
   static uint64_t hashCarouselCache() {
     FsFile file;
-    if (!Storage.openFileForRead("SMOKE", "/.crossink/home_carousel_cache_0.bin", file)) {
+    if (!Storage.openFileForRead("SMOKE", "/.crosspoint/home_carousel_cache_0.bin", file)) {
       fail("Carousel did not publish an artwork cache");
     }
     if (file.size() < renderer.getBufferSize() || file.size() >= 2 * renderer.getBufferSize()) {
@@ -7009,7 +7009,7 @@ class SimulatorSmokeTest {
   }
 
   void verifyCarouselCacheReturn() {
-    const auto writtenAt = std::filesystem::last_write_time("fs_/.crossink/home_carousel_cache_0.bin");
+    const auto writtenAt = std::filesystem::last_write_time("fs_/.crosspoint/home_carousel_cache_0.bin");
     const uint64_t cacheHash = hashCarouselCache();
     uint64_t screenHash;
     {
@@ -7017,14 +7017,14 @@ class SimulatorSmokeTest {
       screenHash = hashBytes(renderer.getFrameBuffer(), renderer.getBufferSize());
     }
     if (carouselCachePass == 0) {
-      if (Storage.exists("/.crossink/home_carousel_cache_1.bin") ||
-          Storage.exists("/.crossink/home_carousel_cache_2.bin")) {
+      if (Storage.exists("/.crosspoint/home_carousel_cache_1.bin") ||
+          Storage.exists("/.crosspoint/home_carousel_cache_2.bin")) {
         fail("Carousel eagerly prepared unviewed positions");
       }
       carouselCacheWrittenAt = writtenAt;
       carouselCacheHash = cacheHash;
       const RecentBook& book = RECENT_BOOKS.getBooks().front();
-      const std::string cachePath = Epub::resolveCachePathForFilePath(book.path, "/.crossink");
+      const std::string cachePath = Epub::resolveCachePathForFilePath(book.path, "/.crosspoint");
       const float oldProgress = RecentBookProgress::loadCachedEpubPercent(book);
       RecentBookProgress::saveCachedEpubPercent(cachePath, oldProgress < 50.0f ? 75.0f : 25.0f);
       BookReadingStats stats = BookReadingStats::load(cachePath);
@@ -7058,11 +7058,11 @@ class SimulatorSmokeTest {
       if (cacheHash != carouselCacheHash || writtenAt != carouselCacheWrittenAt) {
         fail("Navigating the carousel rewrote an already cached position");
       }
-      const bool secondExists = Storage.exists("/.crossink/home_carousel_cache_1.bin");
-      if (!secondExists || Storage.exists("/.crossink/home_carousel_cache_2.bin")) {
+      const bool secondExists = Storage.exists("/.crosspoint/home_carousel_cache_1.bin");
+      if (!secondExists || Storage.exists("/.crosspoint/home_carousel_cache_2.bin")) {
         fail("Carousel navigation did not cache only the viewed position");
       }
-      const auto secondWrittenAt = std::filesystem::last_write_time("fs_/.crossink/home_carousel_cache_1.bin");
+      const auto secondWrittenAt = std::filesystem::last_write_time("fs_/.crosspoint/home_carousel_cache_1.bin");
       const int selected = carouselCachePass == 5 ? 1 : 0;
       if (activityManager.getCurrentBookPath() != RECENT_BOOKS.getBooks()[selected].path) {
         fail("Carousel swipe did not select the expected book");
@@ -7103,8 +7103,8 @@ class SimulatorSmokeTest {
                            "<p>Body <span style=\"font-size:150%\">Large</span> Body</p>"
                            "<p style=\"font-size:50%\">Small Small Small</p></body></html>"))
       fail("Cannot write block font fixture");
-    Epub book("/block-font-smoke.epub", "/.crossink");
-    CssParser css("/.crossink/block-font-smoke");
+    Epub book("/block-font-smoke.epub", "/.crosspoint");
+    CssParser css("/.crosspoint/block-font-smoke");
     unsigned checked = 0;
     const int height = std::min(600, renderer.getScreenHeight() - 40);
     ChapterHtmlSlimParser parser(
@@ -7194,7 +7194,7 @@ class SimulatorSmokeTest {
     };
     const char* bookPath = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
     if (!bookPath) fail("CSS retry smoke needs a book path");
-    const std::string cacheRoot = "/.crossink/css-retry-smoke";
+    const std::string cacheRoot = "/.crosspoint/css-retry-smoke";
     std::string cachePath;
     std::string cssCachePath;
     std::string layoutPath;
@@ -7271,7 +7271,7 @@ class SimulatorSmokeTest {
 
   void verifyCssToggle() {
     RenderLock lock;
-    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crossink/css-toggle-smoke");
+    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint/css-toggle-smoke");
     if (!book.load(true, true, Epub::XLocationLoadMode::Skip))
       fail("Could not open CSS-toggle fixture with styles skipped");
     auto* css = book.getCssParser();
@@ -7314,7 +7314,7 @@ class SimulatorSmokeTest {
                            "letter for two lines before returning to the left margin.</p></body></html>"))
       fail("Cannot write scalable drop-cap excerpt");
 
-    Epub book("/scalable-drop-cap.epub", CROSSINK_STORAGE_ROOT);
+    Epub book("/scalable-drop-cap.epub", "/.crosspoint");
     CssParser css(book.getCachePath());
     ensureScalableBuiltinFamily(renderer, CrossPointSettings::BITTER);
     for (const uint8_t points : {14, 16, 22}) {
@@ -7353,7 +7353,7 @@ class SimulatorSmokeTest {
     const auto savedMode = SETTINGS.publisherFonts;
     if (savedMode != static_cast<uint8_t>(PublisherFonts::Accents))
       fail("Fresh settings did not default to Ignore Body Font");
-    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crossink");
+    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint");
     if (!book.load()) fail("Cannot open publisher-font fixture");
     const auto publisherFontCachePath = book.getCachePath();
     const auto cleanupPublisherFontCache = [&]() {
@@ -7714,7 +7714,7 @@ class SimulatorSmokeTest {
       std::filesystem::copy_file(keyChangeBook, mountedBookPath, std::filesystem::copy_options::overwrite_existing,
                                  copyError);
       if (copyError) fail("Could not install Adobe key-change fixture");
-      Epub changedBook(book.getPath(), "/.crossink");
+      Epub changedBook(book.getPath(), "/.crosspoint");
       if (!changedBook.load()) fail("Could not load Adobe key-change fixture at the existing path");
       bookFontSystem.ensure(changedBook, renderer, true);
       const auto bodyFamily = CssParser::hashFontFamily("Publisher Body");
@@ -7747,7 +7747,7 @@ class SimulatorSmokeTest {
       if (!installRecoveryBook(recoveryInitialBook)) fail("Could not install bold-only publisher recovery book");
       SETTINGS.publisherFonts = static_cast<uint8_t>(PublisherFonts::All);
       {
-        Epub initialBook(RecoveryBookPath, "/.crossink");
+        Epub initialBook(RecoveryBookPath, "/.crosspoint");
         if (!initialBook.load()) fail("Could not open bold-only publisher recovery book");
         bookFontSystem.close();
         bookFontSystem.ensure(initialBook, renderer, true);
@@ -7765,7 +7765,7 @@ class SimulatorSmokeTest {
 
       if (!installRecoveryBook(recoveryBook)) fail("Could not install repaired publisher recovery book");
       {
-        Epub repairedBook(RecoveryBookPath, "/.crossink");
+        Epub repairedBook(RecoveryBookPath, "/.crosspoint");
         if (!repairedBook.load()) fail("Could not open repaired publisher recovery book");
         bookFontSystem.close();
         bookFontSystem.ensure(repairedBook, renderer, true);
@@ -7901,7 +7901,7 @@ class SimulatorSmokeTest {
     const char* initial = std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_SIZE_INITIAL");
     if (!initial) initial = "R";
     RenderLock lock;
-    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crossink");
+    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint");
     if (!book.load()) fail("Cannot load supplied font-size book");
     unsigned dropCaps = 0, pages = 0;
     for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise}) {
@@ -7953,7 +7953,7 @@ class SimulatorSmokeTest {
     const std::string cssPath = "/cpfont-headings.css";
     if (!Storage.writeFile(cssPath.c_str(), "h1 { font-size: 1.33em; } h2 { font-size: 1.17em; }"))
       fail("Cannot write heading stylesheet");
-    CssParser css("/.crossink");
+    CssParser css("/.crosspoint");
     FsFile file;
     if (!Storage.openFileForRead("SMOKE", cssPath, file) || !css.loadFromStream(file))
       fail("Cannot parse heading stylesheet");
@@ -7978,7 +7978,7 @@ class SimulatorSmokeTest {
                            "<html><body><h1>Chapter Length</h1>"
                            "<h2>Among Oddly Engineered Audio</h2><p>Body text at ten points.</p></body></html>"))
       fail("Cannot write heading excerpt");
-    Epub book("/cpfont-headings.epub", "/.crossink");
+    Epub book("/cpfont-headings.epub", "/.crosspoint");
     if (!css.loadFromCache()) fail("Cannot load heading CSS");
     unsigned headings = 0;
     ChapterHtmlSlimParser parser(
@@ -8021,7 +8021,7 @@ class SimulatorSmokeTest {
   void verifyFontCacheIdentity() {
     RenderLock lock;
     const char* family = std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_FAMILY");
-    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crossink");
+    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint");
     if (!family || !book.load() || book.getSpineItemsCount() == 0) fail("Font identity fixtures unavailable");
     std::snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", family);
     SETTINGS.readerFontPointSize = 17;
@@ -8077,8 +8077,8 @@ class SimulatorSmokeTest {
                            "<h2 style=\"font-size:1.45em; margin:0\">Heading</h2>"
                            "<p>Next paragraph</p></body></html>"))
       fail("Cannot write ruled heading fixture");
-    Epub book("/ruled-font-size.epub", CROSSINK_STORAGE_ROOT);
-    CssParser css(CROSSINK_STORAGE_ROOT "/ruled-font-size");
+    Epub book("/ruled-font-size.epub", "/.crosspoint");
+    CssParser css("/.crosspoint/ruled-font-size");
     unsigned rows = 0;
     const int width = renderer.getScreenWidth() - 40;
     const int height = renderer.getScreenHeight() - 40;
@@ -8625,7 +8625,7 @@ class SimulatorSmokeTest {
         SETTINGS.uiScale = CrossPointSettings::UI_SCALE_SMALL;
         UITheme::getInstance().reload();
         filenameFontSystem.release(renderer);
-        auto epub = std::make_shared<Epub>(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crossink");
+        auto epub = std::make_shared<Epub>(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint");
         if (!epub->load()) fail("Metadata EPUB could not load");
         activityManager.replaceActivity(std::make_unique<EpubReaderChapterSelectionActivity>(
             renderer, mappedInputManager, epub, epub->getPath(), 0));
@@ -8638,7 +8638,7 @@ class SimulatorSmokeTest {
         captureStatusBarScreen("metadata-chapters-small");
         SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
         UITheme::getInstance().reload();
-        auto epub = std::make_shared<Epub>(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crossink");
+        auto epub = std::make_shared<Epub>(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint");
         if (!epub->load()) fail("Large metadata EPUB could not load");
         activityManager.replaceActivity(std::make_unique<EpubReaderChapterSelectionActivity>(
             renderer, mappedInputManager, epub, epub->getPath(), 0));
@@ -10153,7 +10153,7 @@ class SimulatorSmokeTest {
     }
   }
   void checkSupportLegacyAndMissingRecords() {
-    const auto cache = Epub::cachePathForFilePath(APP_STATE.openEpubPath, "/.crossink");
+    const auto cache = Epub::cachePathForFilePath(APP_STATE.openEpubPath, "/.crosspoint");
     const auto path = cache + "/reader_settings.bin";
     uint8_t legacy[88]{};  // Actual v4 format: single margin, legacy dark byte, no dictionary or mask.
     legacy[0] = 4;
@@ -10260,7 +10260,7 @@ class SimulatorSmokeTest {
           std::strcpy(SETTINGS.nearbyReceiveFolder, "PRIVATE_SUPPORT_SENTINEL_NEARBY");
         }
         APP_STATE.openEpubPath = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
-        const auto cache = Epub::cachePathForFilePath(APP_STATE.openEpubPath, "/.crossink");
+        const auto cache = Epub::cachePathForFilePath(APP_STATE.openEpubPath, "/.crosspoint");
         Storage.mkdir(cache.c_str());
         uint8_t record[157]{};  // Fixed v10 fixture; includes poisoned font names, no metadata parse.
         record[0] = 10;
@@ -10278,7 +10278,7 @@ class SimulatorSmokeTest {
         if (!f || f.write(record, sizeof(record)) != sizeof(record) || !f.sync()) fail("Support fixture write failed");
         f.close();
         for (const char* name : {"wifi.json", "opds.json", "koreader.json", "ttf-rendering.json"})
-          Storage.writeFile((std::string("/.crossink/") + name).c_str(), "PRIVATE_SUPPORT_SENTINEL_CONFIG");
+          Storage.writeFile((std::string("/.crosspoint/") + name).c_str(), "PRIVATE_SUPPORT_SENTINEL_CONFIG");
         activityManager.replaceActivity(std::make_unique<AboutActivity>(renderer, mappedInputManager));
         queueStep("Support About entry", SmokeStep::Start, 4);
         break;
@@ -10798,7 +10798,7 @@ class SimulatorSmokeTest {
             scope.prepared = true;
             if (!SyncState::putScope(scope)) fail("Cannot prepare the sync scope fixture");
             if (behind) {
-              Epub book("/read/first.epub", "/.crossink");
+              Epub book("/read/first.epub", "/.crosspoint");
               if (!EpubReaderUtils::saveProgress(book, 1, 0, 4)) fail("Cannot move the local position to chapter 2");
             }
             if (!parkRemoteFixture("/read/first.epub", behind ? 0.1f : 1.0f)) fail("Cannot keep a remote position");
@@ -11321,12 +11321,12 @@ class SimulatorSmokeTest {
           if (std::getenv("CROSSINK_SIMULATOR_SMOKE_ISOLATED_FONTS")) {
             // A clean resize must use resident metadata, even with the cache temporarily unavailable.
             namespace fs = std::filesystem;
-            fs::rename("fs_/.crossink/font-catalog.bin", "fs_/.crossink/font-catalog.saved");
+            fs::rename("fs_/.crosspoint/font-catalog.bin", "fs_/.crosspoint/font-catalog.saved");
             if (!ReaderUtils::changeReaderFontSizeWithFeedback(renderer, true, FontSizeStepMode::Clamp))
               fail("Clean resize failed");
             sdFontSystem.ensureLoaded(renderer);
-            if (fs::exists("fs_/.crossink/font-catalog.bin")) fail("Clean resize reread/rebuilt the index");
-            fs::rename("fs_/.crossink/font-catalog.saved", "fs_/.crossink/font-catalog.bin");
+            if (fs::exists("fs_/.crosspoint/font-catalog.bin")) fail("Clean resize reread/rebuilt the index");
+            fs::rename("fs_/.crosspoint/font-catalog.saved", "fs_/.crosspoint/font-catalog.bin");
             if (!ReaderUtils::changeReaderFontSizeWithFeedback(renderer, false, FontSizeStepMode::Clamp))
               fail("Clean reverse resize failed");
             sdFontSystem.ensureLoaded(renderer);
@@ -11742,7 +11742,7 @@ class SimulatorSmokeTest {
           fail("Recent Library stayed unavailable after a failed full scan");
         const char* epubPath = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
         if (epubPath) {
-          const std::string cachePath = Epub(epubPath, "/.crossink").getCachePath();
+          const std::string cachePath = Epub(epubPath, "/.crosspoint").getCachePath();
           if (!Storage.exists(cachePath.c_str()) && !Storage.mkdir(cachePath.c_str()))
             fail("Cannot create completed-book cache");
           auto stats = BookReadingStats::load(cachePath);
@@ -13831,21 +13831,6 @@ bool simulatorInterceptNetworkRestart(const uint32_t target, const uint32_t payl
 
 // Every scenario except the release notes one starts with What's New already dismissed so it cannot cover Home.
 void prepareSimulatorSmokeState() {
-  if (const char* path = std::getenv("CROSSINK_SIMULATOR_MIGRATED_BOOK")) {
-    const auto cache = Epub::resolveCachePathForFilePath(path, "/.crossink");
-    const auto book = BookReadingStats::load(cache);
-    const auto global = GlobalReadingStats::load();
-    std::string excerpt;
-    if (BOOKMARKS.loadForBook(path, "", "", "epub") && BOOKMARKS.getBookmarks().size() == 1 &&
-        CLIPPINGS.loadForBook(path, "", "", "epub") && CLIPPINGS.clippingCount() == 1 &&
-        CLIPPINGS.readClippingText(size_t{0}, excerpt)) {
-      LOG_INF("SMOKE", "Migrated bookmark=%s; clipping=%s; book seconds=%u; global seconds=%u",
-              BOOKMARKS.getBookmarks()[0].chapterTitle, excerpt.c_str(), book.totalReadingSeconds,
-              global.totalReadingSeconds);
-    }
-    CLIPPINGS.unload();
-    BOOKMARKS.unload();
-  }
   // Smoke tests and scripted-input harnesses (scripts/test_*.py) expect to drive Home directly.
   const bool harness = std::getenv("CROSSINK_SIMULATOR_SMOKE_TEST") || std::getenv("CROSSPOINT_SIM_INPUT_SCRIPT");
   if (harness && !std::getenv("CROSSINK_SIMULATOR_SMOKE_RELEASE_NOTES"))

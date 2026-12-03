@@ -383,7 +383,7 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSPOINT_SIM_SILENT_REBOOT_MAGIC"] = str(0xC1EAB007)
             env["CROSSPOINT_SIM_SILENT_REBOOT_TARGET"] = "7"  # Manage Fonts minimal boot
             env["CROSSPOINT_SIM_SILENT_REBOOT_PAYLOAD"] = "0"
-            settings = temp_root / "fs_" / ".crossink" / "crossink-settings.json"
+            settings = temp_root / "fs_" / ".crosspoint" / "crossink-settings.json"
             settings.parent.mkdir(parents=True, exist_ok=True)
             settings.write_text(json.dumps({"sdFontFamilyName": args.font_family, "fontSize": 12}))
         if args.dictionary_hints:
@@ -431,7 +431,7 @@ def run_smoke(args: argparse.Namespace) -> int:
                 cwd=temp_root, env=installer_env, text=True, capture_output=True, check=True, timeout=30,
             )
             code, generation = installed.stdout.strip().split("|")
-            settings = temp_root / "fs_" / ".crossink" / "crossink-settings.json"
+            settings = temp_root / "fs_" / ".crosspoint" / "crossink-settings.json"
             settings.parent.mkdir(parents=True, exist_ok=True)
             settings.write_text(
                 json.dumps({"language": code, "languageCacheGeneration": int(generation)})

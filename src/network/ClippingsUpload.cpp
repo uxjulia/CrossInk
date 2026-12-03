@@ -5,7 +5,6 @@
 #include <KOReaderCredentialStore.h>
 #include <Logging.h>
 #include <Memory.h>
-#include <StoragePaths.h>
 #include <SyncLog.h>
 #include <Utf8.h>
 
@@ -88,8 +87,8 @@ uint64_t readCursor(const std::string& path, const char* scope) {
   return cursor;
 }
 bool writeCursor(const std::string& path, const char* scope, const uint64_t cursor) {
-  Storage.mkdir(CROSSINK_STORAGE_ROOT);
-  Storage.mkdir(CROSSINK_STORAGE_ROOT "/clipping-sync");
+  Storage.mkdir("/.crosspoint");
+  Storage.mkdir("/.crosspoint/clipping-sync");
   SyncFiles::Writer writer(path.c_str());
   return writer.open() && writer.pod(uint8_t{2}) && writer.write(scope, 16) && writer.pod(cursor) && writer.commit();
 }
@@ -109,10 +108,9 @@ StatsUploadClient::Result ClippingsUpload::upload(const std::string& path, const
   StatsUploadClient client(relay, cancel, context, timeoutMs);
   std::string text;
   // One clipping at a time; never hold the up-to-256-record index across TLS.
-  constexpr const char* UPLOAD_PATH = CROSSINK_STORAGE_ROOT "/clipping-sync/upload.tmp";
-  if ((!Storage.exists(CROSSINK_STORAGE_ROOT) && !Storage.mkdir(CROSSINK_STORAGE_ROOT)) ||
-      (!Storage.exists(CROSSINK_STORAGE_ROOT "/clipping-sync") &&
-       !Storage.mkdir(CROSSINK_STORAGE_ROOT "/clipping-sync"))) {
+  constexpr const char* UPLOAD_PATH = "/.crosspoint/clipping-sync/upload.tmp";
+  if ((!Storage.exists("/.crosspoint") && !Storage.mkdir("/.crosspoint")) ||
+      (!Storage.exists("/.crosspoint/clipping-sync") && !Storage.mkdir("/.crosspoint/clipping-sync"))) {
     LOG_ERR("ClippingsSync", "Cannot create upload directory");
     return Result::InvalidResponse;
   }
@@ -211,10 +209,9 @@ StatsUploadClient::Result ClippingsUpload::download(const std::string& path, con
   // Keep worst-case escaped text off the heap during TLS. Each bounded page
   // is staged on SD and parsed only after the transport releases its connection.
   constexpr size_t MAX_RESPONSE_BYTES = CLIPPING_TEXT_MAX * 6 + 2048;
-  constexpr const char* RESPONSE_PATH = CROSSINK_STORAGE_ROOT "/clipping-sync/download.tmp";
-  if ((!Storage.exists(CROSSINK_STORAGE_ROOT) && !Storage.mkdir(CROSSINK_STORAGE_ROOT)) ||
-      (!Storage.exists(CROSSINK_STORAGE_ROOT "/clipping-sync") &&
-       !Storage.mkdir(CROSSINK_STORAGE_ROOT "/clipping-sync"))) {
+  constexpr const char* RESPONSE_PATH = "/.crosspoint/clipping-sync/download.tmp";
+  if ((!Storage.exists("/.crosspoint") && !Storage.mkdir("/.crosspoint")) ||
+      (!Storage.exists("/.crosspoint/clipping-sync") && !Storage.mkdir("/.crosspoint/clipping-sync"))) {
     LOG_ERR("ClippingsSync", "Cannot create download directory");
     return Result::InvalidResponse;
   }

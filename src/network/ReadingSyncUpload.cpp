@@ -8,7 +8,6 @@
 #include <KOReaderDocumentId.h>
 #include <Memory.h>
 #include <ProgressMapper.h>
-#include <StoragePaths.h>
 #include <SyncLog.h>
 #include <Xtc.h>
 
@@ -33,7 +32,7 @@ bool ReadingSyncUpload::prepareProgress(const std::string& path, KOReaderProgres
   if (localUnavailable) *localUnavailable = false;
   if (!FsHelpers::hasEpubExtension(path)) return false;
   // ProgressMapper requires shared ownership. Release the whole EPUB before TLS.
-  std::shared_ptr<Epub> epub = makeUniqueNoThrow<Epub>(path, CROSSINK_STORAGE_ROOT);
+  std::shared_ptr<Epub> epub = makeUniqueNoThrow<Epub>(path, "/.crosspoint");
   if (!epub) {
     LOG_ERR("ReadingSync", "Cannot allocate EPUB for saved progress");
     return false;
@@ -291,8 +290,8 @@ StatsUploadClient::Result ReadingSyncUpload::globalStats(StatsUploadClient& clie
 bool ReadingSyncUpload::loadBookStats(const std::string& path, BookReadingStats& stats) {
   if (!SETTINGS.shouldTrackReadingStats()) return false;
   // XTC books keep stats in their own cache folder; they have no KOReader position.
-  const auto cache = FsHelpers::hasXtcExtension(path) ? Xtc(path, CROSSINK_STORAGE_ROOT).getCachePath()
-                                                      : Epub::resolveCachePathForFilePath(path, CROSSINK_STORAGE_ROOT);
+  const auto cache = FsHelpers::hasXtcExtension(path) ? Xtc(path, "/.crosspoint").getCachePath()
+                                                      : Epub::resolveCachePathForFilePath(path, "/.crosspoint");
   return BookStatsTracking::isEnabled(cache) && BookReadingStats::loadForUpload(cache, stats);
 }
 
@@ -419,11 +418,11 @@ StatsUploadClient::Result ReadingSyncUpload::finishedMetadata(const std::string&
   if (!canSendFinishedMetadata()) return Result::Skipped;
   std::string title, author;
   if (FsHelpers::hasEpubExtension(path)) {
-    auto epub = makeUniqueNoThrow<Epub>(path, CROSSINK_STORAGE_ROOT);
+    auto epub = makeUniqueNoThrow<Epub>(path, "/.crosspoint");
     if (!epub) return Result::LowMemory;
     epub->loadMetadata(title, author);
   } else if (FsHelpers::hasXtcExtension(path)) {
-    Xtc book(path, CROSSINK_STORAGE_ROOT);
+    Xtc book(path, "/.crosspoint");
     if (book.load()) {
       title = book.getTitle();
       author = book.getAuthor();

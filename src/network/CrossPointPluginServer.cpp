@@ -164,7 +164,7 @@ void CrossPointWebServer::handlePluginList() const {
   sendJson(doc);
 }
 
-// GET /plugin?name=<plugin>&file=<file> -> serve /.crossink/plugins/<plugin>/<file>
+// GET /plugin?name=<plugin>&file=<file> -> serve /.crosspoint/plugins/<plugin>/<file>
 void CrossPointWebServer::handlePluginFile() const {
   if (rejectIfPluginsDisabled()) return;
   const String name = server->arg("name");
@@ -545,7 +545,7 @@ void CrossPointWebServer::handleFetch() {
   HalFile file;
   if (requestedOffset == 0) {
     // Mirror handlePluginFs(): create missing parents so a plugin's first fetch
-    // into a fresh subfolder (e.g. /.crossink/plugins/<name>/) doesn't fail
+    // into a fresh subfolder (e.g. /.crosspoint/plugins/<name>/) doesn't fail
     // before anything has a chance to create it.
     const size_t lastSlash = dest.rfind('/');
     if (lastSlash != std::string::npos && lastSlash > 0) {
@@ -737,7 +737,8 @@ void CrossPointWebServer::handleFetch() {
     Storage.remove(part.c_str());
     resp["error"] = status < 0 ? "transport failure" : "http status";
     if (!errorBody.empty()) {
-      errorBody.resize(static_cast<size_t>(utf8SafeTruncateBuffer(errorBody.data(), static_cast<int>(errorBody.size()))));
+      errorBody.resize(
+          static_cast<size_t>(utf8SafeTruncateBuffer(errorBody.data(), static_cast<int>(errorBody.size()))));
       if (!errorBody.empty()) resp["body"] = errorBody;
     }
   } else if (complete && !FilePublication::publish(part.c_str(), dest.c_str())) {
@@ -806,7 +807,7 @@ void CrossPointWebServer::handlePluginFsUpload() {
         return;
       }
       // ensureDirectoryExists() creates missing parents along the way, so this
-      // covers any depth under /.crossink/plugins/<name>/... in one call.
+      // covers any depth under /.crosspoint/plugins/<name>/... in one call.
       const size_t lastSlash = st.path.rfind('/');
       if (lastSlash != std::string::npos && lastSlash > 0) {
         Storage.ensureDirectoryExists(st.path.substr(0, lastSlash).c_str());

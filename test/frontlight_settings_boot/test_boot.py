@@ -35,6 +35,10 @@ def harness():
     # The early USB wake branch returns to sleep before a normal settings boot.
     startup = re.sub(r'case HalGPIO::WakeupReason::AfterUSBPower:.*?(?=case HalGPIO::WakeupReason::)',
                      '', startup, count=1, flags=re.S)
+    # Recovery initializes its own dark picker and returns before normal boot.
+    recovery = function(startup, 'if (recoveryFirmwareMode) {')
+    assert 'finishBootInput();' in recovery and 'return;' in recovery
+    startup = startup.replace(recovery, '')
     calls = re.findall(r'\b(?:Frontlight\.(?:initializeHardware|begin)|SETTINGS\.loadFromFile)\([^;]*\);', startup)
     # Use the real ordering, so moving detection below load reproduces the loss.
     assert sum('SETTINGS.loadFromFile' in call for call in calls) == 1

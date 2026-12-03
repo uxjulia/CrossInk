@@ -17,7 +17,7 @@ graph TD
     E --> H[Home/Library/Settings flows]
     E --> I[Network/Web server flows]
     G --> J[lib/Epub parsing + layout + hyphenation]
-    J --> K[SD cache in .crossink]
+    J --> K[SD cache in .crosspoint]
     E --> L[GfxRenderer]
     L --> M[E-ink display buffer]
 ```
@@ -149,7 +149,7 @@ Two singletons are central:
 - `src/CrossPointState.h` (`APP_STATE`): runtime/session state such as current book and sleep context
 
 SD language sources, UI fallback fonts, and hyphenation packs live under
-`/.crossink/`. Most other SD-card persistence lives under `/.crossink/`. See file inventory in
+`/.crossink/`. Most other SD-card persistence lives under `/.crosspoint/`. See file inventory in
 `docs/data-cache.md`; for binary cache formats, see `docs/file-formats.md`.
 
 ## Networking architecture

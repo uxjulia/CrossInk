@@ -1,12 +1,11 @@
 #pragma once
 
 #include <KOReaderSyncClient.h>
-#include <StoragePaths.h>
 
 #include <cstdint>
 #include <string>
 
-// Remote positions the pull could not apply yet: /.crossink/sync_parked.bin.
+// Remote positions the pull could not apply yet: /.crosspoint/sync_parked.bin.
 // A change for a book not on this reader (or not in sync_ids.bin yet), one
 // that could not be applied, and one the user skipped in Ask on conflicts is
 // parked. A bulk sync's push compares the book with it instead of overwriting
@@ -16,7 +15,7 @@
 // entry is an in-place write and a slot torn by a power cut reads as empty.
 // At most 32 entries; the oldest (by remote timestamp) is evicted when full.
 namespace SyncParked {
-constexpr const char* PATH = CROSSINK_STORAGE_ROOT "/sync_parked.bin";
+constexpr const char* PATH = "/.crosspoint/sync_parked.bin";
 constexpr size_t MAX_ENTRIES = 32;
 constexpr size_t MAX_HASHES = 4;   // document plus up to 3 aliases
 constexpr size_t MAX_DEVICE = 32;  // device name, truncated

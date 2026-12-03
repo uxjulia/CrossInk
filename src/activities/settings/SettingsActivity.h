@@ -64,7 +64,6 @@ enum class SettingAction {
   DownloadFonts,
   TtfRendering,
   ClockSync,
-  DataMigration,
 };
 
 struct SettingInfo {

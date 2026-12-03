@@ -128,7 +128,7 @@ bool prepareReadingUploadSmokeTest() {
   std::string unused;
   require(missing.next(unused) == FolderBookIterator::Result::Error, "missing folder fails");
   for (const auto* path : {"/read/first.epub", "/read/sub/second.EPUB"}) {
-    auto epub = std::make_shared<Epub>(path, "/.crossink");
+    auto epub = std::make_shared<Epub>(path, "/.crosspoint");
     epub->setupCacheDir();
     require(epub->load(true, true), "fixture EPUB metadata");
     require(EpubReaderUtils::saveProgress(*epub, 0, 2, 10), "fixture saved progress");
@@ -152,7 +152,7 @@ bool prepareReadingUploadSmokeTest() {
   serializeJson(expected, serialized);
   require(Storage.writeFile("/expected-progress.json", serialized.c_str()), "expected position fixture");
   {
-    Epub epub("/read/first.epub", "/.crossink");
+    Epub epub("/read/first.epub", "/.crosspoint");
     require(Storage.writeFile("/first-cache.txt", epub.getCachePath().c_str()), "cache path fixture");
     require(EpubReaderUtils::saveProgress(epub, 0, 7, 10), "remote progress fixture");
     require(ReadingSyncUpload::prepareProgress("/read/first.epub", progress), "remote progress maps");
@@ -165,17 +165,17 @@ bool prepareReadingUploadSmokeTest() {
   }
   require(!ReadingSyncUpload::prepareProgress("/read/unread.epub", progress), "unread book skipped");
   if (std::getenv("CROSSINK_READING_TEST_MISSING_CACHE")) {
-    Epub epub("/read/first.epub", "/.crossink");
+    Epub epub("/read/first.epub", "/.crosspoint");
     require(Storage.remove((epub.getCachePath() + "/book.bin").c_str()), "remove cached metadata");
   }
   if (std::getenv("CROSSINK_READING_TEST_INVALID_BOOK")) {
-    Epub epub("/read/first.epub", "/.crossink");
+    Epub epub("/read/first.epub", "/.crosspoint");
     require(EpubReaderUtils::saveProgress(epub, 999, 2, 10), "invalid saved chapter fixture");
   }
   if (std::getenv("CROSSINK_READING_TEST_XTC")) {
     // XTC has no KOReader position; only its saved stats should sync.
     require(Storage.writeFile("/read/sub/comic.xtc", "XTC fixture"), "XTC fixture");
-    const Xtc xtc("/read/sub/comic.xtc", "/.crossink");
+    const Xtc xtc("/read/sub/comic.xtc", "/.crosspoint");
     xtc.setupCacheDir();
     BookReadingStats stats;
     stats.sessionCount = 2;
@@ -212,7 +212,7 @@ bool prepareReadingUploadSmokeTest() {
   // Persisted history is independent of whether a saved position can be mapped.
   if (const char* variant = std::getenv("CROSSINK_READING_TEST_PROGRESS_VARIANT")) {
     for (const auto* path : {"/read/first.epub", "/read/sub/second.EPUB"}) {
-      Epub epub(path, "/.crossink");
+      Epub epub(path, "/.crosspoint");
       const std::string primary = epub.getCachePath() + "/progress.bin";
       if (std::strcmp(variant, "zero") == 0 || std::strcmp(variant, "past-end") == 0) {
         require(EpubReaderUtils::saveProgress(epub, 0, 2, std::strcmp(variant, "zero") == 0 ? 0 : 2),
@@ -242,11 +242,11 @@ bool prepareReadingUploadSmokeTest() {
   }
   if (std::getenv("CROSSINK_READING_TEST_NO_STATS")) {
     for (const auto* path : {"/read/first.epub", "/read/sub/second.EPUB"}) {
-      Epub epub(path, "/.crossink");
+      Epub epub(path, "/.crosspoint");
       require(BookReadingStats::remove(epub.getCachePath()), "remove stats fixture");
     }
-    Storage.remove(StatsStorage::localPath("/.crossink/global_stats.bin").c_str());
-    Storage.remove((StatsStorage::localPath("/.crossink/global_stats.bin") + ".bak").c_str());
+    Storage.remove(StatsStorage::localPath("/.crosspoint/global_stats.bin").c_str());
+    Storage.remove((StatsStorage::localPath("/.crosspoint/global_stats.bin") + ".bak").c_str());
   }
   if (std::getenv("CROSSINK_READING_TEST_TRACKING_DISABLED")) SETTINGS.trackReadingStats = 0;
   if (std::getenv("CROSSINK_READING_TEST_STATS_OFF")) KOREADER_STORE.setSyncStats(false);

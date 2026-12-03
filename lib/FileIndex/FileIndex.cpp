@@ -6,14 +6,13 @@
 #include <Memory.h>
 #include <NaturalSort.h>
 #include <OwnedFileSwap.h>
-#include <StoragePaths.h>
 
 #include <algorithm>
 #include <cstring>
 
 namespace {
-constexpr const char* INDEX_ROOT = CROSSINK_STORAGE_ROOT;
-constexpr const char* INDEX_DIR = CROSSINK_STORAGE_ROOT "/fileindex";
+constexpr const char* INDEX_ROOT = "/.crosspoint";
+constexpr const char* INDEX_DIR = "/.crosspoint/fileindex";
 constexpr char MAGIC[4] = {'C', 'P', 'F', 'I'};
 constexpr uint8_t INDEX_VERSION = 1;
 constexpr size_t CHUNK_ENTRIES = 64;

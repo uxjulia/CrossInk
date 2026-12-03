@@ -79,12 +79,12 @@ struct AssetDownloadSmokeTest {
   }
   static void checkProgress() {
     require(APP_STATE.openEpubPath == std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "book context changed");
-    std::ifstream input("fs_/.crossink/asset-progress-sentinel", std::ios::binary);
+    std::ifstream input("fs_/.crosspoint/asset-progress-sentinel", std::ios::binary);
     std::string value;
     std::getline(input, value);
     require(value == "book progress retained", "progress sentinel changed");
     EpubReaderUtils::Progress progress;
-    const auto progressPath = Epub::cachePathForFilePath(APP_STATE.openEpubPath, "/.crossink") + "/progress.bin";
+    const auto progressPath = Epub::cachePathForFilePath(APP_STATE.openEpubPath, "/.crosspoint") + "/progress.bin";
     require(EpubReaderUtils::readProgressFile("SMOKE", progressPath, progress) && progress.spineIndex == 1 &&
                 progress.pageNumber == 2 && progress.pageCount == 10 && progress.hasVisibleTextOffset &&
                 progress.visibleTextOffset == 1234,
@@ -215,7 +215,7 @@ struct AssetDownloadSmokeTest {
   }
   static const char* kindName(Kind kind) { return kind == Kind::Hyphenation ? "hyphenation" : "translation"; }
   static std::filesystem::path companionRoot(const AssetCatalog::Metadata& catalog, const AssetCatalog::Entry& entry) {
-    return std::filesystem::path("fs_/.crossink/asset-sources") / entry.sha256 / catalog.revision;
+    return std::filesystem::path("fs_/.crosspoint/asset-sources") / entry.sha256 / catalog.revision;
   }
   static std::filesystem::path mockSnapshot(const AssetCatalog::Metadata& catalog) {
     return std::filesystem::path(std::getenv("CROSSINK_SIM_HTTP_MOCK_ROOT")) / "snapshots" / catalog.revision;
@@ -591,8 +591,8 @@ struct AssetDownloadSmokeTest {
       WIFI_STORE.setLastConnectedSsid("asset-smoke");
       APP_STATE.openEpubPath = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
       require(APP_STATE.saveToFile(), "cannot save book context");
-      std::ofstream("fs_/.crossink/asset-progress-sentinel") << "book progress retained\n";
-      const auto cache = Epub::cachePathForFilePath(APP_STATE.openEpubPath, "/.crossink");
+      std::ofstream("fs_/.crosspoint/asset-progress-sentinel") << "book progress retained\n";
+      const auto cache = Epub::cachePathForFilePath(APP_STATE.openEpubPath, "/.crosspoint");
       require(Storage.ensureDirectoryExists(cache.c_str()), "cannot create EPUB progress fixture");
       FsFile progressFile;
       require(Storage.openFileForWrite("SMOKE", cache + "/progress.bin", progressFile),
@@ -789,11 +789,11 @@ struct AssetDownloadSmokeTest {
         if (saveFailure) {
           // A directory at the atomic temporary-file path forces the real SD
           // writer to fail, without changing the previously saved settings.
-          require(std::filesystem::create_directory("fs_/.crossink/crossink-settings.json.tmp"),
+          require(std::filesystem::create_directory("fs_/.crosspoint/crossink-settings.json.tmp"),
                   "cannot create settings write fault");
           // The simulator removes stale temporary paths before opening them;
           // keep this directory nonempty so that cleanup also fails.
-          std::ofstream blocker("fs_/.crossink/crossink-settings.json.tmp/blocker");
+          std::ofstream blocker("fs_/.crosspoint/crossink-settings.json.tmp/blocker");
           blocker << "forced settings write failure";
           blocker.close();
           require(!blocker.fail(), "cannot populate settings write fault");
@@ -828,8 +828,8 @@ struct AssetDownloadSmokeTest {
       require(I18N.prepare(activity->source_.path, ignored) == language_cache::Result::RestartRequired,
               "second flash mutation allowed after failed settings save");
       captureMatrix("assets-language-save-failure");
-      require(std::filesystem::remove("fs_/.crossink/crossink-settings.json.tmp/blocker") &&
-                  std::filesystem::remove("fs_/.crossink/crossink-settings.json.tmp"),
+      require(std::filesystem::remove("fs_/.crosspoint/crossink-settings.json.tmp/blocker") &&
+                  std::filesystem::remove("fs_/.crosspoint/crossink-settings.json.tmp"),
               "cannot clear write fault");
       if (mappedInputManager.hasTouchHardware()) {
         tapOption(*activity, 1);  // Explicit OK restarts using the previous saved locale.

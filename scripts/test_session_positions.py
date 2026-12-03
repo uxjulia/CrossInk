@@ -16,7 +16,7 @@ SESSION_V2 = struct.Struct("<B32s32sQQIhhhI")
 
 
 def read_sessions(work, suffix, button):
-    state = work / "fs_" / ".crossink"
+    state = work / "fs_" / ".crosspoint"
     (state / "state.json").write_text(json.dumps({
         "openEpubPath": f"/book.{suffix}", "lastSleepFromReader": True, "releaseNotesSeen": 1,
     }))
@@ -40,7 +40,7 @@ def read_sessions(work, suffix, button):
 def check(suffix, fixture):
     with tempfile.TemporaryDirectory(prefix="crossink-session-") as tmp:
         work = Path(tmp)
-        state = work / "fs_" / ".crossink"
+        state = work / "fs_" / ".crosspoint"
         state.mkdir(parents=True)
         (state / "crossink-settings.json").write_text(json.dumps({"trackReadingStats": 1}))
         fixture(work / "fs_" / f"book.{suffix}")

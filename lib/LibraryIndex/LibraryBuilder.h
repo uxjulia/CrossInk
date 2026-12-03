@@ -102,7 +102,7 @@ inline constexpr uint32_t LIBRARY_PROGRESS_INTERVAL_MS = 3000;
 // does not limit this on any device; the format ceiling does.
 uint16_t libraryBookLimit();
 
-// Walk `rootPath`, write `/.crossink/library.idx`, and report what happened.
+// Walk `rootPath`, write `/.crosspoint/library.idx`, and report what happened.
 // The previous index, including its monotonic "recently added" counter, is read
 // internally so callers cannot accidentally split one rebuild state across two
 // file opens.

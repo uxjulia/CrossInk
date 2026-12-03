@@ -6,7 +6,6 @@
 #include <HalStorage.h>
 #include <LibraryBuilder.h>
 #include <Logging.h>
-#include <StoragePaths.h>
 #include <Txt.h>
 #include <Utf8.h>
 #include <Xtc.h>
@@ -34,11 +33,11 @@ const char* bookTypeForPath(const std::string& path) {
 
 bool getCachePath(const std::string& bookPath, const char* bookType, std::string& cachePath) {
   if (strcmp(bookType, "epub") == 0) {
-    cachePath = Epub::cachePathForFilePath(bookPath, CROSSINK_STORAGE_ROOT);
+    cachePath = Epub::cachePathForFilePath(bookPath, "/.crosspoint");
   } else if (strcmp(bookType, "xtc") == 0) {
-    cachePath = Xtc(bookPath, CROSSINK_STORAGE_ROOT).getCachePath();
+    cachePath = Xtc(bookPath, "/.crosspoint").getCachePath();
   } else if (strcmp(bookType, "txt") == 0) {
-    cachePath = Txt(bookPath, CROSSINK_STORAGE_ROOT).getCachePath();
+    cachePath = Txt(bookPath, "/.crosspoint").getCachePath();
   } else {
     LOG_ERR("BookMove", "Unknown book type for state migration: %s", bookType);
     return false;
@@ -48,7 +47,7 @@ bool getCachePath(const std::string& bookPath, const char* bookType, std::string
 void updateSyncAfterRename(const std::string& oldPath, const std::string& newPath) {
   BookSyncFile::onRenamed(oldPath, newPath);
   if (FsHelpers::hasEpubExtension(newPath)) {
-    ProgressBookIterator::updateMovedPath(newPath, Epub::cachePathForFilePath(newPath, CROSSINK_STORAGE_ROOT));
+    ProgressBookIterator::updateMovedPath(newPath, Epub::cachePathForFilePath(newPath, "/.crosspoint"));
   }
 }
 }  // namespace
@@ -303,7 +302,7 @@ bool migrateMovedEpubState(const std::string& oldPath, const std::string& newPat
   library::invalidateLibraryIndex();
   bool ok = true;
 
-  const std::string newCachePath = Epub::cachePathForFilePath(newPath, CROSSINK_STORAGE_ROOT);
+  const std::string newCachePath = Epub::cachePathForFilePath(newPath, "/.crosspoint");
   if (!oldCachePath.empty() && Storage.exists(oldCachePath.c_str())) {
     if (!Storage.rename(oldCachePath.c_str(), newCachePath.c_str())) {
       LOG_ERR("BookMove", "Failed to rename cache dir %s -> %s (non-fatal)", oldCachePath.c_str(),

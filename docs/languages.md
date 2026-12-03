@@ -246,7 +246,7 @@ font returns when you leave those screens.
 ## SD cards and recovery
 
 Some readers, including X4 Pro devices with their factory storage layout, keep
-installed languages and hyphenation packs in `/.crossink/asset-cache.bin` on
+installed languages and hyphenation packs in `/.crosspoint/asset-cache.bin` on
 SD. Keep this file on the card. You do not need to erase the reader to use language packs.
 
 The original YAML and hyphenation source files can be removed after installation,
@@ -254,7 +254,7 @@ but a replacement SD card needs its own installed packs. If installed packs stop
 loading, CrossInk falls back to English and built-in hyphenation.
 
 To recover a damaged installed-pack cache, remove only
-`/.crossink/asset-cache.bin`, then reinstall your language and hyphenation packs.
+`/.crosspoint/asset-cache.bin`, then reinstall your language and hyphenation packs.
 This resets both kinds of installed packs without removing your books.
 
 Normal firmware updates preserve installed packs. A full device erase, switching

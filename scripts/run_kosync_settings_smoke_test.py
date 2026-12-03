@@ -46,7 +46,7 @@ server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 try:
     with tempfile.TemporaryDirectory(prefix='kosync-settings-') as directory:
-        (Path(directory) / 'fs_/.crossink').mkdir(parents=True)
+        (Path(directory) / 'fs_/.crosspoint').mkdir(parents=True)
         env = dict(os.environ, SDL_VIDEODRIVER='dummy', CROSSINK_SIMULATOR_SMOKE_TEST='1',
                    CROSSINK_KOSYNC_SETTINGS_TEST='1',
                    CROSSINK_READING_TEST_SERVER=f'http://127.0.0.1:{server.server_port}')

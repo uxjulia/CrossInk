@@ -5,7 +5,6 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
-#include <StoragePaths.h>
 #include <TransferWriteCheckpoint.h>
 #include <mbedtls/sha256.h>
 
@@ -495,8 +494,8 @@ Result prepare(const AssetCatalog::Metadata& catalog, const AssetCatalog::Entry&
   w.callbacks = callbacks;
   if (stopped(w)) return fail(Result::Cancelled);
   if (mbedtls_sha256_starts(&w.spoolContext, 0)) return fail(Result::Io);
-  const int length = std::snprintf(w.root, sizeof(w.root), CROSSINK_STORAGE_ROOT "/asset-sources/%s/%s", entry.sha256,
-                                   catalog.revision);
+  const int length =
+      std::snprintf(w.root, sizeof(w.root), "/.crosspoint/asset-sources/%s/%s", entry.sha256, catalog.revision);
   if (length <= 0 || size_t(length) + 5 >= sizeof(w.root) || !hex(entry.sha256, 64) || !hex(catalog.revision, 40))
     return fail(Result::Invalid);
   // Restore a previous committed generation before discarding interrupted work.

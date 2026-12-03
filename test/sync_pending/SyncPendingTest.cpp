@@ -71,10 +71,10 @@ TEST_F(SyncPendingTest, RenameAndRemoveFollowTheBook) {
 
 TEST_F(SyncPendingTest, NoOpClearWritesNothing) {
   ASSERT_TRUE(SyncPending::mark("/a.epub", SyncPending::STATS_BIT));
-  ASSERT_FALSE(Storage.exists("/.crossink/sync_pending.bin.bak"));
+  ASSERT_FALSE(Storage.exists("/.crosspoint/sync_pending.bin.bak"));
   ASSERT_TRUE(SyncPending::clear("/not-pending.epub", SyncPending::STATS_BIT));
-  EXPECT_FALSE(Storage.exists("/.crossink/sync_pending.bin.bak"));
-  EXPECT_FALSE(Storage.exists("/.crossink/sync_pending.bin.tmp"));
+  EXPECT_FALSE(Storage.exists("/.crosspoint/sync_pending.bin.bak"));
+  EXPECT_FALSE(Storage.exists("/.crosspoint/sync_pending.bin.tmp"));
 }
 
 TEST_F(SyncPendingTest, SnapshotWalkIgnoresClearsMadeDuringIt) {
@@ -167,7 +167,7 @@ TEST_F(SyncPendingTest, LostListAndBackupResetCatchups) {
   state.statsCaughtUp = state.clippingsCaughtUp = true;
   ASSERT_TRUE(state.save());
   corrupt(SyncPending::PATH);
-  corrupt("/.crossink/sync_pending.bin.bak");
+  corrupt("/.crosspoint/sync_pending.bin.bak");
   ASSERT_TRUE(SyncPending::mark("/c.epub", SyncPending::STATS_BIT));
   const SyncState after = SyncState::load();
   EXPECT_FALSE(after.statsCaughtUp);

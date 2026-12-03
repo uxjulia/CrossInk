@@ -5,7 +5,6 @@
 #include <ArduinoJson.h>
 #include <FtFont.h>
 #include <PersistableStore.h>
-#include <StoragePaths.h>
 
 #include <cstdint>
 #include <string>
@@ -42,7 +41,7 @@ class TtfRenderProfileStore : public PersistableStore<TtfRenderProfileStore> {
   friend class PersistableStore<TtfRenderProfileStore>;
 
  public:
-  static const char* getFilePath() { return CROSSINK_STORAGE_ROOT "/ttf-rendering.json"; }
+  static const char* getFilePath() { return "/.crosspoint/ttf-rendering.json"; }
   void toJson(JsonDocument& doc) const;
   bool fromJson(JsonVariantConst doc);
 

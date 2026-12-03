@@ -5,7 +5,6 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
-#include <StoragePaths.h>
 #include <SyncLog.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
@@ -83,7 +82,7 @@ void wifiOff() {
 
 void KOReaderSyncActivity::ensureEpubLoaded() {
   if (!epub) {
-    epub = makeUniqueNoThrow<Epub>(epubPath, CROSSINK_STORAGE_ROOT);
+    epub = makeUniqueNoThrow<Epub>(epubPath, "/.crosspoint");
     if (!epub) {
       LOG_ERR("KOSync", "Cannot allocate EPUB for sync");
       return;

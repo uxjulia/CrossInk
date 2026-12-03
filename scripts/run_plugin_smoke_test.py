@@ -62,7 +62,7 @@ def main():
                 archive.writestr('plain.txt', 'plain resource')
         tilt_preferences = {'tiltPageTurn': 1, 'tiltPageTurnDirection': 2, 'tiltNextPageOnly': 1, 'tiltSensitivity': 2}
         if args.env == 'simulator':
-            write('/.crossink/crossink-settings.json', tilt_preferences)
+            write('/.crosspoint/crossink-settings.json', tilt_preferences)
         event_attempts = []
         encoded_downloads = set()
         forbidden_requests = []
@@ -214,12 +214,12 @@ def main():
         write('/plugins/installed/plugin.js', 'old')
         write('/plugins/installed/.config.json', {'keep': True})
         write('/plugins/installed/.secrets/value', 'preserve')
-        content_plugin_dir = '/.crossink/plugins/protected-content'
+        content_plugin_dir = '/.crosspoint/plugins/protected-content'
         write(content_plugin_dir + '/plugin.js', 'CrossPoint.registerPlugin(() => {});')
         write(content_plugin_dir + '/other.json', {'unrelated': True})
         write('/.crosspoint/content.key', 'legacy fixture')
         write('/.hidden/content.key', 'unrelated fixture')
-        write('/.crossink/wifi.json', {'private': True})
+        write('/.crosspoint/wifi.json', {'private': True})
         with socket.socket() as port_probe:
             port_probe.bind(('127.0.0.1', 0)); port = port_probe.getsockname()[1]
         env = os.environ | {'SDL_VIDEODRIVER': 'dummy', 'CROSSINK_SIMULATOR_SMOKE_TEST': '1',
@@ -264,7 +264,7 @@ def main():
                     settings_body, _ = request('/api/settings')
                     settings = {row['key']: row for row in json.loads(settings_body)}
                     assert settings['shortPwrBtn']['value'] == last_action
-                    saved = json.loads((sd / '.crossink/crossink-settings.json').read_text())
+                    saved = json.loads((sd / '.crosspoint/crossink-settings.json').read_text())
                     assert all(saved[key] == value for key, value in tilt_preferences.items()), saved
                 elif args.env == 'simulator-X3':
                     settings_body, _ = request('/api/settings')
@@ -276,7 +276,7 @@ def main():
                         settings_body, _ = request('/api/settings')
                         settings = {row['key']: row for row in json.loads(settings_body)}
                         assert settings['tiltSensitivity']['value'] == value
-                        saved = json.loads((sd / '.crossink/crossink-settings.json').read_text())
+                        saved = json.loads((sd / '.crosspoint/crossink-settings.json').read_text())
                         assert saved['tiltSensitivity'] == value
                     request('/api/settings', {'tiltSensitivity': 255})
                     settings_body, _ = request('/api/settings')
@@ -322,7 +322,7 @@ def main():
                 request('/api/book-key', {'path': '/Books/protected256.epub', 'key': base64.b64encode(bytes(range(32))).decode(), 'expires': 0})
                 assert len((sd / 'Books/protected256.epub.key').read_bytes()) == 74
 
-                request('/api/fetch', {'url': origin + '/book', 'dest': '/.crossink/wifi.json'}, expected=400)
+                request('/api/fetch', {'url': origin + '/book', 'dest': '/.crosspoint/wifi.json'}, expected=400)
                 # Upstream #4202: a body-bearing request streams exactly once
                 # without Range or a redirect replay, preserving binary bytes.
                 oneshot = {'method': 'post', 'body': 'fixture\0request', 'dest': '/Books/one-shot.txt'}
@@ -339,10 +339,10 @@ def main():
                             expected=400)
                 assert one_shot_fetches == [(f'/fetch-one-shot/{action}', b'fixture\0request', None)
                                             for action in ('ok', 'redirect', 'error')]
-                request('/download?path=/.crossink/wifi.json', expected=403)
+                request('/download?path=/.crosspoint/wifi.json', expected=403)
                 # Match the plugin's two-step read with Show Hidden Files off.
                 body, _ = request('/api/files?path=/')
-                assert {'.crosspoint', '.crossink'}.isdisjoint(row['name'] for row in json.loads(body))
+                assert '.crosspoint' not in {row['name'] for row in json.loads(body)}
                 body, _ = request(f'/api/files?path={content_plugin_dir}')
                 assert json.loads(body) == []
                 body, _ = request('/api/files?path=/.crosspoint')

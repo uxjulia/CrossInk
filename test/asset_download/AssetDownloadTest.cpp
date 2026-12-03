@@ -567,7 +567,7 @@ int main() {
   assert(download(cat, entry, endpoints, false) == Result::Cancelled);
   reset();
   put("/.crossink/languages/DE.yaml", yaml + "# old\n");
-  failRename.insert("/.crossink/xfer/http-download/.crossink/languages/DE.yaml");
+  failRename.insert("/.crosspoint/xfer/http-download/.crossink/languages/DE.yaml");
   assert(download(cat, entry, endpoints, true) == Result::Io &&
          files.at("/.crossink/languages/DE.yaml") == yaml + "# old\n");
   reset();

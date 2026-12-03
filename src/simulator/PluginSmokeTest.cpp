@@ -273,7 +273,7 @@ struct PluginCatalogSmokeTest {
           free(plain);
           book.reset();
           {
-            Epub readable(path, "/.crossink");
+            Epub readable(path, "/.crosspoint");
             require(readable.load(true, true), "Protected EPUB metadata/cache load failed");
             size_t expected = 0;
             require(readable.getItemSize("chapter.xhtml", &expected) && expected == plaintext.size(),
@@ -330,7 +330,7 @@ struct PluginCatalogSmokeTest {
                       bookkey::read(interruptedMove, unwrapped, &expiry) == bits / 8 && expiry == 1,
                   "Book move stranded a key awaiting recovery");
           require(bookkey::moveFile(interruptedMove, path), "Could not restore recovered-key fixture");
-          Epub expired(path, "/.crossink");
+          Epub expired(path, "/.crosspoint");
           require(!expired.load() && expired.getLastLoadFailure() == Epub::OpenFailure::LoanExpired,
                   "Expired book allowed");
           auto f = Storage.open((path + ".key").c_str(), O_RDWR);
@@ -711,8 +711,8 @@ struct PluginCatalogSmokeTest {
         require(Storage.exists("/plugins/installed/.config.json"), "bundle lost hidden config");
         require(Storage.exists("/plugins/installed/.secrets/value"), "bundle lost hidden folder");
         require(Storage.exists("/plugins/installed/plugin.js"), "bundle file missing");
-        require(!Storage.exists("/.crossink/plugins/installed"), "bundle duplicated plugin in a different root");
-        require(!Storage.exists("/.crossink/plugin-install.txt"), "bundle journal not cleaned");
+        require(!Storage.exists("/.crosspoint/plugins/installed"), "bundle duplicated plugin in a different root");
+        require(!Storage.exists("/.crosspoint/plugin-install.txt"), "bundle journal not cleaned");
         require(!Storage.exists("/plugins/.installed.plugin-old"), "bundle backup not cleaned");
         if (++bundleUpdates < 2) {
           select(activity, "bundles");

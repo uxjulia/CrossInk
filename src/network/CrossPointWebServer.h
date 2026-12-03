@@ -7,7 +7,6 @@
 
 #include <memory>
 #include <string>
-#include <string_view>
 #include <vector>
 
 // Structure to hold file information
@@ -101,7 +100,7 @@ class CrossPointWebServer {
 
   // File scanning
   using FileVisitor = void (*)(const FileInfo& info, void* context);
-  bool scanFiles(const char* path, FileVisitor visitor, void* context, std::string_view activationFilename = {}) const;
+  bool scanFiles(const char* path, FileVisitor visitor, void* context) const;
   String formatFileSize(size_t bytes) const;
   bool isEpubFile(const String& filename) const;
 

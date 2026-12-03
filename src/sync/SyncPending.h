@@ -1,19 +1,17 @@
 #pragma once
 
-#include <StoragePaths.h>
-
 #include <cstdint>
 #include <string>
 #include <vector>
 
 // Books whose local state changed since their last successful upload:
-// /.crossink/sync_pending.bin. Each entry is a dirty mask plus the book's
+// /.crosspoint/sync_pending.bin. Each entry is a dirty mask plus the book's
 // absolute path. Its size follows books changed since they were last synced,
 // not the library: data types toggled off under What to Sync are never marked,
 // and nothing is marked before a sync account exists. Every change rewrites the
 // small file through the crash-safe .tmp/.bak pattern (SyncFiles).
 namespace SyncPending {
-constexpr const char* PATH = CROSSINK_STORAGE_ROOT "/sync_pending.bin";
+constexpr const char* PATH = "/.crosspoint/sync_pending.bin";
 
 enum Bit : uint8_t {
   PROGRESS_BIT = 1 << 0,

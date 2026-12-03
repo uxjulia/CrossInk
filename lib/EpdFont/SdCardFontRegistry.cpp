@@ -4,7 +4,6 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <MemoryBudget.h>
-#include <StoragePaths.h>
 
 #include "../../src/ReaderFontSizeStep.h"
 #if CROSSINK_SCALABLE_FONTS
@@ -638,7 +637,7 @@ bool SdCardFontRegistry::rebuildIndex(uint64_t fingerprint, uint32_t generation)
             [](const SdCardFontFamilyInfo& a, const SdCardFontFamilyInfo& b) { return a.name < b.name; });
   char familyPath[160];
 
-  if (!Storage.mkdir(CROSSINK_STORAGE_ROOT, true) && !Storage.exists(CROSSINK_STORAGE_ROOT)) return false;
+  if (!Storage.mkdir("/.crosspoint", true) && !Storage.exists("/.crosspoint")) return false;
   HalFile file;
   if (!Storage.openFileForWrite("SDREG", TempPath, file)) return false;
   Header header;

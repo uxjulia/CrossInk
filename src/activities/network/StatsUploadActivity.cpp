@@ -5,7 +5,6 @@
 #include <I18n.h>
 #include <KOReaderCredentialStore.h>
 #include <Memory.h>
-#include <StoragePaths.h>
 #include <SyncLog.h>
 #include <TrustedTime.h>
 #include <WiFi.h>
@@ -694,7 +693,7 @@ void StatsUploadActivity::bookDone(const std::string& bookPath) {
 }
 
 bool StatsUploadActivity::hasUsableSavedPosition(const std::string& bookPath) {
-  auto epub = makeUniqueNoThrow<Epub>(bookPath, CROSSINK_STORAGE_ROOT);
+  auto epub = makeUniqueNoThrow<Epub>(bookPath, "/.crosspoint");
   if (!epub) return true;  // can't tell: keep the pending bit
   EpubReaderUtils::Progress saved;
   return EpubReaderUtils::loadProgress(*epub, saved) && saved.hasPageCount && saved.pageCount >= 1 &&
@@ -1440,7 +1439,7 @@ void StatsUploadActivity::syncEpub(std::string&& bookPath, const KOReaderProgres
   {
     // Rebuild missing metadata (for example after moving a book into Read),
     // but release it before the child makes TLS requests.
-    auto epub = makeUniqueNoThrow<Epub>(bookPath, CROSSINK_STORAGE_ROOT);
+    auto epub = makeUniqueNoThrow<Epub>(bookPath, "/.crosspoint");
     if (!epub) {
       fail(tr(STR_KOREADER_SYNC_LOW_MEMORY));
       return;

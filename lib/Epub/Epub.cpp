@@ -485,7 +485,7 @@ class IndexingMember {
   bool read(Print& out, size_t chunkSize, Epub::StreamEarlyStop earlyStop = Epub::StreamEarlyStop::Disabled) const {
     if (!zip) return epub.readItemContentsToStream(href, out, chunkSize, earlyStop);
     return zip->readOpenMemberToStream(path.c_str(), member, out, chunkSize,
-                                      earlyStop != Epub::StreamEarlyStop::Disabled);
+                                       earlyStop != Epub::StreamEarlyStop::Disabled);
   }
 
  private:

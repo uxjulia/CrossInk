@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string>
 
-// Crash-safe sync files under /.crossink, shared by the pending-push list,
+// Crash-safe sync files under /.crosspoint, shared by the pending-push list,
 // the sync state, and each book's cache sync file. Whole-file rewrites go
 // through "<name>.tmp", keep the previous file as "<name>.bak", and end with a
 // CRC32 of everything before it, so a torn or corrupted file is detected and

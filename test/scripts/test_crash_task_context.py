@@ -87,7 +87,6 @@ esp_reset_reason_t esp_reset_reason() { return reason; }
 constexpr uint32_t pendingPanicReportMagic = 0x52505450u;
 uint32_t pendingPanicReport = 0;
 esp_reset_reason_t pendingPanicResetReason = ESP_RST_POWERON;
-#define CROSSINK_STORAGE_ROOT "/.crossink"
 #define LOG_ERR(...) ((void)0)
 #define LOG_INF(...) ((void)0)
 enum class Failure { None, Open, Write, Sync, Close, Publish, VolumeSync };
@@ -104,7 +103,7 @@ struct HalFile {
 };
 struct {
     bool openFileForWrite(const char*, const char* stage, HalFile&) {
-        assert(std::string(stage) == "/.crossink/crash-report.tmp");
+        assert(std::string(stage) == "/.crosspoint/crash-report.tmp");
         return failure != Failure::Open;
     }
     bool syncFilesystem() { return failure != Failure::VolumeSync; }

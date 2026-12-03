@@ -15,12 +15,11 @@ MANAGER = (ROOT / "src/activities/ActivityManager.cpp").read_text()
 setup = MAIN[MAIN.index("void setup() {"):MAIN.index("static bool handleSlideSwitch()")]
 mount = setup.index("!Storage.begin()) {\n    auto description")
 recovery = setup.index("if (recoveryFirmwareMode) {", mount)
-migration = setup.index("const auto status = storageMigrationStatus()", recovery)
-private = setup.index("Storage.ensureDirectoryExists(CROSSINK_STORAGE_ROOT)", migration)
-assert mount < recovery < migration < private < setup.index("SETTINGS.loadFromFile();", private)
+normal = setup.index('Storage.ensureDirectoryExists("/.crosspoint")', recovery)
+assert mount < recovery < normal < setup.index("SETTINGS.loadFromFile();", normal)
 assert "finishBootInput();" not in setup[mount:recovery]  # SD mount failure isn't a valid boot
-assert "finishBootInput();\n    return;" in setup[recovery:migration]
-assert "builtInUiOnly=*/true" in setup[recovery:migration]
+assert "finishBootInput();\n    return;" in setup[recovery:normal]
+assert "builtInUiOnly=*/true" in setup[recovery:normal]
 assert "if (pending_firmware_boot::pending()) break;" in setup
 assert "!pending_firmware_boot::pending() && wakeupReason" in setup
 assert setup.index("activityManager.goHome();", setup.index("if (pending_firmware_boot::pending()) {")) < setup.index("goToCrashReport()")

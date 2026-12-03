@@ -106,7 +106,7 @@ void verifyStatsUploadContract() {
     ReadingStatsDateTime local;
     require(getCurrentLocalDailyReadingDateTime(local), "reset fixture clock");
     const uint32_t day = readingStatsDayIndex(local.date);
-    const std::string cache = "/.crossink/epub_counter_test";
+    const std::string cache = "/.crosspoint/epub_counter_test";
     require(Storage.ensureDirectoryExists(cache.c_str()), "reset book cache");
     if (strcmp(mode, "reset") == 0) {
       require(GlobalReadingStats::resetLocal() && BookReadingStats::remove(cache), "explicit local resets");
@@ -168,7 +168,7 @@ void verifyStatsUploadContract() {
   require(global.save(), "create second global stats slot");
   FsFile torn;
   std::array<uint8_t, GlobalReadingStats::CURRENT_FILE_SIZE + 5> partial{GlobalReadingStats::CURRENT_FILE_VERSION};
-  require(Storage.openFileForWrite("SMOKE", StatsStorage::localPath("/.crossink/global_stats.bin").c_str(), torn) &&
+  require(Storage.openFileForWrite("SMOKE", StatsStorage::localPath("/.crosspoint/global_stats.bin").c_str(), torn) &&
               torn.write(partial.data(), partial.size()) == partial.size() && torn.close(),
           "truncate primary trailer");
   loaded = GlobalReadingStats::load();
@@ -202,8 +202,8 @@ void verifyStatsUploadContract() {
           "dates remain UTC beyond 2038");
   require(item["completed"].is<bool>() && item["completed"] == true, "boolean fields");
   // Do not leave fixture counters in the normal app-flow smoke session.
-  Storage.remove(StatsStorage::localPath("/.crossink/global_stats.bin").c_str());
-  Storage.remove((StatsStorage::localPath("/.crossink/global_stats.bin") + ".bak").c_str());
+  Storage.remove(StatsStorage::localPath("/.crosspoint/global_stats.bin").c_str());
+  Storage.remove((StatsStorage::localPath("/.crosspoint/global_stats.bin") + ".bak").c_str());
 
   const char* server = std::getenv("CROSSINK_STATS_TEST_SERVER");
   if (server) {
@@ -264,15 +264,15 @@ void verifyStatsUploadContract() {
         record.endProgressPermille = 0;
         require(ReadingSessionJournal::save(record), "step fixture session");
         if (strcmp(mode, "corrupt-session") == 0)
-          require(Storage.writeFile((StatsStorage::localPath("/.crossink/reading_sessions", true) +
+          require(Storage.writeFile((StatsStorage::localPath("/.crosspoint/reading_sessions", true) +
                                      "/0123456789abcdef0123456789abcdef.bin")
                                         .c_str(),
                                     "bad"),
                   "step fixture corrupt session");
       }
       if (strcmp(mode, "empty-streak") == 0) {
-        Storage.remove(StatsStorage::localPath("/.crossink/global_stats.bin").c_str());
-        Storage.remove((StatsStorage::localPath("/.crossink/global_stats.bin") + ".bak").c_str());
+        Storage.remove(StatsStorage::localPath("/.crosspoint/global_stats.bin").c_str());
+        Storage.remove((StatsStorage::localPath("/.crosspoint/global_stats.bin") + ".bak").c_str());
       }
       KOREADER_STORE.setServerSupport(SyncServerSupport::SUPPORTED);
       const bool missingCounters = strncmp(mode, "missing-counters-", 17) == 0;
@@ -387,7 +387,7 @@ void verifyStatsUploadContract() {
       require(ReadingSessionJournal::save(record), "session fixture");
       const auto first = ReadingSyncUpload::globalStats();
       const std::string path =
-          StatsStorage::localPath("/.crossink/reading_sessions", true) + "/" + std::string(record.id) + ".bin";
+          StatsStorage::localPath("/.crosspoint/reading_sessions", true) + "/" + std::string(record.id) + ".bin";
       if (strcmp(mode, "ok") != 0) {
         const auto wanted = strcmp(mode, "old-server") == 0 ? StatsUploadClient::Result::Unsupported
                                                             : StatsUploadClient::Result::InvalidResponse;
@@ -458,7 +458,7 @@ struct SyncDiagnosticsSmokeTest {
     const std::string restored = "/restored.epub";
     const auto fixture = [](const std::string& path) {
       require(Storage.writeFile(path.c_str(), "fixture"), "create EPUB filename");
-      Epub epub(path, "/.crossink");
+      Epub epub(path, "/.crosspoint");
       epub.setupCacheDir();
       require(EpubReaderUtils::saveProgress(epub, 1, 2, 10), "save progress and book path");
       return epub.getCachePath();
@@ -470,12 +470,12 @@ struct SyncDiagnosticsSmokeTest {
     const auto currentHashCache = fixture(oldHash);
     require(Storage.remove((currentHashCache + "/progress-path.bin").c_str()) &&
                 Storage.rename(currentHashCache.c_str(),
-                               ("/.crossink/epub_" + std::to_string(Epub::legacyCachePathHash(oldHash))).c_str()),
+                               ("/.crosspoint/epub_" + std::to_string(Epub::legacyCachePathHash(oldHash))).c_str()),
             "seed legacy cache directory hash");
     require(Storage.writeFile("/scope/unread.epub", "fixture"), "unread EPUB");
-    Epub unread("/scope/unread.epub", "/.crossink");
+    Epub unread("/scope/unread.epub", "/.crosspoint");
     unread.setupCacheDir();
-    Epub missing("/missing.epub", "/.crossink");
+    Epub missing("/missing.epub", "/.crosspoint");
     missing.setupCacheDir();
     require(EpubReaderUtils::saveProgress(missing, 0, 1, 10), "cache for removed EPUB");
     for (const auto& path : {std::string("/orphan.epub"), restored}) {
@@ -597,7 +597,7 @@ struct SyncDiagnosticsSmokeTest {
     auto history = GlobalReadingStats::load();
     history.totalReadingSeconds = 97000;
     require(history.save() && backupGlobalStats(false), "prepare recovery snapshot");
-    const auto historyPath = StatsStorage::localPath("/.crossink/global_stats.bin");
+    const auto historyPath = StatsStorage::localPath("/.crosspoint/global_stats.bin");
     for (const auto& slot : {historyPath, historyPath + ".bak"}) {
       if (!Storage.exists(slot.c_str())) continue;
       auto damaged = Storage.open(slot.c_str(), O_RDWR);
@@ -674,7 +674,7 @@ struct SyncDiagnosticsSmokeTest {
       reader->extrasAttempted = false;
       reader->statusMessage = tr(STR_CONNECTION_FAILED);
       capture(portrait ? "position-failed-portrait" : "position-failed-landscape", *reader);
-      reader->epub = std::make_shared<Epub>("/books/Example.epub", "/.crossink");
+      reader->epub = std::make_shared<Epub>("/books/Example.epub", "/.crosspoint");
       require(!reader->ensureLocalProgressLoaded() && reader->localPositionUnavailable,
               "unreadable local position is not mapped to chapter one");
       reader->performUpload();

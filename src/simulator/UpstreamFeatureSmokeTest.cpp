@@ -85,7 +85,7 @@ struct UpstreamFeatureSmokeTest {
   static void run() {
     RenderLock lock;
     require(CrossPointSettings::verifySleepScreenMigrationContract(), "sleep settings migration");
-    Epub book("/port.epub", "/.crossink");
+    Epub book("/port.epub", "/.crosspoint");
     require(book.load(), "GIF EPUB load");
     require(book.generateCoverBmp(false, &renderer, 0), "GIF cover conversion");
     FsFile invalidThumbnail;

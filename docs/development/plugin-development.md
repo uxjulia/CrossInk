@@ -145,7 +145,7 @@ The optional **Plugin Hub** entry offers Download, Hide, and Cancel. Download in
 
 Copy a plugin folder onto the SD card under one of these roots, in priority order:
 
-1. `/.crossink/plugins/<name>`
+1. `/.crosspoint/plugins/<name>`
 2. `/plugins/<name>`
 3. `/.plugins/<name>`
 

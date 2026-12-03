@@ -8,7 +8,6 @@
 #include <HalGPIO.h>
 #include <HalStorage.h>
 #include <I18n.h>
-#include <StoragePaths.h>
 #include <Xtc.h>
 
 #include <algorithm>
@@ -125,7 +124,7 @@ std::string coverPathForRect(const RecentBook& book, const Rect& coverRect) {
   }
   if (FsHelpers::hasEpubExtension(book.path)) {
     const std::string adaptivePath =
-        Epub(book.path, CROSSINK_STORAGE_ROOT).getAdaptiveThumbBmpPath(coverRect.width, coverRect.height);
+        Epub(book.path, "/.crosspoint").getAdaptiveThumbBmpPath(coverRect.width, coverRect.height);
     if (Storage.exists(adaptivePath.c_str())) {
       return adaptivePath;
     }
@@ -405,9 +404,9 @@ void drawDashboardStats(const GfxRenderer& renderer, const Rect& coverRect, cons
 bool showBookStatsForPath(const std::string& path) {
   if (!SETTINGS.shouldTrackReadingStats()) return false;
   if (FsHelpers::hasEpubExtension(path))
-    return BookStatsTracking::isBookEnabled(Epub::cachePathForFilePath(path, CROSSINK_STORAGE_ROOT));
+    return BookStatsTracking::isBookEnabled(Epub::cachePathForFilePath(path, "/.crosspoint"));
   if (FsHelpers::hasXtcExtension(path))
-    return BookStatsTracking::isBookEnabled(Xtc(path, CROSSINK_STORAGE_ROOT).getCachePath());
+    return BookStatsTracking::isBookEnabled(Xtc(path, "/.crosspoint").getCachePath());
   return false;
 }
 
