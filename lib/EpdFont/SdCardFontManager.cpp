@@ -167,6 +167,16 @@ bool SdCardFontManager::matchesContentSizeRequests(const SdCardFontFamilyInfo& f
          contentSizeKey(selectContentFiles(family)) == requestedContentSizes_;
 }
 
+bool SdCardFontManager::hasMissingContentSizes() const {
+  if (loaded_.empty()) return false;
+  for (const auto size : requestedContentSizes_) {
+    if (size && std::none_of(loaded_.begin(), loaded_.end(), [size](const auto& font) { return font.size == size; })) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void SdCardFontManager::loadContentSizes(const SdCardFontFamilyInfo& family, GfxRenderer& renderer) {
   if (loadedPointSize_ < 8 || loadedPointSize_ > 44) return;
   // At most 24KB internal RAM for two optional font objects, tables and reusable

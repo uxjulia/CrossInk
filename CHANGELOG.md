@@ -74,6 +74,7 @@
 - Reject incomplete USB serial screenshots instead of saving corrupted images (CrossPoint #4635). Save X3 captures at the correct 528 × 792 resolution.
 - Fall back to a regular upload when an HTTPS proxy prevents File Transfer from opening a WebSocket (CrossPoint #4684).
 - **Optimize & Upload** can repair common malformed EPUB markup that stops a book from indexing (CrossPoint #4686).
+- Avoid re-indexing an EPUB chapter after a dictionary lookup when the reader font sizes can be restored (#1001).
 
 ## [v2.0.0] - 2026-11-24
 

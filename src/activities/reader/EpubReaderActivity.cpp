@@ -6882,10 +6882,15 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   // Its new identity invalidates disk caches; reconcile the live section too.
   // A registered built-in safe-mode fallback remains usable.
   if (section && activeSectionFontId && !renderer.getFontMap().count(activeSectionFontId)) {
-    LOG_INF("ERS", "Reader font set changed; rebuilding section at the current position");
-    prepareCurrentSectionForRelayout();
-    section.reset();
-    activeSectionFontId = 0;
+    // The word picker no longer owns memory once its parent renders again.
+    // Retry here under the render lock: a queued redraw can beat the return callback.
+    sdFontSystem.retryReaderBitmapLayout(renderer, activeSectionFontId);
+    if (!renderer.getFontMap().count(activeSectionFontId)) {
+      LOG_INF("ERS", "Reader font set changed; rebuilding section at the current position");
+      prepareCurrentSectionForRelayout();
+      section.reset();
+      activeSectionFontId = 0;
+    }
   }
   if (renderQuickActionsPopup()) {
     return;

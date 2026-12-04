@@ -1042,6 +1042,7 @@ void contentSizeChecks(const std::string& path) {
   assert(manager.loadFamilyClosest(family, renderer, 16));
   assert(readCalls == expectedReads);
   const int highId = manager.getFontId(family.name);
+  assert(!manager.hasMissingContentSizes());
   size_t scratchOwners = 0, scratchBorrowers = 0;
   for (const auto& [id, font] : renderer.getSdCardFonts()) {
     if (!font->leanContent_) continue;
@@ -1075,6 +1076,7 @@ void contentSizeChecks(const std::string& path) {
   assert(manager.loadFamilyClosest(family, renderer, 16));
   const int lowId = manager.getFontId(family.name);
   assert(lowId != highId && renderer.getFontMap().size() == 1);
+  assert(manager.hasMissingContentSizes() && !renderer.getFontMap().count(highId));
   assert(manager.matchesContentSizeRequests(family));  // Remembers skipped requests too.
   manager.setContentSizeScales({128, 192});
   freeHeap = 1024 * 1024;
@@ -1085,10 +1087,15 @@ void contentSizeChecks(const std::string& path) {
   maxAllocHeap = 49 * 1024;  // Fragmented heap must also decline optional sizes.
   assert(manager.loadFamilyClosest(family, renderer, 16));
   assert(manager.getFontId(family.name) == lowId && renderer.getFontMap().size() == 1);
+  assert(manager.hasMissingContentSizes());
   manager.unloadAll(renderer);
+  assert(!manager.hasMissingContentSizes());
+  // Returning from the picker leaves enough headroom to recover the exact
+  // original identity, so the old section can still use its cached layout.
   maxAllocHeap = 1024 * 1024;
   assert(manager.loadFamilyClosest(family, renderer, 16));
-  assert(manager.getFontId(family.name) == highId);
+  assert(manager.getFontId(family.name) == highId && renderer.getFontMap().count(highId));
+  assert(!manager.hasMissingContentSizes());
   manager.unloadAll(renderer);
   // Real byte costs admit small fonts that the old fixed 12KB allowance
   // rejected, while still leaving the full 96KB/48KB reserves.

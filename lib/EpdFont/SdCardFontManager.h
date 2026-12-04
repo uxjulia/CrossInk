@@ -83,6 +83,9 @@ class SdCardFontManager {
   // 0 if nothing loaded.
   uint8_t currentPointSize() const { return loadedPointSize_; };
 
+  // The requested sizes may outnumber the resident sizes after a low-memory load.
+  bool hasMissingContentSizes() const;
+
   // True when the most recent scalable-font load found both an invalid
   // whole-file OpenType checksum and unusable basic-text probe data.
   bool lastLoadHadIntegrityWarning() const {

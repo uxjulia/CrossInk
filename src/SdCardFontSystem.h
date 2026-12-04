@@ -118,6 +118,10 @@ class SdCardFontSystem {
   // Restore the saved reader font after a dictionary lookup and return its ID.
   int restoreReaderFont(GfxRenderer& renderer);
 
+  // Once the word picker is gone, retry a partial bitmap restore if it no
+  // longer matches the open chapter's layout. The normal heap limits still apply.
+  void retryReaderBitmapLayout(GfxRenderer& renderer, int layoutFontId);
+
   /// Access the registry (e.g. for settings UI to enumerate available fonts).
   const SdCardFontRegistry& registry() const { return registry_; }
 
@@ -138,6 +142,7 @@ class SdCardFontSystem {
   void refreshIfDirty() { ensureRegistry(); }
 
  private:
+  int restoreReaderFont(GfxRenderer& renderer, bool retryContentSizes);
   void persistSettingsChange() const;
 
   SdCardFontRegistry registry_;
