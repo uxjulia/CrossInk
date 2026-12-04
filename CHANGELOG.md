@@ -72,6 +72,8 @@
 - Use less memory to open and refresh the Font Downloads catalog, especially on X3 and X4 (adapted from CrossPoint #4695).
 - Limit plugin network requests before sleep, including failed requests and sign-in retries, so remaining events can wait for the next connection (CrossPoint #3908).
 - Reject incomplete USB serial screenshots instead of saving corrupted images (CrossPoint #4635). Save X3 captures at the correct 528 × 792 resolution.
+- Fall back to a regular upload when an HTTPS proxy prevents File Transfer from opening a WebSocket (CrossPoint #4684).
+- **Optimize & Upload** can repair common malformed EPUB markup that stops a book from indexing (CrossPoint #4686).
 
 ## [v2.0.0] - 2026-11-24
 

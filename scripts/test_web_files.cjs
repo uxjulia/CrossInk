@@ -46,7 +46,7 @@ class Element {
   querySelectorAll() { return []; }
 }
 
-function portal({ entries = [], fallback = false } = {}) {
+function portal({ entries = [], fallback = false, holdHttp = false } = {}) {
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, new Element(id));
@@ -66,6 +66,7 @@ function portal({ entries = [], fallback = false } = {}) {
   class WebSocket {
     static OPEN = 1;
     constructor(url) {
+      if (fallback === "constructor") throw new DOMException("Mixed Content", "SecurityError");
       this.url = url;
       this.readyState = 1;
       this.bufferedAmount = 0;
@@ -93,14 +94,14 @@ function portal({ entries = [], fallback = false } = {}) {
       const file = form.get('file');
       uploads.push({ transport: 'http', file, name: file.name, url: this.url });
       this.status = 200;
-      queueMicrotask(() => this.onload());
+      if (!holdHttp) queueMicrotask(() => this.onload());
     }
     abort() { this.onabort(); }
   }
   const context = vm.createContext({
     document, navigator: { onLine: true },
     window: { location: { search: '?path=%2Fbooks', hostname: 'reader.test', port: '', reload() {} }, addEventListener() {} },
-    URLSearchParams, File, Blob, FormData, WebSocket, XMLHttpRequest,
+    URLSearchParams, File, Blob, FormData, WebSocket, XMLHttpRequest, AbortController,
     console: { log: (...args) => logs.push(args.join(' ')), warn() {}, error() {} },
     showWebAlert: message => { throw new Error(message); },
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
@@ -152,10 +153,10 @@ test('metadata sanitation still strips illegal characters and preserves filename
   assert.equal(context.buildMetadataFilename('x'.repeat(200), '').length, 185);
 });
 
-for (const fallback of [false, true]) {
+for (const fallback of [false, "async", "constructor"]) {
   for (const rename of [false, true]) {
     for (const convert of [false, true]) {
-      test(`${fallback ? 'HTTP fallback' : 'WebSocket'}: metadata ${rename ? 'on' : 'off'}, conversion ${convert ? 'on' : 'off'}`, async () => {
+      test(`${fallback ? 'HTTP fallback (' + fallback + ')' : 'WebSocket'}: metadata ${rename ? 'on' : 'off'}, conversion ${convert ? 'on' : 'off'}`, async () => {
         const existing = rename ? 'CAFE\u0301 Guide - Jose\u0301.epub' : 'CAFE\u0301.epub';
         const page = portal({ entries: [{ name: existing }], fallback });
         const inputFiles = ['Cafe\u0301.epub', 'Café.epub'].map(name => new File(['original book'], name,
@@ -202,6 +203,21 @@ for (const fallback of [false, true]) {
     }
   }
 }
+
+test('cancelling the first HTTP retry does not fail or advance the batch', async () => {
+  const page = portal({ fallback: 'constructor', holdHttp: true });
+  page.element('fileInput').files = [new File(['a'], 'a.epub'), new File(['b'], 'b.epub')];
+  await page.context.uploadFile();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.uploads.length, 1);
+  assert.match(page.element('progress-text').textContent, /\[HTTP\]/);
+  page.context.handleCancelUploadModal();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.uploads.length, 1);
+  assert.equal(page.run('failedUploadsGlobal.length'), 0);
+  assert.equal(page.element('uploadBtn').disabled, false);
+  assert.match(page.element('progress-text').textContent, /Upload cancelled/);
+});
 
 test('missing or failed metadata keeps the original name and still normalizes it', async () => {
   for (const fail of [false, true]) {

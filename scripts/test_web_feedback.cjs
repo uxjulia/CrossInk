@@ -33,7 +33,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
           if (outcome === 'network') return route.abort();
           return route.fulfill({ status: outcome === 'failure' ? 500 : 200, json: { ok: outcome !== 'failure', error: 'SD full' } });
         }
-        if (path === '/plugin-host.js') return route.fulfill({ body: 'function loadPlugins() {}', contentType: 'application/javascript' });
+        if (path === '/js/plugin-host.js') return route.fulfill({ body: 'function loadPlugins() {}', contentType: 'application/javascript' });
         if (path.startsWith('/api/')) return route.fulfill({ json: path === '/api/status' ? {} : path === '/api/files' ? [{ name: 'Books', isDirectory: true, size: 0 }] : [] });
         return route.fulfill({ body: '', contentType: 'application/javascript' });
       });
