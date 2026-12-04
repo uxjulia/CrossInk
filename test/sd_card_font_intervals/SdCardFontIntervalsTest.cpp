@@ -441,6 +441,23 @@ void incrementalChecks(const std::string& path) {
     assert(arrayCalls == 0);  // covered mini + loaded ligatures/kern need no scratch allocation
     std::puts("Incremental cpfont: ABC -> ABCD reads only D (2 reads); repeated ABCD needs 0 reads");
   }
+  {
+    // The union metadata fits, but its five bitmap bytes no longer fit above
+    // the reserve. A cold D + replacement rebuild still fits. Simulate the
+    // allocation pressure appearing at the exact bitmap admission point.
+    SdCardFont font;
+    assert(font.load(path.c_str()));
+    assert(font.prewarm("ABC", 1) == 0);
+    readCalls = 0;
+    freeHeapProbe = []() -> uint32_t { return readCalls == 0 ? freeHeap : 40U * 1024U + 2U; };
+    assert(font.prewarm("D", 1) == 0 && !font.lastPrewarmFailed());
+    freeHeapProbe = nullptr;
+    const auto* data = font.getEpdFont()->data;
+    assert(font.styles_[0].miniGlyphCount == 2);
+    const auto* glyph = font.getEpdFont()->findGlyph(decoded, 'D');
+    assert(glyph && data->bitmap[glyph->dataOffset] == 0x80);
+    assert(openFiles == 0);
+  }
   // Fail every array allocation and file read in an extension. The published
   // metadata/pixels and their addresses must remain intact until a retry succeeds.
   for (int mode = 0; mode < 4; ++mode) {

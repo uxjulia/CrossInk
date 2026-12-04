@@ -1455,7 +1455,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
     if (ctx->cssParser) {
       const bool cssCacheExisted = ctx->cssParser->hasCache();
       const auto cssHeapBefore = MemoryBudget::snapshot();
-      const bool cssLoaded = ctx->cssParser->loadFromCache();
+      const bool cssLoaded = ctx->cssParser->loadFromCache(CssParser::CacheLoadMode::PrioritizeLayoutHeap);
       const auto cssHeapAfter = MemoryBudget::snapshot();
       LOG_DBG("SCT", "CSS cache load: ok=%u partial=%u rules=%u free=%u->%u delta=%d maxAlloc=%u->%u delta=%d",
               cssLoaded ? 1U : 0U, ctx->cssParser->isCachePartial() ? 1U : 0U,

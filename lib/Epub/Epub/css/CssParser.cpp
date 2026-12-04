@@ -64,6 +64,9 @@ constexpr size_t MIN_LARGEST_BLOCK_FOR_RULE_GROWTH = 8 * 1024;
 constexpr size_t MIN_FREE_HEAP_FOR_CSS_RULE_ARENA = 96 * 1024;
 constexpr size_t CSS_RULE_ARENA_MIN_FREE_AFTER_ALLOC = 80 * 1024;
 constexpr size_t CSS_RULE_ARENA_EXTRA_BYTES = 1024;
+// Leave space for live incremental layout on C3 if hydration would retain
+// substantially more internal RAM than the same exact disk index.
+constexpr size_t CSS_INCREMENTAL_HEAP_SAVING = 16 * 1024;
 
 uint32_t updateRuleIndexCrc(const uint32_t previous, const uint8_t* bytes, const size_t length) {
 #if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR) && !defined(CROSSINK_MEMORY_TEST)
@@ -1078,16 +1081,14 @@ bool CssParser::processRuleBlockWithStyle(std::string_view selectorGroup, const 
   // silently; the only heap allocation per kept selector is the std::string
   // map key, which is unavoidable since the map owns its keys.
   bool limitReached = false;
-  auto hasHeapForRuleGrowth = [&]() {
-    const size_t freeHeap = ESP.getFreeHeap();
-    const size_t largestBlock = ESP.getMaxAllocHeap();
-    if (freeHeap >= MIN_FREE_HEAP_FOR_RULE_GROWTH && largestBlock >= MIN_LARGEST_BLOCK_FOR_RULE_GROWTH) {
-      return true;
-    }
-    LOG_ERR("CSS", "Stopping CSS parse before rule allocation (free=%u maxAlloc=%u rules=%u)",
-            static_cast<unsigned>(freeHeap), static_cast<unsigned>(largestBlock),
+  const auto hasHeapForRuleGrowth = []() {
+    return ESP.getFreeHeap() >= MIN_FREE_HEAP_FOR_RULE_GROWTH &&
+           ESP.getMaxAllocHeap() >= MIN_LARGEST_BLOCK_FOR_RULE_GROWTH;
+  };
+  const auto logHeapStop = [&]() {
+    LOG_ERR("CSS", "Stopping CSS parse at rule growth reserve (free=%u maxAlloc=%u rules=%u)",
+            static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()),
             static_cast<unsigned>(parsedRuleCount()));
-    return false;
   };
   forEachDelimitedToken(
       selectorGroup, [](char c) { return c == ','; },
@@ -1133,7 +1134,8 @@ bool CssParser::processRuleBlockWithStyle(std::string_view selectorGroup, const 
           if (it != descendantRules_.end())
             it->style.applyOver(style);
           else if (descendantRules_.size() < MAX_DESCENDANT_RULES) {
-            if (!hasHeapForRuleGrowth()) {
+            if (!hasHeapForRuleGrowth() && (!spillParsedRulesForHeap() || !hasHeapForRuleGrowth())) {
+              logHeapStop();
               limitReached = true;
               return;
             }
@@ -1160,9 +1162,16 @@ bool CssParser::processRuleBlockWithStyle(std::string_view selectorGroup, const 
         if (usePsramParsedRules_) {
           if (auto* existing = findPsramParsedRule(sel)) {
             existing->style.applyOver(style);
-          } else if (!hasHeapForRuleGrowth() || !addPsramParsedRule(sel, style)) {
+          } else if (!hasHeapForRuleGrowth()) {
+            logHeapStop();
+            limitReached = true;
+          } else if (!addPsramParsedRule(sel, style)) {
             limitReached = true;
           }
+          return;
+        }
+        if (ruleSpool_) {
+          limitReached = !storeSpooledRule(sel, style);
           return;
         }
         auto it = rulesBySelector_.find(sel);
@@ -1170,7 +1179,12 @@ bool CssParser::processRuleBlockWithStyle(std::string_view selectorGroup, const 
           it->second.applyOver(style);
         } else {
           if (!hasHeapForRuleGrowth()) {
-            limitReached = true;
+            if (spillParsedRulesForHeap()) {
+              limitReached = !storeSpooledRule(sel, style);
+            } else {
+              logHeapStop();
+              limitReached = true;
+            }
             return;
           }
           rulesBySelector_.emplace(std::string(sel), style);
@@ -1648,6 +1662,81 @@ bool CssParser::readCssStylePayload(FsFile& file, CssStyle& style) {
   return true;
 }
 
+CssParser::RuleSpool::~RuleSpool() {
+  if (file.isOpen()) file.close();
+  if (!path.empty()) Storage.remove(path.c_str());
+}
+
+bool CssParser::appendSpooledRule(RuleSpool& spool, const std::string_view selector, const CssStyle& style) {
+  const auto offset = static_cast<uint32_t>(spool.file.size());
+  const auto length = static_cast<uint16_t>(selector.size());
+  if (spool.count >= MAX_RULES || !spool.file.seek(offset) ||
+      spool.file.write(&length, sizeof(length)) != sizeof(length) ||
+      spool.file.write(selector.data(), length) != length || !writeCssStylePayload(spool.file, style) ||
+      spool.file.position() != offset + sizeof(length) + length + CSS_FIXED_STYLE_BYTES) {
+    return false;
+  }
+  spool.entries[spool.count++] = {selectorHash(selector), offset};
+  return true;
+}
+
+bool CssParser::spillParsedRulesForHeap() {
+  constexpr size_t bytes = sizeof(SelectorEntry) * MAX_RULES;
+  if (!allowDiskCompilation_ || usePsramParsedRules_ || ruleSpool_ || cachePath.empty() || rulesBySelector_.empty() ||
+      !MemoryBudget::canAllocateInternal(bytes, 32 * 1024, bytes)) {
+    return false;
+  }
+  auto spool = makeUniqueNoThrow<RuleSpool>();
+  if (!spool) return false;
+  spool->entries = makeUniqueNoThrow<SelectorEntry[]>(MAX_RULES);
+  if (!spool->entries) return false;
+  spool->path = cachePath + "/css_rules.stage";
+  if (!Storage.openFileForWrite("CSS", spool->path, spool->file)) return false;
+  for (const auto& pair : rulesBySelector_) {
+    if (!appendSpooledRule(*spool, pair.first, pair.second)) return false;
+  }
+  // Do not discard any rules until every existing entry is safely staged.
+  LOG_INF("CSS", "Continuing CSS compilation on SD after %u in-memory rules", unsigned(spool->count));
+  decltype(rulesBySelector_){}.swap(rulesBySelector_);
+  ruleSpool_ = std::move(spool);
+  return true;
+}
+
+bool CssParser::storeSpooledRule(const std::string_view selector, const CssStyle& style) {
+  auto& spool = *ruleSpool_;
+  const auto fail = [&spool]() {
+    LOG_ERR("CSS", "Failed reading or writing staged CSS; refusing cache replacement");
+    spool.damaged = true;
+    return false;
+  };
+  const auto hash = selectorHash(selector);
+  char stored[MAX_SELECTOR_LENGTH];
+  for (size_t i = 0; i < spool.count; ++i) {
+    const auto& entry = spool.entries[i];
+    if (entry.hash != hash) continue;
+    uint16_t length;
+    if (!spool.file.seek(entry.offset) || spool.file.read(&length, sizeof(length)) != sizeof(length) || length == 0 ||
+        length > sizeof(stored)) {
+      return fail();
+    }
+    if (length != selector.size()) continue;
+    if (spool.file.read(stored, length) != length) return fail();
+    if (!iequalsAscii(std::string_view(stored, length), selector)) continue;
+    const auto payloadPos = spool.file.position();
+    CssStyle merged;
+    // v26 encodes each style at a fixed byte length (selectors are variable,
+    // but never rewritten). Refuse promotion if either side changes that
+    // length; a failed overwrite can only affect this disposable stage.
+    const auto payloadEnd = payloadPos + CSS_FIXED_STYLE_BYTES;
+    if (!readCssStylePayload(spool.file, merged) || spool.file.position() != payloadEnd) return fail();
+    merged.applyOver(style);
+    return (spool.file.seek(payloadPos) && writeCssStylePayload(spool.file, merged) &&
+            spool.file.position() == payloadEnd) ||
+           fail();
+  }
+  return appendSpooledRule(spool, selector, style) || fail();
+}
+
 bool CssParser::readRuleFromDiskAtOffset(const uint32_t ruleOffset, std::string_view selector,
                                          CssStyle& outStyle) const {
   FsFile file;
@@ -2004,7 +2093,7 @@ void CssParser::deleteCache() const {
 
 bool CssParser::saveToCache(const bool complete, const bool terminal) const {
   clearDiskRuleMemo();
-  if (cachePath.empty()) {
+  if (cachePath.empty() || (ruleSpool_ && (ruleSpool_->damaged || !ruleSpool_->file.sync()))) {
     return false;
   }
 
@@ -2042,14 +2131,8 @@ bool CssParser::saveToCache(const bool complete, const bool terminal) const {
   writeBytes(&ruleCount, sizeof(ruleCount));
 
   Arena indexArena;
-  if (!indexArena.init(4096)) {
-    LOG_ERR("CSS", "Failed to allocate selector index arena");
-    file.close();
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
   ArenaVector<SelectorEntry> indexEntries(indexArena);
-  if (!indexEntries.reserve(ruleCount)) {
+  if (!ruleSpool_ && (!indexArena.init(4096) || !indexEntries.reserve(ruleCount))) {
     LOG_ERR("CSS", "Failed to reserve selector index (%u rules)", ruleCount);
     file.close();
     Storage.remove(tmpPath.c_str());
@@ -2058,6 +2141,23 @@ bool CssParser::saveToCache(const bool complete, const bool terminal) const {
   const SelectorEntry zeroEntry{0, 0};
   for (uint16_t i = 0; i < ruleCount; ++i) {
     writeBytes(&zeroEntry, sizeof(zeroEntry));
+  }
+
+  // Staged simple records use the same payload, including exact selector
+  // spellings. Only the index offsets need rebasing in the final file.
+  const uint32_t stagedBase = file.position();
+  if (ruleSpool_) {
+    auto& spoolFile = ruleSpool_->file;
+    uint8_t buf[512];
+    if (!spoolFile.seek(0)) writeOk = false;
+    for (size_t remaining = spoolFile.size(); remaining && writeOk;) {
+      const size_t chunk = std::min(sizeof(buf), remaining);
+      if (spoolFile.read(buf, chunk) != static_cast<int>(chunk) || !writeBytes(buf, chunk)) {
+        writeOk = false;
+        break;
+      }
+      remaining -= chunk;
+    }
   }
 
   // Write each simple rule: selector string + CssStyle fields
@@ -2106,17 +2206,27 @@ bool CssParser::saveToCache(const bool complete, const bool terminal) const {
     return false;
   }
 
-  std::sort(indexEntries.begin(), indexEntries.end(),
-            [](const SelectorEntry& a, const SelectorEntry& b) { return a.hash < b.hash; });
+  const auto byHash = [](const SelectorEntry& a, const SelectorEntry& b) { return a.hash < b.hash; };
+  if (ruleSpool_) {
+    std::sort(ruleSpool_->entries.get(), ruleSpool_->entries.get() + ruleSpool_->count, byHash);
+  } else {
+    std::sort(indexEntries.begin(), indexEntries.end(), byHash);
+  }
   if (!file.seek(sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(uint16_t))) {
     LOG_ERR("CSS", "Failed to seek CSS index placeholder");
     file.close();
     Storage.remove(tmpPath.c_str());
     return false;
   }
-  for (const auto& entry : indexEntries) {
-    if (!writeBytes(&entry, sizeof(entry))) {
-      break;
+  if (ruleSpool_) {
+    for (size_t i = 0; i < ruleSpool_->count; ++i) {
+      auto entry = ruleSpool_->entries[i];
+      entry.offset += stagedBase;
+      if (!writeBytes(&entry, sizeof(entry))) break;
+    }
+  } else {
+    for (const auto& entry : indexEntries) {
+      if (!writeBytes(&entry, sizeof(entry))) break;
     }
   }
   if (!writeOk) {
@@ -2155,7 +2265,7 @@ bool CssParser::saveToCache(const bool complete, const bool terminal) const {
   return true;
 }
 
-bool CssParser::loadFromCache() {
+bool CssParser::loadFromCache(const CacheLoadMode mode) {
   clear();
   if (cachePath.empty()) {
     return false;
@@ -2244,7 +2354,10 @@ bool CssParser::loadFromCache() {
                                                                      MIN_LARGEST_BLOCK_FOR_RULE_GROWTH)
                                  : freeHeapBeforeHydrate >= MIN_FREE_HEAP_FOR_CSS_RULE_ARENA &&
                                        freeHeapBeforeHydrate >= arenaBytes + CSS_RULE_ARENA_MIN_FREE_AFTER_ALLOC;
-  if (ruleCount > 0 && admitted) {
+  const size_t diskIndexBytes = static_cast<size_t>(ruleCount) * sizeof(SelectorEntry);
+  const bool preferDisk = !external && mode == CacheLoadMode::PrioritizeLayoutHeap &&
+                          arenaBytes >= diskIndexBytes + CSS_INCREMENTAL_HEAP_SAVING;
+  if (ruleCount > 0 && admitted && !preferDisk) {
     if (cachedRuleArena_.init(arenaBytes)) {
       cachedRules_ = arenaNewArray<CachedRule>(cachedRuleArena_, ruleCount);
       hydrateSimpleRules = cachedRules_ != nullptr;

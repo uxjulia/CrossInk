@@ -193,6 +193,11 @@ SdCardFont::~SdCardFont() { freeAll(); }
 // --- Per-style free/cleanup ---
 
 namespace {
+bool canStageInternalMiniBitmap(const size_t bytes) {
+  const size_t free = ESP.getFreeHeap();
+  return bytes <= free && MemoryBudget::EPUB_FONT_INTERNAL_RESERVE <= free - bytes && bytes <= ESP.getMaxAllocHeap();
+}
+
 HeapByteBuffer allocateMiniBitmap(const uint32_t needed, const bool preserveInternalReserve) {
   const size_t bytes = needed > 0 ? needed : 1;
   HeapByteBuffer bitmap;
@@ -202,16 +207,14 @@ HeapByteBuffer allocateMiniBitmap(const uint32_t needed, const bool preserveInte
                                                      MINI_RETAIN_MIN_MAX_ALLOC_HEAP)) {
       bitmap = makeInternalByteBufferNoThrow(bytes);
     }
-  } else if (!preserveInternalReserve ||
-             (bytes <= ESP.getFreeHeap() && MemoryBudget::EPUB_FONT_INTERNAL_RESERVE <= ESP.getFreeHeap() - bytes &&
-              bytes <= ESP.getMaxAllocHeap())) {
+  } else if (!preserveInternalReserve || canStageInternalMiniBitmap(bytes)) {
     bitmap = makeDefaultByteBufferNoThrow(bytes);
   }
   return bitmap;
 }
 }  // namespace
 
-bool SdCardFont::ensureBitmapCapacity(PerStyle& s, const uint32_t needed) {
+bool SdCardFont::ensureBitmapCapacity(PerStyle& s, const uint32_t needed, const bool preserveInternalReserve) {
   if (s.miniBitmap && s.miniBitmapCapacity >= needed) return true;
   // Cold rebuilds release the old payload before growing. Incremental updates
   // allocate separately so a failed read/allocation can retain the resident view.
@@ -220,7 +223,7 @@ bool SdCardFont::ensureBitmapCapacity(PerStyle& s, const uint32_t needed) {
   s.miniBitmapCapacity = 0;
   s.miniBitmapUsed = 0;
   s.miniBitmapPool = MemoryPool::None;
-  s.miniBitmap = allocateMiniBitmap(needed, false);
+  s.miniBitmap = allocateMiniBitmap(needed, preserveInternalReserve);
   if (!s.miniBitmap) return false;
   s.miniBitmapCapacity = needed;
   s.miniBitmapPool = byteBufferPool(s.miniBitmap.get());
@@ -1606,8 +1609,12 @@ int SdCardFont::failPrewarm(const int missed) {
 }
 
 int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint32_t cpCount, bool metadataOnly,
-                             const bool includeKerning) {
+                             const bool includeKerning, bool pageOnlyUnderPressure) {
   auto& s = styles_[styleIdx];
+  const bool internalOnly = !psramHeapAvailable();
+  const uint32_t* const requestedCodepoints = codepoints;
+  const uint32_t requestedCount = cpCount;
+  const bool requestedMetadataOnly = metadataOnly;
 
   // Idle-prewarm hit: mini data persists across PrewarmScopes (resetStyleMiniData
   // keeps it), so when the previous scope -- typically the idle prewarm of this
@@ -1669,7 +1676,15 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
   // within the same memory ceiling as a single dense page.
   std::unique_ptr<uint32_t[]> unionCps;
   bool incremental = false;
-  if (s.miniGlyphCount > 0 && s.miniIntervalCount > 0 && ESP.getFreeHeap() < MINI_RETAIN_MIN_FREE_HEAP) {
+  const bool hasResidentMini = s.miniGlyphCount > 0 && s.miniIntervalCount > 0;
+  // A staged replacement cannot even clear the existing metadata floor in
+  // this case. Skip the union altogether rather than cold-building a larger set.
+  if (internalOnly && !metadataOnly && hasResidentMini &&
+      (ESP.getFreeHeap() < MINI_RETAIN_MIN_FREE_HEAP || ESP.getMaxAllocHeap() < MINI_RETAIN_MIN_MAX_ALLOC_HEAP)) {
+    pageOnlyUnderPressure = true;
+    freeStyleMiniData(s);
+  }
+  if (!pageOnlyUnderPressure && hasResidentMini && ESP.getFreeHeap() < MINI_RETAIN_MIN_FREE_HEAP) {
     const uint32_t unionMaxCount = s.miniGlyphCount + cpCount;
     const uint32_t avgBitmapBytes =
         (s.miniBitmapUsed > 0 && s.miniGlyphCount > 0) ? s.miniBitmapUsed / s.miniGlyphCount : 64;
@@ -1679,7 +1694,7 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
       freeStyleMiniData(s);
     }
   }
-  if (s.miniGlyphCount > 0 && s.miniIntervalCount > 0) {
+  if (!pageOnlyUnderPressure && s.miniGlyphCount > 0 && s.miniIntervalCount > 0) {
     const uint32_t unionMax = s.miniGlyphCount + cpCount;
     unionCps = makeUniqueNoThrow<uint32_t[]>(unionMax);
     if (unionCps) {
@@ -1754,6 +1769,12 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
   const uint32_t stagedBytes = validCount * (sizeof(EpdGlyph) + sizeof(EpdUnicodeInterval));
   if (incremental && (ESP.getFreeHeap() < stagedBytes + MINI_RETAIN_MIN_FREE_HEAP ||
                       ESP.getMaxAllocHeap() < MINI_RETAIN_MIN_MAX_ALLOC_HEAP)) {
+    if (internalOnly && !metadataOnly) {
+      mappings.reset();
+      unionCps.reset();
+      freeStyleMiniData(s);
+      return prewarmStyle(styleIdx, requestedCodepoints, requestedCount, requestedMetadataOnly, includeKerning, true);
+    }
     incremental = false;
   }
   std::unique_ptr<EpdUnicodeInterval[]> stagedIntervals;
@@ -1877,6 +1898,21 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
         // A temporary replacement retains the old pixels until I/O succeeds.
         // The live old buffer is included in the allocator's free-space snapshot;
         // require the font reserve before admitting this extra payload.
+        if (internalOnly && !canStageInternalMiniBitmap(totalBitmapSize)) {
+          // The exact bitmap length is only known after reading glyph metadata.
+          // Reclaim the old mini and all union scratch before one page-only
+          // attempt; shaping and persistent layout advances are independent.
+          file.close();
+          readOrder.reset();
+          stagedGlyphs.reset();
+          stagedIntervals.reset();
+          unionCps.reset();
+          freeStyleMiniData(s);
+          stats_.sdReadTimeMs += millis() - sdStart;
+          stats_.seekCount += seekCount;
+          return prewarmStyle(styleIdx, requestedCodepoints, requestedCount, requestedMetadataOnly, includeKerning,
+                              true);
+        }
         stagedBitmap = allocateMiniBitmap(totalBitmapSize, true);
         if (!stagedBitmap) {
           LOG_ERR("SDCF", "Failed to stage mini bitmap (%u bytes) for style %u", totalBitmapSize, styleIdx);
@@ -1887,8 +1923,10 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
     } else {
       // Preserve cold rebuild's smaller peak: this list is reconstructible once
       // all metadata is loaded, so release it before a growing bitmap allocation.
-      if (totalBitmapSize > s.miniBitmapCapacity) readOrder.reset();
-      if (!ensureBitmapCapacity(s, totalBitmapSize)) {
+      // On the pressure path, count the mandatory read-order scratch in the
+      // reserve check instead of allocating it after the bitmap is admitted.
+      if (totalBitmapSize > s.miniBitmapCapacity && !pageOnlyUnderPressure) readOrder.reset();
+      if (!ensureBitmapCapacity(s, totalBitmapSize, pageOnlyUnderPressure)) {
         LOG_ERR("SDCF", "Failed to allocate mini bitmap (%u bytes) for style %u", totalBitmapSize, styleIdx);
         return failed();
       }

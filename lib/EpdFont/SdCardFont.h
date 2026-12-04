@@ -420,7 +420,7 @@ class SdCardFont {
 
   // Per-style helpers
   void freeStyleMiniData(PerStyle& s);
-  bool ensureBitmapCapacity(PerStyle& s, uint32_t needed);
+  bool ensureBitmapCapacity(PerStyle& s, uint32_t needed, bool preserveInternalReserve);
   void resetStyleMiniData(PerStyle& s);
   void freeStyleAll(PerStyle& s);
   void freeStyleLigatures(PerStyle& s);
@@ -439,7 +439,7 @@ class SdCardFont {
   int buildAdvanceTableRange(Iter begin, Iter end, bool includeSpace, bool includeHyphen, uint8_t styleMask,
                              const char* extraText = nullptr);
   int prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint32_t cpCount, bool metadataOnly,
-                   bool includeKerning);
+                   bool includeKerning, bool pageOnlyUnderPressure = false);
 
   // Global helpers
   void freeAll();
