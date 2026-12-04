@@ -2251,7 +2251,10 @@ void loop() {
   if (usbResult == UsbSerialFileTransfer::ProcessResult::ScreenshotRequested) {
     RenderLock lock;
     const uint32_t bufferSize = display.getBufferSize();
-    logSerial.printf("SCREENSHOT_START:%d\n", bufferSize);
+    logSerial.printf("SCREENSHOT_START:%lu:%u:%u:%u\n", static_cast<unsigned long>(bufferSize),
+                     static_cast<unsigned>(display.getDisplayWidth()),
+                     static_cast<unsigned>(display.getDisplayHeight()),
+                     static_cast<unsigned>(display.getDisplayWidthBytes()));
     uint8_t* buf = display.getFrameBuffer();
     // A stalled host can cause a short write. Only mark a complete frame.
     if (logSerial.write(buf, bufferSize) == bufferSize) {

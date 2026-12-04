@@ -1,4 +1,5 @@
 """Run with python3 -m unittest discover -s test/scripts (monitor dependencies required)."""
+import io
 import os
 import sys
 import unittest
@@ -130,3 +131,59 @@ class ScreenshotFramesTest(unittest.TestCase):
         output.assert_called_once_with("screenshot.raw", "wb")
         output().write.assert_called_once_with(b"good")
         self.assertTrue(any("back to logs" in str(call) for call in printer.call_args_list))
+
+
+
+class ScreenshotGeometryTest(unittest.TestCase):
+    def test_legacy_x3_x4_and_unknown_sizes(self):
+        self.assertEqual(monitor.parse_screenshot_header("SCREENSHOT_START:52272"), (52272, (792, 528, 99)))
+        self.assertEqual(monitor.parse_screenshot_header("SCREENSHOT_START:48000"), (48000, (800, 480, 100)))
+        self.assertEqual(monitor.parse_screenshot_header("SCREENSHOT_START:42"), (42, None))
+
+    def test_explicit_geometry_wins_even_with_the_same_byte_count(self):
+        for header, geometry in [
+            ("SCREENSHOT_START:52272:792:528:99", (792, 528, 99)),
+            ("SCREENSHOT_START:52272:528:792:66", (528, 792, 66)),
+        ]:
+            with self.subTest(header=header):
+                self.assertEqual(monitor.parse_screenshot_header(header), (52272, geometry))
+
+    def test_invalid_geometry_rejected(self):
+        for header in [
+            "48000:792:528:99",
+            "52272:792:528",
+            "528:792:528:1",
+            "1:0:1:1",
+            "1:4097:1:1",
+            "2097153",
+            "bad",
+            "0",
+        ]:
+            with self.subTest(header=header), self.assertRaises(ValueError):
+                monitor.parse_screenshot_header("SCREENSHOT_START:" + header)
+
+    @unittest.skipIf(monitor.Image is None, "Pillow is required for bitmap decoding")
+    def test_saved_bitmaps_preserve_orientation_and_padded_rows(self):
+        # Different bits in different rows catch transposes, mirrored images
+        # and accidental use of the old 100-byte row stride on the X3.
+        for width, height, stride in ((792, 528, 99), (800, 480, 100), (13, 4, 4), (9, 13, 2)):
+            with self.subTest(geometry=(width, height, stride)):
+                pixels = bytearray(height * stride)
+                points = ((2, 1), (width - 2, height - 2))
+                for x, y in points:
+                    pixels[y * stride + x // 8] |= 0x80 >> (x % 8)
+                bmp = io.BytesIO()
+                original_save = monitor.Image.Image.save
+
+                def save(image, path):
+                    self.assertEqual(path, "screenshot.bmp")
+                    original_save(image, bmp, format="BMP")
+
+                with mock.patch.object(monitor.Image.Image, "save", save), mock.patch("builtins.print"):
+                    monitor.save_screenshot(pixels, (width, height, stride))
+                with monitor.Image.open(bmp) as image:
+                    portrait = width > height
+                    self.assertEqual(image.size, (height, width) if portrait else (width, height))
+                    for x, y in points:
+                        self.assertEqual(image.getpixel((height - 1 - y, x) if portrait else (x, y)), 255)
+                    self.assertEqual(image.getpixel((0, 0)), 0)

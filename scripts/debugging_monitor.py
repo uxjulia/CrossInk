@@ -39,6 +39,9 @@ from datetime import datetime
 DEFAULT_BAUDRATE = 115200
 SCREENSHOT_TRAILER_TIMEOUT_S = 1.0
 SCREENSHOT_TRAILERS = (b"SCREENSHOT_END\n", b"SCREENSHOT_END\r\n")
+# Width, height, stride for the original X4 and X3 byte-count-only protocol.
+LEGACY_SCREENSHOT_GEOMETRY = {48000: (800, 480, 100), 52272: (792, 528, 99)}
+MAX_SCREENSHOT_BYTES = 2 * 1024 * 1024
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -250,6 +253,38 @@ def parse_memory_samples(line: str) -> list[tuple[str, tuple[int | None, int | N
     ]
 
 
+def parse_screenshot_header(line: str) -> tuple[int, tuple[int, int, int] | None]:
+    fields = line.removeprefix("SCREENSHOT_START:").split(":")
+    size = int(fields[0])
+    if not 0 < size <= MAX_SCREENSHOT_BYTES:
+        raise ValueError("invalid screenshot byte count")
+    if len(fields) == 1:
+        return size, LEGACY_SCREENSHOT_GEOMETRY.get(size)
+    if len(fields) != 4:
+        raise ValueError("incomplete screenshot geometry")
+    width, height, stride = map(int, fields[1:])
+    if not (1 <= width <= 4096 and 1 <= height <= 4096
+            and (width + 7) // 8 <= stride and stride * height == size):
+        raise ValueError("screenshot geometry does not match byte count")
+    return size, (width, height, stride)
+
+
+def save_screenshot(pixels: bytearray, geometry: tuple[int, int, int] | None) -> None:
+    if Image is not None and geometry is not None:
+        width, height, stride = geometry
+        img = Image.frombytes("1", (width, height), bytes(pixels), "raw", "1", stride, 1)
+        # Keep the existing portrait output for landscape framebuffers.
+        if width > height:
+            img = img.transpose(Image.ROTATE_270)
+        img.save("screenshot.bmp")
+        print(f"{Fore.GREEN}Screenshot saved to screenshot.bmp{Style.RESET_ALL}")
+    else:
+        with open("screenshot.raw", "wb") as stream:
+            stream.write(pixels)
+        reason = "unknown legacy geometry" if geometry is None else "PIL not available"
+        print(f"{Fore.GREEN}Screenshot saved to screenshot.raw ({reason}){Style.RESET_ALL}")
+
+
 def read_screenshot_frame(ser, size: int) -> bytearray | None:
     # Budget for 8N1 at the configured baud rate, with time for short reads.
     # The serial port has a finite read timeout; progress never resets this deadline.
@@ -312,27 +347,16 @@ def serial_worker(ser, kwargs: dict[str, str]) -> None:
 
                 if clean_line.startswith("SCREENSHOT_START:"):
                     try:
-                        size = int(clean_line.removeprefix("SCREENSHOT_START:"))
-                    except ValueError:
-                        size = 0
-                    if size <= 0:
-                        print(f"{Fore.RED}Screenshot rejected: invalid size.{Style.RESET_ALL}")
+                        size, geometry = parse_screenshot_header(clean_line)
+                    except ValueError as error:
+                        print(f"{Fore.RED}Screenshot rejected: {error}.{Style.RESET_ALL}")
                         continue
                     screenshot_data = read_screenshot_frame(ser, size)
                     if screenshot_data is None:
                         if not shutdown_event.is_set():
                             print(f"{Fore.RED}Screenshot rejected: incomplete frame or invalid trailer.{Style.RESET_ALL}")
                         continue
-                    if Image:
-                        img = Image.frombytes("1", (800, 480), bytes(screenshot_data))
-                        # The raw framebuffer is in landscape mode.
-                        img = img.transpose(Image.ROTATE_270)
-                        img.save("screenshot.bmp")
-                        print(f"{Fore.GREEN}Screenshot saved to screenshot.bmp{Style.RESET_ALL}")
-                    else:
-                        with open("screenshot.raw", "wb") as f:
-                            f.write(screenshot_data)
-                        print(f"{Fore.GREEN}Screenshot saved to screenshot.raw (PIL not available){Style.RESET_ALL}")
+                    save_screenshot(screenshot_data, geometry)
                     continue
                 if clean_line == "SCREENSHOT_END":
                     continue
