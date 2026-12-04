@@ -324,6 +324,13 @@ fresh deck. Deleting `/.crosspoint/sleep-image-index/` resets indexes and decks.
 
 ## `/.crosspoint/library.idx`
 
+### Version 10
+
+Version 10 keeps the version 9 layout and rebuilds the Library index to exclude
+root-level `My Clippings.txt` and `crash_report.txt` case-insensitively. Files
+with these names in other folders stay indexable. Version 9 remains readable
+for reconciliation, preserving arrival history and metadata. No files are removed.
+
 ### Version 9
 
 Version 9 keeps the release version 7 and development version 8 layout and

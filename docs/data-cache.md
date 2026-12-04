@@ -65,7 +65,7 @@ that counter set's cloud totals stay at the previously reached values.
 
 The Library screen lists the books on your SD card. See the [User Guide](./user-guide.md#34-library-screen) for how to search, sort, and use it. This section covers what it saves.
 
-To make the Library fast, CrossInk keeps an index of your books (titles, authors, file locations, and sort order) in `.crosspoint`. It checks the index against the SD card on the first visit after the reader starts, after you change files in the File Browser, and after a download or file transfer. Other visits reuse the saved index. If you changed files from a computer while the reader stayed on or asleep, choose **Refresh Library** to scan the card again.
+To make the Library fast, CrossInk keeps an index of your books (titles, authors, file locations, and sort order) in `.crosspoint`. It checks the index against the SD card on the first visit after the reader starts, after you change files in the File Browser, and after a download or file transfer. Other visits reuse the saved index. If you changed files from a computer while the reader stayed on or asleep, choose **Refresh Library** to scan the card again. The automatically generated `My Clippings.txt` and `crash_report.txt` at the SD card root stay out of Library and next-book suggestions. You can still open them in **Browse Files**.
 
 - If a Library refresh is interrupted, run **Refresh Library** again to finish updating the list.
 - **Library Settings > Use Book Metadata** chooses between the title and author inside each EPUB and the filename. TXT, Markdown, and XTC files always use the filename.

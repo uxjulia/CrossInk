@@ -872,7 +872,9 @@ void walk(WalkState& st, HalFile& dir, const std::string& path, const int depth)
       continue;
     }
     entry.close();
-    if (!isBookName(name)) continue;
+    if (!isBookName(name) || (isGeneratedLibraryFileName(name) && normalizeLibraryRootAliases(path).empty())) {
+      continue;
+    }
 
     // A zero-length book is a dangling directory entry: the name enumerates but
     // the contents do not exist. Counted rather than silently dropped.

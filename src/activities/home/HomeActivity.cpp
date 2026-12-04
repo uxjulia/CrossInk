@@ -7,6 +7,7 @@
 #include <HalDisplay.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <LibraryScanPolicy.h>
 #include <Memory.h>
 #include <MemoryBudget.h>
 #include <Serialization.h>
@@ -538,6 +539,11 @@ void HomeActivity::loadRecentBooks(int maxBooks) {
       break;
     }
 
+    // Keep the first available file as Continue Reading, even when it is an export.
+    if (!recentBooks.empty() && (library::isRootGeneratedLibraryFile(storedBook.path) ||
+                                 library::isLibraryResourceDirectory(storedBook.path))) {
+      continue;
+    }
     RecentBook book = storedBook;
     if (RecentBooksStore::isMissing(book)) {
       continue;

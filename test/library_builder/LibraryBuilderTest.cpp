@@ -1796,3 +1796,68 @@ TEST_F(LibraryBuilderTest, ResourcePolicyHandlesRootAliasesAndExplicitSubroots) 
   ASSERT_TRUE(index.open(INDEX));
   EXPECT_EQ(index.bookCount(), 2u);
 }
+
+TEST_F(LibraryBuilderTest, GeneratedReportsAreExcludedOnlyAtTheRoot) {
+  for (const char* path : {"/MY CLIPPINGS.TXT", "/cRaSh_RePoRt.TxT", "/books/My Clippings.txt",
+                           "/books/crash_report.txt", "/crash_report-copy.txt", "/Vocabulary.txt"}) {
+    fake::add(path);
+  }
+  initial();
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  EXPECT_EQ(index.bookCount(), 6u);
+  ClixRecord record{};
+  for (const char* path : {"/MY CLIPPINGS.TXT", "/cRaSh_RePoRt.TxT"}) {
+    EXPECT_FALSE(recordAtPath(index, path, record));
+    EXPECT_TRUE(fake::files.count(path));
+  }
+  EXPECT_TRUE(recordAtPath(index, "/books/My Clippings.txt", record));
+  EXPECT_TRUE(recordAtPath(index, "/books/crash_report.txt", record));
+  EXPECT_TRUE(recordAtPath(index, "/crash_report-copy.txt", record));
+  // Unlike CrossPoint, CrossInk does not generate this file.
+  EXPECT_TRUE(recordAtPath(index, "/Vocabulary.txt", record));
+}
+
+TEST_F(LibraryBuilderTest, PreviousReportScanPolicyRebuildPreservesHistoryAndSourceFiles) {
+  const std::string previousName = "dashl_report.txt";
+  const std::string generatedName = "crash_report.txt";
+  const std::string previousPath = "/" + previousName;
+  const std::string generatedPath = "/" + generatedName;
+  fake::add(previousPath);
+  initial();
+  LibraryIndexFile index;
+  ClixRecord original{};
+  ASSERT_TRUE(index.open(INDEX));
+  ASSERT_TRUE(recordAtPath(index, "/a.epub", original));
+  index.close();
+
+  auto& bytes = fake::files[INDEX]->bytes;
+  const auto name = std::search(bytes.begin(), bytes.end(), previousName.begin(), previousName.end());
+  ASSERT_NE(name, bytes.end());
+  std::copy(generatedName.begin(), generatedName.end(), name);
+  bytes[offsetof(ClixHeader, formatVersion)] = 9;
+  fake::files[generatedPath] = fake::files[previousPath];
+  fake::files.erase(previousPath);
+
+  ASSERT_FALSE(index.open(INDEX));
+  ASSERT_TRUE(index.openForReconciliation(INDEX));
+  index.close();
+  ASSERT_TRUE(buildLibraryIndex("/", stats, true));
+  EXPECT_EQ(stats.removed, 1u);
+  EXPECT_TRUE(stats.indexReplaced);
+  ASSERT_TRUE(index.open(INDEX));
+  EXPECT_EQ(index.bookCount(), 2u);
+  ClixRecord preserved{};
+  ASSERT_TRUE(recordAtPath(index, "/a.epub", preserved));
+  EXPECT_EQ(preserved.firstSeen, original.firstSeen);
+  EXPECT_TRUE(fake::files.count(generatedPath));
+}
+
+TEST_F(LibraryBuilderTest, GeneratedReportPolicyHandlesRootAliasesWithoutMatchingNestedOrSimilarNames) {
+  for (const char* prefix : {"/", "", "./", "/./", "//", "././"}) {
+    EXPECT_TRUE(isRootGeneratedLibraryFile(std::string(prefix) + "My Clippings.TXT"));
+    EXPECT_TRUE(isRootGeneratedLibraryFile(std::string(prefix) + "CRASH_REPORT.txt"));
+    EXPECT_FALSE(isRootGeneratedLibraryFile(std::string(prefix) + "Books/crash_report.txt"));
+    EXPECT_FALSE(isRootGeneratedLibraryFile(std::string(prefix) + "crash_report.txt.bak"));
+  }
+}

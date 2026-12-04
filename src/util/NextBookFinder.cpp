@@ -2,6 +2,7 @@
 
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <LibraryScanPolicy.h>
 #include <Logging.h>
 #include <Memory.h>
 
@@ -27,6 +28,8 @@ std::vector<std::string> NextBookFinder::findNextBooks(const std::string& curren
   }
 
   const std::string folder = FsHelpers::extractFolderPath(currentBookPath);
+  if (library::isLibraryResourceDirectory(folder)) return result;
+  const bool isRootFolder = library::normalizeLibraryRootAliases(folder).empty();
   const auto lastSlash = currentBookPath.find_last_of('/');
   const std::string currentName =
       lastSlash == std::string::npos ? currentBookPath : currentBookPath.substr(lastSlash + 1);
@@ -60,7 +63,8 @@ std::vector<std::string> NextBookFinder::findNextBooks(const std::string& curren
     if (!SETTINGS.showHiddenFiles && nameBuffer[0] == '.') {
       continue;
     }
-    if (!isSupportedBookFile(nameBuffer.get())) {
+    if (!isSupportedBookFile(nameBuffer.get()) ||
+        (isRootFolder && library::isGeneratedLibraryFileName(nameBuffer.get()))) {
       continue;
     }
     std::string name{nameBuffer.get()};
