@@ -2,7 +2,9 @@
 import os
 import sys
 import unittest
+from collections import deque
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -48,3 +50,83 @@ class MemoryLogsTest(unittest.TestCase):
         monitor.update_graph(1)
         self.assertEqual(len(monitor.plt.gcf().axes), 2)
         monitor.plt.close("all")
+
+
+class ScreenshotSerial:
+    """Short reads and timeouts without sleeping or needing a USB device."""
+
+    baudrate = 115200
+
+    def __init__(self, *chunks):
+        self.chunks = deque(chunks)
+        self.elapsed = 0.0
+
+    def read(self, size):
+        chunk = self.chunks.popleft() if self.chunks else b""
+        self.elapsed += 0.1 if not chunk else max(0.001, len(chunk[:size]) * 10 / self.baudrate)
+        if len(chunk) > size:
+            self.chunks.appendleft(chunk[size:])
+        return chunk[:size]
+
+
+class ScreenshotFramesTest(unittest.TestCase):
+    def setUp(self):
+        monitor.shutdown_event.clear()
+        self.addCleanup(monitor.shutdown_event.clear)
+
+    def read_frame(self, serial, size):
+        with mock.patch.object(monitor.time, "monotonic", lambda: serial.elapsed):
+            return monitor.read_screenshot_frame(serial, size)
+
+    def test_full_frame_and_split_trailer(self):
+        pixels = b"\x00\xff" * 24000
+        for newline in (b"\n", b"\r\n"):
+            with self.subTest(newline=newline):
+                serial = ScreenshotSerial(pixels[:9728], b"", pixels[9728:], b"SCREEN", b"", b"SHOT_END", newline)
+                self.assertEqual(self.read_frame(serial, len(pixels)), pixels)
+
+    def test_short_frame_followed_by_old_success_marker_and_logs(self):
+        pixels = b"\x00" * 9728
+        logs = b"[INF] device is ready\n" * 3000
+        serial = ScreenshotSerial(pixels, b"SCREENSHOT_END\n", logs)
+        self.assertIsNone(self.read_frame(serial, 48000))
+
+    def test_absent_trailer_times_out(self):
+        serial = ScreenshotSerial(b"data")
+        self.assertIsNone(self.read_frame(serial, 4))
+        self.assertLess(serial.elapsed, 1.3)
+
+    def test_trailer_requires_newline_and_cannot_be_found_in_later_logs(self):
+        for trailer in (b"SCREENSHOT_END", b"[INF] log\nSCREENSHOT_END\n", b"SCREENSHOT_END_BOGUS\n"):
+            with self.subTest(trailer=trailer):
+                self.assertIsNone(self.read_frame(ScreenshotSerial(b"data", trailer), 4))
+
+    def test_incomplete_payload_times_out_even_with_continuous_progress(self):
+        serial = ScreenshotSerial(*([b"\x00", b""] * 200))
+        self.assertIsNone(self.read_frame(serial, 1000))
+        self.assertAlmostEqual(serial.elapsed, 10.1, delta=0.15)
+        self.assertTrue(serial.chunks)
+
+    def test_slow_baud_gets_time_for_frame(self):
+        serial = ScreenshotSerial(*([b"\x00" * 400] * 120), b"SCREENSHOT_END\n")
+        serial.baudrate = 9600
+        self.assertEqual(self.read_frame(serial, 48000), b"\x00" * 48000)
+
+    def test_worker_only_saves_completed_capture_and_returns_to_logs(self):
+        serial = ScreenshotSerial(b"bad!X", b"good", b"SCREENSHOT_END\n")
+        serial.readline = mock.Mock(side_effect=[
+            b"SCREENSHOT_START:4\n",
+            b"SCREENSHOT_START:4\n",
+            b"[00001] back to logs\n",
+            OSError("port disconnected"),
+        ])
+        with (
+            mock.patch.object(monitor, "Image", None),
+            mock.patch.object(monitor.time, "monotonic", lambda: serial.elapsed),
+            mock.patch("builtins.open", mock.mock_open()) as output,
+            mock.patch("builtins.print") as printer,
+        ):
+            monitor.serial_worker(serial, {})
+        output.assert_called_once_with("screenshot.raw", "wb")
+        output().write.assert_called_once_with(b"good")
+        self.assertTrue(any("back to logs" in str(call) for call in printer.call_args_list))
