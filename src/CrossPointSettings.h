@@ -12,6 +12,7 @@
 
 #include "ReaderFontSizeStep.h"
 #include "TiltSensitivity.h"
+#include "util/DarkModeSchedule.h"
 #include "util/ReaderStatusBarConfig.h"
 
 class CrossPointSettings : public PersistableStore<CrossPointSettings> {
@@ -463,6 +464,12 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Night mode: inverted output polarity, applied to every activity per render
   // by ActivityManager. Quick Resume preserves it; other sleep screens remain normal.
   uint8_t screenInverted = 0;
+  uint8_t darkModeScheduleEnabled = 0;
+  uint8_t darkModeOnSlot = DarkModeSchedule::kDefaultOn;
+  uint8_t darkModeOffSlot = DarkModeSchedule::kDefaultOff;
+  // Saved with screenInverted so an interrupted write cannot advance them independently.
+  uint64_t darkModeAppliedBoundary = 0;
+  bool slideSwitchControlsDarkMode() const;
   // Sleep screen cover mode settings
   uint8_t sleepScreenCoverMode = FIT;
   // Sleep screen cover filter

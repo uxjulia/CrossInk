@@ -109,6 +109,23 @@ void formatFrontlightScheduleTime(const uint16_t timeOfDay, char* const buf, con
            I18N.get(time.isPm ? StrId::STR_PM : StrId::STR_AM));
 }
 
+bool isDarkModeScheduleTime(const SettingInfo& setting) {
+  return setting.valuePtr == &CrossPointSettings::darkModeOnSlot ||
+         setting.valuePtr == &CrossPointSettings::darkModeOffSlot;
+}
+
+// A touch drag can stop between steps. Show and store the same nearest slot.
+uint8_t darkModeSlotForMinutes(const int minutes) { return static_cast<uint8_t>((minutes + 15) / 30); }
+
+void formatDarkModeScheduleTime(const int rawMinutes, char* const buf, const size_t len) {
+  const uint16_t minutes = darkModeSlotForMinutes(rawMinutes) * 30;
+  if (SETTINGS.clockFormat == 1) {
+    formatFrontlightScheduleTime(minutes, buf, len);
+  } else {
+    snprintf(buf, len, "%02u:%02u", static_cast<unsigned>(minutes / 60), static_cast<unsigned>(minutes % 60));
+  }
+}
+
 const char* settingsHeaderTitle(const bool fileBrowser) {
   return fileBrowser ? tr(STR_FILE_BROWSER_SETTINGS) : tr(STR_SETTINGS_TITLE);
 }
@@ -218,6 +235,11 @@ int drawSystemVersionFooter(const GfxRenderer& renderer, const ThemeMetrics& met
 }
 
 std::string formatSettingValue(const SettingInfo& setting) {
+  if (isDarkModeScheduleTime(setting)) {
+    char valueBuffer[20];
+    formatDarkModeScheduleTime((SETTINGS.*setting.valuePtr) * 30, valueBuffer, sizeof(valueBuffer));
+    return valueBuffer;
+  }
   if (setting.value16Ptr == &CrossPointSettings::frontlightScheduleStart ||
       setting.value16Ptr == &CrossPointSettings::frontlightScheduleEnd) {
     const uint16_t timeOfDay = SETTINGS.*(setting.value16Ptr);
@@ -1422,6 +1444,26 @@ void SettingsActivity::toggleCurrentSetting() {
   const bool sleepScreenChanged = setting.valuePtr == &CrossPointSettings::sleepScreen;
   const bool quickResumeTimeoutChanged = setting.valuePtr == &CrossPointSettings::quickResumeSleepScreen;
 
+  if (isDarkModeScheduleTime(setting)) {
+    auto picker = makeUniqueNoThrow<IntervalSelectionActivity>(
+        renderer, mappedInput, "DarkModeScheduleTime", setting.nameId, (SETTINGS.*setting.valuePtr) * 30, 0,
+        (DarkModeSchedule::kSlotCount - 1) * 30, 30, 60, StrId::STR_NONE_OPT, /*readerActivity=*/false,
+        /*allowPowerAsConfirm=*/false, /*ignoreInitialConfirmRelease=*/false, /*showPercentValue=*/false,
+        StrId::STR_NONE_OPT, /*overrideDisabledReaderTouchscreen=*/false, /*showTouchHeaderBackButton=*/true,
+        formatDarkModeScheduleTime, /*tapStep=*/30);
+    if (!picker) {
+      LOG_ERR("SET", "Could not allocate Dark Mode schedule picker");
+      return;
+    }
+    startActivityForResult(std::move(picker), [this, field = setting.valuePtr](const ActivityResult& result) {
+      if (!result.isCancelled) {
+        SETTINGS.*field = darkModeSlotForMinutes(static_cast<int>(std::get<IntervalResult>(result.data).value));
+        SETTINGS.saveToFile();
+      }
+      requestUpdate();
+    });
+    return;
+  }
   if (setting.nameId == StrId::STR_TIME_TO_SLEEP) {
     openSleepTimeoutPicker();
     return;
@@ -1744,6 +1786,9 @@ void SettingsActivity::toggleCurrentSetting() {
     CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, setting.valuePtr);
   }
   QuickActions::settingChanged(SETTINGS, setting.valuePtr);
+  if (setting.valuePtr == &CrossPointSettings::darkModeScheduleEnabled) {
+    SETTINGS.darkModeAppliedBoundary = 0;
+  }
   SETTINGS.saveToFile();
   // Apply this while `setting` still refers to the current list; rebuilding
   // below clears its backing vector and invalidates the reference.
@@ -2146,6 +2191,7 @@ void SettingsActivity::render(RenderLock&&) {
                       (*currentSettings)[selectedSettingIndex - 1].type == SettingType::ACTION ||
                       (*currentSettings)[selectedSettingIndex - 1].nameId == StrId::STR_FONT_FAMILY ||
                       (*currentSettings)[selectedSettingIndex - 1].nameId == StrId::STR_TIME_TO_SLEEP ||
+                      isDarkModeScheduleTime((*currentSettings)[selectedSettingIndex - 1]) ||
                       (*currentSettings)[selectedSettingIndex - 1].type == SettingType::STRING ||
                       (*currentSettings)[selectedSettingIndex - 1].valuePtr == &CrossPointSettings::lineHeightPercent ||
                       (*currentSettings)[selectedSettingIndex - 1].valuePtr ==

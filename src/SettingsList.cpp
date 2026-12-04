@@ -36,6 +36,12 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                               CrossPointSettings::REFRESH_30, CrossPointSettings::REFRESH_NEVER}));
   add(SettingInfo::Toggle(StrId::STR_READER_DARK_MODE, &CrossPointSettings::screenInverted, "screenInverted",
                           StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Toggle(StrId::STR_DARK_MODE_SCHEDULE, &CrossPointSettings::darkModeScheduleEnabled,
+                          "darkModeScheduleEnabled", StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Value(StrId::STR_DARK_MODE_ON_AT, &CrossPointSettings::darkModeOnSlot,
+                         {0, DarkModeSchedule::kSlotCount - 1, 1}, "darkModeOnSlot", StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Value(StrId::STR_DARK_MODE_OFF_AT, &CrossPointSettings::darkModeOffSlot,
+                         {0, DarkModeSchedule::kSlotCount - 1, 1}, "darkModeOffSlot", StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme,
                         {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_MINIMAL, StrId::STR_THEME_DASHBOARD,
                          StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED, StrId::STR_THEME_LYRA_CAROUSEL,

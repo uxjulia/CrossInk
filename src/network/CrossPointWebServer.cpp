@@ -152,6 +152,10 @@ uint8_t enumDisplayIndexForWeb(const SettingInfo& setting, uint8_t rawValue) {
 
 bool isWebSettingAvailable(const SettingInfo& setting) {
   if (isTiltPageTurnSetting(setting) && !QuickActions::supportsTiltPageTurn()) return false;
+  // The on-device time picker presents clock times, not raw half-hour indices.
+  if (setting.nameId == StrId::STR_DARK_MODE_SCHEDULE || setting.nameId == StrId::STR_DARK_MODE_ON_AT ||
+      setting.nameId == StrId::STR_DARK_MODE_OFF_AT)
+    return false;
 
   if (setting.category == StrId::STR_STATUS_BARS || setting.nameId == StrId::STR_HIDE_CLOCK ||
       settingKeyIs(setting, "displayStatusBarTextSize")) {

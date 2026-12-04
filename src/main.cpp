@@ -1508,6 +1508,26 @@ static void finishBootInput() {
   }
 }
 
+// Main-task only; called before the first render or while holding RenderLock.
+static void applyDarkModeSchedule(const bool atBoot) {
+  if (!SETTINGS.darkModeScheduleEnabled || SETTINGS.slideSwitchControlsDarkMode()) return;
+  const auto boundary = DarkModeSchedule::latestBoundary(trustedtime::wallNow(), SETTINGS.clockUtcOffsetQ,
+                                                         SETTINGS.darkModeOnSlot, SETTINGS.darkModeOffSlot);
+  if (!boundary.isNew(SETTINGS.darkModeAppliedBoundary)) return;
+
+  const bool changed = (SETTINGS.screenInverted != 0) != boundary.on;
+  SETTINGS.screenInverted = boundary.on ? 1 : 0;
+  SETTINGS.darkModeAppliedBoundary = boundary.key;
+  if (atBoot) {
+    SETTINGS.saveToFile();
+  } else {
+    // A reader can own temporary per-book overrides, even under a modal.
+    activityManager.persistGlobalSettings();
+    if (changed) activityManager.requestUpdate();
+  }
+  LOG_INF("DARK", "Schedule applied: %s", boundary.on ? "on" : "off");
+}
+
 void setup() {
 #ifdef SIMULATOR
   SimulatorLifecycle::restoreSilentRebootToken(silentRebootMagic, silentRebootTarget, silentRebootPayload);
@@ -1620,6 +1640,7 @@ void setup() {
 
   halTiltSensor.begin();
   halClock.begin();
+  trustedtime::initWallClock();
 #ifndef SIMULATOR
   // Convert the RTC's UTC calendar without depending on the display timezone.
   uint16_t rtcYear;
@@ -1843,6 +1864,7 @@ void setup() {
     return;
   }
 
+  applyDarkModeSchedule(/*atBoot=*/true);
   LOG_DBG("MAIN", "Starting CrossInk version %s", AppVersion::version());
   logMemoryStats("Boot");
 
@@ -2232,6 +2254,17 @@ void loop() {
     if (lock.ownsLock()) slideSwitchChanged = handleSlideSwitch();
   }
 #endif
+  if (SETTINGS.darkModeScheduleEnabled) {
+    static unsigned long lastScheduleCheck = 0;
+    const auto now = millis();
+    if (now - lastScheduleCheck >= 5000) {
+      RenderLock lock(RenderLock::Mode::Try);
+      if (lock.ownsLock()) {
+        lastScheduleCheck = now;
+        applyDarkModeSchedule(/*atBoot=*/false);
+      }
+    }
+  }
   if (!buttonShortcutController.isQuickLocked()) {
     halTiltSensor.update(SETTINGS.tiltPageTurn, SETTINGS.tiltPageTurnDirection, SETTINGS.orientation,
                          activityManager.isReaderActivity(), SETTINGS.tiltSensitivity);

@@ -132,6 +132,13 @@ reader and menus. Turn it on from **Settings > Display > Dark Mode**.
 You can also give **Dark Mode** to a button or gesture shortcut, to switch it
 without opening Settings. See [Controls](./controls.md).
 
+Turn on **Dark Mode Schedule** under **Settings > Display** to switch at
+specific times. It uses the reader's clock and UTC offset, including for
+schedules that run past midnight. Set different on and off times. A manual
+change lasts until the next scheduled time. The schedule doesn't wake the
+reader; changes that happen during sleep apply when you wake it. If the clock
+was lost after power-off, sync it again before using the schedule. On BOOX Picco, the slide switch takes priority when it controls Dark Mode.
+
 ## Line, Word, And Character Spacing
 
 Three sliders change how tight or airy the text feels, without changing the font
