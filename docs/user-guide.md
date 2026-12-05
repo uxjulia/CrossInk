@@ -753,13 +753,15 @@ EPUB books use the same five icon tabs on touch and button devices:
 | **Layout** (text lines)  | Margins, Orientation, Alignment, Images, Hyphenation, Publisher Page Numbers, paragraph spacing and publisher styling                                           |
 | **More** (three dots)    | Word lookup, Select Chapter, Go to %, Go to Stable Page when available, Auto Page Turn, Footnotes; Reading Stats on button devices when tracking is enabled     |
 | **Bookmarks** (bookmark) | Add/remove and view bookmarks, create/view clippings, screenshot, position QR; Sync Book, Nearby Position Sync, and Send Nearby Book on button devices          |
-| **Settings** (gear)      | Status Bars, Controls, Book Dictionary, EPUB Render Mode, Indexing Method, finished status, Track Reading Stats, cache/stats resets, Reset Book Reader Settings |
+| **Settings** (gear)      | Status Bars, Controls, Book Dictionary, EPUB Render Mode, Indexing Method, finished status, Track Reading Stats, cache/stats resets, Reset Book Reader Settings, Set as Default Reader Settings |
 
 Some actions appear only when the book or device supports them. On touch
 screens, tap a tab and then an option. On button devices, **Left/Right** switch
 tabs, **Up/Down** select rows, and **Confirm** opens the selected option. Font,
 spacing, and margin changes have a live preview. Global settings use the same
 Left/Right tab and Up/Down row navigation.
+
+**Set as Default Reader Settings** appears when the open EPUB has custom reader settings. Confirm to make those choices, including any custom orientation, your defaults. The current page keeps its layout. Other books keep their own overrides and pick up the new defaults for everything they inherit. Render Mode, Safe Mode, Auto Page Turn, Dictionary Font, and Word Hold Action stay with the book.
 
 **Reset Book Reader Settings** restores the current EPUB's inherited global
 reader defaults without deleting progress, bookmarks, clippings, or stats.

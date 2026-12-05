@@ -12,6 +12,7 @@
 - Prepare EPUBs while plugged in and asleep, starting with the current or last-opened EPUB and then the selected folder and its subfolders. Unplugging keeps the pages already prepared. Choose **Prepare Books While Charging** in System settings.
 - On touch devices, press and hold a book cover on Home to open its book menu in any theme.
 - Schedule Dark Mode to turn on and off automatically. Manual changes last until the next scheduled time (idea by irrg in CrossPoint #4317).
+- Add new option to save a book's font and layout options as the global default.
 
 ### Changed
 

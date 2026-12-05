@@ -550,13 +550,14 @@ class EpubReaderActivity final : public Activity {
   void captureGlobalReaderSettings();
   void restoreGlobalReaderSettings();
   void loadBookReaderSettings();
-  void saveCurrentBookReaderSettings();
+  bool saveCurrentBookReaderSettings();
+  bool promoteBookReaderSettingsToGlobal();
   void saveDictionaryFontForBook(const char* familyName, uint8_t pointSize);
   void persistReaderSdFontSettings();
   bool saveGlobalSettingsPreservingBookOverrides();
   bool beginGlobalSettingsEdit();
   void endGlobalSettingsEdit();
-  static void saveReaderOptionsForBook(void* ctx);
+  static bool saveReaderOptionsForBook(void* ctx);
   static void saveDictionaryFontForBookReader(void* ctx, const char* familyName, uint8_t pointSize);
   static void persistReaderSdFontSettingsForBook(void* ctx);
   static void saveGlobalSettingsForBookReader(void* ctx);

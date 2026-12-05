@@ -29,6 +29,7 @@ constexpr PreservedCacheFile EPUB_USER_STATE_FILES[] = {
     {"progress.bin", "upload_preserve_progress.bin"},
     {"progress.bin.bak", "upload_preserve_progress.bin.bak"},
     {"reader_settings.bin", "upload_preserve_reader_settings.bin"},
+    {"reader_settings.bin.bak", "upload_preserve_reader_settings.bin.bak"},
     {"dictionary.bin", "upload_preserve_dictionary.bin"},
     {"links.bin", "upload_preserve_links.bin"},
     {"links.bin.bak", "upload_preserve_links.bin.bak"},

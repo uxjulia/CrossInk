@@ -204,6 +204,23 @@ TEST(ReaderDrawerModel, StatsRowsFollowGlobalAndBookTrackingChoices) {
   }
 }
 
+TEST(ReaderDrawerModel, PromotionAppearsAfterResetOnlyWhenTheBookHasOverrides) {
+  for (const bool buttonDevice : {false, true}) {
+    ReaderDrawerAvailability available{};
+    available.buttonDevice = buttonDevice;
+    available.showReadingPaceReset = true;
+    const auto inherited = makeReaderDrawerCatalog(available)[static_cast<size_t>(ReaderDrawerTab::Settings)];
+    ASSERT_GT(inherited.count, 0);
+    EXPECT_EQ(inherited.items[inherited.count - 1], ReaderDrawerCatalogItem::ResetBookReaderSettings);
+
+    available.hasBookReaderOverrides = true;
+    const auto customized = makeReaderDrawerCatalog(available)[static_cast<size_t>(ReaderDrawerTab::Settings)];
+    ASSERT_EQ(customized.count, inherited.count + 1);
+    EXPECT_EQ(customized.items[customized.count - 2], ReaderDrawerCatalogItem::ResetBookReaderSettings);
+    EXPECT_EQ(customized.items[customized.count - 1], ReaderDrawerCatalogItem::SetBookReaderSettingsAsDefault);
+  }
+}
+
 TEST(ReaderDrawerModel, ButtonDevicesRestoreStatsAndTransfersInTheirTabs) {
   ReaderDrawerAvailability available{};
   available.buttonDevice = true;
