@@ -1214,6 +1214,40 @@ TEST_F(SectionPersistenceTest, ProseAlignmentPolicyRejectsOldCompleteAndSuspende
   }
 }
 
+TEST_F(SectionPersistenceTest, HardBreakSpacingOnlyInvalidatesLayoutsWithExtraParagraphSpacing) {
+  for (const bool partial : {false, true}) {
+    for (const bool extraSpacing : {false, true}) {
+      SCOPED_TRACE(::testing::Message() << partial << " " << extraSpacing);
+      Storage.reset();
+      testHyphenationIdentity = 41;
+      SectionHarness harness(EpubRenderMode::Light);
+      harness.spec.renderMode = EpubRenderMode::Light;
+      harness.spec.embeddedStyle = false;
+      harness.spec.extraParagraphSpacing = extraSpacing;
+      harness.begin();
+      harness.appendPages(1);
+      if (partial)
+        harness.section.suspendBuild();
+      else
+        ASSERT_TRUE(harness.section.finalizeBuild());
+      {
+        Section current(harness.epub, 0, harness.renderer, sectionCacheSuffixForRenderMode(EpubRenderMode::Light));
+        ASSERT_TRUE(current.loadSectionFile(harness.spec));
+        EXPECT_EQ(current.isPartial(), partial);
+      }
+
+      auto bytes = Storage.bytes(harness.section.filePath);
+      constexpr size_t wordLayoutIdentityOffset = sizeof(uint32_t) + 2 * sizeof(uint8_t) + sizeof(int) + sizeof(float) +
+                                                  3 * sizeof(bool) + 2 * sizeof(uint16_t);
+      ASSERT_GE(bytes.size(), wordLayoutIdentityOffset + sizeof(testHyphenationIdentity));
+      memcpy(bytes.data() + wordLayoutIdentityOffset, &testHyphenationIdentity, sizeof(testHyphenationIdentity));
+      Storage.put(harness.section.filePath, bytes);
+      Section reopened(harness.epub, 0, harness.renderer, sectionCacheSuffixForRenderMode(EpubRenderMode::Light));
+      EXPECT_EQ(reopened.loadSectionFile(harness.spec), !extraSpacing);
+    }
+  }
+}
+
 TEST_F(SectionPersistenceTest, PatternChangesDoNotInvalidateDisabledHyphenation) {
   SectionHarness harness;
   harness.spec.hyphenationEnabled = false;

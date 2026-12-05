@@ -1390,8 +1390,10 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
       return;
     }
 
-    // A <br> flush is only a fragment: text may follow an image in the same paragraph.
-    makePages(!blockStyle.fromBrElement);
+    // A <br> flush is only a line fragment, not the end of a paragraph.
+    // Keep the existing fragment handling for images followed by text, too.
+    const bool endsParagraph = !blockStyle.fromBrElement;
+    makePages(endsParagraph, endsParagraph);
   }
   currentTextRunBytes = 0;
   // If the pending anchor is a TOC chapter boundary, force a page break after the previous

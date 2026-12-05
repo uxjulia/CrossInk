@@ -2694,6 +2694,35 @@ TEST_F(ChapterHtmlSlimParserTest, PreKeepsHardLineRhythmWithProseSpacingEnabled)
   EXPECT_EQ(lines[4] - lines[3], lineHeight + lineHeight / 2);
 }
 
+TEST_F(ChapterHtmlSlimParserTest, HtmlBreaksKeepVerseRhythmAndParagraphGaps) {
+  parser.extraParagraphSpacing = true;
+  const char* markup = R"(<html><body><blockquote epub:type="z3998:poem">
+    <p><span>First</span><br/><span>Second</span><br/><br/><span>Fourth</span></p>
+    <p>Next stanza</p>
+  </blockquote><p>Following prose</p></body></html>)";
+  XML_Parser xml = XML_ParserCreate(nullptr);
+  ASSERT_NE(xml, nullptr);
+  XML_SetUserData(xml, &parser);
+  XML_SetElementHandler(xml, ChapterHtmlSlimParser::startElement, ChapterHtmlSlimParser::endElement);
+  XML_SetCharacterDataHandler(xml, ChapterHtmlSlimParser::characterData);
+  const auto status = XML_Parse(xml, markup, std::strlen(markup), XML_TRUE);
+  XML_ParserFree(xml);
+  ASSERT_EQ(status, XML_STATUS_OK);
+  parser.flushPartWordBuffer();
+  parser.makePages();
+  ASSERT_TRUE(parser.currentPage);
+  std::vector<int> lines;
+  for (const auto& element : parser.currentPage->elements) {
+    if (element->getTag() == TAG_PageLine) lines.push_back(element->yPos);
+  }
+  ASSERT_EQ(lines.size(), 5u);
+  const int lineHeight = renderer.getLineHeight(0);
+  EXPECT_EQ(lines[1] - lines[0], lineHeight);
+  EXPECT_EQ(lines[2] - lines[1], lineHeight * 2);
+  EXPECT_EQ(lines[3] - lines[2], lineHeight + lineHeight / 2);
+  EXPECT_EQ(lines[4] - lines[3], lineHeight + lineHeight / 2);
+}
+
 TEST_F(ChapterHtmlSlimParserTest, PreClosingGapDoesNotDependOnTrailingNewline) {
   parser.extraParagraphSpacing = true;
   for (const std::string_view verse : {"A", "B\n"}) {

@@ -39,6 +39,9 @@ constexpr uint32_t SHAPING_STAMP_BYTES = 7 * sizeof(uint32_t);
 uint32_t wordLayoutIdentity(const ReaderRenderSpec& spec, const std::string& language) {
   uint32_t identity = spec.hyphenationEnabled ? Hyphenator::patternIdentity(language) : 0u;
   if (spec.focusReadingEnabled) identity ^= FocusReading::LAYOUT_IDENTITY;
+  // Older cached pages added paragraph spacing at explicit HTML line breaks.
+  // Complete and suspended layouts without that setting are unchanged.
+  if (spec.extraParagraphSpacing) identity ^= 0x42525331u;
   // Existing EPUB overrides now apply to prose only. Invalidate only affected
   // layouts, including suspended sections; Book's Style and styles-off are unchanged.
   if (spec.embeddedStyle && spec.paragraphAlignment != static_cast<uint8_t>(CssTextAlign::None))
