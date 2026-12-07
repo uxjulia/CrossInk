@@ -83,6 +83,7 @@
 - Keep EPUB line breaks from adding paragraph spacing in poems and other text. Intentional blank lines and stanza gaps are preserved.
 - On touch readers, pressing a physical Confirm button after typing in the Go to % keypad submits the number instead of entering another digit.
 - Translate the Dark Mode schedule and Set as Default Reader Settings controls and messages.
+- Update the BOOX Picco battery percentage faster during charging and keep it steady through small voltage dips near full.
 
 ## [v2.0.0] - 2026-11-24
 
