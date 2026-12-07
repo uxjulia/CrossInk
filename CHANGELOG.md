@@ -73,7 +73,7 @@
 - Keep spaces visible after EPUB words with positive kerning in SD-card fonts (CrossPoint #4553).
 - Reopen EPUBs directly to a saved page in Incremental mode and keep rebuilt pages after a layout change, even if you leave before the chapter finishes indexing.
 - Use less memory to open and refresh the Font Downloads catalog, especially on X3 and X4 (adapted from CrossPoint #4695).
-- Limit plugin network requests before sleep, including failed requests and sign-in retries, so remaining events can wait for the next connection (CrossPoint #3908).
+- Limit plugin network requests before sleep, including failed requests and sign-in retries, and give skipped plugins the first turn the next time the reader sleeps (CrossPoint #3908).
 - Reject incomplete USB serial screenshots instead of saving corrupted images (CrossPoint #4635). Save X3 captures at the correct 528 × 792 resolution.
 - Fall back to a regular upload when an HTTPS proxy prevents File Transfer from opening a WebSocket (CrossPoint #4684).
 - **Optimize & Upload** can repair common malformed EPUB markup that stops a book from indexing (CrossPoint #4686).
@@ -82,6 +82,7 @@
 - Reduce EPUB reading memory pressure from large stylesheets and SD fonts on X3 and X4.
 - Keep EPUB line breaks from adding paragraph spacing in poems and other text. Intentional blank lines and stanza gaps are preserved.
 - On touch readers, pressing a physical Confirm button after typing in the Go to % keypad submits the number instead of entering another digit.
+- Translate the Dark Mode schedule and Set as Default Reader Settings controls and messages.
 
 ## [v2.0.0] - 2026-11-24
 

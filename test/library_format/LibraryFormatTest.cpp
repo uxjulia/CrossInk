@@ -30,8 +30,8 @@ TEST(LibraryFormat, StructSizesAreFrozen) {
   EXPECT_EQ(sizeof(ClixHeader), 64u);
   EXPECT_EQ(sizeof(ClixRecord), 128u);
   EXPECT_EQ(sizeof(ClixFolderHeader), 1u);
-  // Version 9 refreshes the resource-folder scan policy without changing the layout.
-  EXPECT_EQ(CLIX_FORMAT_VERSION, 9u);
+  // Version 10 excludes generated reports without changing the layout.
+  EXPECT_EQ(CLIX_FORMAT_VERSION, 10u);
 }
 
 TEST(LibraryFormat, RecordsTileSectorsExactly) {

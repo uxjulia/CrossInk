@@ -5,9 +5,6 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../../web/pages/files.js'), 'utf8');
 const uploader = source.slice(source.indexOf('function uploadFileWebSocket('), source.indexOf('// Upload file via HTTP'));
-const catchStart = source.indexOf('if (useWebSocket && error.message === "WebSocket connection failed")');
-const fallback = source.slice(catchStart, source.indexOf('\n    }\n  }', catchStart));
-assert.ok(catchStart >= 0);
 let active = 0;
 const sockets = [];
 class Socket {
@@ -31,25 +28,16 @@ const state = {
   currentPath: '/', currentUploadWs: null, WS_CHUNK_SIZE: 4,
   console: {log() {}, error() {}},
   setTimeout: callback => queueMicrotask(callback),
-  useWebSocket: true,
-  httpUploads: 0, completed: 0,
   file: {name: 'test.epub', size: 7, slice: (a, b) => ({arrayBuffer: async () => new ArrayBuffer(b-a)})},
-  onProgress() {},
-  onComplete() { state.completed++; },
-  onError(message) { throw new Error(message); },
-  uploadFileHTTP: async () => { state.httpUploads++; },
 };
 vm.createContext(state);
-vm.runInContext(uploader + '\nasync function fallbackForTest(error) {' + fallback + '\n}', state);
+vm.runInContext(uploader, state);
 (async () => {
   const one = state.uploadFileWebSocket(state.file).catch(e => e);
   const two = state.uploadFileWebSocket(state.file).catch(e => e);
   assert.equal(active, 2);
   const exhausted = await state.uploadFileWebSocket(state.file).catch(e => e);
   assert.equal(exhausted.message, 'WebSocket connection failed');
-  await state.fallbackForTest(exhausted);
-  assert.equal(state.httpUploads, 1);
-  assert.equal(state.completed, 1);
   sockets[0].close();
   assert.equal((await one).message, 'WebSocket closed during upload');
   const progress = [];
@@ -73,5 +61,5 @@ vm.runInContext(uploader + '\nasync function fallbackForTest(error) {' + fallbac
   sockets[1].close();
   await two;
   assert.equal(active, 0);
-  console.log('Browser uploader: two slots, exhaustion/HTTP fallback, reconnect, DONE and interrupted completion passed');
+  console.log('Browser uploader: two slots, exhaustion, reconnect, DONE and interrupted completion passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

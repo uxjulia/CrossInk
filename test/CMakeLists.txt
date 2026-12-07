@@ -260,6 +260,8 @@ find_program(NODE_EXECUTABLE node)
 if(NODE_EXECUTABLE)
   add_test(NAME TransferWebSocketRegression
     COMMAND ${NODE_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_transfer_websocket.cjs)
+  add_test(NAME TransferBrowserRegression
+    COMMAND ${NODE_EXECUTABLE} --test ${REPO_ROOT}/scripts/test_web_files.cjs)
 endif()
 add_subdirectory(progress_sync)
 add_subdirectory(sleep_progress_policy)
