@@ -27,6 +27,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env', default='x4-pro-simulator')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--versions-only', action='store_true', help='Stop after checking picker versions and Hub badges')
     args = parser.parse_args()
     program = Path(os.environ.get("PLATFORMIO_BUILD_DIR", ROOT / ".pio/build")).resolve() / args.env / "program"
     args.output.mkdir(parents=True, exist_ok=True)
@@ -188,8 +189,9 @@ def main():
             body = ('book.downloaded:{event.id}:{event.path}:{event.plugin}' if name == 'book.downloaded'
                     else '{event.id}:{event.book}:{event.ts}')
             subscriptions[name] = {'connect': name == 'reader.exit', 'request': {'url': origin + '/events', 'body': body}}
-        write('/plugins/events/device.json', {'title': 'Event fixture', 'events': subscriptions})
-        write('/plugins/json/device.json', {'title': 'Library catalog', 'browse': {'url': origin + '/json',
+        write('/plugins/events/device.json', {'title': 'Event fixture', 'version': 'V2.3.4', 'events': subscriptions})
+        write('/plugins/json/manifest.json', {'version': '1.2.3'})
+        write('/plugins/json/device.json', {'title': 'Library catalog', 'version': '9.9.9', 'browse': {'url': origin + '/json',
               'fields': {'title': 'title', 'id': 'id', 'version': 'version', 'url': 'url',
                          'description': 'description', 'detail_author': 'author', 'repository': 'repository',
                          'details_url': 'details.url', 'details_format': 'details.format'}, 'lists_url': origin + '/lists',
@@ -197,7 +199,8 @@ def main():
                   'id': 'view.id', 'requires': 'needs'},
               'compatibility': {'requires': 'requires'}},
               'download': {'url': '{url}', 'filename': '{title}.txt', 'dest_dir': '/Books'}})
-        write('/plugins/auth/device.json', {'title': 'Sign-in catalog',
+        write('/plugins/auth/manifest.json', {'version': 'invalid'})
+        write('/plugins/auth/device.json', {'title': 'Sign-in catalog', 'version': '4.5.6',
               'token': {'file': 'token.json', 'path': 'access_token'},
               'browse': {'url': origin + '/signed', 'headers': {'Authorization': 'Bearer {token}'},
                          'fields': {'title': 'title', 'url': 'url'}},
@@ -210,7 +213,7 @@ def main():
         write('/plugins/bundles/device.json', {'title': 'Plugin catalog', 'browse': {'url': origin + '/bundles',
               'fields': {'title': 'title', 'id': 'id'}}, 'download': {'dest_dir': '/.crosspoint/plugins',
               'bundle': {'base': 'base', 'files': 'files', 'subdir': '{id}'}}})
-        write('/plugins/installed/manifest.json', {'title': 'Browser tools'})
+        write('/plugins/installed/manifest.json', {'title': 'Browser tools', 'version': '3.4.5'})
         write('/plugins/installed/plugin.js', 'old')
         write('/plugins/installed/.config.json', {'keep': True})
         write('/plugins/installed/.secrets/value', 'preserve')
@@ -225,6 +228,8 @@ def main():
         env = os.environ | {'SDL_VIDEODRIVER': 'dummy', 'CROSSINK_SIMULATOR_SMOKE_TEST': '1',
             'CROSSINK_SIMULATOR_SMOKE_PLUGINS': '1', 'CROSSINK_PLUGIN_CAPTURES': str(args.output.resolve()),
             'CROSSPOINT_SIM_HTTP_PORT': str(port)}
+        if args.versions_only:
+            env['CROSSINK_PLUGIN_VERSIONS_ONLY'] = '1'
         log = args.output / 'plugin-smoke.log'
         with log.open('w') as output:
             process = subprocess.Popen([str(program)], cwd=work, env=env,
@@ -244,6 +249,11 @@ def main():
                 if response.headers.get('Content-Encoding') == 'gzip': result = gzip.decompress(result)
                 return result, response.headers
             try:
+                if args.versions_only:
+                    assert process.wait(timeout=90) == 0, log.read_text()[-5000:]
+                    assert 'Installed version picker and Hub badge assertions passed' in log.read_text()
+                    print(f'Plugin version smoke passed. Screenshot and log: {args.output.resolve()}')
+                    return
                 deadline = time.monotonic() + 90
                 while True:
                     if process.poll() is not None: raise RuntimeError(log.read_text()[-5000:])

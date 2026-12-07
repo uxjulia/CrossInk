@@ -183,6 +183,7 @@ void readPluginMetadata(const std::string& path, PluginRef& ref, const bool clas
   JsonDocument filter;
   filter["title"] = true;
   filter["description"] = true;
+  filter["version"] = true;
   if (classifyDevice) {
     filter["browse"]["url"] = true;
     filter["events"] = true;
@@ -193,6 +194,13 @@ void readPluginMetadata(const std::string& path, PluginRef& ref, const bool clas
     ref.title = doc["title"].as<const char*>();
   if (doc["description"].is<const char*>() && strlen(doc["description"].as<const char*>()) <= 256)
     ref.description = doc["description"].as<const char*>();
+  if (ref.pickerValue.empty()) {
+    const auto version = PluginLocations::installedVersion(doc["version"] | "");
+    if (!version.empty()) {
+      ref.pickerValue = "v";
+      ref.pickerValue += version;
+    }
+  }
   if (classifyDevice) {
     const char* browseUrl = doc["browse"]["url"] | "";
     const bool hasEvents = !doc["events"].as<JsonObjectConst>().isNull() && doc["events"].size() > 0;
@@ -213,9 +221,13 @@ std::vector<PluginRef> discoverPlugins() {
     // Browser-only plugins (no device.json) stay listed so an install is
     // visibly installed, but carry no manifest to open (empty manifestPath).
     if (e.hasDevice) ref.manifestPath = e.dir + "/device.json";
-    // manifest.json first, then device.json overrides (on-device authority).
+    // device.json may override title and description, but only supplies a
+    // version when the install manifest has none.
     if (e.hasManifest) readPluginMetadata(e.dir + "/manifest.json", ref);
     if (e.hasDevice) readPluginMetadata(ref.manifestPath, ref, true);
+    if (ref.deviceKind == PluginLocations::DeviceKind::Catalog) {
+      ref.pickerValue += ref.pickerValue.empty() ? ">" : " >";
+    }
 
     plugins.push_back(std::move(ref));
   }
@@ -1058,8 +1070,8 @@ bool PluginCatalogActivity::parseBrowseResponse() {
   return true;
 }
 
-// Badge each item by comparing its catalog version to the installed copy's
-// manifest (located by folder id across the plugin roots). Only a newer
+// Badge each item by comparing its catalog version to installed metadata
+// across the plugin roots, in the same priority as the picker. Only a newer
 // catalog version is an update, so an older catalog never offers a downgrade.
 // Runs once per page.
 void PluginCatalogActivity::computeInstallStatus() {
@@ -1073,18 +1085,28 @@ void PluginCatalogActivity::computeInstallStatus() {
     // Locate the install across every plugin root (not just one), matching
     // the discovery the rest of the firmware uses.
     const std::string dir = PluginLocations::findPluginDir(item.id.c_str());
-    std::string raw;
-    if (dir.empty() || !Storage.readFileToString("PCAT", dir + "/manifest.json", MAX_MANIFEST_SIZE, raw)) {
-      // Not installed: show the available version so the row is not blank.
-      if (!item.version.empty()) item.status = "v" + item.version;
-      continue;
+    bool hasInstallMetadata = false;
+    bool updateAvailable = PluginLocations::isNewerVersion(item.version, {});
+    if (!dir.empty()) {
+      for (const auto* filename : {"/manifest.json", "/device.json"}) {
+        const auto path = dir + filename;
+        if (!Storage.exists(path.c_str())) continue;
+        hasInstallMetadata = true;
+        std::string raw;
+        if (!Storage.readFileToString("PCAT", path, MAX_MANIFEST_SIZE, raw)) continue;
+        JsonDocument doc;
+        if (deserializeJson(doc, raw, DeserializationOption::Filter(filter)) != DeserializationError::Ok) continue;
+        const auto version = PluginLocations::installedVersion(doc["version"] | "");
+        if (version.empty()) continue;
+        updateAvailable = PluginLocations::isNewerVersion(item.version, version);
+        break;
+      }
     }
-    JsonDocument doc;
-    std::string installed;
-    if (deserializeJson(doc, raw, DeserializationOption::Filter(filter)) == DeserializationError::Ok) {
-      installed = doc["version"] | "";
+    if (hasInstallMetadata) {
+      item.status = updateAvailable ? tr(STR_UPDATE) : tr(STR_INSTALLED);
+    } else if (!item.version.empty()) {
+      item.status = "v" + item.version;
     }
-    item.status = PluginLocations::isNewerVersion(item.version, installed) ? tr(STR_UPDATE) : tr(STR_INSTALLED);
   }
 }
 
@@ -1851,19 +1873,9 @@ void PluginCatalogActivity::rebuildRowItems() {
   if (state == State::PLUGIN_PICKER) {
     if (showPluginHubInstallRow) addRow(tr(STR_PLUGIN_HUB), tr(STR_PLUGIN_HUB_DESCRIPTION), ">");
     for (const auto& plugin : installedPlugins) {
-      // Only catalogs have an on-device action in this integration.
-      const char* subtitle = plugin.description.empty() ? nullptr : plugin.description.c_str();
-      switch (plugin.deviceKind) {
-        case PluginLocations::DeviceKind::None:
-          addRow(plugin.title.c_str(), tr(STR_PLUGIN_WEB_ONLY), nullptr);
-          break;
-        case PluginLocations::DeviceKind::Catalog:
-          addRow(plugin.title.c_str(), subtitle, ">");
-          break;
-        case PluginLocations::DeviceKind::Background:
-          addRow(plugin.title.c_str(), subtitle, nullptr);
-          break;
-      }
+      const char* subtitle =
+          plugin.deviceKind == PluginLocations::DeviceKind::None ? tr(STR_PLUGIN_WEB_ONLY) : plugin.description.c_str();
+      addRow(plugin.title.c_str(), subtitle, plugin.pickerValue.c_str());
     }
   } else if (state == State::LIST_PICKER) {
     for (const auto& list : manifest.browseLists) addRow(list.title.c_str());

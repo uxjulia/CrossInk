@@ -13,6 +13,7 @@
 - On touch devices, press and hold a book cover on Home to open its book menu in any theme.
 - Schedule Dark Mode to turn on and off automatically. Manual changes last until the next scheduled time (idea by irrg in CrossPoint #4317).
 - Add new option to save a book's font and layout options as the global default.
+- Show the installed version in the on-device Plugins list when the plugin provides one (CrossPoint #4597).
 
 ### Changed
 

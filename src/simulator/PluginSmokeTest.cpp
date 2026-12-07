@@ -490,6 +490,50 @@ struct PluginCatalogSmokeTest {
       case 1: {
         {
           RenderLock lock;
+          activity.rebuildRowItems();
+          const auto checkPickerRow = [&](const char* label, const char* version, const bool webOnly = false) {
+            for (const auto& row : activity.rowItems) {
+              if (!row.label || strcmp(row.label, label) != 0) continue;
+              require(row.value && strcmp(row.value, version) == 0, "wrong installed plugin version or chevron");
+              if (webOnly) {
+                require(row.subtitle && strcmp(row.subtitle, tr(STR_PLUGIN_WEB_ONLY)) == 0, "Web-only hint lost");
+              }
+              return;
+            }
+            require(false, "versioned plugin row missing");
+          };
+          checkPickerRow("Library catalog", "v1.2.3 >");
+          checkPickerRow("Sign-in catalog", "v4.5.6 >");
+          checkPickerRow("Event fixture", "v2.3.4");
+          checkPickerRow("Browser tools", "v3.4.5", true);
+          checkPickerRow("XML directory", ">");
+          auto previousItems = std::move(activity.items);
+          const auto previousItemCount = activity.itemCount;
+          auto previousVersionPath = std::exchange(activity.manifest.versionPath, "version");
+          activity.items = std::make_unique<PluginCatalogActivity::Item[]>(4);
+          activity.itemCount = 4;
+          activity.items[0].id = "events";  // device.json only, with a V prefix
+          activity.items[0].version = "2.3.4";
+          activity.items[1].id = "auth";  // malformed manifest.json falls back to device.json
+          activity.items[1].version = "4.5.7";
+          activity.items[2].id = "json";  // manifest.json wins over newer device.json
+          activity.items[2].version = "2.0.0";
+          activity.items[3].id = "not-installed";
+          activity.items[3].version = "3.2.1";
+          activity.computeInstallStatus();
+          require(activity.items[0].status == tr(STR_INSTALLED), "device-only plugin not marked installed");
+          require(activity.items[1].status == tr(STR_UPDATE), "device-version update not offered");
+          require(activity.items[2].status == tr(STR_UPDATE), "Hub ignored manifest version priority");
+          require(activity.items[3].status == "v3.2.1", "missing plugin lost available version");
+          activity.items = std::move(previousItems);
+          activity.itemCount = previousItemCount;
+          activity.manifest.versionPath = std::move(previousVersionPath);
+          LOG_INF("PLUGINTEST", "Installed version picker and Hub badge assertions passed");
+        }
+        capture(activity, "plugin-versions");
+        if (std::getenv("CROSSINK_PLUGIN_VERSIONS_ONLY")) std::_Exit(0);
+        {
+          RenderLock lock;
           pluginevents::refreshSubscriptions();
           require(pluginevents::subscriptionMask("events") == 31, "event subscription mask");
           const pluginevents::Var vars[] = {{"book", "/Books/Fixture.txt"}, {"percent", "25"}};

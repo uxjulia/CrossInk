@@ -59,3 +59,15 @@ TEST(PluginManifestClassification, RejectsTraversalAndFatAliases) {
   EXPECT_TRUE(PluginLocations::validName("my-plugin"));
   EXPECT_FALSE(PluginLocations::validName(std::string(81, 'a')));
 }
+
+TEST(PluginManifestClassification, InstalledVersionNormalizesPrefixAndEnforcesBounds) {
+  EXPECT_EQ(PluginLocations::installedVersion("1.2.3"), "1.2.3");
+  EXPECT_EQ(PluginLocations::installedVersion("v1.2.3"), "1.2.3");
+  EXPECT_EQ(PluginLocations::installedVersion("V4294967295.4294967295.4294967295"), "4294967295.4294967295.4294967295");
+  for (const auto* bad :
+       {"", "v", "vv1.2.3", "v4294967296.0.0", " v1.2.3", "v1.2.3-dev", "00000000000.00000000000.00000000000"}) {
+    EXPECT_TRUE(PluginLocations::installedVersion(bad).empty()) << bad;
+  }
+  EXPECT_FALSE(PluginLocations::isNewerVersion("1.2.3", PluginLocations::installedVersion("v1.2.3")));
+  EXPECT_TRUE(PluginLocations::isNewerVersion("1.2.4", PluginLocations::installedVersion("V1.2.3")));
+}
