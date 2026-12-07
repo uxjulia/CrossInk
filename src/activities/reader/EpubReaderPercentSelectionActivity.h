@@ -69,6 +69,7 @@ class EpubReaderPercentSelectionActivity final : public Activity {
   void exitKeypad();
   void seedKeypadEntryFromValue();
   void moveKeypadFocus(int rowDelta, int colDelta);
+  void clearKeypadFocus();
   void activateKeypadFocus();
   void handleKeypadValue(int16_t keyValue);
   void appendDigit(char digit);
@@ -82,6 +83,7 @@ class EpubReaderPercentSelectionActivity final : public Activity {
   uint8_t entryLen = 0;
   int keypadRow = 0;
   int keypadCol = 0;
+  bool keypadFocusActive = false;
   bool keypadBackspaceFocused = false;
   // Long-press Confirm toggles into keypad mode (or backspaces within it); swallow
   // the eventual release so it doesn't also fire the short-press action.

@@ -80,6 +80,7 @@
 - Keep automatically generated clippings and crash reports out of Library, Recents, and next-book suggestions. They’re still available in Browse Files (adapted from CrossPoint #4471).
 - Reduce EPUB reading memory pressure from large stylesheets and SD fonts on X3 and X4.
 - Keep EPUB line breaks from adding paragraph spacing in poems and other text. Intentional blank lines and stanza gaps are preserved.
+- On touch readers, pressing a physical Confirm button after typing in the Go to % keypad submits the number instead of entering another digit.
 
 ## [v2.0.0] - 2026-11-24
 
