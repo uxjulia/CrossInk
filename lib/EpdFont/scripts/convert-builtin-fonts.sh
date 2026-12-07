@@ -118,7 +118,7 @@ PHM_FALLBACK_RANGES=(
 
 READING_FONT_SIZES=(10 12 14 16)
 READING_FONT_STYLES=("Regular" "Bold" "Italic" "BoldItalic")
-READING_FONT_RENDER_ARGS=(--2bit --compress --pnum --darken-aa --zopfli)
+READING_FONT_RENDER_ARGS=(--2bit --compress --pnum --darken-aa --zopfli --force-autohint)
 
 font_include_args() {
   local face_index="$1"

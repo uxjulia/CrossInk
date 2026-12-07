@@ -37,6 +37,11 @@ presets already include this range and do not need regeneration for this fix.
 The maintained `build-sd-fonts.py` pipeline adds `builtin`, so its existing packs
 also already request these marks.
 
+New Font Downloads packs use FreeType auto-hinting when generating the bitmaps.
+Already installed packs keep their original rendering until replaced. The catalog
+builder allows `force_autohint: false` for a family that needs FreeType’s default
+hinting instead.
+
 ## Indic fonts
 
 Select a font for the script used in your book. The local SD font builder has Noto Sans and Noto Serif presets for Devanagari, Bengali/Assamese, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam and Sinhala. For example, use `--intervals devanagari,latin-ext,punctuation` with `fontconvert_sdcard.py` to embed Devanagari shaping data. Use `--no-shaping` to omit it. Older packs can be regenerated from the original fonts.

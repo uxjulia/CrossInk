@@ -13,7 +13,7 @@
 #                build-sd-fonts.py always adds the "builtin" preset so SD fonts
 #                request the same core ranges as built-in reader fonts.
 #   sizes:       Point sizes to generate
-#   force_autohint: (optional) Force FreeType auto-hinter instead of native hinting
+#   force_autohint: (optional) Defaults to true; set false to use FreeType default hinting
 #   styles:      Map of style name -> font source
 #                  path: relative to lib/EpdFont (for committed fonts)
 #                  url:  download URL (for fonts not in the repo)

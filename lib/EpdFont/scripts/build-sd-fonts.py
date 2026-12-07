@@ -378,7 +378,7 @@ def build_family(
     cmd.extend(["--name", name])
     cmd.extend(["--output-dir", str(output_dir) + "/"])
 
-    if family.get("force_autohint", False):
+    if family.get("force_autohint", True):
         cmd.append("--force-autohint")
 
     # SD-card fonts are reader fonts, so they get the same darkened anti-alias
