@@ -49,6 +49,10 @@ class EpdFontFamily {
   void getTextDimensions(const char* string, int* w, int* h, Style style = REGULAR, int* inkMinY = nullptr,
                          int* inkMaxY = nullptr) const;
   const EpdFontData* getData(Style style = REGULAR) const;
+  void setPublisherGlyphFallback(const EpdFontFamily* family) { publisherGlyphFallback_ = family; }
+  void clearPublisherGlyphFallback(const EpdFontFamily* family) {
+    if (publisherGlyphFallback_ == family) publisherGlyphFallback_ = nullptr;
+  }
   // Built-in UI families may borrow a configured scalable fallback.
   const EpdFontData* shapingData(Style style) const;
   GlyphData findGlyphData(EpdGlyph& decoded, uint32_t cp, Style style = REGULAR) const;
@@ -85,6 +89,7 @@ class EpdFontFamily {
   // Optional shared glyphs keep their own bitmap size across font sizes/styles.
   const EpdFont* fallback;
 
+  const EpdFontFamily* publisherGlyphFallback_ = nullptr;
   const EpdFont* fallbackRegular = nullptr;
   const EpdFont* fallbackBold = nullptr;
   const EpdFont* getFallbackFont(Style style) const {

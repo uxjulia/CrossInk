@@ -204,28 +204,44 @@ const EpdFontData* EpdFontFamily::shapingData(const Style style) const {
 
 EpdFontFamily::GlyphData EpdFontFamily::findGlyphData(EpdGlyph& decoded, const uint32_t cp, const Style style) const {
   uint32_t index = 0;
+  const auto exactGlyph = [&](const EpdFont* face) -> const EpdGlyph* {
+    // FreeType may return the missing-glyph slot for a codepoint absent from
+    // a subset font. Don't mistake that slot for coverage when trying a
+    // publisher font or the selected reader fallback.
+    if (publisherGlyphFallback_ && face->data->coverageHandler && !face->hasCodepoint(cp)) return nullptr;
+    return face->findGlyph(decoded, cp, &index);
+  };
   const EpdFont* font = getFont(style);
-  if (const EpdGlyph* glyph = font->findGlyph(decoded, cp, &index)) {
+  if (const EpdGlyph* glyph = exactGlyph(font)) {
     return {font->data, glyph, index};
   }
 
   if (font != regular) {
-    if (const EpdGlyph* glyph = regular->findGlyph(decoded, cp, &index)) {
+    if (const EpdGlyph* glyph = exactGlyph(regular)) {
       return {regular->data, glyph, index};
     }
   }
 
   if (fallback) {
-    if (const EpdGlyph* glyph = fallback->findGlyph(decoded, cp, &index)) {
+    if (const EpdGlyph* glyph = exactGlyph(fallback)) {
       return {fallback->data, glyph, index};
     }
   }
   const auto extra = getFallbackFont(style);
   if (extra) {
-    if (const auto glyph = extra->findGlyph(decoded, cp, &index)) return {extra->data, glyph, index};
+    if (const auto glyph = exactGlyph(extra)) return {extra->data, glyph, index};
     if (extra != fallbackRegular && fallbackRegular) {
-      if (const auto glyph = fallbackRegular->findGlyph(decoded, cp, &index))
-        return {fallbackRegular->data, glyph, index};
+      if (const auto glyph = exactGlyph(fallbackRegular)) return {fallbackRegular->data, glyph, index};
+    }
+  }
+  // Do not recurse into another publisher fallback or ask for a replacement
+  // glyph before giving the selected reader face a chance.
+  if (publisherGlyphFallback_) {
+    const auto* reader = publisherGlyphFallback_->getFont(style);
+    if (const auto* glyph = exactGlyph(reader)) return {reader->data, glyph, index};
+    const auto* readerRegular = publisherGlyphFallback_->regular;
+    if (readerRegular != reader) {
+      if (const auto* glyph = exactGlyph(readerRegular)) return {readerRegular->data, glyph, index};
     }
   }
   return {nullptr, nullptr};
@@ -294,13 +310,15 @@ uint32_t EpdFontFamily::getFallbackCodepoint(EpdGlyph& decoded, const uint32_t c
 bool EpdFontFamily::hasCodepoint(const uint32_t cp, const Style style) const {
   const auto extra = getFallbackFont(style);
   return getFont(style)->hasCodepoint(cp) || regular->hasCodepoint(cp) || (fallback && fallback->hasCodepoint(cp)) ||
-         (extra && extra->hasCodepoint(cp)) || (fallbackRegular && fallbackRegular->hasCodepoint(cp));
+         (extra && extra->hasCodepoint(cp)) || (fallbackRegular && fallbackRegular->hasCodepoint(cp)) ||
+         (publisherGlyphFallback_ && (publisherGlyphFallback_->getFont(style)->hasCodepoint(cp) ||
+                                      publisherGlyphFallback_->regular->hasCodepoint(cp)));
 }
 
 int8_t EpdFontFamily::getKerning(const uint32_t leftCp, const uint32_t rightCp, const Style style) const {
   if (syntheticGlyph::isSpaceFallback(leftCp) || syntheticGlyph::isSpaceFallback(rightCp)) return 0;
   const auto primary = getFont(style);
-  if (!fallbackRegular) return primary->getKerning(leftCp, rightCp);
+  if (!fallbackRegular && !publisherGlyphFallback_) return primary->getKerning(leftCp, rightCp);
   // Never apply a kerning pair across different faces in a mixed-script filename.
   const auto owner = [&](uint32_t cp) -> const EpdFont* {
     if (primary->hasCodepoint(cp)) return primary;
@@ -308,7 +326,13 @@ int8_t EpdFontFamily::getKerning(const uint32_t leftCp, const uint32_t rightCp, 
     if (fallback && fallback->hasCodepoint(cp)) return fallback;
     const auto extra = getFallbackFont(style);
     if (extra && extra->hasCodepoint(cp)) return extra;
-    return fallbackRegular->hasCodepoint(cp) ? fallbackRegular : nullptr;
+    if (fallbackRegular && fallbackRegular->hasCodepoint(cp)) return fallbackRegular;
+    if (publisherGlyphFallback_) {
+      const auto* reader = publisherGlyphFallback_->getFont(style);
+      if (reader->hasCodepoint(cp)) return reader;
+      if (publisherGlyphFallback_->regular->hasCodepoint(cp)) return publisherGlyphFallback_->regular;
+    }
+    return nullptr;
   };
   const auto leftFont = owner(leftCp);
   return leftFont && leftFont == owner(rightCp) ? leftFont->getKerning(leftCp, rightCp) : 0;

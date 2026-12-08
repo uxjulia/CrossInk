@@ -237,3 +237,40 @@ TEST(UnicodeSpaces, PreservesNativeOghamStemlineInkAndWidth) {
   EXPECT_EQ(width, 8);
   EXPECT_EQ(height, 2);
 }
+
+TEST(PublisherGlyphFallback, UsesMatchingReaderStyleWithoutReplacingAvailablePublisherGlyphs) {
+  EpdFontFamily publisher(&smallRegular, &smallBold);
+  const EpdFontFamily reader(&cjkRegular, &cjkBold);
+  publisher.setPublisherGlyphFallback(&reader);
+
+  EpdGlyph decoded;
+  EXPECT_EQ(publisher.findGlyphData(decoded, 'A', EpdFontFamily::BOLD).fontData, &inter_10_bold);
+  EXPECT_EQ(publisher.findGlyphData(decoded, 0x4E00, EpdFontFamily::BOLD).fontData, &cjkBoldData);
+  EXPECT_EQ(publisher.findGlyphData(decoded, 0x4E01, EpdFontFamily::BOLD).fontData, &cjkRegularData);
+  EXPECT_EQ(publisher.getFallbackCodepoint(0x4E00), 0x4E00u);
+  EXPECT_EQ(publisher.getKerning('A', 0x4E00), 0);
+  EXPECT_EQ(publisher.getKerning(0x4E00, 'A'), 0);
+  int width = 0, height = 0;
+  publisher.getTextDimensions("一丁", &width, &height);
+  EXPECT_EQ(width, 38);
+  EXPECT_EQ(height, 18);
+
+  publisher.clearPublisherGlyphFallback(&reader);
+  EXPECT_FALSE(publisher.hasCodepoint(0x4E00));
+}
+
+TEST(PublisherGlyphFallback, MissingGlyphSlotDoesNotHideReaderCoverage) {
+  EpdFontData publisherData{};
+  publisherData.coverageHandler = [](void*, uint32_t) { return false; };
+  publisherData.glyphMissHandler = [](void*, uint32_t) -> const EpdGlyph* {
+    static const EpdGlyph missing{0, 0, 10 * 16, 0, 0, 0, 0};
+    return &missing;
+  };
+  const EpdFont publisherFace(&publisherData);
+  EpdFontFamily publisher(&publisherFace);
+  const EpdFontFamily reader(&smallRegular);
+  EpdGlyph decoded;
+  EXPECT_EQ(publisher.findGlyphData(decoded, 'A').fontData, &publisherData);
+  publisher.setPublisherGlyphFallback(&reader);
+  EXPECT_EQ(publisher.findGlyphData(decoded, 'A').fontData, &inter_10_regular);
+}

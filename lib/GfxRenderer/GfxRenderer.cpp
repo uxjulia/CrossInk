@@ -215,7 +215,7 @@ const uint8_t* GfxRenderer::getGlyphBitmap(const EpdFontFamily::GlyphData& resol
       return sdFont->getOverflowBitmap(glyph);  // may be nullptr for zero-width glyphs
     }
   }
-  return &fontData->bitmap[glyph->dataOffset];
+  return fontData->bitmap ? &fontData->bitmap[glyph->dataOffset] : nullptr;
 }
 
 GfxRenderer::BitmapScratchLock::BitmapScratchLock(const GfxRenderer& renderer) : renderer_(renderer) {
@@ -437,9 +437,20 @@ void GfxRenderer::insertFont(const int fontId, EpdFontFamily font) {
 #endif
 }
 
+void GfxRenderer::setPublisherGlyphFallback(const int fontId, const int fallbackId) {
+  const auto font = fontMap.find(fontId);
+  if (font == fontMap.end()) return;
+  const auto fallback = fontMap.find(fallbackId);
+  font->second.setPublisherGlyphFallback(fallback != fontMap.end() && fallback != font ? &fallback->second : nullptr);
+}
+
 void GfxRenderer::removeFont(const int fontId) {
   ruledFontCached_ = false;
-  fontMap.erase(fontId);
+  const auto removed = fontMap.find(fontId);
+  if (removed != fontMap.end()) {
+    for (auto& [id, family] : fontMap) family.clearPublisherGlyphFallback(&removed->second);
+    fontMap.erase(removed);
+  }
   sdCardFonts_.erase(fontId);
 #if !CROSSINK_SCALABLE_FONTS
   const auto slot = std::find(bitmapSizeSources_.begin(), bitmapSizeSources_.end(), fontId);

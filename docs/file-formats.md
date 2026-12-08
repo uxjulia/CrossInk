@@ -1270,7 +1270,7 @@ A missing or mismatched record falls back to individual chapter cache checks.
 ### Version 127 (current development)
 
 EPUB layout accounts for positive kerning within words using SD-card fonts.
-Complete sections use version 127 and suspended sections use `0x82` so
+Complete sections use version 128 and suspended sections use `0x83` so
 previously laid-out pages rebuild automatically. The binary payload is unchanged.
 
 ### Version 126
@@ -2501,6 +2501,11 @@ publication; partial marker writes cannot authorize reuse. Existing layouts rema
 unchanged during unchanged terminal reuse or a retry that is still transiently
 partial. Source/version invalidation rebuilds CSS and refreshes layouts under the
 existing invalid-cache policy. Progress files are unaffected.
+
+### CSS rules cache revision 27
+
+A byte after text decoration stores the CSS text transformation. Older CSS and
+complete or suspended layout caches rebuild; reading progress records are unchanged.
 
 ### CSS rules cache revision 26
 

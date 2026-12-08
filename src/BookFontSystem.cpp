@@ -175,8 +175,11 @@ void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
   }
   renderer.setBookFontResolver(
       this,
-      [](void* ctx, uint32_t family, uint8_t points) {
-        return static_cast<BookFontSystem*>(ctx)->resolve(family, points);
+      [](void* ctx, uint32_t family, uint8_t points, int fallbackId) {
+        auto* system = static_cast<BookFontSystem*>(ctx);
+        const int id = system->resolve(family, points);
+        if (id) system->renderer_->setPublisherGlyphFallback(id, fallbackId);
+        return id;
       },
       [](void* ctx) { return static_cast<BookFontSystem*>(ctx)->requestedFaces(); },
       [](void* ctx) { return static_cast<BookFontSystem*>(ctx)->loadedFaces(); },

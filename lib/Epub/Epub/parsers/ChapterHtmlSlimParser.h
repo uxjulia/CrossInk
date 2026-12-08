@@ -180,6 +180,7 @@ class ChapterHtmlSlimParser {
     bool setsParagraphDirection = false;
     bool hasSup = false, sup = false;
     bool hasSub = false, sub = false;
+    CssTextTransform textTransform = CssTextTransform::Unset;
     bool hasSmallCaps = false, smallCaps = false;
     bool hasWhiteSpace = false, preserveWhitespace = false;
     uint8_t fontSize = 0;
@@ -206,6 +207,8 @@ class ChapterHtmlSlimParser {
   CssTextDirection effectiveDirection = CssTextDirection::Ltr;
   bool effectiveSup = false;
   bool effectiveSub = false;
+  CssTextTransform effectiveTextTransform = CssTextTransform::None;
+  bool capitalizePending = true;
   bool effectiveSmallCaps = false;
   bool effectivePreserveWhitespace = false;
   bool afterPreservedBreak = false;

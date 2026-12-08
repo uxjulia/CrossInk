@@ -124,7 +124,7 @@ class GfxRenderer {
   static constexpr BitmapTextSize bitmapTextSize(int fontId) { return {fontId}; }
 #endif
   void* bookFontContext_ = nullptr;
-  int (*bookFontResolver_)(void*, uint32_t, uint8_t) = nullptr;
+  int (*bookFontResolver_)(void*, uint32_t, uint8_t, int) = nullptr;
   uint32_t (*bookFontUsage_)(void*) = nullptr;
   uint32_t (*bookFontLoaded_)(void*) = nullptr;
   uint32_t (*bookFontSignature_)(void*, uint32_t) = nullptr;
@@ -235,6 +235,7 @@ class GfxRenderer {
   // Coupled to avoid dangling SdCardFont* in sdCardFonts_ when callers free
   // the underlying SdCardFont and forget the SD-side unregister.
   void removeFont(int fontId);
+  void setPublisherGlyphFallback(int fontId, int fallbackId);
   void setFontCacheManager(FontCacheManager* m) { fontCacheManager_ = m; }
   FontCacheManager* getFontCacheManager() const { return fontCacheManager_; }
   bool isFontCacheScanning() const;
@@ -540,8 +541,9 @@ class GfxRenderer {
   // Zero means the font has no reader point-size registration.
   uint8_t getFontPointSize(int fontId) const;
   int getFontIdForSize(int fontId, uint8_t points) const;
-  void setBookFontResolver(void* context, int (*resolve)(void*, uint32_t, uint8_t), uint32_t (*usage)(void*) = nullptr,
-                           uint32_t (*loaded)(void*) = nullptr, uint32_t (*signature)(void*, uint32_t) = nullptr,
+  void setBookFontResolver(void* context, int (*resolve)(void*, uint32_t, uint8_t, int),
+                           uint32_t (*usage)(void*) = nullptr, uint32_t (*loaded)(void*) = nullptr,
+                           uint32_t (*signature)(void*, uint32_t) = nullptr,
                            bool (*restore)(void*, uint32_t, uint32_t, uint32_t) = nullptr) {
     bookFontContext_ = context;
     bookFontResolver_ = resolve;
@@ -561,8 +563,9 @@ class GfxRenderer {
   }
   int resolveBookFont(int readerFontId, uint32_t family, uint8_t points = 0) const {
     if (!points) points = getFontPointSize(readerFontId);
-    const int id = family && bookFontResolver_ ? bookFontResolver_(bookFontContext_, family, points) : 0;
-    return id ? id : getFontIdForSize(readerFontId, points);
+    const int fallbackId = getFontIdForSize(readerFontId, points);
+    const int id = family && bookFontResolver_ ? bookFontResolver_(bookFontContext_, family, points, fallbackId) : 0;
+    return id ? id : fallbackId;
   }
   std::string truncatedText(int fontId, const char* text, int maxWidth,
                             EpdFontFamily::Style style = EpdFontFamily::REGULAR) const;

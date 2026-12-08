@@ -85,6 +85,8 @@ enum class CssFontStyle : uint8_t { Normal = 0, Italic = 1 };
 enum class CssFontWeight : uint8_t { Normal = 0, Bold = 1 };
 
 // Font variant caps options matching the small subset CrossInk renders.
+enum class CssTextTransform : uint8_t { None, Uppercase, Lowercase, Capitalize, Unset };
+
 enum class CssFontVariantCaps : uint8_t { Normal = 0, SmallCaps = 1 };
 
 // Text decoration options. Values are bit flags so CSS can combine multiple line decorations.
@@ -217,6 +219,7 @@ struct CssStyle {
   CssFontWeight fontWeight = CssFontWeight::Normal;
   CssTextDecoration textDecoration = CssTextDecoration::None;
   CssTextDirection direction = CssTextDirection::Ltr;
+  CssTextTransform textTransform = CssTextTransform::Unset;
   CssFontVariantCaps fontVariantCaps = CssFontVariantCaps::Normal;
 
   CssLength fontSize;       // Resolved against parent/root font, not the box width
@@ -392,6 +395,7 @@ struct CssStyle {
       pageBreakAfter = base.pageBreakAfter;
       defined.pageBreakAfter = 1;
     }
+    if (base.hasTextTransform()) textTransform = base.textTransform;
     if (base.hasFontVariantCaps()) {
       fontVariantCaps = base.fontVariantCaps;
       defined.fontVariantCaps = 1;
@@ -425,6 +429,7 @@ struct CssStyle {
   [[nodiscard]] bool hasDirection() const { return defined.direction; }
   [[nodiscard]] bool hasPageBreakBefore() const { return defined.pageBreakBefore; }
   [[nodiscard]] bool hasPageBreakAfter() const { return defined.pageBreakAfter; }
+  [[nodiscard]] bool hasTextTransform() const { return textTransform != CssTextTransform::Unset; }
   [[nodiscard]] bool hasFontVariantCaps() const { return defined.fontVariantCaps; }
   [[nodiscard]] bool hasListStyleType() const { return defined.listStyleType; }
 
