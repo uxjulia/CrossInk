@@ -457,6 +457,14 @@ bool applyEdgeSlideAction(Activity& activity, MappedInputManager& mappedInput, A
 }
 #endif
 
+void cancelReaderPinch(Activity& activity) {
+#if CROSSINK_APP_CAP_TOUCH
+  activity.cancelPendingReaderPinch();
+#else
+  (void)activity;
+#endif
+}
+
 bool applyTwoFingerRotation(Activity& activity, MappedInputManager& mappedInput) {
   if (!SETTINGS.twoFingerRotationEnabled) return false;
   MappedInputManager::CompletedRotation completed;
@@ -593,6 +601,7 @@ void ActivityManager::loop(const bool isolatedInput) {
     mappedInput.setPowerAsConfirmInReaderMode(currentActivity->allowPowerAsConfirmInReaderMode());
 
     if (isolatedInput || currentActivity->blocksGlobalInput()) {
+      cancelReaderPinch(*currentActivity);
 #if CROSSINK_APP_CAP_TOUCH
       if (edgeLightSwipe.active) finishLiveLightSwipe(edgeLightSwipe, *this);
       if (twoFingerLightSwipe.tracking) finishLiveLightSwipe(twoFingerLightSwipe, *this);
@@ -604,6 +613,7 @@ void ActivityManager::loop(const bool isolatedInput) {
       if (currentActivity->name != "FrontlightPanel" &&
           applyLiveTwoFingerLightSwipe(*currentActivity, mappedInput, renderer, *this, twoFingerLightSwipe,
                                        edgeLightSwipe)) {
+        cancelReaderPinch(*currentActivity);
         return;
       }
 #endif
@@ -611,12 +621,14 @@ void ActivityManager::loop(const bool isolatedInput) {
       // activity gestures. A rotation has priority over translation in the SDK,
       // so a contact sequence can trigger at most one action here.
       if (applyTwoFingerRotation(*currentActivity, mappedInput)) {
+        cancelReaderPinch(*currentActivity);
         return;
       }
 
       // The frontlight panel owns its own sliders.
       if (currentActivity->name != "FrontlightPanel" &&
           applyTwoFingerSwipeAction(*currentActivity, mappedInput, renderer, *this)) {
+        cancelReaderPinch(*currentActivity);
         return;
       }
 
@@ -761,6 +773,7 @@ void ActivityManager::processPendingActivities() {
         }
       } else if (pendingAction == PendingAction::Push) {
         // Move current activity to stack
+        if (currentActivity) cancelReaderPinch(*currentActivity);
         stackActivities.push_back(std::move(currentActivity));
       }
       pendingAction = PendingAction::None;
@@ -935,10 +948,12 @@ bool ActivityManager::handleQuickLockUnlock(const QuickLockTrigger trigger) {
 }
 
 void ActivityManager::notifyInputLockChanged(const bool locked) {
-  if (currentActivity) currentActivity->onInputLockChanged(locked);
-  for (const auto& activity : stackActivities) {
-    activity->onInputLockChanged(locked);
-  }
+  const auto notify = [locked](Activity& activity) {
+    if (locked) cancelReaderPinch(activity);
+    activity.onInputLockChanged(locked);
+  };
+  if (currentActivity) notify(*currentActivity);
+  for (const auto& activity : stackActivities) notify(*activity);
 }
 
 void ActivityManager::notifyUserInput() {

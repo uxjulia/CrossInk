@@ -4317,12 +4317,14 @@ bool EpubReaderActivity::handlePinchFontResize() {
   int y1 = 0;
   int x2 = 0;
   int y2 = 0;
-  if (!mappedInput.getTwoFingerTouch(x1, y1, x2, y2)) {
-    resetPinchFontGesture();
-    return false;
+  MappedInputManager::TwoFingerTouchStatus status;
+  if (mappedInput.getTwoFingerTouch(x1, y1, x2, y2, &status)) {
+    pinchFontGesture.update(x1, y1, x2, y2, status.firstId, status.secondId);
+    return true;
   }
 
-  const auto action = pinchFontGesture.update(x1, y1, x2, y2);
+  const auto action = pinchFontGesture.endPair(status.reportedCount);
+  if (action == ReaderPinchGesture::Action::None) return status.reportedCount >= 2;
 
   if (action == ReaderPinchGesture::Action::Increase) {
     mappedInput.suppressCurrentTouchContact();

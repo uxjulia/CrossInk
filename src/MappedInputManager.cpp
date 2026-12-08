@@ -332,11 +332,17 @@ bool MappedInputManager::hasTouchHardware() const { return gpio.hasTouch(); }
 
 bool MappedInputManager::supportsMultiTouch() const { return touchInputEnabled() && gpio.supportsMultiTouch(); }
 
-bool MappedInputManager::getTwoFingerTouch(int& x1, int& y1, int& x2, int& y2) const {
+bool MappedInputManager::getTwoFingerTouch(int& x1, int& y1, int& x2, int& y2,
+                                           TwoFingerTouchStatus* const status) const {
   if (!supportsMultiTouch()) return false;
 
   const auto touch = gpio.getTouchSnapshot();
+  if (status) status->reportedCount = touch.reportedCount;
   if (touch.count != 2 || touch.reportedCount != 2) return false;
+  if (status) {
+    status->firstId = touch.contacts[0].id;
+    status->secondId = touch.contacts[1].id;
+  }
 
   renderer.tapToLogical(touch.contacts[0].nx, touch.contacts[0].ny, x1, y1);
   renderer.tapToLogical(touch.contacts[1].nx, touch.contacts[1].ny, x2, y2);

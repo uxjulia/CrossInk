@@ -17,9 +17,12 @@ class ReaderPinchGesture {
 
   bool isActive() const { return active_; }
 
+  // Do not start a new gesture with fingers left over from a cancelled pair.
+  void cancel() { blockedUntilClear_ |= active_; }
+
   void reset() {
     active_ = false;
-    stepApplied_ = false;
+    confirmed_ = false;
     translationLocked_ = false;
     rotationLocked_ = false;
     pendingAction_ = Action::None;
@@ -28,15 +31,22 @@ class ReaderPinchGesture {
     startCenterYTwice_ = 0;
     startDx_ = 0;
     startDy_ = 0;
+    blockedUntilClear_ = false;
   }
 
-  // Returns exactly one action per two-contact sequence. Call reset when the
-  // touch controller reports fewer than two contacts.
-  Action update(const int x1, const int y1, const int x2, const int y2) {
+  // Collect intent without acting while both contacts are down. An SDK
+  // rotation/swipe is not known until a finger lifts.
+  void update(const int x1, const int y1, const int x2, const int y2, const uint8_t firstId = 0,
+              const uint8_t secondId = 1) {
+    if (blockedUntilClear_) return;
+    if (firstId == secondId || (active_ && !sameContacts(firstId, secondId))) {
+      blockedUntilClear_ = true;
+      return;
+    }
     const uint32_t distanceSq = separationSq(x1, y1, x2, y2);
     if (!active_) {
       active_ = true;
-      stepApplied_ = false;
+      confirmed_ = false;
       translationLocked_ = false;
       rotationLocked_ = false;
       pendingAction_ = Action::None;
@@ -45,9 +55,11 @@ class ReaderPinchGesture {
       startCenterYTwice_ = static_cast<int64_t>(y1) + y2;
       startDx_ = static_cast<int64_t>(x2) - x1;
       startDy_ = static_cast<int64_t>(y2) - y1;
-      return Action::None;
+      firstId_ = firstId;
+      secondId_ = secondId;
+      return;
     }
-    if (stepApplied_ || translationLocked_ || rotationLocked_) return Action::None;
+    if (translationLocked_ || rotationLocked_) return;
 
     const int64_t currentDx = static_cast<int64_t>(x2) - x1;
     const int64_t currentDy = static_cast<int64_t>(y2) - y1;
@@ -56,8 +68,8 @@ class ReaderPinchGesture {
       // move around one another. Lock it out before that wobble can resize the
       // font; the completed rotation recognizer owns the sequence instead.
       rotationLocked_ = true;
-      pendingAction_ = Action::None;
-      return Action::None;
+      clearCandidate();
+      return;
     }
 
     const uint32_t startDistance = distanceFromSq(startDistanceSq_);
@@ -77,12 +89,12 @@ class ReaderPinchGesture {
     if (centerTravelTwiceSq > 4 * distanceChangeSq &&
         centerTravelTwiceSq >= 4 * static_cast<uint64_t>(MIN_DISTANCE_CHANGE_PX) * MIN_DISTANCE_CHANGE_PX) {
       translationLocked_ = true;
-      pendingAction_ = Action::None;
-      return Action::None;
+      clearCandidate();
+      return;
     }
     if (distanceChange < MIN_DISTANCE_CHANGE_PX) {
-      pendingAction_ = Action::None;
-      return Action::None;
+      clearCandidate();
+      return;
     }
 
     constexpr uint64_t scaleSquared = static_cast<uint64_t>(SCALE_PERCENT) * SCALE_PERCENT;
@@ -97,23 +109,38 @@ class ReaderPinchGesture {
       candidate = Action::Decrease;
     }
     if (candidate == Action::None) {
-      pendingAction_ = Action::None;
-      return Action::None;
+      clearCandidate();
+      return;
     }
 
-    // Require the same result on two consecutive controller frames. Real
-    // pinches remain beyond the threshold, while a single noisy span sample
-    // during rotation no longer changes the font.
-    if (pendingAction_ != candidate) {
-      pendingAction_ = candidate;
+    // Keep watching for twist or translation even after two scale samples
+    // agree. A spread before the turn is not a committed font change.
+    confirmed_ = pendingAction_ == candidate;
+    pendingAction_ = candidate;
+  }
+
+  Action endPair(const uint8_t remainingContacts) {
+    if (remainingContacts >= 2) {
+      blockedUntilClear_ = true;  // A third contact or an invalid pair is not a release.
       return Action::None;
     }
-    stepApplied_ = true;
-    pendingAction_ = Action::None;
-    return candidate;
+    const Action action = active_ && !blockedUntilClear_ && confirmed_ ? pendingAction_ : Action::None;
+    const bool waitForClear = remainingContacts != 0 && (active_ || blockedUntilClear_);
+    reset();
+    blockedUntilClear_ = waitForClear;
+    return action;
   }
 
  private:
+  bool sameContacts(const uint8_t firstId, const uint8_t secondId) const {
+    return (firstId == firstId_ && secondId == secondId_) || (firstId == secondId_ && secondId == firstId_);
+  }
+
+  void clearCandidate() {
+    confirmed_ = false;
+    pendingAction_ = Action::None;
+  }
+
   static uint32_t separationSq(const int x1, const int y1, const int x2, const int y2) {
     const int64_t dx = static_cast<int64_t>(x2) - x1;
     const int64_t dy = static_cast<int64_t>(y2) - y1;
@@ -137,7 +164,10 @@ class ReaderPinchGesture {
   }
 
   bool active_ = false;
-  bool stepApplied_ = false;
+  bool confirmed_ = false;
+  bool blockedUntilClear_ = false;
+  uint8_t firstId_ = 0;
+  uint8_t secondId_ = 1;
   bool translationLocked_ = false;
   bool rotationLocked_ = false;
   Action pendingAction_ = Action::None;

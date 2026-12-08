@@ -657,6 +657,9 @@ class EpubReaderActivity final : public Activity {
   void render(RenderLock&& lock) override;
   bool handleTwoFingerSwipeAction(CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) override;
   bool handleTwoFingerRotation(bool clockwise) override;
+#if CROSSINK_APP_CAP_TOUCH
+  void cancelPendingReaderPinch() override { pinchFontGesture.cancel(); }
+#endif
   bool prepareManualRefresh() override {
     pagesUntilFullRefresh = -1;
     cleanImageBasePending = true;

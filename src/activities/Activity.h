@@ -113,6 +113,9 @@ class Activity {
   // Completed two-finger rotations are routed only to activities that can
   // safely rebuild their content for a new screen orientation.
   virtual bool handleTwoFingerRotation(bool clockwise) { return false; }
+#if CROSSINK_APP_CAP_TOUCH
+  virtual void cancelPendingReaderPinch() {}
+#endif
   virtual bool openReaderSettingsMenu() { return false; }
   virtual bool handleShortcutAction(uint8_t) { return false; }
   virtual bool handleShortcutAction(CrossPointSettings::SHORT_PWRBTN) { return false; }

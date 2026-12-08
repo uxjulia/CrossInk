@@ -114,13 +114,19 @@ class MappedInputManager {
   bool isPhysicalPressed(Button button) const;
   const GfxRenderer& getRenderer() const { return renderer; }
   enum class RowTouch : uint8_t { None, Down, Tap };
+  struct TwoFingerTouchStatus {
+    uint8_t reportedCount = 0;
+    uint8_t firstId = 0;
+    uint8_t secondId = 1;
+  };
+
 #if CROSSINK_APP_CAP_TOUCH
   bool hasTouch() const;
   bool hasTouchHardware() const;
   // Multi-touch follows the same touch gate as all other screen input,
   // so it cannot bypass the Disable Touchscreen setting.
   bool supportsMultiTouch() const;
-  bool getTwoFingerTouch(int& x1, int& y1, int& x2, int& y2) const;
+  bool getTwoFingerTouch(int& x1, int& y1, int& x2, int& y2, TwoFingerTouchStatus* status = nullptr) const;
   bool wasCompletedMultiTouchSwipe(CompletedSwipe& swipe) const;
   bool wasCompletedMultiTouchRotation(CompletedRotation& rotation) const;
   // Report a side-band drag while held and once on release/cancellation.
@@ -201,7 +207,7 @@ class MappedInputManager {
   constexpr bool hasTouch() const { return false; }
   constexpr bool hasTouchHardware() const { return false; }
   constexpr bool supportsMultiTouch() const { return false; }
-  constexpr bool getTwoFingerTouch(int&, int&, int&, int&) const { return false; }
+  constexpr bool getTwoFingerTouch(int&, int&, int&, int&, TwoFingerTouchStatus* = nullptr) const { return false; }
   constexpr bool wasCompletedMultiTouchSwipe(CompletedSwipe&) const { return false; }
   constexpr bool wasCompletedMultiTouchRotation(CompletedRotation&) const { return false; }
   constexpr bool getEdgeSlideProgress(EdgeSlideProgress&) { return false; }
