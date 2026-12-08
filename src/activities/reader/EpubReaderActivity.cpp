@@ -2725,6 +2725,7 @@ void EpubReaderActivity::onEnter() {
         // A content position may come from another device whose page count does not
         // match this layout.  Let the section builder resolve it before showing a page.
         pendingRelayoutReposition = true;
+        pendingSavedPositionResume = progress.hasPageCount && !resumePageBuildAfterRestart;
       }
     }
   }
@@ -3346,7 +3347,7 @@ void EpubReaderActivity::runBackgroundSectionBuildStep() {
   } else if (section->isBuildComplete()) {
     sectionCacheRepair.markCommitted(currentSpineIndex);
     LOG_DBG("ERS", "Background chapter complete: spine=%d pages=%u", currentSpineIndex, section->pageCount);
-    if (applyDeferredReposition() || progressSaveRequiredAfterRelayout) {
+    if (applyDeferredReposition(false) || progressSaveRequiredAfterRelayout) {
       requestUpdate();
     } else if (section->currentPage >= 0 && section->currentPage < section->pageCount) {
       if (!queueProgressSave(currentSpineIndex, section->currentPage, section->pageCount)) {
@@ -3636,6 +3637,7 @@ void EpubReaderActivity::applyKeptPosition(const KeptPosition::Offer& offer) {
   cachedPageParagraphIndex = UINT16_MAX;
   cachedPageParagraphOffset = 0;
   cachedPageParagraphSpan = 0;
+  pendingSavedPositionResume = false;
   pendingRelayoutReposition = visibleTextOffset.has_value();
   armReadingPaceWarmup("kept_position");
   requestUpdate();
@@ -7116,6 +7118,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   buildViewportWidth = viewportWidth;
   buildViewportHeight = viewportHeight;
 
+  bool resumeUsingMatchingCache = false;
   if (!section) {
     if (!activeFootnotePreview && pendingFootnotePreviewAnchor.empty())
       syncPageReadingPaceLayout(viewportWidth, viewportHeight);
@@ -7198,6 +7201,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
         if (recovered) {
           LOG_INF("ERS", "Recovered complex-script shaping in section %d", currentSpineIndex);
           section = std::move(recovery);
+          pendingSavedPositionResume = false;
           if (!pendingRelayoutReposition && !pendingPageJump && resumeOffset) {
             if (const auto page = section->getPageForVisibleTextOffset(*resumeOffset)) nextPageNumber = *page;
           }
@@ -7217,6 +7221,11 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       cachedChapterTotalPageCount = 0;
     }
     const bool partialCacheLoaded = loadedSection && section && section->isPartial();
+    // Only the original, compatible cache may disambiguate a saved page.
+    // A rebuild (changed fonts, geometry, etc.) must follow the text anchor.
+    resumeUsingMatchingCache = loadedSection && !buildingFootnotePreview && cachedChapterPageNumber >= 0 &&
+                               cachedChapterPageNumber < section->pageCount &&
+                               (partialCacheLoaded || cachedChapterTotalPageCount == section->pageCount);
 
     if (!loadedSection || partialCacheLoaded) {
       if (!loadedSection) {
@@ -7258,6 +7267,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
         const bool reuseLoadedPartial = !fullSectionIndexing && section && section->isPartial() &&
                                         fontId == activeSectionFontId && profile.renderMode == usedRenderMode;
         if (!reuseLoadedPartial) {
+          resumeUsingMatchingCache = false;
           section.reset();
           section = makeUniqueNoThrow<Section>(epub, currentSpineIndex, renderer, cacheSuffix.c_str());
           if (!section) {
@@ -7753,7 +7763,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     section->currentPage = section->pageCount - 1;
   }
 
-  applyDeferredReposition();
+  applyDeferredReposition(resumeUsingMatchingCache);
 
   if (!activeFootnotePreview) {
     refreshStableTextProgress();
@@ -8127,7 +8137,7 @@ bool EpubReaderActivity::isRelayoutCatchUpComplete(const Section& candidate) con
   return positionResolved;
 }
 
-bool EpubReaderActivity::applyDeferredReposition() {
+bool EpubReaderActivity::applyDeferredReposition(const bool resumeUsingMatchingCache) {
   if ((!cachedVisibleTextOffset && cachedChapterTotalPageCount == 0) || !section) {
     return false;
   }
@@ -8141,7 +8151,16 @@ bool EpubReaderActivity::applyDeferredReposition() {
   if (currentSpineIndex == cachedSpineIndex) {
     bool restoredFromContent = false;
     if (cachedVisibleTextOffset) {
-      if (const auto contentPage = section->getPageForVisibleTextOffset(*cachedVisibleTextOffset, true)) {
+      // Several consecutive pages may start with the same offset. A saved
+      // page whose offset matches in the existing layout is more precise.
+      std::optional<uint16_t> contentPage;
+      if (pendingSavedPositionResume && resumeUsingMatchingCache && !pendingPageJump && !pendingPercentJump &&
+          cachedChapterPageNumber >= 0 && cachedChapterPageNumber < section->pageCount) {
+        const auto savedPage = static_cast<uint16_t>(cachedChapterPageNumber);
+        if (section->getVisibleTextOffsetForPage(savedPage) == cachedVisibleTextOffset) contentPage = savedPage;
+      }
+      if (!contentPage) contentPage = section->getPageForVisibleTextOffset(*cachedVisibleTextOffset, true);
+      if (contentPage) {
         section->currentPage = *contentPage;
         restoredFromContent = true;
         changed = true;
@@ -8210,6 +8229,7 @@ bool EpubReaderActivity::applyDeferredReposition() {
   cachedChapterTotalPageCount = 0;
   cachedVisibleTextOffset.reset();
   pendingRelayoutReposition = false;
+  pendingSavedPositionResume = false;
   cachedPageParagraphIndex = UINT16_MAX;
   cachedPageParagraphOffset = 0;
   cachedPageParagraphSpan = 0;
@@ -8325,6 +8345,7 @@ void EpubReaderActivity::cacheCurrentSectionPosition() {
   cachedChapterTotalPageCount = section->estimatedTotalPages();
   cachedVisibleTextOffset.reset();
   pendingRelayoutReposition = true;
+  pendingSavedPositionResume = false;
   cachedPageParagraphIndex = UINT16_MAX;
   cachedPageParagraphOffset = 0;
   cachedPageParagraphSpan = 0;

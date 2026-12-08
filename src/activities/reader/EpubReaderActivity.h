@@ -196,6 +196,7 @@ class EpubReaderActivity final : public Activity {
     bool valid = false;
   } chapterGroupEstimate;
   bool pendingRelayoutReposition = false;
+  bool pendingSavedPositionResume = false;
   uint16_t cachedPageParagraphIndex = UINT16_MAX;
   uint16_t cachedPageParagraphOffset = 0;
   uint16_t cachedPageParagraphSpan = 0;
@@ -506,7 +507,7 @@ class EpubReaderActivity final : public Activity {
   // (used after a settings change re-paginates a chapter). Returns true if currentPage moved.
   bool isRelayoutCatchUpComplete() const;
   bool isRelayoutCatchUpComplete(const Section& candidate) const;
-  bool applyDeferredReposition();
+  bool applyDeferredReposition(bool resumeUsingMatchingCache);
   // Saves are suppressed while a footnote preview is on screen so the preview's own
   // position cannot overwrite the reader's. Set allowDuringFootnotePreview for the
   // deliberate on-exit save of the pre-footnote origin, which is the position the
