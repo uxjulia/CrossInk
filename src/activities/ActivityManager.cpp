@@ -1173,12 +1173,18 @@ bool ActivityManager::goToOpdsServer(const uint32_t serverIndex, const bool netw
 }
 
 void ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,
-                                 const bool cleanImageBaseOnEntry, const ReaderOpeningNotice notice) {
+                                 const bool cleanImageBaseOnEntry, const ReaderOpeningNotice notice,
+                                 const bool fromBookSelection) {
   // OPDS credentials are unrelated to local reading and may contain several
   // heap-backed strings. Home reloads them lazily when it becomes active.
   OPDS_STORE.release();
   replaceActivity(std::make_unique<ReaderActivity>(renderer, mappedInput, std::move(path), suppressBackRelease,
-                                                   allowFastInitialRefresh, cleanImageBaseOnEntry, notice));
+                                                   allowFastInitialRefresh, cleanImageBaseOnEntry, notice,
+                                                   fromBookSelection));
+}
+
+void ActivityManager::goToSelectedBook(std::string path) {
+  goToReader(std::move(path), false, false, false, ReaderOpeningNotice::Delayed, true);
 }
 
 void ActivityManager::goToReaderAndRunMenuAction(std::string path, const uint8_t action) {

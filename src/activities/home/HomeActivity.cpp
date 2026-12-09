@@ -2418,7 +2418,7 @@ void HomeActivity::openHomeBook(const std::string& path) {
   if (Storage.exists(CAROUSEL_CACHE_TMP_PATH)) {
     Storage.remove(CAROUSEL_CACHE_TMP_PATH);
   }
-  activityManager.goToReader(path);
+  activityManager.goToSelectedBook(path);
 }
 
 void HomeActivity::onMinimalBrowseOpen() {

@@ -19,4 +19,5 @@ class BookLoadingFeedback {
   bool showIfPending(GfxRenderer& renderer);
   bool showIndexing(GfxRenderer& renderer);
   bool defersFirstOpenWork() const { return notice == ReaderOpeningNotice::DelayedIndexing; }
+  bool hasDrawnOpeningIndexing() const { return openingIndexingShown; }
 };

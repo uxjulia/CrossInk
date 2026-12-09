@@ -155,7 +155,7 @@ void ReaderActivity::onGoToEpubReader(std::unique_ptr<Epub> epub,
   const bool skipRecentBookUpdateOnEntry = allowFastInitialRefresh;
   activityManager.replaceActivity(std::make_unique<EpubReaderActivity>(
       renderer, mappedInput, std::move(epub), std::move(readerSettings), initialRefreshCountdown(),
-      cleanImageBaseOnEntry, skipRecentBookUpdateOnEntry, openingFeedback));
+      cleanImageBaseOnEntry, skipRecentBookUpdateOnEntry, openingFeedback, fromBookSelection));
 }
 
 void ReaderActivity::onGoToBmpViewer(const std::string& path) {

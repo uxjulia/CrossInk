@@ -8594,6 +8594,10 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   if (deferImageLoading) {
     needsImageGrayscale = false;
   }
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  const bool quietBookSelection = updatePanel && fromBookSelection && openingFeedback.defersFirstOpenWork() &&
+                                  !openingFeedback.hasDrawnOpeningIndexing();
+#endif
   if (updatePanel) openingFeedback.finish();
 
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
@@ -8832,14 +8836,30 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   }
   if (darkImageGrayscale) return displayMonochromePage();
   const bool needsAnyGrayscale = needsTextGrayscale || needsImageGrayscale;
+  // The UC8179 driver still enforces any resync of its own. Don't turn this
+  // optional entry into a general fast refresh or use it after a gray/image
+  // frame, visible loader, wake, manual refresh, or a mandatory 1-page cadence.
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  const bool trySinglePassEntry = quietBookSelection && pagesUntilFullRefresh == 0 && !cleanImageBasePending &&
+                                  !activeFootnotePreview && !pageHasImages && needsTextGrayscale &&
+                                  SETTINGS.getRefreshFrequency() > 1 && renderer.combinesGrayscaleBase() &&
+                                  display.hasPlainUiBaselineForReaderEntry();
+#else
+  constexpr bool trySinglePassEntry = false;
+#endif
+  // Defer the ordinary entry scrub to the next turn, rather than treating
+  // the fast entry as a strong cleanup and restarting the whole cadence.
+  int deferredRefreshCountdown = trySinglePassEntry ? 2 : pagesUntilFullRefresh;
   if (needsAnyGrayscale && !pageHasImages &&
       ReaderUtils::displayDeferredGrayscale(
-          renderer, pagesUntilFullRefresh, deferredGrayscalePlanes,
+          renderer, deferredRefreshCountdown, deferredGrayscalePlanes,
           [&]() {
             composeGrayscaleBuffer();
             return true;
           },
           /*pairTextPlanes=*/!activeFootnotePreview)) {
+    pagesUntilFullRefresh = deferredRefreshCountdown;
+    if (trySinglePassEntry) LOG_DBG("OPEN", "Requested single-pass UC8179 EPUB entry");
     presentedPageUsesGrayscale = true;
     return true;
   }

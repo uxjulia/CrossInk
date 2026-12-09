@@ -639,19 +639,21 @@ class EpubReaderActivity final : public Activity {
   bool restoreSavedPosition(int deferredDepth = 0);
 
   BookLoadingFeedback openingFeedback;
+  const bool fromBookSelection;
 
  public:
   explicit EpubReaderActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Epub> epub,
                               const BookReaderSettingsData& readerSettings, int initialRefreshCountdown,
                               bool cleanImageBaseOnEntry = false, bool skipRecentBookUpdateOnEntry = false,
-                              BookLoadingFeedback openingFeedback = {})
+                              BookLoadingFeedback openingFeedback = {}, bool fromBookSelection = false)
       : Activity("EpubReader", renderer, mappedInput),
         epub(std::move(epub)),
         initialBookReaderSettings(readerSettings),
         pagesUntilFullRefresh(initialRefreshCountdown),
         cleanImageBasePending(cleanImageBaseOnEntry),
         skipRecentBookUpdateOnEntry(skipRecentBookUpdateOnEntry),
-        openingFeedback(openingFeedback) {}
+        openingFeedback(openingFeedback),
+        fromBookSelection(fromBookSelection) {}
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override {

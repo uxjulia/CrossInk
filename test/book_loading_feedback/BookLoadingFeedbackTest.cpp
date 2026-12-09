@@ -89,6 +89,7 @@ int main() {
 
   feedback.start(ReaderOpeningNotice::DelayedIndexing);
   assert(feedback.defersFirstOpenWork());
+  assert(!feedback.hasDrawnOpeningIndexing());
   assert(!feedback.showIndexing(renderer));
   testMillis += 449;
   assert(!feedback.showIndexing(renderer));
@@ -100,5 +101,9 @@ int main() {
   assert(feedback.showIndexing(renderer));
   assert(!feedback.showIndexing(renderer));
   assert(GUI.draws == 9);
+  assert(feedback.hasDrawnOpeningIndexing());
+  const auto afterIndexing = feedback;
+  assert(afterIndexing.hasDrawnOpeningIndexing());
+  assert(!fastOpen.hasDrawnOpeningIndexing());
   assert(!feedback.showIfPending(renderer));
 }

@@ -64,6 +64,8 @@ class HalDisplay {
   void setInverted(bool inverted);
   // Called under RenderLock around book-page presentation, including its AA pass.
   void setReaderRefresh(bool reading);
+  // Short-lived eligibility, not a request to reset the driver or skip resync.
+  bool hasPlainUiBaselineForReaderEntry();
   void setOverlayFullTone(bool fullTone);
   bool displayRetainedGrayscaleOverlay(uint16_t x, uint16_t y, uint16_t width, uint16_t height, bool restore);
   // Restore the controller's old-image plane from the saved Quick Resume frame.
@@ -146,6 +148,11 @@ class HalDisplay {
  private:
   void beginHardware();
   bool hardwareReady = false;
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  bool lastPaintWasPlainUi = false;
+  bool readerRefresh = false;
+#endif
+  void rejectPlainUiBaseline();
 #ifndef SIMULATOR
   StaticSemaphore_t beginDoneStorage{};
   SemaphoreHandle_t beginDone = nullptr;
