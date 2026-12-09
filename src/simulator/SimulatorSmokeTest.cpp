@@ -10644,6 +10644,29 @@ class SimulatorSmokeTest {
     switch (step) {
       case SmokeStep::Start:
         LOG_INF("SMOKE", "Starting simulator smoke test");
+        if (const char* scenario = std::getenv("CROSSINK_SIMULATOR_SMOKE_PARAGRAPH_DEFAULTS")) {
+          const std::string_view mode{scenario};
+          const bool useDefaults = mode == "fresh" || mode == "partial";
+          const uint8_t expectedAlignment = useDefaults        ? CrossPointSettings::BOOK_STYLE
+                                            : mode == "legacy" ? CrossPointSettings::RIGHT_ALIGN
+                                            : mode == "binary" ? CrossPointSettings::CENTER_ALIGN
+                                                               : CrossPointSettings::JUSTIFIED;
+          const bool expectedExtraSpacing = !useDefaults;
+          const auto spec = SETTINGS.readerRenderSpec(160, 200);
+          if (spec.paragraphAlignment != expectedAlignment || spec.extraParagraphSpacing != expectedExtraSpacing) {
+            fail("Unexpected paragraph layout after %s boot: alignment=%u extraSpacing=%u", scenario,
+                 static_cast<unsigned>(spec.paragraphAlignment), static_cast<unsigned>(spec.extraParagraphSpacing));
+          }
+          if (!SETTINGS.saveToFile()) fail("Could not save paragraph settings");
+          SETTINGS.paragraphAlignment = CrossPointSettings::LEFT_ALIGN;
+          SETTINGS.extraParagraphSpacing = !expectedExtraSpacing;
+          if (!SETTINGS.loadFromFile() || SETTINGS.paragraphAlignment != expectedAlignment ||
+              static_cast<bool>(SETTINGS.extraParagraphSpacing) != expectedExtraSpacing) {
+            fail("Paragraph settings did not survive the %s save/reload", scenario);
+          }
+          LOG_INF("SMOKE", "Reader paragraph defaults and saved choices passed (%s)", scenario);
+          std::_Exit(0);
+        }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_DICTIONARY_HINTS")) {
           RenderLock lock;
           const auto capture = [&](const std::string& name) { captureStatusBarScreen(name.c_str()); };

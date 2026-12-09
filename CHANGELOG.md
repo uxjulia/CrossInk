@@ -25,6 +25,7 @@
 - Paragraph Alignment in EPUBs applies to prose while keeping the book's alignment for headings, captions, images, and styled verse (inspired by CrossPoint #4682).
 - Keep reading data and EPUB caches in their existing `/.crosspoint` folders across firmware updates.
 - Use FreeType auto-hinting for built-in bitmap reading fonts on X3 and X4 and for newly generated SD font packs.
+- Default to Book's Style paragraph alignment with Extra Paragraph Spacing off on fresh setups. Saved reader settings are unchanged.
 
 ### Fixed
 
