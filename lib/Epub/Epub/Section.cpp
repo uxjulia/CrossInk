@@ -22,6 +22,7 @@
 #include "Page.h"
 #include "PreparedEpubLayout.h"
 #include "SectionPageIndexSerialization.h"
+#include "ZipFile.h"
 #include "hyphenation/Hyphenator.h"
 #include "parsers/ChapterHtmlSlimParser.h"
 
@@ -244,6 +245,58 @@ bool promoteSectionCache(const Epub& epub, const std::string& tmpPath, const std
   return false;
 }
 }  // namespace
+
+// Incomplete XHTML is never visible at the reusable cache path. The parser
+// closes its read handle before append, then reopens at its prior byte offset.
+struct Section::StagedChapter final : Print {
+  static constexpr size_t CHUNK = 16 * 1024;
+  static constexpr size_t MIN_CHAPTER_SIZE = 96 * 1024;
+  const std::string path;
+  ZipFileStreamReader zip;
+  HalFile output;
+  size_t total = 0;
+  size_t written = 0;
+  uint32_t expectedCrc = 0;
+  uint32_t crc = 0;
+  bool complete = false;
+  bool failed = false;
+
+  explicit StagedChapter(const std::string& path) : path(path) {}
+  size_t write(uint8_t value) override { return write(&value, 1); }
+  size_t write(const uint8_t* bytes, size_t count) override {
+    if (count > total - written || output.write(bytes, count) != count) return 0;
+    crc = OptimizerFormat::crc(crc, bytes, count);
+    written += count;
+    return count;
+  }
+
+  bool extend(const size_t wanted) {
+    if (failed || wanted > total) return false;
+    if (complete || (written >= wanted && wanted < total)) return true;
+    const size_t target = std::max(wanted, written + std::min(CHUNK, total - written));
+    output = Storage.open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND);
+    if (!output || output.size() != written) {
+      output.close();
+      failed = true;
+      return false;
+    }
+    ZipStreamStatus status = ZipStreamStatus::More;
+    while (status == ZipStreamStatus::More && (written < target || target == total)) {
+      const auto before = written;
+      status = zip.pump(*this, written < target ? target - written : 1);
+      if (status == ZipStreamStatus::More && written == before) status = ZipStreamStatus::Error;
+    }
+    const bool closed = output.close();
+    complete = status == ZipStreamStatus::Done && written == total && crc == expectedCrc;
+    failed = status == ZipStreamStatus::Error || !closed || (status == ZipStreamStatus::Done && !complete);
+    if (complete || failed) zip.abort();  // release the owned PSRAM even while pagination continues
+    if (failed) LOG_ERR("SCT", "Staged chapter extraction failed at %zu/%zu bytes", written, total);
+    return !failed && written >= wanted && (wanted != total || complete);
+  }
+};
+
+Section::BuildContext::BuildContext() = default;
+Section::BuildContext::~BuildContext() = default;
 
 Section::Section(const std::shared_ptr<Epub>& epub, const int spineIndex, GfxRenderer& renderer,
                  const char* cacheSuffix)
@@ -1344,7 +1397,25 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
       Storage.remove(tmpHtmlPath.c_str());
     }
   };
-  if (!reusedHtml) {
+  std::unique_ptr<StagedChapter> staged;
+  if (buildOptions.streamFirstPage && buildOptions.deferAdvancePrewarm && !reusedHtml && !previousCacheCandidate &&
+      !partial_ && !buildOptions.isPreview()) {
+    Storage.mkdir(htmlDir.c_str());
+    Storage.remove(tmpHtmlPath.c_str());
+    staged = makeUniqueNoThrow<StagedChapter>(tmpHtmlPath);
+    if (!staged || !epub->beginStagedChapter(localPath, staged->zip) ||
+        staged->zip.expectedSize() < StagedChapter::MIN_CHAPTER_SIZE) {
+      staged.reset();
+    } else {
+      staged->total = staged->zip.expectedSize();
+      staged->expectedCrc = staged->zip.expectedCrc();
+      if (!staged->extend(StagedChapter::CHUNK)) {
+        staged.reset();
+        cleanupTempHtml();
+      }
+    }
+  }
+  if (!reusedHtml && !staged) {
 #if LOG_LEVEL >= 2
     const auto unzipStarted = millis();
 #endif
@@ -1438,6 +1509,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   ctx->replayWatermarkBytes = partial_ ? partialBytesConsumed_ : 0;
   ctx->replayWatermarkPages = partial_ ? partialPageCount_ : 0;
   ctx->reusedHtml = htmlCached;
+  ctx->stagedChapter = std::move(staged);
   ctx->htmlPath = htmlPath;
   ctx->tmpHtmlPath = tmpHtmlPath;
   ctx->tmpSectionPath = tmpSectionPath;
@@ -1551,6 +1623,11 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   build_->parser->setPublisherFonts(spec.publisherFonts);
   build_->parser->setTrackMalformedInputCrc(previousCacheCandidate);
   build_->parser->setDeferAdvancePrewarm(buildOptions.deferAdvancePrewarm);
+  if (auto* chapter = build_->stagedChapter.get()) {
+    build_->parser->setStagedInput(
+        chapter->total, [](void* ctx, size_t wanted) { return static_cast<StagedChapter*>(ctx)->extend(wanted); },
+        chapter);
+  }
   build_->shapingReadiness = shapingReadiness();
   const bool parseStarted = [&] {
     const ComplexShaper::LayoutObservation observe(build_->shapingFailures);
@@ -1574,7 +1651,16 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   return true;
 }
 
-bool Section::prewarmSomeMore() { return build_ && build_->parser && build_->parser->prewarmSectionAdvanceStep(); }
+bool Section::prewarmSomeMore() {
+  return build_ && build_->parser && (!build_->stagedChapter || build_->stagedChapter->complete) &&
+         build_->parser->prewarmSectionAdvanceStep();
+}
+
+void Section::logFirstPageChapterStaging() const {
+  if (!build_ || !build_->stagedChapter) return;
+  [[maybe_unused]] const auto& stage = *build_->stagedChapter;
+  LOG_DBG("OPEN", "Chapter XHTML staged at first page: %zu/%zu bytes", stage.written, stage.total);
+}
 
 bool Section::buildSomeMore(const int maxPages, const bool singleParseStep) {
   if (!build_ || !build_->parser) {
@@ -1906,6 +1992,12 @@ bool Section::finalizeBuild() {
     return false;
   }
 
+  // Early XML termination must still verify the archive before publishing a cache.
+  if (build_->stagedChapter && !build_->stagedChapter->extend(build_->stagedChapter->total)) {
+    abandonBuild();
+    return false;
+  }
+
   if (!build_->reusedHtml && Storage.exists(build_->tmpHtmlPath.c_str()) &&
       !Storage.rename(build_->tmpHtmlPath.c_str(), build_->htmlPath.c_str())) {
     LOG_DBG("SCT", "Failed to promote validated streamed HTML cache");
@@ -1975,7 +2067,10 @@ void Section::suspendBuild(const bool replaceIncompatibleLayout) {
   const bool mayReplaceCache =
       !build_->previousCacheCandidate ||
       ((replaceIncompatibleLayout || build_->keepReplacementLayoutOnSuspend) && !build_->previousCacheCompatible);
-  const bool worthKeeping = !build_->pageCompletionFailed && builtPageCount_ > 0 &&
+  // Until the ZIP CRC is verified, keep progress but don't publish layout pages
+  // from a partially extracted source.
+  const bool verifiedSource = !build_->stagedChapter || build_->stagedChapter->complete;
+  const bool worthKeeping = verifiedSource && !build_->pageCompletionFailed && builtPageCount_ > 0 &&
                             (partial_ ? builtPageCount_ > partialPageCount_ : mayReplaceCache);
 
   bool committed = false;

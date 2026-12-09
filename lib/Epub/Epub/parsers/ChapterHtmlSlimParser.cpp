@@ -2829,6 +2829,10 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
 #endif
         const auto measure = TableColumnLayout::measureSimpleTable(
             [&](char* buffer, const unsigned count) {
+              if (!self->ensureStagedBytes(count)) {
+                self->inputReadError = true;
+                return -1;
+              }
               const int readCount = self->parseFile_.read(buffer, count);
               if (readCount < 0 || readCount > static_cast<int>(count)) {
                 self->inputReadError = true;
@@ -5057,6 +5061,16 @@ bool ChapterHtmlSlimParser::ensureInputFileOpen() {
   return true;
 }
 
+bool ChapterHtmlSlimParser::ensureStagedBytes(const size_t count) {
+  if (!extendStagedInput_) return true;
+  const auto offset = parseFile_.position();
+  if (offset > stagedTotal_) return false;
+  const auto wanted = offset + std::min(count, stagedTotal_ - offset);
+  if (parseFile_.size() >= wanted) return true;
+  releaseInputFile();  // SdFat must reopen after the separate append updates the size.
+  return extendStagedInput_(stagedInputContext_, wanted) && ensureInputFileOpen() && parseFile_.size() >= wanted;
+}
+
 void ChapterHtmlSlimParser::releaseInputFile() {
   if (!parseFile_) {
     return;
@@ -5115,6 +5129,7 @@ bool ChapterHtmlSlimParser::scanBodyFont(XML_Parser parser, FsFile& file, const 
 }
 
 bool ChapterHtmlSlimParser::detectBodyFont() {
+  if (!ensureStagedBytes(BODY_FONT_SCAN_BYTES + PARSE_BUFFER_SIZE)) return false;
   if (!scanBodyFont(activeParser, parseFile_, *cssParser, bodyFontFamily, false, &lowMemoryAbort, &inputReadError))
     return false;
   if (!XML_ParserReset(activeParser, nullptr)) {
@@ -5232,6 +5247,8 @@ bool ChapterHtmlSlimParser::beginParse() {
   }
   parseFileSize_ = parseFile_.size();
 
+  if (stagedTotal_) parseFileSize_ = stagedTotal_;
+
   // Get file size to decide whether to show indexing popup.
   if (popupFn && parseFileSize_ >= MIN_SIZE_FOR_POPUP) {
     popupFn();
@@ -5290,6 +5307,10 @@ ChapterHtmlSlimParser::ParseStatus ChapterHtmlSlimParser::parseStep() {
     return ParseStatus::Error;
   }
 
+  if (!ensureStagedBytes(PARSE_BUFFER_SIZE)) {
+    inputReadError = true;
+    return ParseStatus::Error;
+  }
   const int readCount = parseFile_.read(buf, PARSE_BUFFER_SIZE);
   parseFileOffset_ = parseFile_.position();
   if (readCount < 0 || readCount > static_cast<int>(PARSE_BUFFER_SIZE)) {
@@ -5305,7 +5326,7 @@ ChapterHtmlSlimParser::ParseStatus ChapterHtmlSlimParser::parseStep() {
   const int bytesAvailable = parseFile_.available();
   const bool knownEnd = parseFileSize_ > 0 && parseFileOffset_ >= parseFileSize_;
   if (bytesAvailable < 0 || (readCount == 0 && (bytesAvailable > 0 || (parseFileSize_ > 0 && !knownEnd))) ||
-      (bytesAvailable == 0 && parseFileSize_ > 0 && !knownEnd)) {
+      (bytesAvailable == 0 && !extendStagedInput_ && parseFileSize_ > 0 && !knownEnd)) {
     LOG_ERR("EHP", "File read error");
     inputReadError = true;
     return ParseStatus::Error;

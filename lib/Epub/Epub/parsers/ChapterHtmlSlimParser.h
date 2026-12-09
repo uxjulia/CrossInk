@@ -159,6 +159,10 @@ class ChapterHtmlSlimParser {
   FsFile parseFile_;
   size_t parseFileOffset_ = 0;
   size_t parseFileSize_ = 0;
+  size_t stagedTotal_ = 0;
+  bool (*extendStagedInput_)(void*, size_t) = nullptr;
+  void* stagedInputContext_ = nullptr;
+  bool ensureStagedBytes(size_t count);
   uint32_t parseStartTime_ = 0;
 
   bool ensureInputFileOpen();
@@ -491,6 +495,11 @@ class ChapterHtmlSlimParser {
   void setPublisherFonts(PublisherFonts mode) { publisherFonts = mode; }
   void setTrackMalformedInputCrc(bool enabled) { trackMalformedInputCrc_ = enabled; }
   void setDeferAdvancePrewarm(bool defer) { deferAdvancePrewarm_ = defer; }
+  void setStagedInput(size_t total, bool (*extend)(void*, size_t), void* ctx) {
+    stagedTotal_ = total;
+    extendStagedInput_ = extend;
+    stagedInputContext_ = ctx;
+  }
   bool prewarmSectionAdvanceStep();
   bool beginParse();
   ParseStatus parseStep();

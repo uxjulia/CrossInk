@@ -59,6 +59,9 @@ bool Epub::readItemContentsToStream(const std::string&, Print& output, size_t, S
   const auto* bytes = reinterpret_cast<const uint8_t*>(testStreamHtmlContents.data());
   return output.write(bytes, testStreamHtmlContents.size()) == testStreamHtmlContents.size();
 }
+// These tests synthesize XHTML, rather than open compressed EPUB members.
+bool Epub::beginStagedChapter(const std::string&, ZipFileStreamReader&) const { return false; }
+
 bool Epub::getItemIdentity(const std::string&, ItemIdentity& identity) const {
   identity = {};
   identity.uncompressedSize = static_cast<uint32_t>(testOriginalItemContents.size());

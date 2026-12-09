@@ -31,10 +31,12 @@ class ZipFileStreamReader {
   ZipFileStreamReader& operator=(const ZipFileStreamReader&) = delete;
 
   bool begin(const std::string& zipPath, const char* filename, size_t chunkSize,
-             ZipDirectoryCache* directoryCache = nullptr);
+             ZipDirectoryCache* directoryCache = nullptr, bool ownedVerifiedStream = false);
   ZipStreamStatus pump(Print& out, size_t maxOutputBytes = 0);
   void abort();
   size_t produced() const { return totalProduced; }
+  size_t expectedSize() const { return uncompressedSize; }
+  uint32_t expectedCrc() const { return entryCrc; }
 
  private:
   std::string zipPath;
@@ -42,6 +44,7 @@ class ZipFileStreamReader {
   uint32_t dataOffset = 0;
   uint32_t compressedSize = 0;
   uint32_t uncompressedSize = 0;
+  uint32_t entryCrc = 0;
   size_t chunkSize = 0;
   size_t totalProduced = 0;
   size_t compressedConsumed = 0;
@@ -116,7 +119,7 @@ class ZipFile {
   uint32_t lastCentralDirPos = 0;
   bool lastCentralDirPosValid = false;
 
-  bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat);
+  bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat, uint32_t* crc = nullptr);
   long getDataOffset(const FileStatSlim& fileStat);
   bool loadZipDetails();
   bool streamMember(const char* filename, const FileStatSlim& member, Print& out, size_t chunkSize, bool allowEarlyStop,

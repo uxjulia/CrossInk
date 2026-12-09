@@ -7427,6 +7427,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
             buildOptions.deferAdvancePrewarm = !anchorJump && nearbyTarget &&
                                                target != std::numeric_limits<uint16_t>::max() &&
                                                !buildOptions.isPreview();
+            buildOptions.streamFirstPage = openingFeedback.defersFirstOpenWork() && !profile.safeMode &&
+                                           !firstOpenPagePresented.load(std::memory_order_acquire) && !anchorJump &&
+                                           !pendingRelayoutReposition && !pendingPercentJump && target == 0 &&
+                                           willInflate && spineBytes >= 96 * 1024;
             const unsigned long buildStartMs = millis();
             bool started;
             {
@@ -7950,6 +7954,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     pageBufferStale.store(false, std::memory_order_relaxed);
     lastRenderCompleteMs = millis();
     if (!firstOpenPagePresented.exchange(true, std::memory_order_acq_rel)) {
+      section->logFirstPageChapterStaging();
       LOG_DBG("OPEN", "Presented first EPUB page (%d:%d)", currentSpineIndex, section->currentPage);
     }
     lastPresentedSpine = currentSpineIndex;

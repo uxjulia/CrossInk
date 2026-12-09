@@ -220,7 +220,7 @@ size_t zipStreamFillCallback(void* vctx, const uint8_t** data) {
 ZipFileStreamReader::~ZipFileStreamReader() { abort(); }
 
 bool ZipFileStreamReader::begin(const std::string& zipPathIn, const char* filename, const size_t chunkSizeIn,
-                                ZipDirectoryCache* directoryCache) {
+                                ZipDirectoryCache* directoryCache, const bool ownedVerifiedStream) {
   abort();
   if (!filename || filename[0] == '\0' || chunkSizeIn == 0) {
     return false;
@@ -231,7 +231,7 @@ bool ZipFileStreamReader::begin(const std::string& zipPathIn, const char* filena
   if (!zipOpen) return false;
 
   ZipFile::FileStatSlim fileStat = {};
-  if (!zip.loadFileStatSlim(filename, &fileStat)) return false;
+  if (!zip.loadFileStatSlim(filename, &fileStat, ownedVerifiedStream ? &entryCrc : nullptr)) return false;
 
   const long offset = zip.getDataOffset(fileStat);
   if (offset < 0) return false;
@@ -264,7 +264,7 @@ bool ZipFileStreamReader::begin(const std::string& zipPathIn, const char* filena
     inflateCtx.fileRemaining = compressedSize;
     inflateCtx.readBuf = readBuffer;
     inflateCtx.readBufSize = chunkSize;
-    if (!inflateCtx.reader.init(true)) {
+    if (!inflateCtx.reader.init(true, ownedVerifiedStream)) {
       LOG_ERR("ZIP", "Failed to init cooperative inflate reader (free=%u, maxAlloc=%u, chunk=%zu)", ESP.getFreeHeap(),
               ESP.getMaxAllocHeap(), chunkSize);
       abort();
@@ -412,6 +412,7 @@ void ZipFileStreamReader::abort() {
   dataOffset = 0;
   compressedSize = 0;
   uncompressedSize = 0;
+  entryCrc = 0;
   chunkSize = 0;
   totalProduced = 0;
   compressedConsumed = 0;
@@ -526,8 +527,8 @@ bool ZipFile::prepareDirectoryCache() {
   return true;
 }
 
-bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
-  if (!fileStatSlimCache.empty()) {
+bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat, uint32_t* crc) {
+  if (!crc && !fileStatSlimCache.empty()) {
     const auto it = fileStatSlimCache.find(filename);
     if (it != fileStatSlimCache.end()) {
       *fileStat = it->second;
@@ -549,6 +550,7 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
       if (wanted == std::string_view(reinterpret_cast<const char*>(entry + 46), nameLength)) {
         *fileStat = {directoryU16(entry + 10), directoryU32(entry + 20), directoryU32(entry + 24),
                      directoryU32(entry + 42)};
+        if (crc) *crc = directoryU32(entry + 16);
         return true;
       }
       offset += 46u + nameLength + directoryU16(entry + 30) + directoryU16(entry + 32);
@@ -588,6 +590,7 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
       fileStat->compressedSize = entry.compressedSize;
       fileStat->uncompressedSize = entry.uncompressedSize;
       fileStat->localHeaderOffset = entry.localHeaderOffset;
+      if (crc) *crc = entry.crc32;
       // Found it! Update cursor to next entry
       lastCentralDirPos = cursor.position();
       lastCentralDirPosValid = true;

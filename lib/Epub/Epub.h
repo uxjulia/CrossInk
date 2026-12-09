@@ -219,6 +219,7 @@ class Epub {
   // Transient image source, PSRAM only; an empty result uses the SD fallback.
   HeapByteBuffer readItemToPsram(const std::string& itemHref, size_t& size) const;
   bool getItemSize(const std::string& itemHref, size_t* size) const;
+  bool beginStagedChapter(const std::string& itemHref, ZipFileStreamReader& stream) const;
   struct ItemIdentity {
     uint32_t crc32 = 0;
     uint32_t compressedSize = 0;

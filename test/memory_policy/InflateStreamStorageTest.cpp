@@ -142,3 +142,26 @@ TEST_F(InflateStreamStorageTest, CorruptAndTruncatedStreamsFail) {
     EXPECT_EQ(status, InflateStream::Status::Error);
   }
 }
+
+TEST_F(InflateStreamStorageTest, OwnedPsramStreamSurvivesFramebufferReuse) {
+  alignas(std::max_align_t) std::array<uint8_t, 48000> scratch{};
+  buildscratch::lend(scratch.data(), scratch.size());
+  InflateStream stream;
+  ASSERT_TRUE(stream.init(true, /*ownedPsram=*/true));
+  EXPECT_FALSE(stream.usesBuildScratch());
+  EXPECT_EQ(stream.windowPool(), MemoryPool::Psram);
+  EXPECT_TRUE(buildscratch::available(scratch.size()));
+  buildscratch::reclaim();
+  scratch.fill(0xa5);
+  decode(stream, true);
+}
+
+TEST_F(InflateStreamStorageTest, OwnedPsramStreamDoesNotBorrowOrFallBackToInternalHeap) {
+  alignas(std::max_align_t) std::array<uint8_t, 48000> scratch{};
+  buildscratch::lend(scratch.data(), scratch.size());
+  fakeheap::external.fail = 1;
+  InflateStream stream;
+  EXPECT_FALSE(stream.init(true, /*ownedPsram=*/true));
+  EXPECT_TRUE(fakeheap::live.empty());
+  EXPECT_TRUE(buildscratch::available(scratch.size()));
+}

@@ -27,6 +27,7 @@ struct SectionBuildOptions : EpubCancellation {
   // Leave the whole-section font advance prewarm out of the first chunk so the first
   // page lays out sooner; the caller then runs it with prewarmSomeMore().
   bool deferAdvancePrewarm = false;
+  bool streamFirstPage = false;
   const shaping_recovery::Failures* expectedShapingRecovery = nullptr;
   // Stable-page coordinates stay in the manifest's word/character units until
   // the parser knows the spine's source-text length. This avoids treating page
@@ -51,7 +52,12 @@ class Section {
   std::string filePath;
   HalFile file;
 
+  struct StagedChapter;
   struct BuildContext {
+    BuildContext();
+    ~BuildContext();
+
+    std::unique_ptr<StagedChapter> stagedChapter;
     std::unique_ptr<ChapterHtmlSlimParser> parser;
     SectionPageIndex pageIndex;
     std::string parsePath;
@@ -215,6 +221,7 @@ class Section {
   // True if this spine's unzipped HTML is already cached, so a build won't pay the (multi-second on a
   // giant spine) zip inflation. Lets the reader skip the indexing popup on a fast reopen/rebuild.
   bool hasHtmlCache() const;
+  void logFirstPageChapterStaging() const;
   bool hasLayoutCache() const;
 
   // Look up the page number for an anchor id from the section cache file.
