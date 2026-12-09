@@ -51,6 +51,64 @@ bool overlaps(const TextSelectionOverlay::Rect a, const TextSelectionOverlay::Re
   return !a.empty() && !b.empty() && a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom();
 }
 
+void verifyTightWordHighlight() {
+  RenderLock lock;
+  const int font = SETTINGS.getReaderFontId();
+  const int height = renderer.getLineHeight(font);
+  constexpr int left = 20, top = 40, gap = 6;
+  constexpr char text[] = "First\0Next";
+  WordSelectNavigator::WordInfo words[2];
+  words[0].screenX = left;
+  words[0].width = renderer.getTextAdvanceX(font, text, EpdFontFamily::REGULAR);
+  words[0].textLen = 5;
+  const int right = left + words[0].width;
+  words[1].textOffset = 6;
+  words[1].textLen = 4;
+  words[1].screenX = right + gap;
+  words[1].width = renderer.getTextAdvanceX(font, text + 6, EpdFontFamily::REGULAR);
+  for (auto& word : words) {
+    word.screenY = top;
+    word.fontId = font;
+  }
+  WordSelectNavigator::Row row{top, 0, 2};
+  WordSelectNavigator navigator;
+  WordSelectNavigator::HighlightSnapshotStorage snapshot;
+  navigator.setHighlightSnapshotStorage(&snapshot);
+  navigator.setTouchDragCursorVisible(false);
+  navigator.loadView(words, 2, &row, 1, text, false);
+
+  for (const bool foregroundBlack : {true, false}) {
+    const auto reset = [&] { renderer.fillRect(left - 4, top - 4, 120, height + 8, !foregroundBlack); };
+    const auto checkEdges = [&] {
+      require(renderer.isPixelBlack(left, top - 1) == foregroundBlack &&
+                  renderer.isPixelBlack(right - 1, top - 1) == foregroundBlack,
+              "Lookup highlight did not cover the word");
+      require(renderer.isPixelBlack(left - 1, top - 1) != foregroundBlack,
+              "Lookup highlight painted space before the word");
+      for (int x = right; x < right + gap; ++x) {
+        require(renderer.isPixelBlack(x, top - 1) != foregroundBlack,
+                "Lookup highlight painted the space after the word");
+      }
+    };
+
+    reset();
+    navigator.setTouchSelection(0, 0);
+    navigator.renderHighlight(renderer, height, foregroundBlack);
+    checkEdges();  // A touch hold opens as a one-word drag range.
+    navigator.clearTouchSelection();
+
+    reset();
+    require(navigator.renderHighlightDifferential(renderer, height, -1, 0, foregroundBlack).has_value(),
+            "Could not snapshot first lookup highlight");
+    checkEdges();
+    require(navigator.renderHighlightDifferential(renderer, height, 0, 1, foregroundBlack).has_value(),
+            "Could not move lookup highlight");
+    require(renderer.isPixelBlack(right - 1, top - 1) != foregroundBlack &&
+                renderer.isPixelBlack(words[1].screenX, top - 1) == foregroundBlack,
+            "Moving lookup highlight did not restore the old word");
+  }
+}
+
 void verifyDragRows() {
   WordSelectNavigator navigator;
   WordSelectNavigator::WordInfo words[4];
@@ -458,6 +516,7 @@ bool ClippingSelectionSmokeTest::tick() {
       initialCount = CLIPPINGS.clippingCount();
       verifyHighlightAnchoring(*reader);
       verifyStableHighlightAnchoring(*reader);
+      verifyTightWordHighlight();
       reader->openWordSelect(false);
       break;
     case 1:

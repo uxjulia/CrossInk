@@ -12,6 +12,12 @@
 namespace {
 constexpr unsigned long WORD_REPEAT_START_MS = 500;
 constexpr unsigned long WORD_REPEAT_INTERVAL_MS = 500;
+
+WordSelectNavigator::Rect highlightBounds(const WordSelectNavigator::WordInfo& word, const int lineHeight) {
+  // Keep the vertical breathing room, but stop at the laid-out word edges.
+  // Horizontal padding paints over the space next to the selected word.
+  return {word.screenX, word.screenY - 2, word.width, word.heightOr(lineHeight) + 4};
+}
 }  // namespace
 
 void WordSelectNavigator::load(std::vector<WordInfo> w, std::vector<Row> r, std::string pool,
@@ -567,7 +573,12 @@ void WordSelectNavigator::drawSingleHighlight(const GfxRenderer& renderer, int l
                                               const bool foregroundBlack) const {
   const auto* w = getWordAt(wordIndex);
   if (!w) return;
-  renderer.fillRect(w->screenX - 2, w->screenY - 2, w->width + 4, w->heightOr(lineHeight) + 4, foregroundBlack);
+  const auto rect = highlightBounds(*w, lineHeight);
+  if (rect.width <= 0) return;
+  renderer.fillRect(rect.x, rect.y, rect.width, rect.height, foregroundBlack);
+  // Redrawn glyphs (e.g. italic overhangs) must not change pixels outside the
+  // painted highlight or its differential snapshot.
+  renderer.beginTextClip(rect.x, rect.y, rect.width, rect.height);
   const char* displayedText = getDisplay(*w);
   const auto baseDir = w->isRtl ? BidiUtils::BidiBaseDir::RTL : BidiUtils::BidiBaseDir::LTR;
   if (w->focusBoundary > 0 && w->focusSuffixX > 0) {
@@ -587,9 +598,10 @@ void WordSelectNavigator::drawSingleHighlight(const GfxRenderer& renderer, int l
       renderer.drawText(w->fontId, w->screenX + w->focusSuffixX, w->screenY, displayedText + boldLen, !foregroundBlack,
                         w->style, baseDir);
     }
-    return;
+  } else {
+    renderer.drawText(w->fontId, w->screenX, w->screenY, displayedText, !foregroundBlack, w->style, baseDir);
   }
-  renderer.drawText(w->fontId, w->screenX, w->screenY, displayedText, !foregroundBlack, w->style, baseDir);
+  renderer.endTextClip();
 }
 
 void WordSelectNavigator::drawTouchDragCursor(const GfxRenderer& renderer, int lineHeight, int wordIndex,
@@ -619,9 +631,9 @@ void WordSelectNavigator::drawContinuationsIfOutside(const GfxRenderer& renderer
 WordSelectNavigator::Rect WordSelectNavigator::boundsForWord(int wordIndex, int lineHeight) const {
   const auto* w = getWordAt(wordIndex);
   if (!w) return Rect{};
-  const int cursorWidth = touchDragCursorVisible ? 10 : 0;
-  return Rect{static_cast<int>(w->screenX) - 2, static_cast<int>(w->screenY) - 2,
-              static_cast<int>(w->width) + 4 + cursorWidth, w->heightOr(lineHeight) + 4};
+  auto rect = highlightBounds(*w, lineHeight);
+  if (touchDragCursorVisible) rect.width += 10;
+  return rect;
 }
 
 WordSelectNavigator::Rect WordSelectNavigator::computeDirtyRect(int prevWordIdx, int currWordIdx,

@@ -184,9 +184,8 @@ class WordSelectNavigator {
   void renderHighlight(const GfxRenderer& renderer, int lineHeight, bool foregroundBlack) const;
 
   // Compute the union of the previous and current highlight bounding rectangles,
-  // padded by 2 px on every side to cover renderHighlight's fillRect border.
-  // When prevWordIdx is -1 (no previous highlight), returns just the current
-  // highlight's padded bounds.
+  // including vertical padding and the optional drag cursor.
+  // When prevWordIdx is -1 (no previous highlight), returns just the current bounds.
   Rect computeDirtyRect(int prevWordIdx, int currWordIdx, int lineHeight) const;
 
   // Differential repaint: restore pixels under the previous highlight, snapshot

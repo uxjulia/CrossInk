@@ -10658,6 +10658,12 @@ class SimulatorSmokeTest {
     switch (step) {
       case SmokeStep::Start:
         LOG_INF("SMOKE", "Starting simulator smoke test");
+#if CROSSINK_APP_CAP_TOUCH
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_CLIPPING_SELECTION")) {
+          step = SmokeStep::Sleep;  // Open the reader fixture without unrelated startup checks.
+          break;
+        }
+#endif
         if (const char* scenario = std::getenv("CROSSINK_SIMULATOR_SMOKE_PARAGRAPH_DEFAULTS")) {
           const std::string_view mode{scenario};
           const bool useDefaults = mode == "fresh" || mode == "partial";
