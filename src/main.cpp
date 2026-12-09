@@ -1208,8 +1208,9 @@ struct SleepChargeOverlay {
 static bool holdPiccoUsbSleep(SleepChargeOverlay* overlay = nullptr) {
   auto draw = overlay ? SleepChargeOverlay::draw : nullptr;
 #if CROSSINK_BATTERY_DIAG_LOG
-  return powerManager.holdWhileUsbPowered(gpio, draw, overlay,
-                                          Storage.ready() ? SleepChargeOverlay::pollChargeComplete : nullptr);
+  return powerManager.holdWhileUsbPowered(
+      gpio, draw, overlay,
+      BatteryDiagnosticLog::enabled() && Storage.ready() ? SleepChargeOverlay::pollChargeComplete : nullptr);
 #else
   return powerManager.holdWhileUsbPowered(gpio, draw, overlay);
 #endif
@@ -1387,11 +1388,13 @@ static void sleepWithChargingPreparation(SleepRequest request) {
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
   // Preserve writes before a potentially hours-long USB hold, then leave the
   // card mounted for a charge-complete row until unplug or button wake.
-  const bool storageSynced = !Storage.ready() || !gpio.isUsbConnected() || Storage.syncFilesystem();
-  if (storageSynced && !usbWakeRequested) {
+  const bool logWhileUsb =
+      BatteryDiagnosticLog::enabled() && gpio.isUsbConnected() && Storage.ready() && !usbWakeRequested;
+  const bool storageSynced = !logWhileUsb || Storage.syncFilesystem();
+  if (storageSynced && logWhileUsb) {
     usbWakeRequested = holdSleepWhileUsbPowered(monochromeSleepFrame);
   }
-  const bool storageStopped = storageSynced && Storage.shutdown();
+  const bool storageStopped = storageSynced && stopStorageForSleep();
 #else
   const bool storageStopped = stopStorageForSleep();
 #endif
@@ -1411,8 +1414,12 @@ static void sleepWithChargingPreparation(SleepRequest request) {
     return;
   }
 
-#if FREEINK_DEVICE_PICCO && !CROSSINK_BATTERY_DIAG_LOG
+#if FREEINK_DEVICE_PICCO
+#if CROSSINK_BATTERY_DIAG_LOG
+  if (!logWhileUsb && !usbWakeRequested) usbWakeRequested = holdSleepWhileUsbPowered(monochromeSleepFrame);
+#else
   if (!usbWakeRequested) usbWakeRequested = holdSleepWhileUsbPowered(monochromeSleepFrame);
+#endif
 #endif
   putTiltSensorToSleepForDeepSleep();
   display.deepSleep();
@@ -1699,12 +1706,10 @@ void setup() {
       if (deviceSupportsChargePreparation() && Storage.begin()) {
         cablePreparation = APP_STATE.loadFromFile() && !APP_STATE.chargePreparationFolder.empty();
         if (cablePreparation) break;
-#if !(FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG)
         if (!Storage.shutdown()) {
           LOG_ERR("BOOT", "USB sleep storage shutdown failed");
           break;
         }
-#endif
       }
 #endif
       LOG_INF("BOOT", "AfterUSBPower route: returning to sleep");
@@ -1712,18 +1717,9 @@ void setup() {
       // Keep the retained screen and use the normal USB sleep/wake path.
       Frontlight.begin(0, 0, false);
       putTiltSensorToSleepForDeepSleep();
-#if CROSSINK_BATTERY_DIAG_LOG
-      // A cable-only boot reaches this sleep path before the normal SD mount.
-      if (!Storage.ready() && !Storage.begin()) LOG_ERR("BATLOG", "SD unavailable during USB sleep");
-#endif
       {
+        // A cable-only boot reaches this path before the normal settings load.
         const bool buttonPressed = holdPiccoUsbSleep();
-#if CROSSINK_BATTERY_DIAG_LOG
-        if (Storage.ready() && !Storage.shutdown()) {
-          LOG_ERR("BATLOG", "USB sleep SD shutdown failed; continuing normal boot");
-          break;
-        }
-#endif
         if (buttonPressed) {
           usbSleepWakeToken.arm();
           ESP.restart();
@@ -2509,7 +2505,7 @@ void loop() {
       }
       lastBatteryPercent = percent;
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
-      BatteryDiagnosticLog::pollChargeComplete(BoardConfig::ACTIVE.name);
+      if (BatteryDiagnosticLog::enabled()) BatteryDiagnosticLog::pollChargeComplete(BoardConfig::ACTIVE.name);
 #endif
     }
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG

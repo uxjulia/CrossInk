@@ -4,6 +4,7 @@
 #include <sstream>
 #include <vector>
 
+#include "CrossPointSettings.h"
 #include "src/util/BatteryDiagnosticLog.h"
 
 namespace {
@@ -21,6 +22,7 @@ std::vector<std::string> split(const std::string& text) {
 class BatteryDiagnosticLogTest : public testing::Test {
  protected:
   void SetUp() override {
+    SETTINGS.batteryLogging = 1;
     battery_log_test::files.clear();
     battery_log_test::failOpen = battery_log_test::failRename = false;
     battery_log_test::writes = 0;
@@ -34,6 +36,24 @@ class BatteryDiagnosticLogTest : public testing::Test {
   }
   void record() { BatteryDiagnosticLog::record(BatteryDiagnosticLog::Event::Wake, "picco", "PowerButton"); }
 };
+
+TEST_F(BatteryDiagnosticLogTest, OptInOnlyAndTurningOffPreservesTheLog) {
+  EXPECT_EQ(CrossPointSettings{}.batteryLogging, 0);
+  SETTINGS.batteryLogging = 0;
+  record();
+  BatteryDiagnosticLog::pollChargeComplete("picco");
+  EXPECT_TRUE(battery_log_test::files.empty());
+
+  SETTINGS.batteryLogging = 1;
+  record();
+  const auto before = battery_log_test::files["/battery_log.csv"];
+  ASSERT_FALSE(before.empty());
+  SETTINGS.batteryLogging = 0;
+  record();
+  power_test::chargeComplete = true;
+  BatteryDiagnosticLog::pollChargeComplete("picco");
+  EXPECT_EQ(before, battery_log_test::files["/battery_log.csv"]);
+}
 
 TEST_F(BatteryDiagnosticLogTest, WritesAlignedColumnsAndDoesNotAdvanceUi) {
   record();

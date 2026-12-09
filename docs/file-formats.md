@@ -2405,10 +2405,13 @@ decoded content and are usable by the reader only after its book-open access che
 
 ## Optional battery diagnostic log (CSV v3)
 
-`/battery_log.csv` is enabled only with `CROSSINK_BATTERY_DIAG_LOG=1` and appends
-one row on wake and sleep. Picco also appends a `charge_complete` row when a
-USB poll first observes charger completion during a boot. It checks once a minute
-while awake and every 30 seconds on the USB sleep screen. A confirmed return to
+Turn on **Settings > System > Advanced > Battery Logging** to append one row
+on wake and sleep to `battery_log.csv` at the root of the SD card. It is off by
+default. Turning it off stops new samples and keeps the existing file.
+Picco also appends a `charge_complete` row when a USB poll first observes charger
+completion. It checks once a minute while awake and every 30 seconds when entering
+USB sleep from an awake session. Cable-only boots that return straight to sleep
+don't load the setting or record a sample. A confirmed return to
 charging or a disconnect allows a later completion to be logged again. On the
 sleep screen, this row’s `display_soc` is the last percentage the overlay
 successfully painted. While awake it comes from the status bar in the last

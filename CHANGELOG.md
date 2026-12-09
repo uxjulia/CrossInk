@@ -15,6 +15,8 @@
 - Add new option to save a book's font and layout options as the global default.
 - Show the installed version in the on-device Plugins list when the plugin provides one (CrossPoint #4597).
 
+- Turn on **Battery Logging** in System > Advanced to save wake and sleep battery readings to the SD card.
+
 ### Changed
 
 - With Incremental indexing, devices with PSRAM finish laying out the current EPUB chapter while you read instead of stopping after a set number of pages.

@@ -15,11 +15,10 @@
 #include <BatteryEstimate.h>
 #endif
 
-// Opt-in battery telemetry for diagnosing a miscalibrated fuel gauge. Off in
-// every shipping environment; the `debug` PlatformIO env sets it to 1. Defined
-// here because this is the lowest layer that consumes it.
+// The firmware exposes opt-in battery telemetry. A constrained custom build
+// can omit it; the simulator's stand-in HAL does not define it.
 #ifndef CROSSINK_BATTERY_DIAG_LOG
-#define CROSSINK_BATTERY_DIAG_LOG 0
+#define CROSSINK_BATTERY_DIAG_LOG 1
 #endif
 
 class HalPowerManager;
@@ -82,8 +81,7 @@ class HalPowerManager {
   bool readBatteryPercentage(uint16_t& percent) const;
 
 #if CROSSINK_BATTERY_DIAG_LOG
-  // Raw battery telemetry for the diagnostic log, kept behind the flag so
-  // shipping builds carry neither the struct nor the extra I2C traffic.
+  // Raw battery telemetry. The logger only samples when the user opts in.
   struct BatteryDiagnostics {
     uint16_t soc = 0;         // 0-100, as reported by the backend
     uint16_t millivolts = 0;  // cell voltage; gauge boards report it directly

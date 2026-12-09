@@ -5392,9 +5392,23 @@ class SimulatorSmokeTest {
     SETTINGS.toJson(saved);
     const auto all = getSettingsList();
     const auto advanced = buildSystemAdvancedSettingsList(all);
-    if (advanced.size() != 1 || advanced[0].valuePtr != &CrossPointSettings::wifiTransmitPower ||
+    if (advanced.size() != 2 || advanced[0].valuePtr != &CrossPointSettings::wifiTransmitPower ||
         advanced[0].enumRawValues != std::vector<uint8_t>({0, 60, 34, 20, 8}))
       fail("Wi-Fi power menu does not expose the supported driver limits");
+    if (advanced[1].nameId != StrId::STR_BATTERY_LOGGING ||
+        advanced[1].valuePtr != &CrossPointSettings::batteryLogging || advanced[1].type != SettingType::TOGGLE)
+      fail("Battery Logging is missing from Advanced settings");
+    for (const uint8_t enabled : {uint8_t{0}, uint8_t{1}}) {
+      saved["batteryLogging"] = enabled;
+      if (!SETTINGS.fromJson(saved.as<JsonVariantConst>()) || !SETTINGS.saveToFile())
+        fail("Could not save Battery Logging");
+      SETTINGS.batteryLogging = !enabled;
+      if (!SETTINGS.loadFromFile() || SETTINGS.batteryLogging != enabled)
+        fail("Battery Logging did not survive a settings reload");
+    }
+    saved.remove("batteryLogging");
+    SETTINGS.fromJson(saved.as<JsonVariantConst>());
+    if (SETTINGS.batteryLogging != 0) fail("Battery Logging must be opt-in when upgrading");
 
     for (const uint8_t power : WifiTransmitPower::TRANSMIT_POWER_LEVELS) {
       saved["wifiTransmitPower"] = power;
