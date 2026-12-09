@@ -57,6 +57,99 @@ std::string strippedLookupFallback(const std::string& word) {
   return changed ? utf8CleanLookupWord(stripped) : std::string{};
 }
 
+// Query-only lowercase mapping adapted from CrossPoint Reader PR #4724.
+// Every mapped letter is the same UTF-8 length or shorter.
+uint32_t lowerLookupCodepoint(const uint32_t cp) {
+  if (cp >= 'A' && cp <= 'Z') return cp + 0x20;
+  if (cp < 0xC0) return cp;
+  if (cp <= 0xDE) return cp == 0xD7 ? cp : cp + 0x20;  // Latin-1, excluding multiplication.
+  if (cp >= 0x100 && cp <= 0x17F) {
+    if (cp == 0x130 || cp == 0x131 || cp == 0x138 || cp == 0x149 || cp == 0x17F) return cp;
+    if (cp == 0x178) return 0xFF;
+    const bool oddAligned = (cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E);
+    return cp % 2 == (oddAligned ? 1u : 0u) ? cp + 1 : cp;
+  }
+  if (cp == 0x1A0 || cp == 0x1AF) return cp + 1;  // Vietnamese horn letters.
+  if (cp >= 0x1E00 && cp <= 0x1EFF) {
+    if (cp == 0x1E9E) return 0xDF;
+    if (cp >= 0x1E96 && cp <= 0x1E9F) return cp;
+    return cp % 2 == 0 ? cp + 1 : cp;
+  }
+  if (cp == 0x386) return 0x3AC;
+  if (cp >= 0x388 && cp <= 0x38A) return cp + 0x25;
+  if (cp == 0x38C) return 0x3CC;
+  if (cp == 0x38E || cp == 0x38F) return cp + 0x3F;
+  if (cp >= 0x391 && cp <= 0x3AB) return cp == 0x3A2 ? cp : cp + 0x20;
+  if (cp >= 0x400 && cp <= 0x40F) return cp + 0x50;
+  if (cp >= 0x410 && cp <= 0x42F) return cp + 0x20;
+  return cp;
+}
+
+HeapByteBuffer lowercaseLookupFallback(const std::string& word) {
+  const auto* cursor = reinterpret_cast<const unsigned char*>(word.c_str());
+  bool needsRetry = false;
+  while (*cursor) {
+    const uint32_t cp = utf8NextCodepoint(&cursor);
+    if (cp >= 0x80 && lowerLookupCodepoint(cp) != cp) {
+      needsRetry = true;
+      break;
+    }
+  }
+  // ASCII already compares case-insensitively, so changing ASCII alone
+  // cannot find another match. Allocate only on an eligible miss.
+  if (!needsRetry) return {};
+  auto buffer = makeHeapByteBufferNoThrow(word.size() + 1);
+  if (!buffer) {
+    LOG_ERR("DICT", "Low heap for lowercase lookup");
+    return {};
+  }
+  auto* out = reinterpret_cast<char*>(buffer.get());
+  cursor = reinterpret_cast<const unsigned char*>(word.c_str());
+  while (*cursor) {
+    const auto* start = cursor;
+    const uint32_t cp = utf8NextCodepoint(&cursor);
+    const uint32_t lowered = lowerLookupCodepoint(cp);
+    if (lowered != cp) {
+      out = utf8AppendCodepoint(out, lowered);
+    } else {
+      // Preserve unchanged bytes verbatim, even if the input was malformed.
+      const size_t count = cursor - start;
+      memcpy(out, start, count);
+      out += count;
+    }
+  }
+  *out = '\0';
+  return buffer;
+}
+
+template <typename Probe>
+DictLocation probeLookupFallbacks(const std::string& word, const DictLookupCallbacks& cbs, const Probe& probe) {
+  auto result = probe(word.c_str());
+  const auto done = [&]() {
+    return result.found || result.readError || (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx));
+  };
+  if (done()) return result;
+
+  // Preserve the original spelling and the existing vowel-stripped fallback
+  // ahead of any new lowercase attempt. Never change index sort order.
+  const auto stripped = strippedLookupFallback(word);
+  const bool hasStripped = !stripped.empty() && stripped != word;
+  if (hasStripped) {
+    result = probe(stripped.c_str());
+    if (done()) return result;
+  }
+  if (auto lowered = lowercaseLookupFallback(word)) {
+    result = probe(reinterpret_cast<const char*>(lowered.get()));
+    if (done()) return result;
+  }
+  if (hasStripped) {
+    if (auto lowered = lowercaseLookupFallback(stripped)) {
+      result = probe(reinterpret_cast<const char*>(lowered.get()));
+    }
+  }
+  return result;
+}
+
 bool isTextDefinitionType(char type) {
   switch (type) {
     case 'm':  // plain meaning
@@ -954,14 +1047,10 @@ void Dictionary::closeLookupSession(LookupSession& session) {
 
 DictLocation Dictionary::locateInSession(LookupSession& session, const std::string& word,
                                          const DictLookupCallbacks& cbs) {
-  DictLocation result = locateExactInSession(session, word, cbs);
-  if (result.found || result.readError || (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx))) return result;
-  const std::string fallback = strippedLookupFallback(word);
-  if (!fallback.empty() && fallback != word) result = locateExactInSession(session, fallback, cbs);
-  return result;
+  return probeLookupFallbacks(word, cbs, [&](const char* query) { return locateExactInSession(session, query, cbs); });
 }
 
-DictLocation Dictionary::locateExactInSession(LookupSession& session, const std::string& word,
+DictLocation Dictionary::locateExactInSession(LookupSession& session, const char* word,
                                               const DictLookupCallbacks& cbs) {
   DictLocation result;
   uint32_t startByte = 0;
@@ -969,27 +1058,25 @@ DictLocation Dictionary::locateExactInSession(LookupSession& session, const std:
 
   switch (session.acceleratorKind) {
     case LookupAccelerator::Cspt:
-      if (!binarySearchCspt(session.accelerator, session.idx, word.c_str(), session.idxFileSize, &startByte, &endByte,
-                            true)) {
+      if (!binarySearchCspt(session.accelerator, session.idx, word, session.idxFileSize, &startByte, &endByte, true)) {
         // A structurally valid but unreadable .cspt should degrade to .oft for
         // this and later probes, matching the single-locate fallback order.
         session.accelerator.close();
         const std::string oftPath = DictPaths(session.folderPath).idxOft();
         if (Storage.openFileForRead("DICT", oftPath.c_str(), session.accelerator)) {
           session.acceleratorKind = LookupAccelerator::Oft;
-          findPageBounds(session.accelerator, session.idx, session.idxFileSize, word.c_str(), &startByte, &endByte,
-                         true);
+          findPageBounds(session.accelerator, session.idx, session.idxFileSize, word, &startByte, &endByte, true);
         } else {
           session.acceleratorKind = LookupAccelerator::None;
         }
       }
       break;
     case LookupAccelerator::Oft:
-      findPageBounds(session.accelerator, session.idx, session.idxFileSize, word.c_str(), &startByte, &endByte, true);
+      findPageBounds(session.accelerator, session.idx, session.idxFileSize, word, &startByte, &endByte, true);
       break;
     case LookupAccelerator::QuickIndex:
-      if (!binarySearchQuickIndex(session.accelerator, session.idx, session.qidxSampleCount, word.c_str(),
-                                  session.idxFileSize, &startByte, &endByte)) {
+      if (!binarySearchQuickIndex(session.accelerator, session.idx, session.qidxSampleCount, word, session.idxFileSize,
+                                  &startByte, &endByte)) {
         session.accelerator.close();
         session.acceleratorKind = LookupAccelerator::None;
         startByte = 0;
@@ -1032,9 +1119,9 @@ DictLocation Dictionary::locateExactInSession(LookupSession& session, const std:
       break;
     }
 
-    int cmp = cistrcmp(wordBuf, word.c_str());
+    int cmp = cistrcmp(wordBuf, word);
     if (cmp == 0) {
-      const bool exactCase = strcmp(wordBuf, word.c_str()) == 0;
+      const bool exactCase = strcmp(wordBuf, word) == 0;
       if ((!result.found || exactCase) && !setEntryLocation(result, wordBuf, suffix, session.suffixBytes))
         return result;
       if (exactCase) {
@@ -1182,13 +1269,10 @@ DictLocation Dictionary::resolveAltForm(const std::string& word, const char* cac
 DictLocation Dictionary::resolveAltFormIn(const std::string& path, const std::string& word,
                                           const DictLookupCallbacks& cbs) {
   if (path.empty()) return {};
-  auto result = resolveExactAltForm(word, path, cbs);
-  if (result.found || result.readError || (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx))) return result;
-  const auto stripped = strippedLookupFallback(word);
-  return !stripped.empty() && stripped != word ? resolveExactAltForm(stripped, path, cbs) : result;
+  return probeLookupFallbacks(word, cbs, [&](const char* query) { return resolveExactAltForm(query, path, cbs); });
 }
 
-DictLocation Dictionary::resolveExactAltForm(const std::string& word, const std::string& folderPath,
+DictLocation Dictionary::resolveExactAltForm(const char* word, const std::string& folderPath,
                                              const DictLookupCallbacks& cbs) {
   DictPaths dp(folderPath);
   if (!Storage.exists(dp.syn().c_str())) return {};
@@ -1202,13 +1286,13 @@ DictLocation Dictionary::resolveExactAltForm(const std::string& word, const std:
   uint32_t startByte = 0;
   uint32_t endByte = synFileSize;
 
-  if (!resolveScanBounds(dp.synOftCspt().c_str(), dp.synOft().c_str(), syn, synFileSize, word.c_str(), &startByte,
-                         &endByte, true)) {
+  if (!resolveScanBounds(dp.synOftCspt().c_str(), dp.synOft().c_str(), syn, synFileSize, word, &startByte, &endByte,
+                         true)) {
     HalFile samples;
     if (Storage.openFileForRead("DICT", dp.synQuickIdx().c_str(), samples)) {
       const auto header = readQidxHeader(samples, synFileSize);
       if (!header.valid ||
-          !binarySearchQuickIndex(samples, syn, header.sampleCount, word.c_str(), synFileSize, &startByte, &endByte))
+          !binarySearchQuickIndex(samples, syn, header.sampleCount, word, synFileSize, &startByte, &endByte))
         startByte = 0;
       samples.close();
     }
@@ -1237,11 +1321,11 @@ DictLocation Dictionary::resolveExactAltForm(const std::string& word, const std:
       return error;
     }
 
-    int cmp = cistrcmp(wordBuf, word.c_str());
+    int cmp = cistrcmp(wordBuf, word);
     if (cmp == 0) {
       // Big-endian original word index in .idx
       uint32_t originalIdx = readBigEndian32(idxBuf);
-      if (strcmp(wordBuf, word.c_str()) == 0) {
+      if (strcmp(wordBuf, word) == 0) {
         syn.close();
         return locateByOrdinal(folderPath, originalIdx, cbs);
       }
