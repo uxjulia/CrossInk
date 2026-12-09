@@ -53,15 +53,11 @@ bool HomeCoverCache::paint(fui::Rect rect, size_t index, const std::string& path
   cached.valid = false;
   bool drawn = false;
   if (!path.empty() && Storage.openFileForRead("HOME", path, coverFile)) {
-    if (coverBitmap.parseHeaders() == BmpReaderError::Ok && coverBitmap.rewindToData() == BmpReaderError::Ok &&
-        coverBitmap.getWidth() > 0 && coverBitmap.getHeight() > 0) {
-      const int width = coverBitmap.getWidth();
-      const int height = coverBitmap.getHeight();
-      const float cropX = width > rect.width ? 1.0f - static_cast<float>(rect.width) / width : 0.0f;
-      const float cropY = height > rect.height ? 1.0f - static_cast<float>(rect.height) / height : 0.0f;
-      const int x = rect.x + std::max(0, (rect.width - width) / 2);
-      const int y = rect.y + std::max(0, (rect.height - height) / 2);
-      drawn = renderer.drawBitmap(coverBitmap, x, y, rect.width, rect.height, cropX, cropY);
+    // Match the actual painter rectangle; never resample the dither pattern.
+    if (coverBitmap.parseHeaders() == BmpReaderError::Ok && coverBitmap.is1Bit() &&
+        coverBitmap.getWidth() == rect.width && coverBitmap.getHeight() == rect.height &&
+        coverBitmap.rewindToData() == BmpReaderError::Ok) {
+      drawn = renderer.drawBitmap(coverBitmap, rect.x, rect.y, rect.width, rect.height);
     }
     coverFile.close();
   }

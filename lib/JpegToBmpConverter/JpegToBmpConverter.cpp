@@ -600,7 +600,7 @@ static bool isProgressiveJpeg(FsFile& file) {
 
 bool initializeOutput(BmpConvertCtx& ctx, Arena& scratchArena, Print& bmpOut, int targetWidth, int targetHeight,
                       int effectiveSrcW, int effectiveSrcH, bool progressive, bool oneBit, bool crop,
-                      bool adaptiveContain, ImageToneProfile toneProfile, bool primary) {
+                      bool adaptiveContain, ImageToneProfile toneProfile, bool primary, MonoDither monoDither) {
   // Calculate output dimensions. Crop mode behaves like CSS object-fit: cover:
   // scale to fill the requested box, then sample a centered source crop before dithering.
   const bool containInsteadOfCrop =
@@ -611,8 +611,8 @@ bool initializeOutput(BmpConvertCtx& ctx, Arena& scratchArena, Print& bmpOut, in
   const int outWidth = geometry.outWidth;
   const int outHeight = geometry.outHeight;
   const bool needsScaling = geometry.needsScaling;
-  const bool smoothUpscale = progressive && needsScaling && geometry.scaleX_fp <= FP_ONE &&
-                             geometry.scaleY_fp <= FP_ONE &&
+  const bool smoothUpscale = (progressive || monoDither == MonoDither::PreserveTones) && needsScaling &&
+                             geometry.scaleX_fp <= FP_ONE && geometry.scaleY_fp <= FP_ONE &&
                              (geometry.scaleX_fp < FP_ONE || geometry.scaleY_fp < FP_ONE);
 
   // Write BMP header with output dimensions
@@ -700,7 +700,7 @@ bool initializeOutput(BmpConvertCtx& ctx, Arena& scratchArena, Print& bmpOut, in
   }
 
   if (oneBit) {
-    ctx.atkinson1BitDitherer = makeUniqueNoThrow<Atkinson1BitDitherer>(outWidth);
+    ctx.atkinson1BitDitherer = makeUniqueNoThrow<Atkinson1BitDitherer>(outWidth, monoDither);
     if (!ctx.atkinson1BitDitherer || !ctx.atkinson1BitDitherer->isValid()) {
       LOG_ERR("JPG", "OOM: Atkinson1BitDitherer");
       return false;
@@ -737,7 +737,8 @@ bool finishOutput(BmpConvertCtx& ctx) {
 // Internal implementation with configurable target size and bit depth
 bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bmpOut, int targetWidth, int targetHeight,
                                                      bool oneBit, bool crop, bool adaptiveContain,
-                                                     ImageToneProfile toneProfile, const JpegThumbnailTarget* second) {
+                                                     ImageToneProfile toneProfile, const JpegThumbnailTarget* second,
+                                                     MonoDither monoDither) {
   if (ESP.getFreeHeap() < MIN_FREE_HEAP) {
     LOG_ERR("JPG", "Not enough heap for JPEG decoder (%u free, need %u)", ESP.getFreeHeap(), MIN_FREE_HEAP);
     return false;
@@ -782,7 +783,7 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bm
   Arena scratch;
   BmpConvertCtx ctx{};
   if (!initializeOutput(ctx, scratch, bmpOut, targetWidth, targetHeight, effectiveSrcW, effectiveSrcH, progressive,
-                        oneBit, crop, adaptiveContain, toneProfile, true))
+                        oneBit, crop, adaptiveContain, toneProfile, true, monoDither))
     return false;
 
   // Only paired thumbnails need the extra scaler and dither state. Keep it off the C3 stack.
@@ -798,7 +799,7 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bm
       return false;
     }
     if (!initializeOutput(other->ctx, other->scratch, second->output, second->width, second->height, effectiveSrcW,
-                          effectiveSrcH, progressive, true, true, false, toneProfile, false))
+                          effectiveSrcH, progressive, true, true, false, toneProfile, false, monoDither))
       return false;
     ctx.second = &other->ctx;
   }
@@ -837,6 +838,8 @@ bool JpegToBmpConverter::jpegFileToBmpStream(FsFile& jpegFile, Print& bmpOut, bo
 
 // Convert to 1-bit BMP (black and white only, no grays) for fast home screen rendering
 bool JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(FsFile& jpegFile, Print& bmpOut, int targetMaxWidth,
-                                                         int targetMaxHeight, bool adaptiveContain) {
-  return jpegFileToBmpStreamInternal(jpegFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, adaptiveContain);
+                                                         int targetMaxHeight, bool adaptiveContain,
+                                                         MonoDither monoDither) {
+  return jpegFileToBmpStreamInternal(jpegFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, adaptiveContain,
+                                     ImageToneProfile::Legacy, nullptr, monoDither);
 }

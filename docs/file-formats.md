@@ -1230,6 +1230,10 @@ includes those paths and thumbnail availability, invalidating old snapshots.
 Images regenerate as needed; this does not change book paths, bookmarks,
 clippings, progress or statistics. The PXC byte layout itself is unchanged.
 
+Cover Grid uses separate `_grid_v1.bmp` thumbnails at the exact size of each
+cover slot. The converter resizes before dithering. Older Home thumbnails
+remain available to their original themes; Cover Grid regenerates as needed.
+
 ## SD bitmap content-size identity
 
 SD `.cpfont` families with optional EPUB sizes include content-layout revision `1`

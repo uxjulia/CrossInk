@@ -87,6 +87,7 @@
 - Translate the Dark Mode schedule and Set as Default Reader Settings controls and messages.
 - Update the BOOX Picco battery percentage faster during charging and keep it steady through small voltage dips near full.
 - Honor publisher capitalization in EPUBs and fill missing embedded-font letters from the reader font (CrossPoint #4712).
+- Preserve more detail in Cover Grid artwork by dithering at the final cover size.
 
 ## [v2.0.0] - 2026-11-24
 

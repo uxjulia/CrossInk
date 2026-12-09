@@ -7,6 +7,7 @@
 #include <HalDisplay.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <ImageToneProfile.h>
 #include <LibraryScanPolicy.h>
 #include <Memory.h>
 #include <MemoryBudget.h>
@@ -574,15 +575,20 @@ bool HomeActivity::loadCoverGridThumbnails() {
       }
       pathsChanged = pathsChanged || !book.coverBmpPath.empty();
     }
-    const std::string thumbPath = UITheme::getCoverThumbPath(book.coverBmpPath, width, height, false);
+    const std::string thumbPath =
+        coverGridThumbnailPath(UITheme::getCoverThumbPath(book.coverBmpPath, width, height, false));
     if (thumbPath.empty()) continue;
     FsFile thumbFile;
     if (Storage.exists(thumbPath.c_str()) && Storage.openFileForRead("HOME", thumbPath, thumbFile)) {
       Bitmap thumb(thumbFile);
       const bool matches =
-          thumb.parseHeaders() == BmpReaderError::Ok && thumb.getWidth() == width && thumb.getHeight() == height;
+          thumb.parseHeaders() == BmpReaderError::Ok && thumb.is1Bit() && thumb.getWidth() == width &&
+          thumb.getHeight() == height && thumb.rewindToData() == BmpReaderError::Ok &&
+          thumbFile.position() + static_cast<uint64_t>(thumb.getRowBytes()) * height <= thumbFile.size();
       thumbFile.close();
       if (matches) continue;
+      // An interrupted write may have a correct header but no usable pixels.
+      Storage.remove(thumbPath.c_str());
     }
     if (!showingLoading) {
       showingLoading = true;
@@ -596,7 +602,7 @@ bool HomeActivity::loadCoverGridThumbnails() {
         LOG_ERR("HOME", "Cannot allocate EPUB for cover grid thumbnail");
         continue;
       }
-      if (!epub->generateThumbBmpFromSource(width, height, &renderer, SETTINGS.getReaderFontId())) {
+      if (!epub->generateCoverGridThumbnail(width, height, &renderer, SETTINGS.getReaderFontId())) {
         LOG_ERR("HOME", "Cannot create cover grid thumbnail: %s", book.path.c_str());
       }
     } else if (FsHelpers::hasXtcExtension(book.path)) {
@@ -605,7 +611,7 @@ bool HomeActivity::loadCoverGridThumbnails() {
         LOG_ERR("HOME", "Cannot allocate XTC for cover grid thumbnail");
         continue;
       }
-      if (xtc->load()) xtc->generateThumbBmp(static_cast<uint16_t>(width), static_cast<uint16_t>(height));
+      if (xtc->load()) xtc->generateThumbBmp(static_cast<uint16_t>(width), static_cast<uint16_t>(height), true);
     }
   }
   recentsLoaded = true;
