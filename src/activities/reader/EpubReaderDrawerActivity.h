@@ -184,7 +184,7 @@ class EpubReaderDrawerActivity final : public Activity {
   bool buttonFocusActive = false;
   ReaderButtonSliderState buttonSliderState{};
   bool automaticPageTurnActive = false;
-  uint16_t autoPageTurnIntervalSeconds = READER_AUTO_PAGE_TURN_MIN_SECONDS;
+  uint16_t autoPageTurnIntervalSeconds = 0;
 
   ReaderDrawerState state{};
   ReaderSettingsDraft draft{};

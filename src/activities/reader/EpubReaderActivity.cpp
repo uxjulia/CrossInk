@@ -48,6 +48,7 @@
 
 #include "../settings/DictionarySelectActivity.h"
 #include "../settings/KOReaderSettingsActivity.h"
+#include "AutoPageTurnInterval.h"
 #include "BookFontSystem.h"
 #include "BookStatsActivity.h"
 #include "BookStatsTracking.h"
@@ -123,8 +124,8 @@ constexpr unsigned long TOUCH_DICTIONARY_LOOKUP_HOLD_MS = 1000;
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
 constexpr unsigned long longPressMenuMs = 600;
 constexpr uint16_t DEFAULT_AUTO_PAGE_TURN_INTERVAL_S = 30;
-constexpr uint16_t MIN_AUTO_PAGE_TURN_INTERVAL_S = 5;
-constexpr uint16_t MAX_AUTO_PAGE_TURN_INTERVAL_S = 120;
+constexpr uint16_t MIN_AUTO_PAGE_TURN_INTERVAL_S = autoPageTurnInterval::MIN_SECONDS;
+constexpr uint16_t MAX_AUTO_PAGE_TURN_INTERVAL_S = autoPageTurnInterval::MAX_SECONDS;
 constexpr int MAX_PAGE_LOAD_RETRIES = 3;
 constexpr uint8_t LEGACY_READER_SETTINGS_FILE_VERSION = 1;
 constexpr uint8_t PRE_WORD_SPACING_READER_SETTINGS_FILE_VERSION = 2;
@@ -2977,11 +2978,12 @@ void EpubReaderActivity::openReaderMenu() {
        SETTINGS.bottomReaderStatusBar.contains(ReaderStatusBarItem::TimeLeftBook) ||
        SETTINGS.bottomReaderStatusBar.contains(ReaderStatusBarItem::TimeLeftChapter)),
       SETTINGS.shouldTrackReadingStats(), bookStatsEnabled, stableCurrentPage, stablePageCount,
-      getAutoPageTurnIntervalSeconds(), automaticPageTurnActive, saveReaderOptionsForBook, this,
-      saveGlobalSettingsForBookReader, this, beginGlobalSettingsEditForBookReader, this,
-      endGlobalSettingsEditForBookReader, this, bookSettings.dictionarySdFontFamilyName,
-      bookSettings.dictionaryFontPointSize, bookSettings.hasDictionaryFontOverride, saveDictionaryFontForBookReader,
-      this, touchReaderDrawerState, std::move(buttonPreviewModel), bookHasCustomReaderSettings);
+      bookHasAutoPageTurnInterval || automaticPageTurnActive ? getAutoPageTurnIntervalSeconds() : 0,
+      automaticPageTurnActive, saveReaderOptionsForBook, this, saveGlobalSettingsForBookReader, this,
+      beginGlobalSettingsEditForBookReader, this, endGlobalSettingsEditForBookReader, this,
+      bookSettings.dictionarySdFontFamilyName, bookSettings.dictionaryFontPointSize,
+      bookSettings.hasDictionaryFontOverride, saveDictionaryFontForBookReader, this, touchReaderDrawerState,
+      std::move(buttonPreviewModel), bookHasCustomReaderSettings);
   if (!menuActivity) {
     LOG_ERR("ERS", "Could not allocate reader drawer");
     resumeReadingPaceTimer("reader_menu_oom");
@@ -5380,15 +5382,23 @@ void EpubReaderActivity::openAutoPageTurnIntervalPicker(const bool ignoreInitial
   startActivityForResult(
       std::make_unique<IntervalSelectionActivity>(
           renderer, mappedInput, "EpubReaderAutoPageTurnInterval", StrId::STR_AUTO_TURN_INTERVAL_SECONDS,
-          getAutoPageTurnIntervalSeconds(), MIN_AUTO_PAGE_TURN_INTERVAL_S, MAX_AUTO_PAGE_TURN_INTERVAL_S, 1, 5,
-          StrId::STR_NONE_OPT, /*readerActivity=*/true,
+          autoPageTurnInterval::slotFor(
+              bookHasAutoPageTurnInterval || automaticPageTurnActive ? getAutoPageTurnIntervalSeconds() : 0),
+          0, autoPageTurnInterval::LAST_SLOT, 1, 5, StrId::STR_NONE_OPT, /*readerActivity=*/true,
           /*allowPowerAsConfirm=*/true, ignoreInitialConfirmRelease,
           /*showPercentValue=*/false, StrId::STR_NONE_OPT,
           /*overrideDisabledReaderTouchscreen=*/true,
-          /*showTouchHeaderBackButton=*/false, /*valueFormatter=*/nullptr, /*tapStep=*/5),
+          /*showTouchHeaderBackButton=*/false,
+          [](const int slot, char* text, const size_t len) {
+            const auto seconds = autoPageTurnInterval::secondsFor(slot);
+            if (seconds == 0)
+              snprintf(text, len, "%s", tr(STR_OFF));
+            else
+              snprintf(text, len, "%us", seconds);
+          }),
       [this, returnToReaderMenu](const ActivityResult& result) {
         if (!result.isCancelled) {
-          setAutoPageTurnIntervalSeconds(static_cast<uint16_t>(std::get<IntervalResult>(result.data).value));
+          setAutoPageTurnIntervalSeconds(autoPageTurnInterval::secondsFor(std::get<IntervalResult>(result.data).value));
         } else {
           resumeReadingPaceTimer("auto_turn_interval_cancel");
         }
@@ -6689,6 +6699,8 @@ void EpubReaderActivity::setAutoPageTurnIntervalSeconds(uint16_t seconds) {
   clearPendingManualPageTurns();
   if (seconds == 0) {
     automaticPageTurnActive = false;
+    resumeReadingPaceTimer("auto_turn_off");
+    requestUpdate();
     return;
   }
 

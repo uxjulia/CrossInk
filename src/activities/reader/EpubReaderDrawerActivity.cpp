@@ -19,6 +19,7 @@
 #include <cstring>
 #include <iterator>
 
+#include "AutoPageTurnInterval.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DeviceCapabilities.h"
@@ -477,8 +478,8 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
       showReadingPaceReset(showReadingPaceReset),
       hasBookReaderOverrides(hasBookReaderOverrides),
       automaticPageTurnActive(automaticPageTurnActive),
-      autoPageTurnIntervalSeconds(std::clamp(autoPageTurnIntervalSeconds, READER_AUTO_PAGE_TURN_MIN_SECONDS,
-                                             READER_AUTO_PAGE_TURN_MAX_SECONDS)),
+      autoPageTurnIntervalSeconds(
+          autoPageTurnInterval::secondsFor(autoPageTurnInterval::slotFor(autoPageTurnIntervalSeconds))),
       state(initialState),
       draft(captureSettings()),
       sourceSettings(draft),
@@ -851,9 +852,12 @@ void EpubReaderDrawerActivity::onSliderEvent(const fui::ActionEvent& event, void
         percentToByte(event.dragPermille, CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN),
         CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN);
   } else if (self->state.pane == ReaderDrawerPane::AutoPageTurn) {
-    self->autoPageTurnIntervalSeconds = static_cast<uint16_t>(tapValue(
-        percentToByte(event.dragPermille, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS),
-        READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
+    const auto seconds =
+        autoPageTurnInterval::secondsFor(percentToByte(event.dragPermille, 0, autoPageTurnInterval::LAST_SLOT));
+    self->autoPageTurnIntervalSeconds = seconds == 0
+                                            ? 0
+                                            : static_cast<uint16_t>(tapValue(seconds, autoPageTurnInterval::MIN_SECONDS,
+                                                                             autoPageTurnInterval::MAX_SECONDS));
     self->requestUpdate();
     return;
   }
@@ -1464,16 +1468,19 @@ void EpubReaderDrawerActivity::buildAutoPageTurnPane(UiApp::ScreenType& screen) 
   const bool buttonDevice = !mappedInput.hasTouchHardware();
   if (!buttonDevice) buildConfirmButton(screen);
   char value[16];
-  std::snprintf(value, sizeof(value), "%us", autoPageTurnIntervalSeconds);
+  if (autoPageTurnIntervalSeconds == 0)
+    std::snprintf(value, sizeof(value), "%s", tr(STR_OFF));
+  else
+    std::snprintf(value, sizeof(value), "%us", autoPageTurnIntervalSeconds);
   ReaderSliderRowProps slider;
   slider.value = value;
   slider.sliderValue =
-      byteToPermille(autoPageTurnIntervalSeconds, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS);
+      byteToPermille(autoPageTurnInterval::slotFor(autoPageTurnIntervalSeconds), 0, autoPageTurnInterval::LAST_SLOT);
   slider.max = 1000;
   slider.sliderAction = ACTION_SLIDER;
   slider.decrement = ACTION_STEP;
   slider.increment = ACTION_STEP;
-  configureReaderSliderScale(slider, "5s", "120s");
+  configureReaderSliderScale(slider, tr(STR_OFF), "120s");
   const int16_t hintLineHeight =
       buttonDevice ? screen.target().lineHeight(ReaderSliderHints::style(screen.theme()).font) : 0;
   const int16_t hintsHeight =
@@ -2557,8 +2564,8 @@ void EpubReaderDrawerActivity::adjustActiveSlider(const int delta) {
         std::clamp<int>(draft.screenMarginVertical + delta, CrossPointSettings::MIN_SCREEN_MARGIN,
                         CrossPointSettings::MAX_SCREEN_MARGIN);
   } else if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-    autoPageTurnIntervalSeconds = static_cast<uint16_t>(std::clamp<int>(
-        autoPageTurnIntervalSeconds + delta, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
+    autoPageTurnIntervalSeconds =
+        autoPageTurnInterval::secondsFor(autoPageTurnInterval::slotFor(autoPageTurnIntervalSeconds) + delta);
   }
 }
 
@@ -2587,8 +2594,7 @@ void EpubReaderDrawerActivity::adjustButtonSlider(const int delta) {
     changed = value != target;
     target = value;
   } else if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-    autoPageTurnIntervalSeconds = static_cast<uint16_t>(std::clamp<int>(
-        autoPageTurnIntervalSeconds + delta, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
+    adjustActiveSlider(delta);
   }
   if (changed) markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
 }
@@ -3473,6 +3479,7 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
       std::snprintf(buffer, bufferSize, "%upt", dictionaryFontPointSize);
       return buffer;
     case RowId::AutoPageTurn:
+      if (!automaticPageTurnActive) return tr(STR_OFF);
       std::snprintf(buffer, bufferSize, "%us", autoPageTurnIntervalSeconds);
       return buffer;
     default:

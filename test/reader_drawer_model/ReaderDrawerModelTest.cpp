@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "AutoPageTurnInterval.h"
 #include "EpubReaderMenuModel.h"
 #include "FrontlightPanelModel.h"
 #include "PendingOverlayResume.h"
@@ -402,4 +403,19 @@ TEST(ReaderDrawerModelTest, CharacterSpacingReservesPreviewAndUsesSliderInput) {
   EXPECT_TRUE(readerDrawerShowsSamplePreview(ReaderDrawerPane::CharacterSpacing, ReaderDrawerTab::Font,
                                              ReaderDrawerCatalogItem::CharacterSpacing));
   EXPECT_TRUE(readerDrawerSliderPreviewsText(ReaderDrawerPane::CharacterSpacing));
+}
+
+TEST(ReaderDrawerModel, AutoPageTurnOffKeepsEveryExistingIntervalSelectable) {
+  using namespace autoPageTurnInterval;
+  EXPECT_EQ(slotFor(0), 0);
+  EXPECT_EQ(secondsFor(0), 0);
+  EXPECT_EQ(secondsFor(-1), 0);
+  EXPECT_EQ(secondsFor(1), MIN_SECONDS);
+  EXPECT_EQ(secondsFor(slotFor(MIN_SECONDS) - 1), 0);
+  for (uint16_t seconds = MIN_SECONDS; seconds <= MAX_SECONDS; ++seconds) {
+    EXPECT_GT(slotFor(seconds), 0);
+    EXPECT_EQ(secondsFor(slotFor(seconds)), seconds);
+  }
+  EXPECT_EQ(secondsFor(LAST_SLOT), MAX_SECONDS);
+  EXPECT_EQ(secondsFor(LAST_SLOT + 1), MAX_SECONDS);
 }

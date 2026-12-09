@@ -253,7 +253,8 @@ hands-free reading.
 
 You can pick any interval from 5 to 120 seconds, and the reader can remember a
 different interval for each book. Open the Reader Menu's **More** tab and select
-**Auto Page Turn** to set it up.
+**Auto Page Turn** to set it up. It starts **OFF**. Select **OFF** to stop
+automatic page turns without losing your last interval.
 
 ## Time Left
 
