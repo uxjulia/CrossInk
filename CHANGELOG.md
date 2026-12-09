@@ -88,7 +88,6 @@
 - Keep EPUB line breaks from adding paragraph spacing in poems and other text. Intentional blank lines and stanza gaps are preserved.
 - On touch readers, pressing a physical Confirm button after typing in the Go to % keypad submits the number instead of entering another digit.
 - Translate the Dark Mode schedule and Set as Default Reader Settings controls and messages.
-- Update the BOOX Picco battery percentage faster during charging and keep it steady through small voltage dips near full.
 - Honor publisher capitalization in EPUBs and fill missing embedded-font letters from the reader font (CrossPoint #4712).
 - Preserve more detail in Cover Grid artwork by dithering at the final cover size.
 - Show an explicit **OFF** option for Auto Page Turn without clearing the saved interval.
