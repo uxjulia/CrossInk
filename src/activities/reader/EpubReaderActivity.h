@@ -170,6 +170,9 @@ class EpubReaderActivity final : public Activity {
   // uses pagesUntilFullRefresh independently.
   bool cleanImageBasePending = false;
   bool skipRecentBookUpdateOnEntry = false;
+  bool recentBookUpdatePending = false;
+  std::atomic<bool> firstOpenPagePresented{false};
+  void flushFirstOpenRecents();
   int cachedSpineIndex = 0;
   int cachedChapterPageNumber = 0;
   int cachedTocIndex = -1;  // resolved against the old layout before a settings-driven reset
@@ -653,6 +656,7 @@ class EpubReaderActivity final : public Activity {
   void onExit() override;
   void prepareForSleep() override {
     suspendNextChapterBuild();
+    flushFirstOpenRecents();
     if (!saveReadingProgress()) LOG_ERR("PEVT", "Reader progress save failed before sleep");
     pluginEvents.poll(getCurrentBookPath());
     pluginEvents.flush(getCurrentBookPath());

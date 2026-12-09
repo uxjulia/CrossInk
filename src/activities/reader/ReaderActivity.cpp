@@ -213,13 +213,22 @@ void ReaderActivity::onEnter() {
     onGoToTxtReader(std::move(txt));
   } else {
     // A slow cache lookup should not refresh the panel just before Indexing or the saved page.
-    openingFeedback.start(ReaderOpeningNotice::IndexingOnly);
+#ifdef SIMULATOR
+    const bool usablePsram = ESP.getPsramSize() > 0;
+#else
+    const bool usablePsram = psramHeapAvailable();
+#endif
+    openingFeedback.start(usablePsram ? ReaderOpeningNotice::DelayedIndexing : ReaderOpeningNotice::IndexingOnly);
+#if LOG_LEVEL >= 2
+    const auto epubOpenStarted = millis();
+#endif
     auto result = loadEpub(initialBookPath);
     if (!result.epub) {
       queueEpubOpenAlert(result.failure);
       onGoBack();
       return;
     }
+    LOG_DBG("OPEN", "EPUB metadata and opener work: %lu ms", millis() - epubOpenStarted);
     onGoToEpubReader(std::move(result.epub), std::move(result.readerSettings));
   }
 }

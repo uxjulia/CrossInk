@@ -9,7 +9,7 @@
 void BookLoadingFeedback::start(const ReaderOpeningNotice mode) {
   notice = mode;
   openingIndexingShown = false;
-  if (mode == ReaderOpeningNotice::Delayed) startedAt = millis();
+  startedAt = millis();
 }
 
 bool BookLoadingFeedback::showIfPending(GfxRenderer& renderer) {
@@ -24,11 +24,15 @@ bool BookLoadingFeedback::showIfPending(GfxRenderer& renderer) {
   return true;
 }
 
-void BookLoadingFeedback::showIndexing(GfxRenderer& renderer) {
-  const bool openingEpub = notice == ReaderOpeningNotice::IndexingOnly;
+bool BookLoadingFeedback::showIndexing(GfxRenderer& renderer) {
+  const bool delayed = defersFirstOpenWork();
+  const bool openingEpub = notice == ReaderOpeningNotice::IndexingOnly || delayed;
   if (!openingEpub) finish();
-  if (!renderer.hasFrameBuffer() || (openingEpub && openingIndexingShown)) return;
+  if (!renderer.hasFrameBuffer() || (openingEpub && openingIndexingShown)) return false;
+  constexpr uint32_t INDEXING_DELAY_MS = 450;
+  if (delayed && static_cast<uint32_t>(millis() - startedAt) < INDEXING_DELAY_MS) return false;
   openingIndexingShown = openingEpub;
   renderer.clearScreen();
   GUI.drawPopup(renderer, tr(STR_INDEXING));
+  return true;
 }

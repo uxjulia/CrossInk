@@ -1203,7 +1203,11 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
   if (!skipLoadingCss) {
     // Parse CSS before reloading book.bin to keep heap as open as possible for rule-table growth.
     bookMetadataCache.reset();
+#if LOG_LEVEL >= 2
+    const auto cssStarted = millis();
+#endif
     const CssParseStatus cssStatus = parseCssFiles();
+    LOG_DBG("OPEN", "Parsed cold EPUB stylesheets in %lu ms", millis() - cssStarted);
     cssCacheReady = cssStatus != CssParseStatus::Failed;
     if (cssCacheReady) {
       Storage.removeDir((cachePath + "/layout").c_str());

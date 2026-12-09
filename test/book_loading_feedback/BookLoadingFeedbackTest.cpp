@@ -86,4 +86,19 @@ int main() {
   feedback.finish();
   feedback.showIndexing(renderer);
   assert(GUI.draws == 8);  // Later chapter changes can still show Indexing.
+
+  feedback.start(ReaderOpeningNotice::DelayedIndexing);
+  assert(feedback.defersFirstOpenWork());
+  assert(!feedback.showIndexing(renderer));
+  testMillis += 449;
+  assert(!feedback.showIndexing(renderer));
+  assert(GUI.draws == 8);
+  auto fastOpen = feedback;
+  fastOpen.finish();
+  ++testMillis;
+  assert(!fastOpen.defersFirstOpenWork());
+  assert(feedback.showIndexing(renderer));
+  assert(!feedback.showIndexing(renderer));
+  assert(GUI.draws == 9);
+  assert(!feedback.showIfPending(renderer));
 }

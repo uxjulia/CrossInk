@@ -1345,6 +1345,9 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
     }
   };
   if (!reusedHtml) {
+#if LOG_LEVEL >= 2
+    const auto unzipStarted = millis();
+#endif
     Storage.mkdir(htmlDir.c_str());
 
     bool streamed = false;
@@ -1393,6 +1396,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
       LOG_ERR("SCT", "Failed to stream item contents to temp file after retries");
       return false;
     }
+    LOG_DBG("OPEN", "Unpacked incremental EPUB chapter %d in %lu ms", spineIndex, millis() - unzipStarted);
     if (previousCacheCandidate) {
       // Keep the XHTML temporary until the complete parser pass proves it was not
       // accepted only through malformed-markup salvage over a good old section.

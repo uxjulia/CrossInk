@@ -2843,10 +2843,22 @@ void EpubReaderActivity::onEnter() {
   // Save current epub as last opened epub and add to recent books
   APP_STATE.openEpubPath = epub->getPath();
   APP_STATE.saveToFile();
-  if (!skipRecentBookUpdateOnEntry) updateRecentBookEntry();
+  if (!skipRecentBookUpdateOnEntry) {
+    if (openingFeedback.defersFirstOpenWork()) {
+      recentBookUpdatePending = true;
+    } else {
+      updateRecentBookEntry();
+    }
+  }
 
   // Trigger first update
   requestUpdate();
+}
+
+void EpubReaderActivity::flushFirstOpenRecents() {
+  if (!recentBookUpdatePending || !epub) return;
+  recentBookUpdatePending = false;
+  updateRecentBookEntry();
 }
 
 void EpubReaderActivity::updateRecentBookEntry() const {
@@ -2858,6 +2870,7 @@ void EpubReaderActivity::updateRecentBookEntry() const {
 }
 
 void EpubReaderActivity::onExit() {
+  flushFirstOpenRecents();
   nextChapterBuild.reset();
   sdFontSystem.setContentSizeScales({512, 192});
   sdFontSystem.setSettingsPersistenceCallback(nullptr, nullptr);
@@ -3145,8 +3158,8 @@ void EpubReaderActivity::openReaderMenu() {
 void EpubReaderActivity::showBuildPopup() {
   if (!buildPopupPending || !renderer.hasFrameBuffer()) return;
   // drawPopup() already refreshes the panel with a FAST waveform.
-  openingFeedback.showIndexing(renderer);
-  pagesUntilFullRefresh = 1;
+  const bool delayedFirstOpen = openingFeedback.defersFirstOpenWork();
+  if (openingFeedback.showIndexing(renderer) || !delayedFirstOpen) pagesUntilFullRefresh = 1;
   buildPopupPending = false;
 }
 
@@ -3688,6 +3701,11 @@ void EpubReaderActivity::flushPendingSyncMark() {
 }
 
 void EpubReaderActivity::loop() {
+  if (recentBookUpdatePending && firstOpenPagePresented.load(std::memory_order_acquire) &&
+      !mappedInput.hasPendingActivity() && !readerInputWakePending()) {
+    RenderLock lock(*this, RenderLock::Mode::Try);
+    if (lock.ownsLock()) flushFirstOpenRecents();
+  }
   if (mappedInput.hasPendingActivity() || RenderLock::peek()) statsSaveDelay.defer(millis());
   pluginEvents.pollWhenIdle(getCurrentBookPath());
   flushPendingSyncMark();
@@ -7093,8 +7111,8 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   const auto showIndexingPopup = [this]() {
     // drawPopup() already refreshes the panel with a FAST waveform. A second
     // refresh of the identical frame cost ~0.55-0.7 s before every index build.
-    openingFeedback.showIndexing(renderer);
-    pagesUntilFullRefresh = 1;
+    const bool delayedFirstOpen = openingFeedback.defersFirstOpenWork();
+    if (openingFeedback.showIndexing(renderer) || !delayedFirstOpen) pagesUntilFullRefresh = 1;
   };
 
   bool buildCancelledForBack = false;
@@ -7931,6 +7949,9 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
     pageBufferStale.store(false, std::memory_order_relaxed);
     lastRenderCompleteMs = millis();
+    if (!firstOpenPagePresented.exchange(true, std::memory_order_acq_rel)) {
+      LOG_DBG("OPEN", "Presented first EPUB page (%d:%d)", currentSpineIndex, section->currentPage);
+    }
     lastPresentedSpine = currentSpineIndex;
     lastPresentedPage = section->currentPage;
 #if CROSSINK_SCALABLE_FONTS
