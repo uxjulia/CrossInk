@@ -18,7 +18,11 @@ void delay(uint32_t ms) { freeink::fakeNow += ms; }
 
 namespace PluginLocations {
 std::vector<Entry> entries;
-std::vector<Entry> scanPlugins() { return entries; }
+unsigned scans = 0;
+std::vector<Entry> scanPlugins() {
+  ++scans;
+  return entries;
+}
 std::string findPluginDir(const char*) { return {}; }
 }  // namespace PluginLocations
 
@@ -80,6 +84,29 @@ class PluginSleepBudget : public testing::Test {
     WIFI_STORE = {};
   }
 };
+
+TEST_F(PluginSleepBudget, PickerRefreshReusesInstalledEntriesWithoutRescanning) {
+  add("old", manifest, "");
+  pluginevents::refreshSubscriptions();
+  ASSERT_NE(pluginevents::subscriptionMask("old"), 0);
+
+  PluginLocations::entries = {{"new", "/.plugins/new", false, true, false}, {"web", "/plugins/web", true, false, true}};
+  Storage.files["/.plugins/new/device.json"] = manifest;
+  Storage.files["/plugins/web/device.json"] = manifest;
+  const unsigned before = PluginLocations::scans;
+  const auto snapshot = PluginLocations::scanPlugins();
+  pluginevents::refreshSubscriptions(snapshot);
+
+  EXPECT_EQ(PluginLocations::scans, before + 1);
+  EXPECT_EQ(pluginevents::subscriptionMask("old"), 0);
+  EXPECT_NE(pluginevents::subscriptionMask("new"), 0);
+  EXPECT_EQ(pluginevents::subscriptionMask("web"), 0);
+
+  PluginLocations::entries.clear();
+  pluginevents::refreshSubscriptions();
+  EXPECT_EQ(PluginLocations::scans, before + 2);
+  EXPECT_EQ(pluginevents::subscriptionMask("new"), 0);
+}
 
 TEST_F(PluginSleepBudget, ContinuesAtTheFirstUnvisitedSubscriberNextSleep) {
   const std::vector<std::string> names = {"a", "b", "c", "d", "e"};

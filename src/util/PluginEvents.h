@@ -2,8 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 class GfxRenderer;
+namespace PluginLocations {
+struct Entry;
+}
 
 // Firmware event hooks for SD plugins.
 //
@@ -62,6 +66,9 @@ struct Var {
 // SD reads); call at boot and whenever plugins may have changed (plugin list
 // opened, web-server session ended).
 void refreshSubscriptions();
+
+// Reuse a scan already made by the caller instead of walking the plugin roots again.
+void refreshSubscriptions(const std::vector<PluginLocations::Entry>& entries);
 
 // Main-loop, throttled online delivery; caller holds RenderLock.
 void pollOnline();

@@ -29,9 +29,6 @@ struct PluginRef {
   PluginLocations::DeviceKind deviceKind = PluginLocations::DeviceKind::None;
 };
 
-// Rescan plugin roots on demand; metadata is owned by the picker.
-std::vector<PluginRef> discoverPlugins();
-
 // Manifest-driven picker, catalog, download, and sign-in screens.
 // See docs/sd-plugins.md for the device.json schema.
 class PluginCatalogActivity final : public CatalogActivity {

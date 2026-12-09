@@ -93,16 +93,12 @@ bool writeOutbox(const std::string& path, const char* bytes, size_t size) {
   return true;
 }
 
-}  // namespace
-
-namespace pluginevents {
-
-void refreshSubscriptions() {
-  std::lock_guard<std::mutex> guard(outboxMutex);
+// Caller holds outboxMutex while rebuilding the shared subscriber table.
+void rebuildSubscriptions(const std::vector<PluginLocations::Entry>& entries) {
   for (auto& sub : subscribers) sub = Subscriber{};
 
   size_t slot = 0;
-  for (const auto& entry : PluginLocations::scanPlugins()) {
+  for (const auto& entry : entries) {
     if (!entry.hasDevice) continue;
     if (slot >= MAX_EVENT_PLUGINS) {
       LOG_ERR("PEVT", "subscription table full; ignoring %s", entry.name.c_str());
@@ -136,7 +132,7 @@ void refreshSubscriptions() {
     // sleep.enter exists to act before the chip powers down (sleep image,
     // pre-sleep sync), so subscribing implies "connect": true; requiring the
     // flag would make the common case silently defer to the next session.
-    if (mask & eventBit(Event::SleepEnter)) connectMask |= eventBit(Event::SleepEnter);
+    if (mask & eventBit(pluginevents::Event::SleepEnter)) connectMask |= eventBit(pluginevents::Event::SleepEnter);
     if (mask == 0) continue;
     Subscriber& sub = subscribers[slot++];
     // Lengths checked above, so these copy whole strings.
@@ -148,6 +144,20 @@ void refreshSubscriptions() {
   }
   subscriberCount = slot;
   if (nextSleepSubscriber >= subscriberCount) nextSleepSubscriber = 0;
+}
+
+}  // namespace
+
+namespace pluginevents {
+
+void refreshSubscriptions() {
+  std::lock_guard<std::mutex> guard(outboxMutex);
+  rebuildSubscriptions(PluginLocations::scanPlugins());
+}
+
+void refreshSubscriptions(const std::vector<PluginLocations::Entry>& entries) {
+  std::lock_guard<std::mutex> guard(outboxMutex);
+  rebuildSubscriptions(entries);
 }
 
 bool anySubscriber(const Event e) {
