@@ -269,6 +269,99 @@ TEST(EmDashLineBreaking, InlineStyleBoundaryAfterDashIsBreakable) {
   EXPECT_EQ(lines, (std::vector<std::string>{"foo—", "bar"}));
 }
 
+TEST(EmDashLineBreaking, ClosingPunctuationStaysOnItsDash) {
+  for (const bool hyphenation : {false, true}) {
+    for (const char* token : {"foo—.", "foo—,", "foo—!", "foo—?", "foo—»", "foo—›", "foo——›", "foo-›"}) {
+      SCOPED_TRACE(token);
+      const auto lines = layout({"hola", token}, hyphenation, 75);
+      EXPECT_EQ(wordsOf(lines), (std::vector<std::vector<std::string>>{{"hola"}, {token}}));
+    }
+  }
+}
+
+TEST(EmDashLineBreaking, InlineTagAndFocusReadingKeepClosingPunctuationAttached) {
+  for (const bool focus : {false, true}) {
+    for (const bool hyphenation : {false, true}) {
+      for (const char* closing : {".", "›", "”"}) {
+        SCOPED_TRACE(closing);
+        GfxRenderer renderer;
+        BlockStyle style;
+        style.alignment = CssTextAlign::Justify;
+        style.textIndentDefined = true;
+        ParsedText text(false, false, hyphenation, focus, false, 0, style);
+        text.addWord("hola", EpdFontFamily::REGULAR);
+        text.addWord("foo—", EpdFontFamily::ITALIC);
+        text.addWord(closing, EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true);
+        std::vector<std::string> actual;
+        ASSERT_TRUE(
+            text.layoutAndExtractLines(renderer, 0, 70, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
+              auto& line = actual.emplace_back();
+              for (uint16_t i = 0; i < block->wordCount(); ++i) line += block->wordText(i);
+            }));
+        EXPECT_EQ(actual, (std::vector<std::string>{"hola", std::string("foo—") + closing}));
+      }
+    }
+  }
+}
+
+TEST(EmDashLineBreaking, AGaplessWrapHintCannotDetachClosingPunctuation) {
+  GfxRenderer renderer;
+  BlockStyle style;
+  style.textIndentDefined = true;
+  ParsedText text(false, false, false, false, false, 0, style);
+  text.addWord("hola", EpdFontFamily::REGULAR);
+  text.addWord("foo—", EpdFontFamily::ITALIC);
+  text.addWord(".", EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true, false, 0, 0, 0, 0,
+               /*noSpaceBefore=*/true);
+  std::vector<std::string> actual;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 70, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
+    auto& line = actual.emplace_back();
+    for (uint16_t i = 0; i < block->wordCount(); ++i) line += block->wordText(i);
+  }));
+  EXPECT_EQ(actual, (std::vector<std::string>{"hola", "foo—."}));
+}
+
+TEST(EmDashLineBreaking, FallbackHyphenationDoesNotDetachClosingPunctuation) {
+  Hyphenator::setPreferredLanguage("und");
+  const auto lines = layout({"ab—)xy"}, true, 32);
+  ASSERT_GE(lines.size(), 2u);
+  for (const auto& line : lines) {
+    ASSERT_FALSE(line.words.empty());
+    EXPECT_FALSE(line.words.front().starts_with(")"));
+  }
+}
+
+TEST(EmDashLineBreaking, EmergencySplitDoesNotDetachClosingPunctuation) {
+  Hyphenator::setPreferredLanguage("und");
+  const auto word = "ab—)" + std::string(140, 'x');
+  // The 24 px line could hold "ab—", but the dash and parenthesis must go to the next line together.
+  const auto lines = layout({word.c_str()}, true, 24);
+  ASSERT_GE(lines.size(), 2u);
+  EXPECT_EQ(lines[0].words, (std::vector<std::string>{"ab"}));
+  ASSERT_FALSE(lines[1].words.empty());
+  EXPECT_TRUE(lines[1].words.front().starts_with("—)"));
+}
+
+TEST(EmDashLineBreaking, FocusReadingDoesNotCreateABreakBeforeClosingGuillemet) {
+  GfxRenderer renderer;
+  BlockStyle style;
+  style.textIndentDefined = true;
+  ParsedText text(false, false, false, true, false, 0, style);
+  text.addWord("hola", EpdFontFamily::REGULAR);
+  text.addWord("foo—›", EpdFontFamily::REGULAR);
+  std::vector<std::string> actual;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 70, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
+    auto& line = actual.emplace_back();
+    for (uint16_t i = 0; i < block->wordCount(); ++i) line += block->wordText(i);
+  }));
+  EXPECT_EQ(actual, (std::vector<std::string>{"hola", "foo—›"}));
+}
+
+TEST(KoreanLineBreaking, SingleGuillemetsStayWithEnclosedCjk) {
+  const auto lines = layout({"中‹文›字"}, false, 26);
+  EXPECT_EQ(wordsOf(lines), (std::vector<std::vector<std::string>>{{"中"}, {"‹文›"}, {"字"}}));
+}
+
 TEST(EmDashLineBreaking, JustificationDoesNotStretchInsideCompound) {
   for (const bool hyphenation : {false, true}) {
     for (const char* compound : {"place-card", "place–card", "place—card"}) {

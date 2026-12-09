@@ -1271,7 +1271,14 @@ A missing or mismatched record falls back to individual chapter cache checks.
 
 ## `section.bin`
 
-### Version 127 (current development)
+### Version 129 (current development)
+
+Closing punctuation stays attached to an explicit hyphen or em dash, including
+across inline formatting and in Focus Reading. Complete sections use version
+129 and suspended sections use `0x84` so cached pages rebuild automatically.
+The binary layout is unchanged.
+
+### Version 128
 
 EPUB layout accounts for positive kerning within words using SD-card fonts.
 Complete sections use version 128 and suspended sections use `0x83` so

@@ -50,7 +50,7 @@ uint32_t firstCodepoint(const std::string& word) {
 }
 
 // Returns the last rendered codepoint of a word by scanning backward for the start of the last UTF-8 sequence.
-uint32_t lastCodepoint(const std::string& word) {
+uint32_t lastCodepoint(const std::string_view word) {
   size_t end = word.size();
   while (end > 0) {
     // UTF-8 continuation bytes start with 10xxxxxx; scan backward to find the leading byte.
@@ -58,7 +58,7 @@ uint32_t lastCodepoint(const std::string& word) {
     while (i > 0 && (static_cast<uint8_t>(word[i]) & 0xC0) == 0x80) {
       --i;
     }
-    const auto* ptr = reinterpret_cast<const unsigned char*>(word.c_str() + i);
+    const auto* ptr = reinterpret_cast<const unsigned char*>(word.data() + i);
     const uint32_t cp = utf8NextCodepoint(&ptr);
     if (!utf8IsVariationSelector(cp)) return cp;
     end = i;
@@ -83,6 +83,7 @@ bool isNoBreakBeforeCjkPunctuation(const uint32_t cp) {
     case 0x00BB:  // »
     case 0x2019:  // ’
     case 0x201D:  // ”
+    case 0x203A:  // ›
     case 0x3001:  // 、
     case 0x3002:  // 。
     case 0x3009:  // 〉
@@ -119,6 +120,7 @@ bool isNoBreakAfterCjkPunctuation(const uint32_t cp) {
     case 0x00AB:  // «
     case 0x2018:  // ‘
     case 0x201C:  // “
+    case 0x2039:  // ‹
     case 0x3008:  // 〈
     case 0x300A:  // 《
     case 0x300C:  // 「
@@ -157,6 +159,11 @@ uint32_t countCodepoints(const std::string_view text) {
     count++;
   }
   return count;
+}
+
+bool bindsToPreviousDash(const uint32_t nextCp, const std::string_view previous) {
+  return isNoBreakBeforeCjkPunctuation(nextCp) &&
+         TokenBoundary::allowsBreakAfterExplicitHyphen(lastCodepoint(previous));
 }
 
 bool cjkBoundaryAllowsBreak(const uint32_t leftCp, const uint32_t rightCp) {
@@ -806,10 +813,15 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   // previous one in the source) may be turned into a gap-less break opportunity. When real
   // whitespace separated the two words, that space is content and must be rendered: Korean
   // is a space-delimited script written in Hangul, which utf8IsCjkBreakable() covers.
-  if (attachToPrevious && !words.empty() &&
-      hasCjkBreakOpportunityBetween(lastCodepoint(words.back()), firstCodepoint(word))) {
-    effectiveAttachToPrevious = TokenBoundary::allowsBreakAfterExplicitHyphen(lastCodepoint(words.back()));
-    effectiveNoSpaceBefore = true;
+  if (attachToPrevious && !words.empty()) {
+    const auto previous = lastCodepoint(words.back());
+    const auto next = firstCodepoint(word);
+    if (hasCjkBreakOpportunityBetween(previous, next)) {
+      effectiveAttachToPrevious = TokenBoundary::allowsBreakAfterExplicitHyphen(previous);
+      effectiveNoSpaceBefore = true;
+    } else if (TokenBoundary::allowsBreakAfterExplicitHyphen(previous) && isNoBreakBeforeCjkPunctuation(next)) {
+      effectiveNoSpaceBefore = false;  // Even a caller's gap-less wrap hint must not detach punctuation.
+    }
   }
 
   // GUIDE READING: store a virtual middle dot (U+00B7) before the next real token.
@@ -936,7 +948,8 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
       std::string_view segment(reinterpret_cast<const char*>(segmentStart), segmentLen);
 
       // Only the very first segment inherits the original attachToPrevious flag.
-      // Every subsequent segment MUST attach=true so it glues seamlessly to the prefix.
+      // Subsequent Focus Reading style fragments stay glued. Legal dash breaks were already
+      // emitted by the boundary scan above; splitting a style run must not add another break.
       processSegment(segment, inWordSegment, isFirstSegment ? effectiveAttachToPrevious : true,
                      isFirstSegment ? effectiveNoSpaceBefore : false, isFirstSegment ? leadingPadding : 0,
                      visibleTextOffset + segmentCodepointOffset, referenceTextOffset + segmentCodepointOffset);
@@ -1626,6 +1639,11 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
       continue;
     }
 
+    // Fallback/language points are produced separately from the token boundary scan.
+    // Do not let one reintroduce a break we rejected between a dash and punctuation.
+    const auto* next = reinterpret_cast<const unsigned char*>(word.data() + offset);
+    if (bindsToPreviousDash(utf8NextCodepoint(&next), std::string_view(word).substr(0, offset))) continue;
+
     const bool needsHyphen = info.requiresInsertedHyphen;
     std::string prefix = word.substr(0, offset);
     if (needsHyphen) {
@@ -1765,11 +1783,12 @@ bool ParsedText::splitTokenAtCodepointBoundary(const size_t wordIndex, const int
     const uint32_t currentCp = utf8NextCodepoint(&next);
     if (!currentCp || next <= cursor || next >= wordEnd) break;
 
-    // Keep combining marks and variation selectors attached to their base codepoint.
+    // Keep combining marks and variation selectors with their base, and closing punctuation with its dash.
     const auto* following = next;
     const uint32_t followingCp = utf8NextCodepoint(&following);
     if (!indic::syllableBreakAllowed(currentCp, followingCp) || utf8IsCombiningMark(followingCp) ||
-        utf8IsVariationSelector(followingCp)) {
+        utf8IsVariationSelector(followingCp) ||
+        (isNoBreakBeforeCjkPunctuation(followingCp) && TokenBoundary::allowsBreakAfterExplicitHyphen(currentCp))) {
       cursor = next;
       continue;
     }

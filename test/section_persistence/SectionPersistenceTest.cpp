@@ -70,7 +70,9 @@ std::optional<size_t> findSerializedPageMarker(const std::vector<uint8_t>& bytes
 }  // namespace
 
 namespace {
-constexpr uint8_t kFullVersion = 127;
+constexpr uint8_t kFullVersion = 129;
+constexpr uint8_t kPreDashPunctuationFullVersion = 128;
+constexpr uint8_t kPreDashPunctuationPartialVersion = 0x83;
 constexpr uint8_t kPreRoundingFullVersion = 100;
 constexpr uint8_t kPreRoundingPartialVersion = 0xD5;
 constexpr uint8_t kStablePageFullVersion = 99;
@@ -82,7 +84,7 @@ constexpr uint8_t kPreImageAlignmentPartialVersion = 0xCF;
 constexpr uint8_t kPreFieldsetFullVersion = 93;
 constexpr uint8_t kPreFieldsetPartialVersion = 0xCE;
 constexpr uint8_t kS3BitmapFullVersion = 90;
-constexpr uint8_t kPartialVersion = 0x82;
+constexpr uint8_t kPartialVersion = 0x84;
 constexpr uint8_t kS3BitmapPartialVersion = 0xCB;
 constexpr uint8_t kC3BitmapFullVersion = 89;
 constexpr uint8_t kC3BitmapPartialVersion = 0xCA;
@@ -1143,6 +1145,28 @@ TEST_F(SectionPersistenceTest, ChangedPatternsInvalidateCompleteAndPartialSectio
     ASSERT_TRUE(harness.commit(version, version == kPartialVersion ? 100 : 0, 200));
     harness.finishSuccessfulCommit();
     testHyphenationIdentity = 42;
+    Section reopened(harness.epub, 0, harness.renderer);
+    EXPECT_FALSE(reopened.loadSectionFile(harness.spec));
+  }
+}
+
+TEST_F(SectionPersistenceTest, DashPunctuationInvalidatesCompleteAndSuspendedSections) {
+  for (const bool partial : {false, true}) {
+    Storage.reset();
+    SectionHarness harness;
+    harness.begin();
+    harness.appendPages(1);
+    ASSERT_TRUE(harness.commit(partial ? kPartialVersion : kFullVersion, partial ? 100 : 0, 200));
+    harness.finishSuccessfulCommit();
+    {
+      Section current(harness.epub, 0, harness.renderer);
+      ASSERT_TRUE(current.loadSectionFile(harness.spec));
+      EXPECT_EQ(current.isPartial(), partial);
+    }
+    auto bytes = Storage.bytes(harness.section.filePath);
+    ASSERT_GT(bytes.size(), sizeof(uint32_t));
+    bytes[sizeof(uint32_t)] = partial ? kPreDashPunctuationPartialVersion : kPreDashPunctuationFullVersion;
+    Storage.put(harness.section.filePath, bytes);
     Section reopened(harness.epub, 0, harness.renderer);
     EXPECT_FALSE(reopened.loadSectionFile(harness.spec));
   }

@@ -3012,6 +3012,31 @@ TEST_F(ChapterHtmlSlimParserTest, InlinePageBreakKeepsHyphenatedWordTogetherWith
   EXPECT_EQ(parser.getAnchors(), (std::deque<std::pair<std::string, uint16_t>>{{"page_3", 0}, {"page_4", 0}}));
 }
 
+TEST_F(ChapterHtmlSlimParserTest, ClosingGuillemetWrapsWithStyledDash) {
+  renderer.textAdvancePerChar = 8;
+  renderer.spaceAdvance = 4;
+  parser.viewportWidth = 90;
+  parser.focusReadingEnabled = true;
+  ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
+  ChapterHtmlSlimParser::characterData(&parser, "hola ", 5);
+  ChapterHtmlSlimParser::startElement(&parser, "em", nullptr);
+  ChapterHtmlSlimParser::characterData(&parser, "foo—", sizeof("foo—") - 1);
+  ChapterHtmlSlimParser::endElement(&parser, "em");
+  ChapterHtmlSlimParser::characterData(&parser, "›", sizeof("›") - 1);
+  ChapterHtmlSlimParser::endElement(&parser, "p");
+  parser.makePages();
+
+  ASSERT_TRUE(parser.currentPage);
+  std::vector<std::string> lines;
+  for (const auto& element : parser.currentPage->elements) {
+    ASSERT_EQ(element->getTag(), TAG_PageLine);
+    const auto& block = *static_cast<PageLine&>(*element).getBlock();
+    auto& line = lines.emplace_back();
+    for (uint16_t i = 0; i < block.wordCount(); ++i) line += block.wordText(i);
+  }
+  EXPECT_EQ(lines, (std::vector<std::string>{"hola", "foo—›"}));
+}
+
 TEST_F(ChapterHtmlSlimParserTest, InlinePageBreakAtWrappedHyphenFollowsTheSuffix) {
   renderer.textAdvancePerChar = 4;
   renderer.spaceAdvance = 4;
