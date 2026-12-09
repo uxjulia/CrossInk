@@ -1,9 +1,5 @@
 #include "ActivityManager.h"
 
-#if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
-#include "util/BatteryDiagnosticLog.h"
-#endif
-
 #include "activities/plugins/PluginCatalogActivity.h"
 
 #if CROSSINK_SCALABLE_FONTS
@@ -59,6 +55,7 @@
 #include "settings/OpdsServerListActivity.h"
 #include "settings/ReleaseNotesActivity.h"
 #include "settings/SettingsActivity.h"
+#include "util/BatteryDiagnosticLog.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
 #include "util/PluginEvents.h"

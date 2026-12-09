@@ -1,9 +1,5 @@
 #include "BaseTheme.h"
 
-#if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
-#include "util/BatteryDiagnosticLog.h"
-#endif
-
 #include <FreeInkUIGfxRenderer.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
@@ -32,6 +28,7 @@
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
 #include "fontIds.h"
+#include "util/BatteryDiagnosticLog.h"
 
 // Internal constants
 namespace {
