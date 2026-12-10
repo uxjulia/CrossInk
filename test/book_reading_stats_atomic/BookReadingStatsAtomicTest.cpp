@@ -13,8 +13,8 @@ extern ReadingStatsDateTime testLocalDailyReadingDateTime;
 
 namespace {
 constexpr char CACHE_PATH[] = "/cache/book";
-constexpr size_t STATS_PAYLOAD_BYTES = 95;
-const std::string statsPath = std::string(CACHE_PATH) + "/stats_v8.bin";
+constexpr size_t STATS_PAYLOAD_BYTES = 99;
+const std::string statsPath = std::string(CACHE_PATH) + "/stats_v9.bin";
 const std::string previousStatsPath = std::string(CACHE_PATH) + "/stats_v5.bin";
 
 BookReadingStats statsWithSeconds(const uint32_t seconds) {
@@ -105,11 +105,11 @@ TEST_F(BookReadingStatsAtomicTest, IdenticalSaveSkipsWrite) {
   // An unchanged payload must leave even an invalid inactive slot untouched.
   FsFile marker;
   ASSERT_TRUE(Storage.openFileForWrite("TEST", statsPath + ".bak", marker));
-  ASSERT_EQ(marker.write(static_cast<uint8_t>(8)), 1U);
+  ASSERT_EQ(marker.write(static_cast<uint8_t>(9)), 1U);
   ASSERT_TRUE(marker.close());
 
   statsWithSeconds(123).save(CACHE_PATH);
-  EXPECT_EQ(Storage.data(statsPath + ".bak").bytes, std::vector<uint8_t>{8});
+  EXPECT_EQ(Storage.data(statsPath + ".bak").bytes, std::vector<uint8_t>{9});
 
   statsWithSeconds(124).save(CACHE_PATH);
   EXPECT_EQ(Storage.data(statsPath + ".bak").bytes.size(), STATS_PAYLOAD_BYTES + two_slot::TRAILER_BYTES);
@@ -170,7 +170,7 @@ TEST_F(BookReadingStatsAtomicTest, UploadRejectsMissingTruncatedAndNewerSnapshot
   // 75 bytes look like the current format.
   ASSERT_TRUE(Storage.openFileForWrite("TEST", statsPath, file));
   uint8_t oversized[STATS_PAYLOAD_BYTES + 1]{};
-  oversized[0] = 8;
+  oversized[0] = 9;
   file.write(oversized, sizeof(oversized));
   file.close();
   EXPECT_FALSE(BookReadingStats::loadForUpload(CACHE_PATH, snapshot));
@@ -181,6 +181,41 @@ TEST_F(BookReadingStatsAtomicTest, UploadAcceptsAnExplicitlySavedEmptySnapshot) 
   BookReadingStats snapshot;
   EXPECT_TRUE(BookReadingStats::loadForUpload(CACHE_PATH, snapshot));
   EXPECT_EQ(snapshot.totalReadingSeconds, 0U);
+}
+
+TEST_F(BookReadingStatsAtomicTest, LastWpmSurvivesReopenAndResetsWithTheBook) {
+  auto stats = statsWithSeconds(120);
+  stats.estimatedWpm = 237;
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  const auto loaded = BookReadingStats::load(CACHE_PATH);
+  EXPECT_EQ(loaded.estimatedWpm, 237U);
+  EXPECT_EQ(loaded.totalReadingSeconds, 120U);
+  EXPECT_EQ(BookReadingStats::load("/cache/other-book").estimatedWpm, 0U);
+  ASSERT_TRUE(BookReadingStats::remove(CACHE_PATH));
+  EXPECT_EQ(BookReadingStats::load(CACHE_PATH).estimatedWpm, 0U);
+}
+
+TEST_F(BookReadingStatsAtomicTest, LoadsV8TotalsAndPaceWhenNoWpmWasStored) {
+  auto stats = statsWithSeconds(510);
+  stats.isCompleted = true;
+  stats.totalPagesTurned = 44;
+  stats.paceLayoutSignature = 0x12345678;
+  stats.counterId.bytes[0] = 0xa5;
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  auto v8 = Storage.data(statsPath).bytes;
+  v8.resize(95);
+  v8[0] = 8;
+  ASSERT_TRUE(Storage.remove(statsPath.c_str()));
+  auto legacy = Storage.open((std::string(CACHE_PATH) + "/stats_v8.bin").c_str(), O_RDWR | O_CREAT);
+  ASSERT_EQ(legacy.write(v8.data(), v8.size()), v8.size());
+  ASSERT_TRUE(legacy.close());
+  EXPECT_TRUE(BookReadingStats::peekCompleted(CACHE_PATH));
+  const auto loaded = BookReadingStats::load(CACHE_PATH);
+  EXPECT_EQ(loaded.totalReadingSeconds, 510U);
+  EXPECT_EQ(loaded.totalPagesTurned, 44U);
+  EXPECT_EQ(loaded.paceLayoutSignature, 0x12345678U);
+  EXPECT_EQ(loaded.counterId.bytes[0], 0xa5);
+  EXPECT_EQ(loaded.estimatedWpm, 0U);
 }
 
 TEST_F(BookReadingStatsAtomicTest, FractionSurvivesSaveAndReopen) {

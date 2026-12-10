@@ -38,6 +38,7 @@
 #include "ReadingSessionJournal.h"
 #include "ReadingSessionStats.h"
 #include "SectionCacheRepairState.h"
+#include "SessionReadingSpeed.h"
 #include "StableReadingPace.h"
 #include "activities/Activity.h"
 #include "activities/reader/TouchReaderPreviewModel.h"
@@ -236,6 +237,10 @@ class EpubReaderActivity final : public Activity {
   uint16_t sessionPaceSampleCount = 0;
   BookPageEstimate bookPageEstimate;
   StableReadingPace stableReadingPace;
+  SessionReadingSpeed sessionReadingSpeed;
+  ReadingSpeedPageWords readingSpeedPageWords;
+  bool readingSpeedContinuation = false;
+  bool readingSpeedWarmupPending = true;
   // A display fallback while fresh text pace or chapter density is unavailable.
   mutable uint32_t lastBookTimeLeftSeconds = 0;
   mutable uint32_t lastChapterTimeLeftSeconds = 0;

@@ -157,6 +157,59 @@ extern CrossPointSettings::SHORT_PWRBTN getPowerButtonAction();
 struct EpubReaderCompletionSmokeTest {
   static std::optional<uint32_t> statusAnchor;
 
+  static bool readingSpeed(uint32_t& expected) {
+    static int step = 0;
+    static int lastPage = -1;
+    static int lastSpine = -1;
+    static uint32_t words = 0;
+    static uint32_t seconds = 0;
+    if (expected > 0) {
+      const auto* stats = dynamic_cast<BookStatsActivity*>(activityManager.simulatorCurrentActivity());
+      if (!stats) return false;
+      if (stats->estimatedReadingSpeed != expected) std::_Exit(1);
+      return true;
+    }
+    auto* reader = dynamic_cast<EpubReaderActivity*>(activityManager.simulatorCurrentActivity());
+    RenderLock lock(RenderLock::Mode::Try);
+    if (!lock.ownsLock() || !reader || !reader->section || reader->lastPresentedPage < 0 ||
+        (reader->lastPresentedPage == lastPage && reader->lastPresentedSpine == lastSpine))
+      return false;
+    lastPage = reader->lastPresentedPage;
+    lastSpine = reader->lastPresentedSpine;
+    if (!reader->statsTrackingActive || reader->readingSpeedPageWords.words < 20) std::_Exit(1);
+    if (step < 7) {
+      if (reader->sessionReadingSpeed.wordsPerMinute() != 0) std::_Exit(1);
+      uint32_t elapsed = 16;
+      const char* input = step == 1 ? "auto" : "button";
+      if (step == 2) elapsed = 1;
+      if (step == 3) elapsed = SETTINGS.getReadingIdleTimeThresholdSeconds() + 2;
+      if (step >= 4) {
+        elapsed = step == 4 ? 40 : 20;
+        words += reader->readingSpeedPageWords.words;
+        seconds += elapsed;
+      }
+      reader->pageShownAtMs = millis() - elapsed * 1000UL;
+      if (reader->pageShownAtMs == 0) --reader->pageShownAtMs;
+      ++step;
+      reader->pageTurn(lock, true, input);
+      return false;
+    }
+    expected = (words * 60U + seconds / 2U) / seconds;
+    if (!expected || reader->sessionReadingSpeed.wordsPerMinute() != expected) std::_Exit(1);
+    lock.unlock();
+    reader->onReaderMenuConfirm(EpubReaderMenuAction::READING_STATS);
+    return false;
+  }
+
+  static void openHomeReadingStats() {
+    static_cast<HomeActivity*>(activityManager.simulatorCurrentActivity())->onReadingStatsOpen();
+  }
+
+  static bool homeReadingStatsMatches(const char* bookPath, uint32_t expected) {
+    const auto* stats = static_cast<BookStatsActivity*>(activityManager.simulatorCurrentActivity());
+    return bookPath && stats->syncBookPath == bookPath && stats->estimatedReadingSpeed == expected;
+  }
+
   static std::optional<bool> nextChapterPrefetch(EpubReaderActivity& reader) {
     static bool interrupted = false;
     static bool turned = false;
@@ -10658,6 +10711,14 @@ class SimulatorSmokeTest {
     switch (step) {
       case SmokeStep::Start:
         LOG_INF("SMOKE", "Starting simulator smoke test");
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_READING_SPEED")) {
+          RenderLock lock;
+          SETTINGS.trackReadingStats = 1;
+          SETTINGS.uiTheme = CrossPointSettings::DASHBOARD;
+          UITheme::getInstance().reload();
+          step = SmokeStep::Sleep;
+          break;
+        }
 #if CROSSINK_APP_CAP_TOUCH
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_CLIPPING_SELECTION")) {
           step = SmokeStep::Sleep;  // Open the reader fixture without unrelated startup checks.
@@ -12266,6 +12327,47 @@ class SimulatorSmokeTest {
       }
 
       case SmokeStep::Reader:
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_READING_SPEED")) {
+          static uint32_t expected = 0;
+          enum class SpeedSmoke { Read, OpenStatsFromHome, CheckHomeStats, VerifyPersistence };
+          static auto speedStep = SpeedSmoke::Read;
+          if (speedStep == SpeedSmoke::Read) {
+            if (EpubReaderCompletionSmokeTest::readingSpeed(expected)) {
+              captureStatusBarScreen("estimated-reading-speed");
+              speedStep = SpeedSmoke::OpenStatsFromHome;
+              activityManager.goHome();
+            }
+          } else if (speedStep == SpeedSmoke::CheckHomeStats && activityManager.isCurrentActivityNamed("BookStats")) {
+            const char* bookPath = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
+            if (!EpubReaderCompletionSmokeTest::homeReadingStatsMatches(bookPath, expected))
+              fail("Reading Stats opened from Home did not use the Dashboard reading speed");
+            if (activityManager.requestUpdateAndWait() != RequestUpdateResult::Rendered)
+              fail("Reading Stats opened from Home did not render");
+            captureStatusBarScreen("home-per-book-estimated-reading-speed");
+            speedStep = SpeedSmoke::VerifyPersistence;
+            activityManager.goHome();
+          } else if (activityManager.isCurrentActivityNamed("Home")) {
+            const char* bookPath = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
+            if (!bookPath) fail("Reading speed fixture has no book path");
+            const auto cachePath = Epub::cachePathForFilePath(bookPath, "/.crosspoint");
+            if (BookReadingStats::load(cachePath).estimatedWpm != expected ||
+                BookReadingStats::load(Epub::cachePathForFilePath("/other-book.epub", "/.crosspoint")).estimatedWpm !=
+                    0)
+              fail("Reading speed was not saved to the right book's stats");
+            if (activityManager.requestUpdateAndWait() != RequestUpdateResult::Rendered)
+              fail("Dashboard did not render the reading speed fixture");
+            if (speedStep == SpeedSmoke::OpenStatsFromHome) {
+              captureStatusBarScreen("dashboard-estimated-reading-speed");
+              speedStep = SpeedSmoke::CheckHomeStats;
+              EpubReaderCompletionSmokeTest::openHomeReadingStats();
+              break;
+            }
+            LOG_INF("SMOKE", "Simulator smoke test passed: estimated EPUB reading speed (%lu WPM)",
+                    static_cast<unsigned long>(expected));
+            std::_Exit(0);
+          }
+          break;
+        }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_NEXT_CHAPTER_PREFETCH")) {
           if (!activityManager.isCurrentActivityNamed("EpubReader")) fail("Chapter prefetch test requires EPUB reader");
           const auto result = EpubReaderCompletionSmokeTest::nextChapterPrefetch(

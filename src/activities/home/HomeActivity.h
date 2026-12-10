@@ -32,6 +32,7 @@ class HomeActivity final : public Activity {
  private:
 #ifdef SIMULATOR
   friend struct BookmarkListSmokeTest;
+  friend struct EpubReaderCompletionSmokeTest;
   friend struct PluginCatalogSmokeTest;
   friend struct ScreenCalibrationSmokeTest;
 #endif

@@ -16,6 +16,7 @@
 - Show the installed version in the on-device Plugins list when the plugin provides one (CrossPoint #4597).
 
 - Turn on **Battery Logging** in System > Advanced to save wake and sleep battery readings to the SD card.
+- Show estimated EPUB reading speed on Dashboard Home and in per-book Reading Stats. The last estimate is saved with the book.
 
 ### Changed
 

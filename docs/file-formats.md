@@ -1065,7 +1065,7 @@ identity used by stats uploads: `crossink-` followed by the twelve lowercase hex
 MAC digits. Only the current reader's paths are read, updated, reset, or uploaded:
 
 - `/.crosspoint/global_stats_<reader>.bin` (and `.bak`/`.tmp`).
-- Per-book `stats_v8_<reader>.bin`, older versioned variants, and
+- Per-book `stats_v9_<reader>.bin`, older versioned variants, and
   `stats_<reader>.bin` inside the book cache directory.
 - `/.crosspoint/daily_reading_<reader>/` for daily counters.
 - `/.crosspoint/reading_sessions_<reader>/` for the session outbox.
@@ -1099,10 +1099,10 @@ require an updated Sync server.
 
 ## Reading-stat save slots
 
-Local `global_stats.bin` (version 4) and per-book `stats_v8.bin` use the same alternating
-primary/`.bak` policy. Their payloads are 175 and 95 bytes,
+Local `global_stats.bin` (version 4) and per-book `stats_v9.bin` use the same alternating
+primary/`.bak` policy. Their payloads are 175 and 99 bytes,
 respectively; each slot appends a 4-byte sequence and a 4-byte IEEE CRC-32 of
-the payload plus sequence. Thus stored records are 183 and 103 bytes. Readers
+the payload plus sequence. Thus stored records are 183 and 107 bytes. Readers
 validate the entire record before choosing its sequence. The first migration
 preserves the legacy primary. Previous per-book versions and recoverable
 legacy `.tmp` files are still accepted by the migration loader.
@@ -1148,6 +1148,14 @@ in total. Upload buffers remain fixed at 1536 bytes, with a 33-byte stack buffer
 for hex serialization and no new device heap allocation for identities.
 The optional nearby-sharing activity also grows by 144 bytes (eight queued
 snapshots and its local export); its existing activity allocation gate is unchanged.
+
+## `stats_v9.bin`
+
+Version 9 appends the last valid EPUB estimate in words per minute (4-byte
+little-endian unsigned integer at offsets 95–98, 99 bytes total). Zero means
+unavailable. The estimate uses the existing local stats save slots and is
+not uploaded. Earlier snapshots load with an unavailable estimate and keep
+their reading totals and counter identity.
 
 ## `stats_v8.bin`
 

@@ -1808,6 +1808,10 @@ void EpubReaderActivity::finalizeReadingStatsOnExit() {
   if (!epub) return;
   const uint32_t previousEstimate = stats.estimatedTimeLeftSeconds;
   refreshCachedTimeLeftEstimate();
+  if (statsTrackingActive) {
+    const auto measuredWpm = sessionReadingSpeed.wordsPerMinute();
+    if (measuredWpm != 0) stats.estimatedWpm = measuredWpm;
+  }
   if (statsTrackingActive || paceDirty || pendingStatsCommit || stats.estimatedTimeLeftSeconds != previousEstimate) {
     const bool bookSaved = stats.save(epub->getCachePath());
     const bool globalSaved = !(statsTrackingActive || pendingStatsCommit) || globalStats.save();
@@ -1830,6 +1834,7 @@ void EpubReaderActivity::syncStatsTrackingState() {
     }
   }
   statsTrackingActive = enabled;
+  sessionReadingSpeed = {};
   sessionReadingSeconds = 0;
   statsCheckpointRevision = 0;
   dailyReadingSession.reset();
@@ -1913,7 +1918,42 @@ bool EpubReaderActivity::handleQuickLockUnlock(const QuickLockTrigger trigger) {
   return false;
 }
 
-void EpubReaderActivity::armReadingPaceWarmup(const char*) { paceSampleWarmupPending = true; }
+void EpubReaderActivity::armReadingPaceWarmup(const char*) {
+  paceSampleWarmupPending = true;
+  readingSpeedWarmupPending = true;
+  readingSpeedContinuation = false;
+}
+
+namespace {
+ReadingSpeedPageWords countReadingSpeedWords(const Page& page, const bool continuesWord) {
+  ReadingSpeedWordCounter counter(continuesWord);
+  // Do not try to deduce prose pace from table-heavy or unsegmented-script
+  // pages. The visitor reads the laid-out text only, with no SD or heap work.
+  const bool complete = page.forEachTextLine(
+      [](const PageTextLine& line, void* context) {
+        if (line.isTableText) return false;
+        auto& words = *static_cast<ReadingSpeedWordCounter*>(context);
+        words.beginLine();
+        const auto& block = *line.block;
+        for (uint16_t i = 0; i < block.wordCount(); ++i) {
+          if (block.wordHidden(i)) continue;
+          const char* text = block.wordText(i);  // Includes the first letter on drop-cap pages.
+          const auto* cursor = reinterpret_cast<const uint8_t*>(text);
+          bool spaceOnly = *cursor != 0;
+          while (*cursor) {
+            const uint32_t cp = utf8NextCodepoint(&cursor);
+            if (readingSpeedNeedsSegmentation(cp)) return false;
+            spaceOnly &= cp <= ' ' || cp == 0x00A0 || (cp >= 0x2000 && cp <= 0x200A) || cp == 0x202F || cp == 0x3000;
+          }
+          words.addToken((i > 0 && block.wordHasSpaceBefore(i)) || spaceOnly, utf8ContainsLookupCharacter(text),
+                         block.wordEndsWithInsertedHyphen(i));
+        }
+        return true;
+      },
+      &counter);
+  return complete ? counter.result() : ReadingSpeedPageWords{};
+}
+}  // namespace
 
 bool EpubReaderActivity::forwardPageReadElapsed(uint32_t& seconds, const char*) const {
   seconds = 0;
@@ -4899,6 +4939,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
                                                     displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
                                                     estimatedTimeLeftSeconds, globalStats);
       statsActivity->setSyncBookPath(epub->getPath());
+      if (statsTrackingActive) statsActivity->setEstimatedReadingSpeed(sessionReadingSpeed.wordsPerMinute());
       startActivityForResult(std::move(statsActivity), [this, returnToReaderMenu](const ActivityResult&) {
         handleBookStatsReturn(returnToReaderMenu);
       });
@@ -5216,7 +5257,10 @@ std::unique_ptr<Activity> EpubReaderActivity::createFrontlightReadingStatsActivi
           : makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
                                                  displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
                                                  estimatedTimeLeftSeconds, globalStats);
-  if (statsActivity) statsActivity->setSyncBookPath(epub->getPath());
+  if (statsActivity) {
+    statsActivity->setSyncBookPath(epub->getPath());
+    if (statsTrackingActive) statsActivity->setEstimatedReadingSpeed(sessionReadingSpeed.wordsPerMinute());
+  }
   return statsActivity;
 }
 
@@ -5837,6 +5881,7 @@ void EpubReaderActivity::resetCurrentBookStatsAfterDelete() {
   sessionStartPaceSampleCount = 0;
   pendingReadFolderMove = false;
   readingSessionDates.reset();
+  sessionReadingSpeed = {};
   armReadingPaceWarmup("book_stats_delete");
   initializeCompletionPromptTrigger();
 }
@@ -6883,9 +6928,21 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
     const bool paceWarmup = paceSampleWarmupPending;
     uint32_t forwardReadSeconds = 0;
     const bool shouldRecordForwardRead = forwardPageReadElapsed(forwardReadSeconds, source);
+    const bool hasPresentedText =
+        section && lastPresentedSpine == currentSpineIndex && lastPresentedPage == section->currentPage;
+    const bool manualTurn = source && strcmp(source, "auto") != 0;
+    if (statsTrackingActive && manualTurn && hasPresentedText && shouldRecordForwardRead &&
+        forwardReadSeconds >= MIN_READING_PACE_SAMPLE_SECONDS &&
+        forwardReadSeconds <= SETTINGS.getReadingIdleTimeThresholdSeconds()) {
+      // WPM includes chapter-ending pages. Its warm-up must not depend on
+      // the page-based ETA accepting a sample from the same turn.
+      if (!readingSpeedWarmupPending) sessionReadingSpeed.record(readingSpeedPageWords.words, forwardReadSeconds);
+      readingSpeedWarmupPending = false;
+    }
     recordCurrentPageReadingTime(source, /*deferStorage=*/true);
     const bool exitingChapter =
         section && !section->isBuilding() && section->pageCount > 0 && section->currentPage >= section->pageCount - 1;
+    readingSpeedContinuation = hasPresentedText && !exitingChapter && readingSpeedPageWords.endsWithInsertedHyphen;
     // Advance within the section while there are (or may still be) more pages: either a built
     // page ahead, or the section is still building (windowed), in which case more pages exist
     // beyond the current watermark and render()'s ensure-built pump will lay them out. Only when
@@ -7814,6 +7871,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   }
 
   {
+    readingSpeedPageWords = {};
     // Unified page read: the in-progress build's in-RAM table if it has reached the page,
     // otherwise the on-disk file (finalized section, or a partial from a previous session).
     auto p = section->loadPage(section->currentPage);
@@ -7862,6 +7920,9 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
 
     const int renderFontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
+    if (statsTrackingActive && !activeFootnotePreview && readingSpeedHasWordBoundaries(epub->getLanguage())) {
+      readingSpeedPageWords = countReadingSpeedWords(*p, readingSpeedContinuation);
+    }
     if (!renderContents(std::move(p), renderFontId, layout.marginTop, layout.marginRight, layout.marginBottom,
                         layout.marginLeft, /*updatePanel=*/true)) {
       currentPageFootnotes.clear();

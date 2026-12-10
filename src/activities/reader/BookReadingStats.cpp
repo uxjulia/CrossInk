@@ -58,7 +58,9 @@ namespace {
 // Binary layout v6 (75 bytes): v5 fields plus paceFractionMillis at [73-74].
 // Binary layout v7 (91 bytes): v6 fields plus the counter ID at [75-90].
 // Binary layout v8 (95 bytes): v7 fields plus the pace layout signature at [91-94].
-static constexpr uint8_t STATS_FILE_VERSION = 8;
+// Binary layout v9 (99 bytes): v8 fields plus the last valid EPUB WPM at [95-98].
+static constexpr uint8_t STATS_FILE_VERSION = 9;
+static constexpr uint8_t STATS_FILE_VERSION_V8 = 8;
 static constexpr uint8_t STATS_FILE_VERSION_V7 = 7;
 static constexpr uint8_t STATS_FILE_VERSION_V6 = 6;
 static constexpr uint8_t STATS_FILE_VERSION_V5 = 5;
@@ -73,7 +75,8 @@ static constexpr int STATS_FILE_SIZE_V4 = 69;
 static constexpr int STATS_FILE_SIZE_V5 = 73;
 static constexpr int STATS_FILE_SIZE_V6 = 75;
 static constexpr int STATS_FILE_SIZE_V7 = 91;
-static constexpr int STATS_FILE_SIZE = 95;
+static constexpr int STATS_FILE_SIZE_V8 = 95;
+static constexpr int STATS_FILE_SIZE = 99;
 static constexpr uint16_t MAX_PACE_SAMPLE_COUNT = 1000;
 static constexpr uint8_t FLAG_START_DATE_MANUAL = 1u << 0;
 static constexpr uint8_t FLAG_FINISHED_DATE_MANUAL = 1u << 1;
@@ -88,6 +91,7 @@ std::string statsFileNameForVersion(const uint8_t version) {
 
 constexpr int statsSizeForVersion(const uint8_t version) {
   return version == STATS_FILE_VERSION      ? STATS_FILE_SIZE
+         : version == STATS_FILE_VERSION_V8 ? STATS_FILE_SIZE_V8
          : version == STATS_FILE_VERSION_V7 ? STATS_FILE_SIZE_V7
          : version == STATS_FILE_VERSION_V6 ? STATS_FILE_SIZE_V6
          : version == STATS_FILE_VERSION_V5 ? STATS_FILE_SIZE_V5
@@ -235,6 +239,7 @@ CompletionSlot readCompletionSlot(const std::string& path, const uint8_t version
                      (n == STATS_FILE_SIZE_V5 && data[0] == STATS_FILE_VERSION_V5) ||
                      (n == STATS_FILE_SIZE_V6 && data[0] == STATS_FILE_VERSION_V6 && validPaceFraction(data)) ||
                      (n == STATS_FILE_SIZE_V7 && data[0] == STATS_FILE_VERSION_V7 && validPaceFraction(data)) ||
+                     (n == STATS_FILE_SIZE_V8 && data[0] == STATS_FILE_VERSION_V8 && validPaceFraction(data)) ||
                      (n == STATS_FILE_SIZE && data[0] == STATS_FILE_VERSION && validPaceFraction(data));
   if (!known || (temp && (n != static_cast<size_t>(statsSizeForVersion(version)) || data[0] != version))) return {};
   return {read.slot, data[11] != 0};
@@ -346,7 +351,8 @@ bool BookReadingStats::loadForUpload(const std::string& cachePath, BookReadingSt
   }
   if (n >= STATS_FILE_SIZE_V7)
     memcpy(stats.counterId.bytes.data(), data + STATS_FILE_SIZE_V6, stats.counterId.bytes.size());
-  if (n == STATS_FILE_SIZE) stats.paceLayoutSignature = readLe32(data, STATS_FILE_SIZE_V7);
+  if (n >= STATS_FILE_SIZE_V8) stats.paceLayoutSignature = readLe32(data, STATS_FILE_SIZE_V7);
+  if (n == STATS_FILE_SIZE) stats.estimatedWpm = readLe32(data, STATS_FILE_SIZE_V8);
   return true;
 }
 
@@ -444,6 +450,7 @@ bool BookReadingStats::save(const std::string& cachePath) const {
   writeLe16(data, 73, paceFractionMillis);
   memcpy(data + STATS_FILE_SIZE_V6, counterId.bytes.data(), counterId.bytes.size());
   writeLe32(data, STATS_FILE_SIZE_V7, paceLayoutSignature);
+  writeLe32(data, STATS_FILE_SIZE_V8, estimatedWpm);
 
   return two_slot::write("STATS", statsPath.c_str(), backupPath.c_str(), data, sizeof(data),
                          [](const uint8_t* bytes, size_t size) {
