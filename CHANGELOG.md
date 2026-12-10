@@ -93,6 +93,7 @@
 - Show an explicit **OFF** option for Auto Page Turn without clearing the saved interval.
 - Find more dictionary entries for capitalized words in Greek, Cyrillic, and accented Latin text (CrossPoint #4724).
 - Keep closing punctuation with the preceding dash when wrapping EPUB text, including in Focus Reading (CrossPoint #4732).
+- Resume EPUBs at the synced reading position from newer KOReader and Kobalt builds (CrossPoint #4688).
 
 ## [v2.0.0] - 2026-11-24
 

@@ -168,6 +168,25 @@ TEST_F(ProgressSync, SingleProgressUsesSameStagedAndCompleteResponseRules) {
   testHttp.replies = {{"{\"percentage\":0.5}", 200, false}};
   EXPECT_EQ(Client::getProgress(DOCUMENT, progress), Client::NETWORK_ERROR);
 }
+TEST_F(ProgressSync, NormalizesLegacyAndRichEpubLocatorsOnBothDownloadPaths) {
+  const std::string position = R"("percentage":0.5,"progress":"/body[1]/DocFragment[2]/body/p[1]/text()[1].3",)"
+                               R"("position":{"pctQ":500000,"xpath":"/body/DocFragment[2]/body[1]/p[1]/text()[1].3"})";
+  constexpr const char* canonical = "/body/DocFragment[2]/body/p[1]/text()[1].3";
+  KOReaderProgress progress;
+  testHttp.replies = {{"{" + position + "}"}};
+  ASSERT_EQ(Client::getProgress(DOCUMENT, progress), Client::OK);
+  ASSERT_TRUE(progress.position.has_value());
+  EXPECT_EQ(progress.progress, canonical);
+  EXPECT_EQ(progress.position->xpath, canonical);
+  testHttp = {};
+  testHttp.replies = {{R"({"cursor":101,"more":false,"changes":[{"document":")" + DOCUMENT + "\"," + position + "}]}"}};
+  ASSERT_EQ(pull(), Client::OK);
+  ASSERT_EQ(changes.size(), 1u);
+  ASSERT_TRUE(changes.front().position.has_value());
+  EXPECT_EQ(changes.front().progress, canonical);
+  EXPECT_EQ(changes.front().position->xpath, canonical);
+}
+
 TEST_F(ProgressSync, UnattendedGetDistinguishesMissingFromUnknownOrMalformedRemote) {
   KOReaderProgress progress{};
   const auto notCancelled = [](void*) { return false; };

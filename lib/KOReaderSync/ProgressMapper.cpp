@@ -9,6 +9,7 @@
 #include "ChapterXPathResolver.h"
 #include "Epub/Section.h"
 #include "Epub/htmlEntities.h"
+#include "KOReaderXPath.h"
 #include "Utf8.h"
 
 namespace {
@@ -87,7 +88,7 @@ bool isChapterStartXPath(const std::string& xpath) {
     return false;
   }
   size_t bodyContentStart = docBodyPos + strlen(kDocBody);
-  if (bodyContentStart == xpath.size()) {
+  if (bodyContentStart == xpath.size() || xpath.compare(bodyContentStart, std::string::npos, ".0") == 0) {
     return true;
   }
   if (xpath[bodyContentStart] != '/') {
@@ -883,6 +884,7 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
                                                 const int fixedSpineResolution) {
   CrossPointPosition result{};
   KOReaderPosition mappedKoPos = koPos;
+  normalizeEpubBodies(mappedKoPos.xpath);
   // Percentage-only records have no source locator to translate. They use the
   // approximate whole-book fallback below; real source XPaths still require a map.
   if (coordinateSpace == PositionCoordinateSpace::SourceDocument && !mappedKoPos.xpath.empty()) {

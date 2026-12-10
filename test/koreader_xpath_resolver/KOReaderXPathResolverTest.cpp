@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "ChapterXPathResolver.h"
+#include "KOReaderXPath.h"
 #include "ProgressMapper.h"
 #include "XmlParserUtils.h"
 
@@ -365,4 +366,67 @@ TEST(KOReaderXPathResolver, PercentageOnlyPositionsDoNotRequireSourceLocators) {
                                                       PositionCoordinateSpace::SourceDocument);
     EXPECT_FALSE(located.valid);
   }
+}
+
+TEST(KOReaderXPathResolver, ResumesAllIndexedBodySpellingsAtExactTextOffset) {
+  const auto epub = std::make_shared<Epub>(std::vector<std::string>{
+      "<html><body><p>Wrong chapter</p></body></html>", "<html><body><p>First</p><p>Second marker</p></body></html>"});
+  for (const std::string outer : {"body", "body[1]"}) {
+    for (const std::string inner : {"body", "body[1]"}) {
+      const auto xpath = "/" + outer + "/DocFragment[2]/" + inner + "/p[2]/text()[1].3";
+      SCOPED_TRACE(xpath);
+      const auto result = ProgressMapper::toCrossPoint(epub, {xpath, 0.0f}, 0, 10);
+      ASSERT_TRUE(result.valid);
+      EXPECT_EQ(result.spineIndex, 1);
+      EXPECT_TRUE(result.hasVisibleTextOffset);
+      EXPECT_EQ(result.visibleTextOffset, 7u);
+      EXPECT_EQ(result.paragraphIndex, 2);
+    }
+  }
+}
+
+TEST(KOReaderXPathResolver, MapsIndexedBodyBeforeTranslatingSplitSourceChapter) {
+  auto epub = std::make_shared<Epub>(std::vector<std::string>{"<html><body><p>Wrong chapter</p></body></html>",
+                                                              "<html><body><p>First split</p></body></html>",
+                                                              "<html><body><p>Second split marker</p></body></html>"});
+  epub->sourceMapPresent = epub->sourceMapRequired = epub->splitSourceChapter = true;
+  for (const std::string outer : {"body", "body[1]"}) {
+    for (const std::string inner : {"body", "body[1]"}) {
+      const auto xpath = "/" + outer + "/DocFragment[2]/" + inner + "/p[2]/text()[1].3";
+      SCOPED_TRACE(xpath);
+      const auto result =
+          ProgressMapper::toCrossPoint(epub, {xpath, 0.0f}, 0, 10, PositionCoordinateSpace::SourceDocument);
+      ASSERT_TRUE(result.valid);
+      EXPECT_EQ(result.spineIndex, 2);
+      EXPECT_TRUE(result.hasVisibleTextOffset);
+      EXPECT_EQ(result.visibleTextOffset, 2u);
+      EXPECT_EQ(result.paragraphIndex, 1);
+    }
+  }
+}
+
+TEST(KOReaderXPathResolver, IndexedChapterStartOverridesPercentage) {
+  const auto epub = std::make_shared<Epub>(std::vector<std::string>{"<html><body><p>Wrong chapter</p></body></html>",
+                                                                    "<html><body><p>Chapter start</p></body></html>"});
+  for (const std::string xpath : {"/body/DocFragment[2]/body.0", "/body[1]/DocFragment[2]/body[1].0"}) {
+    SCOPED_TRACE(xpath);
+    const auto result = ProgressMapper::toCrossPoint(epub, {xpath, 1.0f}, 1, 10);
+    ASSERT_TRUE(result.valid);
+    EXPECT_EQ(result.spineIndex, 1);
+    EXPECT_EQ(result.pageNumber, 0);
+  }
+}
+
+TEST(KOReaderXPathResolver, OnlyNormalizesTheTwoFirstSiblingBodySteps) {
+  for (const std::string input :
+       {"", "/body[1]/p[1]", "/body[2]/DocFragment[2]/body[1]/p[1]", "/body/DocFragment[2]/body[2]/p[1]",
+        "/body/DocFragment[2]/body[1]invalid", "xp:pdf-page:1"}) {
+    auto normalized = input;
+    normalizeEpubBodies(normalized);
+    EXPECT_EQ(normalized, input);
+  }
+  std::string xpath = "/body[1]/DocFragment[2]/body[1]/div[1]/p[1]/text()[1].4";
+  normalizeEpubBodies(xpath);
+  normalizeEpubBodies(xpath);
+  EXPECT_EQ(xpath, "/body/DocFragment[2]/body/div[1]/p[1]/text()[1].4");
 }

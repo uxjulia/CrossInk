@@ -34,11 +34,25 @@ class Epub {
   bool sourceMapRequired = false;
 
   bool sourceMapPresent = false;
+  // Fixture for one source chapter split into two current spine items.
+  bool splitSourceChapter = false;
   bool hasSourceSpineMap() const { return sourceMapPresent; }
   bool requiresSourceSpineMap() const { return sourceMapRequired; }
   bool getSourceSpineMapEntry(int, SourceSpineMapEntry&) const { return false; }
   const SourceChildRange* getSourceChildRange(const SourceSpineMapEntry&, size_t) const { return nullptr; }
-  bool findCurrentSpineForSource(int, uint8_t, const char*, uint16_t, int&, uint16_t&) const { return false; }
+  bool findCurrentSpineForSource(int source, uint8_t depth, const char* tag, uint16_t sibling, int& current,
+                                 uint16_t& currentSibling) const {
+    if (!splitSourceChapter || source != 1 || depth != 0) return false;
+    if (!tag && sibling == 0) {
+      current = 1;
+      currentSibling = 0;
+      return true;
+    }
+    if (!tag || std::string(tag) != "p" || sibling < 1 || sibling > 2) return false;
+    current = sibling;
+    currentSibling = 1;
+    return true;
+  }
   size_t getCumulativeSpineItemSize(int index) const {
     size_t size = 0;
     for (int i = 0; i <= index && i < getSpineItemsCount(); ++i) size += spineContents[i].size();
