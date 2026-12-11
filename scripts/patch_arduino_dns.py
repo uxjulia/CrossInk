@@ -31,11 +31,18 @@ def patch_network_manager(env, node):
         raise RuntimeError("Review the Arduino DNS cache patch for this framework version")
 
     patched = source.replace(BEFORE, AFTER)
-    target = Path(env.subst("$BUILD_DIR")) / "patched/NetworkManager.cpp"
-    if not target.is_file() or target.read_text(encoding="utf-8") != patched:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(patched, encoding="utf-8")
-    return env.File(str(target))
+
+    def write_patch(target, source, env):
+        Path(target[0].get_abspath()).write_text(patched, encoding="utf-8")
+
+    # Track generation so a cleanup after configuration cannot orphan the object.
+    generated = env.Command(
+        "$BUILD_DIR/patched/NetworkManager.cpp",
+        [str(upstream), "$PROJECT_DIR/scripts/patch_arduino_dns.py"],
+        write_patch,
+    )
+    # Compile with the Network library's environment so its local headers resolve.
+    return env.Object(generated)
 
 
 Import("env")
