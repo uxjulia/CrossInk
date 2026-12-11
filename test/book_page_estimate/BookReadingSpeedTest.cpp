@@ -1,22 +1,24 @@
 #include <gtest/gtest.h>
 
-#include "SessionReadingSpeed.h"
+#include "BookReadingSpeed.h"
 
-TEST(SessionReadingSpeed, WeightsByReadingTimeAndWaitsForThreeMeaningfulPages) {
-  SessionReadingSpeed speed;
+TEST(BookReadingSpeed, WeightsByReadingTimeAndWaitsForThreeMeaningfulPages) {
+  BookReadingSpeed speed;
   speed.record(14, 2);  // A caption is not a prose sample.
   speed.record(300, 0);
-  speed.record(40, 10);
-  speed.record(50, 15);
+  speed.record(80, 10);
+  speed.record(100, 15);
+  speed.record(119, 25);
   EXPECT_EQ(speed.wordsPerMinute(), 0u);
-  speed.record(110, 25);
+  speed.record(21, 30);
   EXPECT_EQ(speed.wordsPerMinute(), 240u);
+  EXPECT_EQ(speed.samples, 3u);
   speed = {};
   EXPECT_EQ(speed.wordsPerMinute(), 0u);
 }
 
-TEST(SessionReadingSpeed, CapsOverflowAndIgnoresImpossibleTotals) {
-  SessionReadingSpeed speed;
+TEST(BookReadingSpeed, CapsOverflowAndIgnoresImpossibleTotals) {
+  BookReadingSpeed speed;
   speed.record(UINT32_MAX - 40, 1);
   speed.record(20, 1);
   speed.record(30, 1);  // Would overflow the word total; this is not a sample.
@@ -47,7 +49,7 @@ TEST(ReadingSpeedWordCounter, JoinsStyleAndHyphenFragments) {
   EXPECT_FALSE(next.result().endsWithInsertedHyphen);
 }
 
-TEST(SessionReadingSpeed, AvoidsLabelingUnsegmentedScriptsAsWords) {
+TEST(BookReadingSpeed, AvoidsLabelingUnsegmentedScriptsAsWords) {
   EXPECT_FALSE(readingSpeedHasWordBoundaries("zh-Hans"));
   EXPECT_FALSE(readingSpeedHasWordBoundaries("th"));
   EXPECT_FALSE(readingSpeedHasWordBoundaries("ja-JP"));

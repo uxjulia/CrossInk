@@ -668,7 +668,7 @@ void DashboardTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const
 
   const auto& bookPath = recentBooks[0].path;
   std::optional<uint32_t> estimatedWpm;
-  if (FsHelpers::hasEpubExtension(bookPath)) estimatedWpm = stats ? stats->estimatedWpm : 0;
+  if (FsHelpers::hasEpubExtension(bookPath)) estimatedWpm = stats ? stats->readingSpeed.wordsPerMinute() : 0;
   drawDashboardStats(renderer, layout.stats, stats, progressPercent, showBookStatsForPath(bookPath), true,
                      estimatedWpm);
   drawBookText(renderer, layout.text, recentBooks[0], currentChapterTitle);

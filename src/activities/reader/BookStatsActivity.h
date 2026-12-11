@@ -66,7 +66,6 @@ class BookStatsActivity final : public Activity {
  public:
   // The book these stats belong to, so date edits are queued for the next sync.
   void setSyncBookPath(std::string path) { syncBookPath = std::move(path); }
-  void setEstimatedReadingSpeed(uint32_t wpm) { estimatedReadingSpeed = wpm; }
   BookStatsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title,
                     const std::string& bookCachePath, const BookReadingStats& stats, float progressPercent,
                     bool hasEstimatedTimeLeft, uint32_t estimatedTimeLeftSeconds, const GlobalReadingStats& globalStats,

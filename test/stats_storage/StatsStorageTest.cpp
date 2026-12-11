@@ -655,6 +655,18 @@ TEST_F(StatsStorageTest, RecreatedLegacyDailyAndSessionDirectoriesDoNotBlockLoca
   EXPECT_TRUE(Storage.exists("/.crosspoint/reading_sessions"));
 }
 
+TEST_F(StatsStorageTest, FindsTwoDigitStatsVersionsWithoutAliasingUnknownVersions) {
+  auto name = [](const char* filename) { return std::string(CACHE) + "/" + filename; };
+  writeBytes(name("stats_v10_reader.bin"), {1});
+  writeBytes(name("stats_v10_reader.bin.bak"), {1});
+  writeBytes(name("stats_v11_reader.bin.tmp"), {1});
+  writeBytes(name("stats_v100_reader.bin.tmp"), {1});
+  writeBytes(name("stats_v010_reader.bin.tmp"), {1});
+  const auto files = StatsStorage::bookFiles(CACHE);
+  EXPECT_EQ(files.slots[10], StatsStorage::BookFiles::Primary | StatsStorage::BookFiles::Backup);
+  EXPECT_EQ(files.slots[1], 0U);
+}
+
 TEST_F(StatsStorageTest, InterruptedMigrationStillRecoversTheNewerLegacyBackup) {
   BookReadingStats book;
   book.totalReadingSeconds = 100;
@@ -662,7 +674,7 @@ TEST_F(StatsStorageTest, InterruptedMigrationStillRecoversTheNewerLegacyBackup) 
   book.totalReadingSeconds = 200;
   book.isCompleted = true;
   ASSERT_TRUE(book.save(CACHE));
-  const std::string generic = std::string(CACHE) + "/stats_v9.bin";
+  const std::string generic = std::string(CACHE) + "/stats_v10.bin";
   const auto local = StatsStorage::localPath(generic);
   ASSERT_TRUE(Storage.rename(local.c_str(), generic.c_str()));
   ASSERT_TRUE(Storage.rename((local + ".bak").c_str(), (generic + ".bak").c_str()));
@@ -684,9 +696,9 @@ TEST_F(StatsStorageTest, ResetCannotRevivePreservedLegacyStatsOrEraseAnotherRead
   BookReadingStats book;
   book.totalReadingSeconds = 565;
   ASSERT_TRUE(book.save(CACHE));
-  const auto generic = std::string(CACHE) + "/stats_v9.bin";
-  auto recreated = std::vector<uint8_t>(99);
-  recreated[0] = 9;
+  const auto generic = std::string(CACHE) + "/stats_v10.bin";
+  auto recreated = std::vector<uint8_t>(105);
+  recreated[0] = 10;
   recreated[3] = 95;
   writeBytes(generic, recreated);
   switchReader(6);

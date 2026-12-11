@@ -13,8 +13,8 @@ extern ReadingStatsDateTime testLocalDailyReadingDateTime;
 
 namespace {
 constexpr char CACHE_PATH[] = "/cache/book";
-constexpr size_t STATS_PAYLOAD_BYTES = 99;
-const std::string statsPath = std::string(CACHE_PATH) + "/stats_v9.bin";
+constexpr size_t STATS_PAYLOAD_BYTES = 105;
+const std::string statsPath = std::string(CACHE_PATH) + "/stats_v10.bin";
 const std::string previousStatsPath = std::string(CACHE_PATH) + "/stats_v5.bin";
 
 BookReadingStats statsWithSeconds(const uint32_t seconds) {
@@ -170,7 +170,7 @@ TEST_F(BookReadingStatsAtomicTest, UploadRejectsMissingTruncatedAndNewerSnapshot
   // 75 bytes look like the current format.
   ASSERT_TRUE(Storage.openFileForWrite("TEST", statsPath, file));
   uint8_t oversized[STATS_PAYLOAD_BYTES + 1]{};
-  oversized[0] = 9;
+  oversized[0] = 10;
   file.write(oversized, sizeof(oversized));
   file.close();
   EXPECT_FALSE(BookReadingStats::loadForUpload(CACHE_PATH, snapshot));
@@ -183,16 +183,46 @@ TEST_F(BookReadingStatsAtomicTest, UploadAcceptsAnExplicitlySavedEmptySnapshot) 
   EXPECT_EQ(snapshot.totalReadingSeconds, 0U);
 }
 
-TEST_F(BookReadingStatsAtomicTest, LastWpmSurvivesReopenAndResetsWithTheBook) {
+TEST_F(BookReadingStatsAtomicTest, WpmSamplesAccumulateAcrossReopenAndResetWithTheBook) {
   auto stats = statsWithSeconds(120);
-  stats.estimatedWpm = 237;
+  stats.readingSpeed.record(65, 20);
+  stats.readingSpeed.record(85, 25);
+  ASSERT_EQ(stats.readingSpeed.wordsPerMinute(), 0U);
   ASSERT_TRUE(stats.save(CACHE_PATH));
-  const auto loaded = BookReadingStats::load(CACHE_PATH);
-  EXPECT_EQ(loaded.estimatedWpm, 237U);
-  EXPECT_EQ(loaded.totalReadingSeconds, 120U);
-  EXPECT_EQ(BookReadingStats::load("/cache/other-book").estimatedWpm, 0U);
+  auto loaded = BookReadingStats::load(CACHE_PATH);
+  ASSERT_EQ(loaded.readingSpeed.words, 150U);
+  ASSERT_EQ(loaded.readingSpeed.seconds, 45U);
+  ASSERT_EQ(loaded.readingSpeed.samples, 2U);
+  loaded.readingSpeed.record(200, 60);
+  ASSERT_TRUE(loaded.save(CACHE_PATH));
+  EXPECT_EQ(BookReadingStats::load(CACHE_PATH).readingSpeed.wordsPerMinute(), 200U);
+  EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 120U);
+  EXPECT_EQ(BookReadingStats::load("/cache/other-book").readingSpeed.words, 0U);
   ASSERT_TRUE(BookReadingStats::remove(CACHE_PATH));
-  EXPECT_EQ(BookReadingStats::load(CACHE_PATH).estimatedWpm, 0U);
+  EXPECT_EQ(BookReadingStats::load(CACHE_PATH).readingSpeed.words, 0U);
+}
+
+TEST_F(BookReadingStatsAtomicTest, LegacyV9KeepsOtherStatsButCannotSeedCumulativePace) {
+  auto stats = statsWithSeconds(432);
+  stats.isCompleted = true;
+  stats.totalPagesTurned = 21;
+  stats.counterId.bytes[0] = 0xab;
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  auto v9 = Storage.data(statsPath).bytes;
+  v9.resize(99);
+  v9[0] = 9;
+  v9[95] = 237;
+  ASSERT_TRUE(Storage.remove(statsPath.c_str()));
+  auto legacy = Storage.open((std::string(CACHE_PATH) + "/stats_v9.bin").c_str(), O_RDWR | O_CREAT);
+  ASSERT_EQ(legacy.write(v9.data(), v9.size()), v9.size());
+  ASSERT_TRUE(legacy.close());
+  EXPECT_TRUE(BookReadingStats::peekCompleted(CACHE_PATH));
+  const auto loaded = BookReadingStats::load(CACHE_PATH);
+  EXPECT_EQ(loaded.totalReadingSeconds, 432U);
+  EXPECT_EQ(loaded.totalPagesTurned, 21U);
+  EXPECT_EQ(loaded.counterId.bytes[0], 0xab);
+  EXPECT_EQ(loaded.readingSpeed.words, 0U);
+  EXPECT_EQ(loaded.readingSpeed.wordsPerMinute(), 0U);
 }
 
 TEST_F(BookReadingStatsAtomicTest, LoadsV8TotalsAndPaceWhenNoWpmWasStored) {
@@ -215,7 +245,7 @@ TEST_F(BookReadingStatsAtomicTest, LoadsV8TotalsAndPaceWhenNoWpmWasStored) {
   EXPECT_EQ(loaded.totalPagesTurned, 44U);
   EXPECT_EQ(loaded.paceLayoutSignature, 0x12345678U);
   EXPECT_EQ(loaded.counterId.bytes[0], 0xa5);
-  EXPECT_EQ(loaded.estimatedWpm, 0U);
+  EXPECT_EQ(loaded.readingSpeed.wordsPerMinute(), 0U);
 }
 
 TEST_F(BookReadingStatsAtomicTest, FractionSurvivesSaveAndReopen) {

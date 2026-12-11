@@ -307,7 +307,7 @@ void BookStatsActivity::onEnter() {
     page = Page::ThisDevice;
   } else if (estimatedReadingSpeed == 0) {
     // The last measured EPUB estimate remains available after a cold wake.
-    estimatedReadingSpeed = stats.estimatedWpm;
+    estimatedReadingSpeed = stats.readingSpeed.wordsPerMinute();
   }
   loadDailySummary();
   previousOrientation = renderer.getOrientation();

@@ -3,27 +3,26 @@
 #include <cstdint>
 #include <string_view>
 
-// Estimates pace from the total words and time of eligible pages. No
-// persistence, extra page loads, or stored per-page history.
-class SessionReadingSpeed {
-  uint32_t words_ = 0;
-  uint32_t seconds_ = 0;
-  uint16_t samples_ = 0;
+// Per-book totals from eligible pages, with no per-page history.
+struct BookReadingSpeed {
+  static constexpr uint16_t minimumSamples = 3;
+  static constexpr uint32_t minimumWords = 300;
+  uint32_t words = 0;
+  uint32_t seconds = 0;
+  uint16_t samples = 0;  // Saturates at the minimum required for display.
 
- public:
-  void record(uint32_t words, uint32_t seconds) {
+  void record(uint32_t pageWords, uint32_t pageSeconds) {
     // Skip headings and image-dominated pages with only a short caption.
-    if (words < 15 || seconds == 0 || samples_ == UINT16_MAX || words > UINT32_MAX - words_ ||
-        seconds > UINT32_MAX - seconds_)
+    if (pageWords < 15 || pageSeconds == 0 || pageWords > UINT32_MAX - words || pageSeconds > UINT32_MAX - seconds)
       return;
-    words_ += words;
-    seconds_ += seconds;
-    ++samples_;
+    words += pageWords;
+    seconds += pageSeconds;
+    if (samples < minimumSamples) ++samples;
   }
 
   uint32_t wordsPerMinute() const {
-    if (samples_ < 3 || words_ < 60) return 0;
-    const uint64_t rounded = (uint64_t{words_} * 60 + seconds_ / 2) / seconds_;
+    if (samples < minimumSamples || words < minimumWords || seconds == 0) return 0;
+    const uint64_t rounded = (uint64_t{words} * 60 + seconds / 2) / seconds;
     return rounded > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(rounded > 0 ? rounded : 1);
   }
 };

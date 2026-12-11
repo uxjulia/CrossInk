@@ -1808,10 +1808,6 @@ void EpubReaderActivity::finalizeReadingStatsOnExit() {
   if (!epub) return;
   const uint32_t previousEstimate = stats.estimatedTimeLeftSeconds;
   refreshCachedTimeLeftEstimate();
-  if (statsTrackingActive) {
-    const auto measuredWpm = sessionReadingSpeed.wordsPerMinute();
-    if (measuredWpm != 0) stats.estimatedWpm = measuredWpm;
-  }
   if (statsTrackingActive || paceDirty || pendingStatsCommit || stats.estimatedTimeLeftSeconds != previousEstimate) {
     const bool bookSaved = stats.save(epub->getCachePath());
     const bool globalSaved = !(statsTrackingActive || pendingStatsCommit) || globalStats.save();
@@ -1834,7 +1830,6 @@ void EpubReaderActivity::syncStatsTrackingState() {
     }
   }
   statsTrackingActive = enabled;
-  sessionReadingSpeed = {};
   sessionReadingSeconds = 0;
   statsCheckpointRevision = 0;
   dailyReadingSession.reset();
@@ -4939,7 +4934,6 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
                                                     displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
                                                     estimatedTimeLeftSeconds, globalStats);
       statsActivity->setSyncBookPath(epub->getPath());
-      if (statsTrackingActive) statsActivity->setEstimatedReadingSpeed(sessionReadingSpeed.wordsPerMinute());
       startActivityForResult(std::move(statsActivity), [this, returnToReaderMenu](const ActivityResult&) {
         handleBookStatsReturn(returnToReaderMenu);
       });
@@ -5259,7 +5253,6 @@ std::unique_ptr<Activity> EpubReaderActivity::createFrontlightReadingStatsActivi
                                                  estimatedTimeLeftSeconds, globalStats);
   if (statsActivity) {
     statsActivity->setSyncBookPath(epub->getPath());
-    if (statsTrackingActive) statsActivity->setEstimatedReadingSpeed(sessionReadingSpeed.wordsPerMinute());
   }
   return statsActivity;
 }
@@ -5881,7 +5874,6 @@ void EpubReaderActivity::resetCurrentBookStatsAfterDelete() {
   sessionStartPaceSampleCount = 0;
   pendingReadFolderMove = false;
   readingSessionDates.reset();
-  sessionReadingSpeed = {};
   armReadingPaceWarmup("book_stats_delete");
   initializeCompletionPromptTrigger();
 }
@@ -6936,7 +6928,7 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
         forwardReadSeconds <= SETTINGS.getReadingIdleTimeThresholdSeconds()) {
       // WPM includes chapter-ending pages. Its warm-up must not depend on
       // the page-based ETA accepting a sample from the same turn.
-      if (!readingSpeedWarmupPending) sessionReadingSpeed.record(readingSpeedPageWords.words, forwardReadSeconds);
+      if (!readingSpeedWarmupPending) stats.readingSpeed.record(readingSpeedPageWords.words, forwardReadSeconds);
       readingSpeedWarmupPending = false;
     }
     recordCurrentPageReadingTime(source, /*deferStorage=*/true);
