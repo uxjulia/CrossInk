@@ -123,7 +123,7 @@ class ParsedText {
   std::vector<InlineImagePlacement> lineImagesScratch;
 
   void reserveTokenCapacity(size_t additionalTokens);
-  int resolveFirstLineIndent(bool isFirstLine, const GfxRenderer& renderer, int fontId) const;
+  int resolveFirstLineIndent(bool isFirstLine, int pageWidth) const;
   bool calculateGapMetrics(ArenaVector<int16_t>& naturalGaps, ArenaVector<uint8_t>& gapSlots,
                            const GfxRenderer& renderer, int fontId);
   bool computeLineBreaks(Arena& scratchArena, const GfxRenderer& renderer, int fontId, int pageWidth,

@@ -1291,7 +1291,15 @@ A missing or mismatched record falls back to individual chapter cache checks.
 
 ## `section.bin`
 
-### Version 133 (current development)
+### Version 135 (current development)
+
+Inline ornaments respect their container width, paragraph indent and neighboring text.
+Left floats use standalone image placement. PageImage uses bit 0 of its flags byte
+for inline placement and bits 1–6 for its page link ID (zero for an unlinked
+image). Complete sections use version 135 and suspended sections use `0xA1`.
+Version 134 was used for suspended sections during ornament testing.
+
+### Version 133
 
 Publisher lowercase fixes rebuild complete sections at version 133 and
 suspended sections at `0xA0`. Versions 130–132 are reserved for the old

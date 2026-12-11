@@ -449,10 +449,6 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
     return false;
   }
 
-  if (!validateImageDimensions(srcWidth, srcHeight, "JPEG", MAX_JPEG_SOURCE_WIDTH)) {
-    return false;
-  }
-
   bool isProgressive = jpeg->getJPEGType() == JPEG_MODE_PROGRESSIVE;
   if (isProgressive) {
     LOG_INF("JPG", "Progressive JPEG detected - decoding DC coefficients only (lower quality)");
@@ -474,6 +470,12 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
 
     destWidth = (int)(srcWidth * targetScale);
     destHeight = (int)(srcHeight * targetScale);
+  }
+
+  // At half scale or smaller, JPEGDEC streams at most 4096 decoded columns from an 8192-wide source.
+  const int maxSourceWidth = targetScale <= 0.5f ? 2 * MAX_JPEG_SOURCE_WIDTH : MAX_JPEG_SOURCE_WIDTH;
+  if (!validateImageDimensions(srcWidth, srcHeight, "JPEG", maxSourceWidth)) {
+    return false;
   }
 
   // Choose JPEGDEC built-in scaling for coarse downscaling.

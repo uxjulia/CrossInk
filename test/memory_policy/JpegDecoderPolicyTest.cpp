@@ -91,3 +91,41 @@ TEST_F(JpegDecoderPolicyTest, SuccessfulDecodeUsesPsramAndClosesTakenFileExactly
   EXPECT_EQ(jpegdec_test::closeCalls, 1);
   EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
 }
+
+TEST_F(JpegDecoderPolicyTest, DownsamplesWideChapterOrnamentWithoutPsram) {
+  fakeheap::reset(false);
+  jpegdec_test::width = 4638;
+  jpegdec_test::height = 289;
+  RenderConfig config{};
+  config.useExactDimensions = true;
+  config.maxWidth = 394;
+  config.maxHeight = 25;
+  GfxRenderer renderer;
+  JpegToFramebufferConverter converter;
+
+  ASSERT_TRUE(converter.decodeToFramebuffer("image.jpg", renderer, config));
+  EXPECT_EQ(jpegdec_test::decodeOptions, JPEG_SCALE_EIGHTH);
+  EXPECT_EQ(fakeheap::internal.attempts, 1u);
+  EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
+}
+
+TEST_F(JpegDecoderPolicyTest, RejectsWideJpegsOutsideDownsampleLimits) {
+  GfxRenderer renderer;
+  JpegToFramebufferConverter converter;
+  RenderConfig config{};
+  config.maxWidth = 394;
+  config.maxHeight = 25;
+
+  const auto expectRejected = [&](int width, int height) {
+    jpegdec_test::width = width;
+    jpegdec_test::height = height;
+    EXPECT_FALSE(converter.decodeToFramebuffer("image.jpg", renderer, config)) << width << "x" << height;
+    EXPECT_EQ(jpegdec_test::decodeOptions, -1);
+    EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
+  };
+  expectRejected(8193, 289);
+  expectRejected(4638, 1400);  // Over the original source-pixel budget.
+  config.maxWidth = 0;
+  config.maxHeight = 0;
+  expectRejected(4638, 289);  // Full-size decode.
+}

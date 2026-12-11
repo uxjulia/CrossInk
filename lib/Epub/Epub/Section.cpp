@@ -29,13 +29,12 @@
 namespace {
 constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 
-// Skip 0x82–0x84, formerly suspended layouts. Keep new partial versions
-// in a separate range so they cannot be read as complete sections.
-constexpr uint8_t SECTION_FILE_VERSION = 133;
+// Skip 134 (0x86), used for suspended sections during ornament testing.
+constexpr uint8_t SECTION_FILE_VERSION = 135;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xA0;
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xA1;
 constexpr uint32_t SHAPING_STAMP_MAGIC = 0x31524853;  // "SHR1"
 constexpr uint32_t SHAPING_STAMP_BYTES = 7 * sizeof(uint32_t);
 

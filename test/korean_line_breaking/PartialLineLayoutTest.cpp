@@ -16,6 +16,53 @@ BlockStyle justifiedStyle() {
 }
 }  // namespace
 
+TEST(PartialLineLayout, OrnamentBetweenHebrewAndLatinIsNeutral) {
+  GfxRenderer renderer;
+  BlockStyle style{};
+  style.isRtl = true;
+  style.directionDefined = true;
+  ParsedText text(false, false, false, false, false, 0, style);
+  text.addWord("אב", EpdFontFamily::REGULAR);
+  text.addInlineImage(1, 9, 8, true, 2, 2);
+  text.addWord("Latin", EpdFontFamily::REGULAR, false, true);
+  text.addWord("end", EpdFontFamily::REGULAR);
+  size_t lines = 0;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 200, [&](std::shared_ptr<TextBlock> line, uint32_t, uint32_t) {
+    ++lines;
+    ASSERT_EQ(text.currentLineImages().size(), 1u);
+    ASSERT_EQ(line->wordCount(), 3u);
+    EXPECT_STREQ(line->wordText(1), "end");
+    EXPECT_LT(line->wordXpos(1), text.currentLineImages()[0].x);
+    EXPECT_EQ(text.currentLineImages()[0].x + 9, line->wordXpos(2));
+  }));
+  EXPECT_EQ(lines, 1u);
+}
+
+TEST(PartialLineLayout, AdjacentOrnamentsFollowRtlVisualOrder) {
+  GfxRenderer renderer;
+  BlockStyle style{};
+  style.isRtl = true;
+  style.directionDefined = true;
+  ParsedText text(false, false, false, false, false, 0, style);
+  text.addWord("אב", EpdFontFamily::REGULAR);
+  text.addInlineImage(1, 9, 8, true, 2, 2);
+  text.addInlineImage(2, 5, 8, true, 2, 2);
+  text.addWord("גד", EpdFontFamily::REGULAR, false, true);
+  size_t lines = 0;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 200, [&](std::shared_ptr<TextBlock> line, uint32_t, uint32_t) {
+    ++lines;
+    const auto& images = text.currentLineImages();
+    ASSERT_EQ(images.size(), 2u);
+    EXPECT_EQ(images[0].id, 2);
+    EXPECT_EQ(images[1].id, 1);
+    EXPECT_EQ(images[1].x, images[0].x + 5);
+    ASSERT_EQ(line->wordCount(), 2u);
+    EXPECT_STREQ(line->wordText(0), "גד");
+    EXPECT_EQ(line->wordXpos(1), images[1].x + 9);
+  }));
+  EXPECT_EQ(lines, 1u);
+}
+
 TEST(PartialLineLayout, WiderRemainderDoesNotKeepSpeculativeHyphens) {
   Hyphenator::setPreferredLanguage("en");
   for (const bool hyphenation : {false, true}) {

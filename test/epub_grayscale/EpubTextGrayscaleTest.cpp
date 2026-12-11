@@ -13,6 +13,7 @@
 
 #include "Epub/converters/DirectPixelWriter.h"
 #include "lib/Epub/Epub/blocks/ImageBlock.cpp"
+#include "src/activities/reader/FootnoteLinkTargets.h"
 
 bool ImageDecoderFactory::supportsMemorySource(const std::string&) { return false; }
 ImageToFramebufferDecoder* ImageDecoderFactory::getDecoder(const std::string&) { return nullptr; }
@@ -1190,6 +1191,26 @@ TEST(EpubTextGrayscaleTest, BwSnapshotAllocationFailureReleasesChunksAndPreserve
   EXPECT_EQ(stats.lastRestoredBytes, 48000u);
 }
 
+TEST(EpubTextGrayscaleTest, CachedLinkedOrnamentUsesFullImageBounds) {
+  fakeheap::reset(false);
+  Page page;
+  page.addFootnote("Notes", "#notes", 7);
+  page.elements.push_back(
+      std::make_unique<PageImage>(std::make_unique<ImageBlock>("mark.pxc", "mark.png", 18, 32), 5, 23, true, 7));
+  HalFile file(std::make_shared<HostFileData>());
+  ASSERT_TRUE(page.serialize(file));
+  ASSERT_TRUE(file.seek(0));
+  const auto loaded = Page::deserialize(file);
+  ASSERT_TRUE(loaded);
+  HalDisplay display;
+  GfxRenderer renderer(display);
+  const auto target = buildFootnoteLinkTargets(*loaded, loaded->footnotes, renderer, 0, 3, 4)[0];
+  EXPECT_EQ(target.x, 9);
+  EXPECT_EQ(target.y, 26);
+  EXPECT_EQ(target.width, 18);
+  EXPECT_EQ(target.height, 32);
+}
+
 TEST(EpubTextGrayscaleTest, DensePageDeserializationRejectsLowContiguousHeapAndCanReopen) {
   fakeheap::reset(false);
   Page densePage;
@@ -1302,8 +1323,8 @@ TEST(EpubTextGrayscaleTest, PairedRendererPreservesScaledGlyphsAndTextDecoration
     renderer.drawScaledCodepoint(1, 'A', EpdFontFamily::REGULAR, 45, 38, 640);
     renderer.invertRect(60, 20, 3, 11);
   };
-  for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise,
-                                 GfxRenderer::PortraitInverted, GfxRenderer::LandscapeCounterClockwise}) {
+  for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise, GfxRenderer::PortraitInverted,
+                                 GfxRenderer::LandscapeCounterClockwise}) {
     renderer.setOrientation(orientation);
     for (uint8_t darkness = 0; darkness <= 2; ++darkness) {
       const GfxRenderer::TextDarknessScope shade(renderer, darkness);

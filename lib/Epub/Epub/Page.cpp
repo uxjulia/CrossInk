@@ -173,7 +173,7 @@ void PageImage::renderPlaceholder(GfxRenderer& renderer, const int xOffset, cons
 
 bool PageImage::serialize(Print& file) {
   if (!serialization::tryWritePod(file, xPos) || !serialization::tryWritePod(file, yPos) ||
-      !serialization::tryWritePod(file, static_cast<uint8_t>(inlineImage))) {
+      !serialization::tryWritePod(file, static_cast<uint8_t>((linkId << 1) | inlineImage))) {
     LOG_ERR("PGE", "Serialization failed: could not write PageImage coordinates");
     return false;
   }
@@ -187,7 +187,7 @@ std::unique_ptr<PageImage> PageImage::deserialize(FsFile& file) {
   int16_t yPos;
   uint8_t inlineFlag;
   if (!serialization::tryReadPod(file, xPos) || !serialization::tryReadPod(file, yPos) ||
-      !serialization::tryReadPod(file, inlineFlag) || inlineFlag > 1) {
+      !serialization::tryReadPod(file, inlineFlag) || inlineFlag > 127) {
     LOG_ERR("PGE", "Deserialization failed: truncated PageImage coordinates");
     return nullptr;
   }
@@ -198,7 +198,7 @@ std::unique_ptr<PageImage> PageImage::deserialize(FsFile& file) {
     return nullptr;
   }
 
-  auto* pageImage = new (std::nothrow) PageImage(std::move(ib), xPos, yPos, inlineFlag != 0);
+  auto* pageImage = new (std::nothrow) PageImage(std::move(ib), xPos, yPos, (inlineFlag & 1) != 0, inlineFlag >> 1);
   if (!pageImage) {
     LOG_ERR("PGE", "Deserialization failed: could not allocate PageImage");
     return nullptr;
