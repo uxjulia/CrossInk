@@ -70,9 +70,11 @@ std::optional<size_t> findSerializedPageMarker(const std::vector<uint8_t>& bytes
 }  // namespace
 
 namespace {
-constexpr uint8_t kFullVersion = 129;
+constexpr uint8_t kFullVersion = 133;
 constexpr uint8_t kPreDashPunctuationFullVersion = 128;
 constexpr uint8_t kPreDashPunctuationPartialVersion = 0x83;
+constexpr uint8_t kPreCaseFixFullVersion = 129;
+constexpr uint8_t kPreCaseFixPartialVersion = 0x84;
 constexpr uint8_t kPreRoundingFullVersion = 100;
 constexpr uint8_t kPreRoundingPartialVersion = 0xD5;
 constexpr uint8_t kStablePageFullVersion = 99;
@@ -84,7 +86,7 @@ constexpr uint8_t kPreImageAlignmentPartialVersion = 0xCF;
 constexpr uint8_t kPreFieldsetFullVersion = 93;
 constexpr uint8_t kPreFieldsetPartialVersion = 0xCE;
 constexpr uint8_t kS3BitmapFullVersion = 90;
-constexpr uint8_t kPartialVersion = 0x84;
+constexpr uint8_t kPartialVersion = 0xA0;
 constexpr uint8_t kS3BitmapPartialVersion = 0xCB;
 constexpr uint8_t kC3BitmapFullVersion = 89;
 constexpr uint8_t kC3BitmapPartialVersion = 0xCA;
@@ -1150,7 +1152,7 @@ TEST_F(SectionPersistenceTest, ChangedPatternsInvalidateCompleteAndPartialSectio
   }
 }
 
-TEST_F(SectionPersistenceTest, DashPunctuationInvalidatesCompleteAndSuspendedSections) {
+TEST_F(SectionPersistenceTest, PublisherCaseAndDashPunctuationInvalidateCompleteAndSuspendedSections) {
   for (const bool partial : {false, true}) {
     Storage.reset();
     SectionHarness harness;
@@ -1165,10 +1167,13 @@ TEST_F(SectionPersistenceTest, DashPunctuationInvalidatesCompleteAndSuspendedSec
     }
     auto bytes = Storage.bytes(harness.section.filePath);
     ASSERT_GT(bytes.size(), sizeof(uint32_t));
-    bytes[sizeof(uint32_t)] = partial ? kPreDashPunctuationPartialVersion : kPreDashPunctuationFullVersion;
-    Storage.put(harness.section.filePath, bytes);
-    Section reopened(harness.epub, 0, harness.renderer);
-    EXPECT_FALSE(reopened.loadSectionFile(harness.spec));
+    for (const auto version : {partial ? kPreCaseFixPartialVersion : kPreCaseFixFullVersion,
+                               partial ? kPreDashPunctuationPartialVersion : kPreDashPunctuationFullVersion}) {
+      bytes[sizeof(uint32_t)] = version;
+      Storage.put(harness.section.filePath, bytes);
+      Section reopened(harness.epub, 0, harness.renderer);
+      EXPECT_FALSE(reopened.loadSectionFile(harness.spec));
+    }
   }
 }
 

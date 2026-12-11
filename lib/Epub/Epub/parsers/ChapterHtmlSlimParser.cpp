@@ -836,13 +836,52 @@ void advanceCapitalizePending(const char* word, bool& capitalizePending) {
   }
 }
 
+bool isCasedLetter(uint32_t cp) {
+  return isAlphabetic(cp) || (cp >= 0x391 && cp <= 0x3CE) || cp == 0x386 || (cp >= 0x388 && cp <= 0x38A) ||
+         cp == 0x38C || cp == 0x38E || cp == 0x38F;
+}
+
+// Discretionary breaks and combining marks do not end a cased word.
+bool skipCaseContext(uint32_t cp) {
+  return cp == 0xAD || cp == 0x27 || cp == 0x2019 || cp == 0x200C || cp == 0x200D || utf8IsCombiningMark(cp) ||
+         utf8IsVariationSelector(cp);
+}
+
+bool followsWithLetter(const unsigned char* next) {
+  uint32_t cp;
+  do {
+    cp = utf8NextCodepoint(&next);
+  } while (skipCaseContext(cp));
+  return isCasedLetter(cp);
+}
+
+// A style change can split a word before or after a capital sigma. Revisit
+// only the last buffered fragment, while both forms still occupy two bytes.
+bool resolveSigmaBoundary(char* previous, const char* next, bool pendingFinalSigma) {
+  if (!previous) return false;
+  char* last = previous + strlen(previous);
+  while (last > previous) {
+    do {
+      --last;
+    } while (last > previous && (static_cast<unsigned char>(*last) & 0xC0) == 0x80);
+    const auto* cursor = reinterpret_cast<const unsigned char*>(last);
+    const auto cp = utf8NextCodepoint(&cursor);
+    if (skipCaseContext(cp)) continue;
+    if (pendingFinalSigma && cp == 0x3C2 && followsWithLetter(reinterpret_cast<const unsigned char*>(next)))
+      memcpy(last, "σ", 2);
+    return isCasedLetter(cp);
+  }
+  return false;
+}
+
 // text-transform on a NUL-terminated word, in place; returns its new length.
 // Every case pair mapped here is the same UTF-8 length or shorter, so the word
 // never grows. capitalizePending is set at whitespace and block starts and
 // carries across the pieces of one word: the first non-punctuation character
 // ends it, so leading punctuation is skipped without deferring capitalization
 // past unmapped letters.
-int applyTextTransform(char* word, const CssTextTransform transform, bool& capitalizePending) {
+int applyTextTransform(char* word, const CssTextTransform transform, bool& capitalizePending,
+                       bool precedingLetter = false, bool* trailingSigma = nullptr) {
   const auto* in = reinterpret_cast<const unsigned char*>(word);
   char* out = word;
   uint32_t cp;
@@ -851,7 +890,18 @@ int applyTextTransform(char* word, const CssTextTransform transform, bool& capit
     if (transform == CssTextTransform::Uppercase || (transform == CssTextTransform::Capitalize && capitalizePending)) {
       mapped = toUpperPublisher(cp);
     } else if (transform == CssTextTransform::Lowercase) {
-      mapped = toLowerGreek(toLowerCyrillic(toLowerLatin(cp)));
+      // Dotted capital İ is not paired with dotless ı. Keep this display
+      // mapping independent of the hyphenation dictionary's normalization.
+      if (cp == 0x130)
+        mapped = 'i';
+      else if (cp == 0x3A3 && precedingLetter && !followsWithLetter(in))
+        mapped = 0x3C2;  // Greek final sigma
+      else
+        mapped = toLowerGreek(toLowerCyrillic(toLowerLatin(cp)));
+      if (!skipCaseContext(cp)) {
+        precedingLetter = isCasedLetter(cp);
+        if (trailingSigma) *trailingSigma = cp == 0x3A3 && mapped == 0x3C2;
+      }
     }
     if (endsCapitalizePending(cp)) capitalizePending = false;
     // Writing never overtakes reading: mapped is no longer than cp.
@@ -1248,8 +1298,18 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
 
   if (partWordBufferIndex > 0) {
     partWordBuffer()[partWordBufferIndex] = '\0';
+    const bool lowercase = effectiveTextTransform == CssTextTransform::Lowercase;
+    bool precedingLetter = false;
+    if (nextWordContinues && (pendingFinalSigma || lowercase)) {
+      char* previous = currentCompactTable ? currentCompactTable->lastWordForCase()
+                       : currentTextBlock  ? currentTextBlock->lastWordForCase()
+                                           : nullptr;
+      precedingLetter = resolveSigmaBoundary(previous, partWordBuffer(), pendingFinalSigma);
+    }
+    pendingFinalSigma = false;
     if (effectiveTextTransform != CssTextTransform::None) {
-      partWordBufferIndex = applyTextTransform(partWordBuffer(), effectiveTextTransform, capitalizePending);
+      partWordBufferIndex = applyTextTransform(partWordBuffer(), effectiveTextTransform, capitalizePending,
+                                               precedingLetter, &pendingFinalSigma);
     } else if (capitalizePending) {
       advanceCapitalizePending(partWordBuffer(), capitalizePending);
     }

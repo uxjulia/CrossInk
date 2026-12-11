@@ -20,9 +20,10 @@ struct ProgressMapper {
                                      PositionCoordinateSpace) {
     return {"/test/path[" + std::to_string(p.spineIndex) + "]", float(p.pageNumber) / (p.totalPages - 1)};
   }
-  static CrossPointPosition toCrossPoint(const std::shared_ptr<Epub>&, const KOReaderPosition&, int, int,
+  static CrossPointPosition toCrossPoint(const std::shared_ptr<Epub>&, const KOReaderPosition& position, int, int,
                                          PositionCoordinateSpace, int fixedSpineResolution = 0) {
     if (fixedSpineResolution <= 1) return {3, 0, 0};
+    if (position.xpath == "/test/end") return {3, fixedSpineResolution - 1, fixedSpineResolution, 42, true};
     return {3, (fixedSpineResolution - 1) * 2 / 5, fixedSpineResolution, 42, true};
   }
 };

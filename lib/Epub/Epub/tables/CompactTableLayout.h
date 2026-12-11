@@ -56,6 +56,11 @@ class CompactTableLayout final {
   const FootnoteEntry& capturedFootnote(uint8_t index) const { return rowFootnotes_[index]; }
   void setFlattened() { flattened_ = true; }
   const BlockStyle& activeCellStyle() const { return cells_[cellCount_ - 1].style; }
+  // Inline fragments may continue the previous token, but never across cells.
+  char* lastWordForCase() {
+    if (!cellActive_ || !cellCount_ || tokenCount_ <= cells_[cellCount_ - 1].firstToken) return nullptr;
+    return buffer_.get() + tokens_[tokenCount_ - 1].offset;
+  }
   bool hasActiveCell() const { return cellActive_; }
   bool hasActiveRow() const { return rowActive_; }
   uint8_t fragmentColumnCount() const { return fragmentColumnCount_; }

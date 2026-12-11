@@ -23,6 +23,8 @@ class ParsedText {
     uint16_t beforeCharacter;
     uint32_t length;
   };
+  // For same-length case corrections before inline text is laid out.
+  char* lastWordForCase() { return words.empty() ? nullptr : words.back().data(); }
   void setInitialLetter(const char* prefix);
   struct InlineImagePlacement {
     uint16_t id;

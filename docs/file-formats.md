@@ -1291,7 +1291,13 @@ A missing or mismatched record falls back to individual chapter cache checks.
 
 ## `section.bin`
 
-### Version 129 (current development)
+### Version 133 (current development)
+
+Publisher lowercase fixes rebuild complete sections at version 133 and
+suspended sections at `0xA0`. Versions 130–132 are reserved for the old
+suspended formats `0x82`–`0x84`. The page payload is unchanged.
+
+### Version 129
 
 Closing punctuation stays attached to an explicit hyphen or em dash, including
 across inline formatting and in Focus Reading. Complete sections use version

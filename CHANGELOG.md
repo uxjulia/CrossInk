@@ -95,6 +95,9 @@
 - Find more dictionary entries for capitalized words in Greek, Cyrillic, and accented Latin text (CrossPoint #4724).
 - Keep closing punctuation with the preceding dash when wrapping EPUB text, including in Focus Reading (CrossPoint #4732).
 - Resume EPUBs at the synced reading position from newer KOReader and Kobalt builds (CrossPoint #4688).
+- Let local bookmark deletions make room for incoming bookmarks when sync reaches its limit.
+- Show and toggle synced bookmarks at the end of an EPUB chapter on its last page.
+- Correct dotted İ and Greek final sigma in EPUB text styled as lowercase.
 
 ## [v2.0.0] - 2026-11-24
 

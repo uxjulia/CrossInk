@@ -213,6 +213,7 @@ class ChapterHtmlSlimParser {
   bool effectiveSub = false;
   CssTextTransform effectiveTextTransform = CssTextTransform::None;
   bool capitalizePending = true;
+  bool pendingFinalSigma = false;
   bool effectiveSmallCaps = false;
   bool effectivePreserveWhitespace = false;
   bool afterPreservedBreak = false;

@@ -3599,12 +3599,35 @@ TEST_F(ChapterHtmlSlimParserTest, RemovedByteOrderMarkRetainsItsSourceCharacter)
   EXPECT_EQ(parser.currentTextBlock->sourceLengthAt(0, 6), 7U);
 }
 
+TEST_F(ChapterHtmlSlimParserTest, LowercaseSigmaContinuesOnlyInsideTheSameCompactCell) {
+  parser.currentCompactTable = std::make_unique<CompactTableLayout>(renderer, 0, 480, 800, 16, 6, BlockStyle{});
+  auto& table = *parser.currentCompactTable;
+  ASSERT_TRUE(table.valid());
+  // The parser fixture stubs appendWord. Seed its already-flushed first fragment.
+  table.cellActive_ = true;
+  table.cellCount_ = 1;
+  table.tokenCount_ = 1;
+  std::strcpy(table.buffer_.get(), "ος");
+  parser.effectiveTextTransform = CssTextTransform::Lowercase;
+  parser.pendingFinalSigma = true;
+  parser.nextWordContinues = true;
+  std::strcpy(parser.partWordBuffer(), "Α");
+  parser.partWordBufferIndex = 2;
+  parser.flushPartWordBuffer();
+  EXPECT_STREQ(table.lastWordForCase(), "οσ");
+  table.cells_[0].firstToken = table.tokenCount_;
+  EXPECT_EQ(table.lastWordForCase(), nullptr);
+}
+
 TEST_F(ChapterHtmlSlimParserTest, TextTransformInheritsAndPreservesInlineWordBoundaries) {
   constexpr auto fixture = R"EPUB(<html><body>
   <div class="cap"><p>“chapter&#160;one&#8239;two <span style="text-transform: none">foo</span>bar</p>
   <p style="white-space: pre">next sentence</p></div>
   <p style="text-transform: uppercase">Dungeon café ελλάδα ґ європа</p>
   <p style="text-transform: lowercase">CAFÉ ΈΝΑ Ґ ЄВРОПА</p>
+  <p style="text-transform: lowercase">İSTANBUL ΟΣ, ΣΟΣ Σ ΟΣΑ</p>
+  <p style="text-transform: lowercase">ΟΣ<b>Α</b> Ο<i>Σ</i> ος<b>Α</b></p>
+  <p style="text-transform: lowercase">ΟΣ&#xAD;Α Ο&#xAD;Σ ΟΣ&#xAD;<b>Α</b></p>
   </body></html>)EPUB";
   cssParser.rulesBySelector_[".cap"] = CssParser::parseInlineStyle("text-transform: capitalize");
   renderer.textAdvancePerChar = 4;
@@ -3625,5 +3648,8 @@ TEST_F(ChapterHtmlSlimParserTest, TextTransformInheritsAndPreservesInlineWordBou
                        {"Next", " ", "Sentence"},
                        {"DUNGEON", "CAFÉ", "ΕΛΛΆΔΑ", "Ґ", "ЄВРОПА"},
                        {"café", "ένα", "ґ", "європа"},
+                       {"istanbul", "ος,", "σος", "σ", "οσα"},
+                       {"οσ", "α", "ο", "ς", "ος", "α"},
+                       {"οσα", "ος", "οσ", "α"},
                    }));
 }

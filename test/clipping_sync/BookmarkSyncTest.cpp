@@ -270,6 +270,45 @@ TEST_F(BookmarkSyncExchange, ReplacementWithSameRemoteAnchorAtCapacityKeepsTheAn
   EXPECT_EQ(deletes, 0U);
 }
 
+TEST_F(BookmarkSyncExchange, LocalDeleteMakesRoomForBlockedRemoteImport) {
+  testCredentials.bookmarks = true;
+  for (uint64_t i = 1; i <= 127; ++i) feed.emplace_back(i, liveRow("ko-" + std::to_string(i), i));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Cancelled);
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Cancelled);
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  eraseBookmark();
+  feed.emplace_back(128, liveRow("other", 128));
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::Cancelled);
+  EXPECT_EQ(deletes, 1U);
+  getCursors.clear();
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  ASSERT_FALSE(getCursors.empty());
+  EXPECT_EQ(getCursors.front(), 127U);
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(getCursors.back(), 128U);
+  EXPECT_EQ(deletes, 1U);
+}
+
+TEST_F(BookmarkSyncExchange, ChapterEndBelongsOnlyToLastPageForLookupRemovalAndReplacement) {
+  testCredentials.bookmarks = true;
+  remotePage = pageReply(1, R"({"id":"end","revision":1,"xpath":"/test/end","percentage":1})");
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.getBookmarks().size(), 2U);
+  ASSERT_EQ(book.getBookmarks()[1].progress, 1.0f);
+  EXPECT_FALSE(book.hasBookmarkForPage(3, 0.8f, 10));
+  EXPECT_TRUE(book.hasBookmarkForPage(3, 0.9f, 10));
+  EXPECT_TRUE(book.hasBookmarkForPage(3, 0.0f, 1));
+  ASSERT_EQ(book.addBookmark(3, 0.9f, 10, "Chapter"), BookmarkStore::AddResult::Added);
+  EXPECT_EQ(book.getBookmarks().size(), 2U);
+  book.removeBookmarkForPage(3, 0.9f, 10);
+  ASSERT_EQ(book.addBookmark(3, 1.0f, 10, "End"), BookmarkStore::AddResult::Added);
+  book.removeBookmarkForPage(3, 0.9f, 10);
+  EXPECT_EQ(book.getBookmarks().size(), 1U);
+  EXPECT_TRUE(book.hasBookmarkForPage(3, 0.4f, 10));
+}
+
 TEST_F(BookmarkSyncExchange, AtCapacityReachesLaterTombstonesWithoutSkippingBlockedImports) {
   testCredentials.bookmarks = true;
   // Start without a local edit so the bounded ledger contains only remote IDs.
