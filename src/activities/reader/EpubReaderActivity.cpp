@@ -5862,6 +5862,10 @@ void EpubReaderActivity::resetReadingPaceData() {
   const uint16_t oldCount = stats.paceSampleCount;
 #endif
   resetPageReadingPace();
+  // Only an explicit reset clears per-book WPM. Layout changes reset the
+  // page-based estimate but should keep the accumulated word and time samples.
+  paceDirty = paceDirty || stats.readingSpeed.samples != 0;
+  stats.readingSpeed = {};
   if (epub) {
     epub->setupCacheDir();
     stats.save(epub->getCachePath());

@@ -220,6 +220,25 @@ struct EpubReaderCompletionSmokeTest {
       if (speed.words != words || speed.seconds != seconds) std::_Exit(1);
       expected = (words * 60U + seconds / 2U) / seconds;
       if (speed.wordsPerMinute() != expected) std::_Exit(1);
+      if (std::getenv("CROSSINK_SIMULATOR_SMOKE_RESET_READING_SPEED")) {
+        const auto readingSeconds = reader->stats.totalReadingSeconds;
+        const auto pagesTurned = reader->stats.totalPagesTurned;
+        const auto currentPage = reader->section->currentPage;
+        const auto currentSpine = reader->currentSpineIndex;
+        reader->resetPageReadingPace();
+        if (speed.wordsPerMinute() != expected) std::_Exit(1);
+        lock.unlock();
+        reader->onReaderMenuConfirm(EpubReaderMenuAction::RESET_READING_PACE);
+        const auto saved = BookReadingStats::load(reader->epub->getCachePath());
+        if (speed.samples || speed.words || speed.seconds || saved.readingSpeed.samples || saved.readingSpeed.words ||
+            saved.readingSpeed.seconds || !reader->readingSpeedWarmupPending ||
+            reader->stats.totalReadingSeconds != readingSeconds || saved.totalReadingSeconds != readingSeconds ||
+            reader->stats.totalPagesTurned != pagesTurned || saved.totalPagesTurned != pagesTurned ||
+            reader->currentSpineIndex != currentSpine || reader->section->currentPage != currentPage)
+          std::_Exit(1);
+        LOG_INF("SMOKE", "Reset Reading Pace cleared saved WPM without clearing book stats or progress");
+        expected = 0;
+      }
       return true;
     }
 
