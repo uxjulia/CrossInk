@@ -157,7 +157,7 @@ extern CrossPointSettings::SHORT_PWRBTN getPowerButtonAction();
 struct EpubReaderCompletionSmokeTest {
   static std::optional<uint32_t> statusAnchor;
 
-  static bool readingSpeed(uint32_t& expected) {
+  static bool readingSpeed(uint32_t& expected, void (*capture)(const char*)) {
     static int step = 0;
     static int lastPage = -1;
     static int lastSpine = -1;
@@ -177,8 +177,10 @@ struct EpubReaderCompletionSmokeTest {
     lastPage = reader->lastPresentedPage;
     lastSpine = reader->lastPresentedSpine;
     if (!reader->statsTrackingActive || reader->readingSpeedPageWords.words < 20) std::_Exit(1);
+    if (step == 0) capture("session-wpm-warming-up");
     if (step < 4 || words < BookReadingSpeed::minimumWords || step < 7) {
-      if (reader->stats.readingSpeed.wordsPerMinute() != 0) std::_Exit(1);
+      if (reader->stats.readingSpeed.wordsPerMinute() != 0 || reader->sessionReadingSpeed.wordsPerMinute() != 0)
+        std::_Exit(1);
       uint32_t elapsed = 16;
       const char* input = step == 1 ? "auto" : "button";
       if (step == 2) elapsed = 1;
@@ -195,7 +197,10 @@ struct EpubReaderCompletionSmokeTest {
       return false;
     }
     expected = (words * 60U + seconds / 2U) / seconds;
-    if (!expected || reader->stats.readingSpeed.wordsPerMinute() != expected) std::_Exit(1);
+    if (!expected || reader->stats.readingSpeed.wordsPerMinute() != expected ||
+        reader->sessionReadingSpeed.wordsPerMinute() != expected)
+      std::_Exit(1);
+    capture("session-wpm-current");
     lock.unlock();
     reader->onReaderMenuConfirm(EpubReaderMenuAction::READING_STATS);
     return false;
@@ -215,9 +220,10 @@ struct EpubReaderCompletionSmokeTest {
     lastPage = reader->lastPresentedPage;
     lastSpine = reader->lastPresentedSpine;
     const auto& speed = reader->stats.readingSpeed;
-    if (turns == 0 && speed.wordsPerMinute() != expected) std::_Exit(1);
+    if (reader->sessionReadingSpeed.wordsPerMinute() != 0) std::_Exit(1);
+    if (turns == 0 && (speed.wordsPerMinute() != expected || reader->sessionReadingSpeed.samples != 0)) std::_Exit(1);
     if (turns == 2) {
-      if (speed.words != words || speed.seconds != seconds) std::_Exit(1);
+      if (speed.words != words || speed.seconds != seconds || reader->sessionReadingSpeed.samples != 1) std::_Exit(1);
       expected = (words * 60U + seconds / 2U) / seconds;
       if (speed.wordsPerMinute() != expected) std::_Exit(1);
       if (std::getenv("CROSSINK_SIMULATOR_SMOKE_RESET_READING_SPEED")) {
@@ -230,11 +236,12 @@ struct EpubReaderCompletionSmokeTest {
         lock.unlock();
         reader->onReaderMenuConfirm(EpubReaderMenuAction::RESET_READING_PACE);
         const auto saved = BookReadingStats::load(reader->epub->getCachePath());
-        if (speed.samples || speed.words || speed.seconds || saved.readingSpeed.samples || saved.readingSpeed.words ||
-            saved.readingSpeed.seconds || !reader->readingSpeedWarmupPending ||
-            reader->stats.totalReadingSeconds != readingSeconds || saved.totalReadingSeconds != readingSeconds ||
-            reader->stats.totalPagesTurned != pagesTurned || saved.totalPagesTurned != pagesTurned ||
-            reader->currentSpineIndex != currentSpine || reader->section->currentPage != currentPage)
+        if (reader->sessionReadingSpeed.samples || speed.samples || speed.words || speed.seconds ||
+            saved.readingSpeed.samples || saved.readingSpeed.words || saved.readingSpeed.seconds ||
+            !reader->readingSpeedWarmupPending || reader->stats.totalReadingSeconds != readingSeconds ||
+            saved.totalReadingSeconds != readingSeconds || reader->stats.totalPagesTurned != pagesTurned ||
+            saved.totalPagesTurned != pagesTurned || reader->currentSpineIndex != currentSpine ||
+            reader->section->currentPage != currentPage)
           std::_Exit(1);
         LOG_INF("SMOKE", "Reset Reading Pace cleared saved WPM without clearing book stats or progress");
         expected = 0;
@@ -1592,7 +1599,8 @@ struct StatusBarFeatureSmokeTest {
       return hash;
     };
     const int chapterIndex = halClock.isAvailable() ? 8 : 6;
-    const int emptyIndex = chapterIndex + 3;
+    const int sessionWpmIndex = chapterIndex + 3;
+    const int emptyIndex = chapterIndex + 4;
     for (const auto position : {ReaderStatusBarPosition::Top, ReaderStatusBarPosition::Bottom}) {
       auto config = ReaderStatusBarConfig{};
       config.slots[0] = ReaderStatusBarItem::BookProgressPercentage;
@@ -1614,20 +1622,26 @@ struct StatusBarFeatureSmokeTest {
       editor.render(std::move(lock));
       capture(stem);
       if (SETTINGS.readerStatusBar(position).slots[0] != ReaderStatusBarItem::ChapterProgressPercentage) return false;
-      if (!open(editor) || !choose(editor, mappedInputManager.hasTouchHardware() ? emptyIndex : 3, lock)) return false;
+      if (!open(editor) || !choose(editor, mappedInputManager.hasTouchHardware() ? emptyIndex : 4, lock)) return false;
       if (SETTINGS.readerStatusBar(position).slots[0] != ReaderStatusBarItem::Empty) return false;
       editor.render(std::move(lock));
       editor.render(std::move(lock));
       if (!open(editor) ||
           !choose(editor, mappedInputManager.hasTouchHardware() ? chapterIndex : chapterIndex + 1, lock))
         return false;
+      if (!open(editor) ||
+          std::strcmp(editor.optionPopup.simulatorOptionLabel(sessionWpmIndex), tr(STR_STATUS_BAR_SESSION_WPM)) ||
+          !choose(editor, mappedInputManager.hasTouchHardware() ? sessionWpmIndex : 3, lock))
+        return false;
+      editor.render(std::move(lock));
+      capture(std::string(stem) + "-session-wpm");
       editor.onExit();
-      if (!SETTINGS.loadFromFile() ||
-          SETTINGS.readerStatusBar(position).slots[0] != ReaderStatusBarItem::ChapterProgressPercentage)
+      if (!SETTINGS.loadFromFile() || SETTINGS.readerStatusBar(position).slots[0] != ReaderStatusBarItem::SessionWpm)
         return false;
       // Compare actual glyph pixels against the existing book-percentage formatter.
       // Different book/chapter values catch accidentally rendering the book value.
       config = SETTINGS.readerStatusBar(position);
+      config.slots[0] = ReaderStatusBarItem::ChapterProgressPercentage;
       ReaderStatusBarContent content;
       content.bookProgress = 75.12f;
       content.chapterProgress = 35.25f;
@@ -10766,6 +10780,8 @@ class SimulatorSmokeTest {
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_READING_SPEED")) {
           RenderLock lock;
           SETTINGS.trackReadingStats = 1;
+          SETTINGS.topReaderStatusBar.slots[ReaderStatusBarConfig::LEFT_FIRST] = ReaderStatusBarItem::SessionWpm;
+          SETTINGS.bottomReaderStatusBar.slots[ReaderStatusBarConfig::LEFT_FIRST] = ReaderStatusBarItem::SessionWpm;
           SETTINGS.uiTheme = CrossPointSettings::DASHBOARD;
           UITheme::getInstance().reload();
           step = SmokeStep::Sleep;
@@ -12384,7 +12400,7 @@ class SimulatorSmokeTest {
           enum class SpeedSmoke { Read, OpenStatsFromHome, CheckHomeStats, VerifyPersistence, ReadAgain, CheckSleep };
           static auto speedStep = SpeedSmoke::Read;
           if (speedStep == SpeedSmoke::Read) {
-            if (EpubReaderCompletionSmokeTest::readingSpeed(expected)) {
+            if (EpubReaderCompletionSmokeTest::readingSpeed(expected, captureStatusBarScreen)) {
               captureStatusBarScreen("estimated-reading-speed");
               speedStep = SpeedSmoke::OpenStatsFromHome;
               activityManager.goHome();

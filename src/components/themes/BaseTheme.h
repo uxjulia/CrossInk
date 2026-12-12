@@ -39,6 +39,7 @@ struct ReaderStatusBarContent {
   int chapterPageCount = 0;
   int stablePage = 0;
   int stablePageCount = 0;
+  uint32_t sessionWpm = 0;
   const char* bookTitle = nullptr;
   const char* chapterTitle = nullptr;
   const char* timeLeftBook = nullptr;

@@ -91,11 +91,19 @@ TEST(ReaderStatusBarConfig, RejectsInvalidSavedSlotsAndUnavailableClock) {
   EXPECT_FALSE(validReaderStatusBarChoice(3, 3));
 }
 
+TEST(ReaderStatusBarConfig, SessionWpmUsesNewStableIdAndStaysReaderOnly) {
+  constexpr auto item = ReaderStatusBarItem::SessionWpm;
+  EXPECT_EQ(static_cast<int>(ReaderStatusBarItem::ChapterProgressPercentage), 11);
+  EXPECT_EQ(static_cast<int>(item), 12);
+  EXPECT_TRUE(validReaderStatusBarItemValue(static_cast<int>(item), false));
+  EXPECT_FALSE(validDisplayStatusBarItemValue(static_cast<int>(item), true));
+}
+
 TEST(ReaderStatusBarConfig, WebPayloadRoundTripsBothBarsWithDuplicates) {
   ReaderStatusBarConfig top;
   top.slots = {ReaderStatusBarItem::Clock,
                ReaderStatusBarItem::Battery,
-               ReaderStatusBarItem::TimeLeftBook,
+               ReaderStatusBarItem::SessionWpm,
                ReaderStatusBarItem::TitleBook,
                ReaderStatusBarItem::Battery,
                ReaderStatusBarItem::Empty,

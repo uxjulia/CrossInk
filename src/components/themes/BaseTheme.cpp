@@ -930,6 +930,10 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
         return content.timeLeftBook;
       case ReaderStatusBarItem::TimeLeftChapter:
         return content.timeLeftChapter;
+      case ReaderStatusBarItem::SessionWpm:
+        if (content.sessionWpm == 0) return nullptr;
+        snprintf(scratch, len, tr(STR_STATUS_BAR_WPM_FORMAT), static_cast<unsigned long>(content.sessionWpm));
+        return scratch;
       case ReaderStatusBarItem::ChapterPageCount:
         if (!content.showProgress || content.chapterPageCount <= 0) return nullptr;
         snprintf(scratch, len, "%s%d/%d", content.pageCountEstimated ? "~" : "", content.chapterPage,

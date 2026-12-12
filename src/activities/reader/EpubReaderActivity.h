@@ -240,6 +240,8 @@ class EpubReaderActivity final : public Activity {
   uint16_t sessionPaceSampleCount = 0;
   BookPageEstimate bookPageEstimate;
   StableReadingPace stableReadingPace;
+  // In-memory only: one opening of this book, independent of saved book totals.
+  BookReadingSpeed sessionReadingSpeed;
   ReadingSpeedPageWords readingSpeedPageWords;
   bool readingSpeedContinuation = false;
   bool readingSpeedWarmupPending = true;

@@ -1830,6 +1830,10 @@ void CrossPointWebServer::handleGetStatusBars() const {
   const auto combined = [](const char* first, const char* second) { return std::string(first) + " (" + second + ")"; };
   addOption(ReaderStatusBarItem::TimeLeftBook, combined(tr(STR_TIME_LEFT), tr(STR_BOOK)).c_str());
   addOption(ReaderStatusBarItem::TimeLeftChapter, combined(tr(STR_TIME_LEFT), tr(STR_CHAPTER)).c_str());
+  addOption(ReaderStatusBarItem::SessionWpm, tr(STR_STATUS_BAR_SESSION_WPM));
+  char wpmPreview[48];
+  snprintf(wpmPreview, sizeof(wpmPreview), tr(STR_STATUS_BAR_WPM_FORMAT), 245UL);
+  doc["wpmPreview"] = wpmPreview;
   addOption(ReaderStatusBarItem::ChapterPageCount, tr(STR_CHAPTER_PAGE_COUNT));
   addOption(ReaderStatusBarItem::StablePageNumber, tr(STR_STABLE_PAGE_NUMBERS));
   addOption(ReaderStatusBarItem::BookProgressPercentage, tr(STR_BOOK_PROGRESS_PERCENTAGE));
