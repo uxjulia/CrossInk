@@ -100,6 +100,7 @@
 - Correct dotted İ and Greek final sigma in EPUB text styled as lowercase.
 - Keep chapter ornaments within their EPUB container, preserve drop caps after floated images, and make linked images tappable across line breaks.
 - Render wide JPEG chapter decorations when they fit the page at a reduced size.
+- Show the exact EPUB chapter page count after all parts of an Inky-split chapter finish indexing in the background on devices with PSRAM.
 
 ## [v2.0.0] - 2026-11-24
 
