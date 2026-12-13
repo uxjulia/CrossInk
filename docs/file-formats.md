@@ -1043,6 +1043,14 @@ override a surviving versioned slot on re-upgrade. Export or back up both slots
 before switching firmware. This change does not invalidate EPUB layout caches.
 TXT and XTC progress formats are unchanged.
 
+When opening an EPUB with no CrossInk progress slots, CrossInk can also read
+a legacy progress record from CrossPoint's
+`epub_<legacy-path-hash>_<file-size>_<packed-FAT-modification-time>/progress.bin`.
+Only the exact key for the current EPUB is used, and a missing timestamp
+disables this fallback. CrossPoint's original files stay untouched; normal
+reader saves go to CrossInk's own slots. A renamed, replaced, or re-timestamped
+book may no longer match. Other files in the CrossPoint cache are not imported.
+
 ### EPUB `progress-path.bin`
 
 This optional file in an EPUB cache lets progress sync find the book without
