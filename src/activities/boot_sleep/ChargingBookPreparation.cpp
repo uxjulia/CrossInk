@@ -16,6 +16,7 @@
 #include "CrossPointState.h"
 #include "RecentBooksStore.h"
 #include "SleepActivity.h"
+#include "activities/home/BookActions.h"
 #include "activities/reader/EpubReaderActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -152,17 +153,18 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
 
   // The reader saves this path on open, and cable-only boot restores it even
   // without constructing a reader. Home's highlighted book is not a reading position.
-  const auto isAvailableEpub = [](const std::string& path) {
-    return FsHelpers::hasEpubExtension(path) && Storage.exists(path.c_str());
+  const auto isEligiblePriority = [](const std::string& path) {
+    return FsHelpers::hasEpubExtension(path) && Storage.exists(path.c_str()) &&
+           !BookActions::isBookCompletedForList(path);
   };
   const std::string* priority = nullptr;
   if (!cancel.load()) {
-    if (isAvailableEpub(APP_STATE.openEpubPath)) {
+    if (isEligiblePriority(APP_STATE.openEpubPath)) {
       priority = &APP_STATE.openEpubPath;
     } else {
       for (const auto& recent : RECENT_BOOKS.getBooks()) {
         if (cancel.load()) break;
-        if (isAvailableEpub(recent.path)) {
+        if (isEligiblePriority(recent.path)) {
           priority = &recent.path;
           break;
         }
@@ -192,7 +194,7 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
           break;
         }
         if (result != FolderBookIterator::Result::Book || !FsHelpers::hasEpubExtension(bookPath) ||
-            (priority && bookPath == *priority))
+            (priority && bookPath == *priority) || BookActions::isBookCompletedForList(bookPath))
           continue;
         if (!prepare(bookPath)) break;
       }

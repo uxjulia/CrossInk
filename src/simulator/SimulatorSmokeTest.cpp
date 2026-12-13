@@ -5293,6 +5293,51 @@ class SimulatorSmokeTest {
     const auto priorityChapter = priorityBook.getCachePath() + "/layout/0/0.bin";
     if (!Storage.exists(priorityChapter.c_str())) fail("Charging session skipped the open EPUB outside the folder");
     const auto priorityStamp = std::filesystem::last_write_time("fs_" + priorityChapter);
+    if (APP_STATE.openEpubPath != priority) fail("Charging session changed the current book");
+
+    // An open book and a book found by the folder walker can both have a
+    // saved finish flag even if they've never had a layout prepared.
+    const std::string finishedPriority = "/finished-open.epub";
+    const std::string finishedRecent = "/finished-recent.epub";
+    const std::string fallbackPriority = "/unfinished-recent.epub";
+    const std::string finishedInFolder = leaf + "/Finished.epub";
+    const auto saveCompletion = [&](const std::string& bookPath, bool isCompleted, bool legacy = false) {
+      const auto cachePath = legacy ? "/.crosspoint/epub_" + std::to_string(Epub::legacyCachePathHash(bookPath))
+                                    : Epub::cachePathForFilePath(bookPath, "/.crosspoint");
+      BookReadingStats stats{};
+      stats.isCompleted = isCompleted;
+      if (!Storage.ensureDirectoryExists(cachePath.c_str()) || !stats.save(cachePath))
+        fail("Could not seed completion for %s", bookPath.c_str());
+      return cachePath;
+    };
+    for (const auto& extra : {finishedPriority, finishedRecent, fallbackPriority, finishedInFolder})
+      std::filesystem::copy_file("fs_" + path, "fs_" + extra);
+    const auto finishedPriorityCache = saveCompletion(finishedPriority, true);
+    const auto finishedRecentCache = saveCompletion(finishedRecent, true);
+    const auto finishedFolderCache = saveCompletion(finishedInFolder, true, true);
+    RECENT_BOOKS.addOrUpdateBook(fallbackPriority, "Unfinished recent", "", "");
+    RECENT_BOOKS.addOrUpdateBook(finishedRecent, "Finished recent", "", "");
+    APP_STATE.openEpubPath = finishedPriority;
+    chargeWhileAsleep(SleepTrigger::CableBoot);
+    const auto fallbackChapter = Epub::cachePathForFilePath(fallbackPriority, "/.crosspoint") + "/layout/0/0.bin";
+    if (!Storage.exists(fallbackChapter.c_str())) fail("Charging did not prioritize an unfinished recent EPUB");
+    for (const auto& skippedCache : {finishedPriorityCache, finishedRecentCache, finishedFolderCache}) {
+      if (!BookReadingStats::peekCompleted(skippedCache) || Storage.exists((skippedCache + "/layout").c_str()) ||
+          Storage.exists((skippedCache + "/charging-source-v1").c_str()))
+        fail("Charging modified a finished EPUB's cache: %s", skippedCache.c_str());
+    }
+    const auto finishedStableCache = Epub::cachePathForFilePath(finishedInFolder, "/.crosspoint");
+    if (Storage.exists(finishedStableCache.c_str())) fail("Charging migrated a finished EPUB's legacy cache");
+    if (APP_STATE.openEpubPath != finishedPriority) fail("Charging changed the current book when it was finished");
+
+    // Marking a book unfinished makes it eligible again, including under the selected folder.
+    saveCompletion(finishedInFolder, false, true);
+    chargeWhileAsleep(SleepTrigger::CableBoot);
+    if (!Storage.exists((finishedStableCache + "/layout/0/0.bin").c_str()))
+      fail("Charging skipped a book marked unfinished again");
+    RECENT_BOOKS.removeByPath(finishedRecent);
+    RECENT_BOOKS.removeByPath(fallbackPriority);
+
     for (const auto& expected : expectedBooks) {
       Epub prepared(expected, "/.crosspoint");
       if (!prepared.load(false, true, Epub::XLocationLoadMode::Skip) || prepared.getSpineItemsCount() < 1)
@@ -5314,12 +5359,11 @@ class SimulatorSmokeTest {
       if (result == FolderBookIterator::Result::Error) fail("Skip traversal rejected the depth limit");
       if (result == FolderBookIterator::Result::Book) ++visited;
     }
-    if (visited != expectedBooks.size()) fail("Skip traversal lost valid siblings or visited an excluded book");
+    if (visited != expectedBooks.size() + 1) fail("Skip traversal lost valid siblings or visited an excluded book");
     for (const auto& excluded : {hidden, deep}) {
       const Epub skipped(excluded, "/.crosspoint");
       if (Storage.exists(skipped.getCachePath().c_str())) fail("Charging session scanned %s", excluded.c_str());
     }
-    if (APP_STATE.openEpubPath != priority) fail("Charging session changed the current book");
     APP_STATE.openEpubPath = previousBook;
     const std::string first = cache + "/layout/0/0.bin";
     const auto stamp = std::filesystem::last_write_time("fs_" + first);
