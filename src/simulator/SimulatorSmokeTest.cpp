@@ -1600,7 +1600,8 @@ struct StatusBarFeatureSmokeTest {
     };
     const int chapterIndex = halClock.isAvailable() ? 8 : 6;
     const int sessionWpmIndex = chapterIndex + 3;
-    const int emptyIndex = chapterIndex + 4;
+    const int bookWpmIndex = sessionWpmIndex + 1;
+    const int emptyIndex = bookWpmIndex + 1;
     for (const auto position : {ReaderStatusBarPosition::Top, ReaderStatusBarPosition::Bottom}) {
       auto config = ReaderStatusBarConfig{};
       config.slots[0] = ReaderStatusBarItem::BookProgressPercentage;
@@ -1622,7 +1623,7 @@ struct StatusBarFeatureSmokeTest {
       editor.render(std::move(lock));
       capture(stem);
       if (SETTINGS.readerStatusBar(position).slots[0] != ReaderStatusBarItem::ChapterProgressPercentage) return false;
-      if (!open(editor) || !choose(editor, mappedInputManager.hasTouchHardware() ? emptyIndex : 4, lock)) return false;
+      if (!open(editor) || !choose(editor, mappedInputManager.hasTouchHardware() ? emptyIndex : 5, lock)) return false;
       if (SETTINGS.readerStatusBar(position).slots[0] != ReaderStatusBarItem::Empty) return false;
       editor.render(std::move(lock));
       editor.render(std::move(lock));
@@ -1660,6 +1661,29 @@ struct StatusBarFeatureSmokeTest {
       snprintf(numericPace, sizeof(numericPace), tr(STR_STATUS_BAR_WPM_FORMAT), 245UL);
       pace.bookTitle = numericPace;
       if (numericHash == pendingHash || numericHash != drawPace(&titleReference)) return false;
+      editor.onEnter();
+      editor.selectedIndex = position == ReaderStatusBarPosition::Top ? 0 : 1;
+      editor.handleSelection();
+      editor.render(std::move(lock));
+      if (!open(editor) ||
+          std::strcmp(editor.optionPopup.simulatorOptionLabel(bookWpmIndex), tr(STR_STATUS_BAR_BOOK_WPM)) ||
+          !choose(editor, mappedInputManager.hasTouchHardware() ? bookWpmIndex : 1, lock))
+        return false;
+      editor.render(std::move(lock));
+      capture(std::string(stem) + "-book-wpm");
+      editor.onExit();
+      if (!SETTINGS.loadFromFile() || SETTINGS.readerStatusBar(position).slots[0] != ReaderStatusBarItem::BookWpm)
+        return false;
+      // Book WPM must read its own value even when session WPM is available.
+      pace.bookTitle = nullptr;
+      if (drawPace() != drawPace(&titleReference)) return false;
+      pace.bookWpm = 0;
+      pace.bookTitle = tr(STR_STATUS_BAR_WPM_PENDING);
+      if (drawPace() != drawPace(&titleReference)) return false;
+      pace.bookWpm = 220;
+      snprintf(numericPace, sizeof(numericPace), tr(STR_STATUS_BAR_WPM_FORMAT), 220UL);
+      pace.bookTitle = numericPace;
+      if (drawPace() != drawPace(&titleReference)) return false;
       // Compare actual glyph pixels against the existing book-percentage formatter.
       // Different book/chapter values catch accidentally rendering the book value.
       config = SETTINGS.readerStatusBar(position);
@@ -10857,7 +10881,7 @@ class SimulatorSmokeTest {
           RenderLock lock;
           SETTINGS.trackReadingStats = 1;
           SETTINGS.topReaderStatusBar.slots[ReaderStatusBarConfig::LEFT_FIRST] = ReaderStatusBarItem::SessionWpm;
-          SETTINGS.bottomReaderStatusBar.slots[ReaderStatusBarConfig::LEFT_FIRST] = ReaderStatusBarItem::SessionWpm;
+          SETTINGS.bottomReaderStatusBar.slots[ReaderStatusBarConfig::LEFT_FIRST] = ReaderStatusBarItem::BookWpm;
           SETTINGS.uiTheme = CrossPointSettings::DASHBOARD;
           UITheme::getInstance().reload();
           step = SmokeStep::Sleep;

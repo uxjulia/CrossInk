@@ -91,10 +91,13 @@ TEST(ReaderStatusBarConfig, RejectsInvalidSavedSlotsAndUnavailableClock) {
   EXPECT_FALSE(validReaderStatusBarChoice(3, 3));
 }
 
-TEST(ReaderStatusBarConfig, SessionWpmUsesNewStableIdAndStaysReaderOnly) {
+TEST(ReaderStatusBarConfig, WpmItemsUseStableIdsAndStayReaderOnly) {
   constexpr auto item = ReaderStatusBarItem::SessionWpm;
   EXPECT_EQ(static_cast<int>(ReaderStatusBarItem::ChapterProgressPercentage), 11);
   EXPECT_EQ(static_cast<int>(item), 12);
+  EXPECT_EQ(static_cast<int>(ReaderStatusBarItem::BookWpm), 13);
+  EXPECT_TRUE(validReaderStatusBarItemValue(13, false));
+  EXPECT_FALSE(validDisplayStatusBarItemValue(13, true));
   EXPECT_TRUE(validReaderStatusBarItemValue(static_cast<int>(item), false));
   EXPECT_FALSE(validDisplayStatusBarItemValue(static_cast<int>(item), true));
 }
@@ -106,7 +109,7 @@ TEST(ReaderStatusBarConfig, WebPayloadRoundTripsBothBarsWithDuplicates) {
                ReaderStatusBarItem::SessionWpm,
                ReaderStatusBarItem::TitleBook,
                ReaderStatusBarItem::Battery,
-               ReaderStatusBarItem::Empty,
+               ReaderStatusBarItem::BookWpm,
                ReaderStatusBarItem::BookProgressPercentage};
   top.percentageFormat = 2;
   top.progressBar = 0;

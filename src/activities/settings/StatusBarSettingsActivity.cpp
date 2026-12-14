@@ -54,6 +54,7 @@ constexpr ReaderStatusBarItem pickerItems[] = {
     ReaderStatusBarItem::TitleBook,
     ReaderStatusBarItem::TitleChapter,
     ReaderStatusBarItem::SessionWpm,
+    ReaderStatusBarItem::BookWpm,
     ReaderStatusBarItem::Empty,
 };
 
@@ -71,6 +72,8 @@ std::string itemLabel(const ReaderStatusBarItem item) {
       return std::string(tr(STR_TIME_LEFT)) + " (" + tr(STR_CHAPTER) + ")";
     case ReaderStatusBarItem::SessionWpm:
       return tr(STR_STATUS_BAR_SESSION_WPM);
+    case ReaderStatusBarItem::BookWpm:
+      return tr(STR_STATUS_BAR_BOOK_WPM);
     case ReaderStatusBarItem::ChapterPageCount:
       return tr(STR_CHAPTER_PAGE_COUNT);
     case ReaderStatusBarItem::StablePageNumber:
@@ -610,6 +613,7 @@ void StatusBarSettingsActivity::render(RenderLock&&) {
     content.timeLeftBook = "3h 40m";
     content.timeLeftChapter = "1h 20m";
     content.sessionWpm = 245;
+    content.bookWpm = 220;
     content.previewClock = "12:34";
     content.previewOriginY = previewOriginY;
     const auto displayConfig = SETTINGS.displayStatusBar.asReaderConfig();

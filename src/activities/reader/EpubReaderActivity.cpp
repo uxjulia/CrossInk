@@ -9442,8 +9442,10 @@ void EpubReaderActivity::renderStatusBar(const bool onlyChapterCountBars) const 
                                     formatTimeLeftLabel(chapterTime, sizeof(chapterTime), false)
                                 ? chapterTime
                                 : nullptr;
-  if (!activeFootnotePreview && statsTrackingActive && uses(ReaderStatusBarItem::SessionWpm))
-    content.sessionWpm = sessionReadingSpeed.wordsPerMinute();
+  if (!activeFootnotePreview && statsTrackingActive) {
+    if (uses(ReaderStatusBarItem::SessionWpm)) content.sessionWpm = sessionReadingSpeed.wordsPerMinute();
+    if (uses(ReaderStatusBarItem::BookWpm)) content.bookWpm = stats.readingSpeed.wordsPerMinute();
+  }
   content.bookmarked = bookmarked;
   content.showProgress = !activeFootnotePreview;
   content.pageCountEstimated = pageCountEstimated;

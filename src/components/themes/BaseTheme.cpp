@@ -931,10 +931,13 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
       case ReaderStatusBarItem::TimeLeftChapter:
         return content.timeLeftChapter;
       case ReaderStatusBarItem::SessionWpm:
-        if (!content.sessionWpm) return nullptr;
-        if (*content.sessionWpm == 0) return tr(STR_STATUS_BAR_WPM_PENDING);
-        snprintf(scratch, len, tr(STR_STATUS_BAR_WPM_FORMAT), static_cast<unsigned long>(*content.sessionWpm));
+      case ReaderStatusBarItem::BookWpm: {
+        const auto& wpm = item == ReaderStatusBarItem::SessionWpm ? content.sessionWpm : content.bookWpm;
+        if (!wpm) return nullptr;
+        if (*wpm == 0) return tr(STR_STATUS_BAR_WPM_PENDING);
+        snprintf(scratch, len, tr(STR_STATUS_BAR_WPM_FORMAT), static_cast<unsigned long>(*wpm));
         return scratch;
+      }
       case ReaderStatusBarItem::ChapterPageCount:
         if (!content.showProgress || content.chapterPageCount <= 0) return nullptr;
         snprintf(scratch, len, "%s%d/%d", content.pageCountEstimated ? "~" : "", content.chapterPage,

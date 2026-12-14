@@ -18,7 +18,7 @@
 - Show the installed version in the on-device Plugins list when the plugin provides one (CrossPoint #4597).
 - Turn on **Battery Logging** in System > Advanced to save wake and sleep battery readings to the SD card.
 - Show estimated EPUB reading speed on Dashboard Home and in per-book Reading Stats. The estimate builds across reading sessions and is saved with the book.
-- Add an optional Session WPM item to either EPUB reader status bar. It shows `-- WPM` until there’s enough reading data, without replacing the saved per-book estimate.
+- Add optional **Session WPM** and **Book WPM** items to either EPUB reader status bar. See your current session pace or your estimate across all reading sessions for that book. Both show `-- WPM` until there’s enough reading data.
 
 ### Changed
 

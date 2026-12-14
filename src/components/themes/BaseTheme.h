@@ -42,6 +42,7 @@ struct ReaderStatusBarContent {
   int stablePageCount = 0;
   // Unset outside a tracked EPUB session; zero means the estimate is not ready yet.
   std::optional<uint32_t> sessionWpm;
+  std::optional<uint32_t> bookWpm;
   const char* bookTitle = nullptr;
   const char* chapterTitle = nullptr;
   const char* timeLeftBook = nullptr;
