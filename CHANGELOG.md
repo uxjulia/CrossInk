@@ -1,9 +1,11 @@
 ## [Unreleased]
 
+## [v2.1.0] - 2026-12-14
+
 ### Added
 
 - Show the configured book or chapter time remaining beside book progress in the reader drawer and button menu.
-- Support ten new Indic scripts when you using a compatible font. (CrossPoint #3787).
+- Support ten new Indic scripts with a compatible font (CrossPoint #3787).
 - Show a Delete button when viewing a clipping (#936).
 - Add an optional Dutch hyphenation pack for EPUBs (#970).
 - Add optional Sync on Sleep for EPUB progress, plus bookmarks, clippings, reading sessions, and device-wide reading time on compatible servers (CrossPoint #4531).
@@ -12,9 +14,8 @@
 - Prepare unfinished EPUBs while plugged in and asleep, starting with the current or most recent unfinished EPUB and then the selected folder and its subfolders. Unplugging keeps the pages already prepared. Choose **Prepare Books While Charging** in System settings.
 - On touch devices, press and hold a book cover on Home to open its book menu in any theme.
 - Schedule Dark Mode to turn on and off automatically. Manual changes last until the next scheduled time (idea by irrg in CrossPoint #4317).
-- Add new option to save a book's font and layout options as the global default.
+- Save an EPUB’s font and layout settings as the global reader defaults.
 - Show the installed version in the on-device Plugins list when the plugin provides one (CrossPoint #4597).
-
 - Turn on **Battery Logging** in System > Advanced to save wake and sleep battery readings to the SD card.
 - Show estimated EPUB reading speed on Dashboard Home and in per-book Reading Stats. The estimate builds across reading sessions and is saved with the book.
 - Add an optional Session WPM item to either EPUB reader status bar. It shows `-- WPM` until there’s enough reading data, without replacing the saved per-book estimate.
