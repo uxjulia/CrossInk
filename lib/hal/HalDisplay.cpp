@@ -139,6 +139,11 @@ void HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t width, uint16_t 
   einkDisplay.displayWindow(x, y, width, height, turnOffScreen);
 }
 
+bool HalDisplay::supportsBoundedMonochromeWindow() const {
+  const auto* controller = getControllerName();
+  return !gpio.deviceIsX3() && !isInverted() && controller && std::strcmp(controller, "UC8279") == 0;
+}
+
 bool HalDisplay::canUpdateGrayscaleWindow() const { return einkDisplay.canUpdateGrayscaleWindow(); }
 
 bool HalDisplay::displayGrayscaleWindow(uint16_t x, uint16_t y, uint16_t width, uint16_t height) {

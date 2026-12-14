@@ -105,6 +105,7 @@
 - Resume EPUBs from CrossPoint’s newer cache folders when switching to CrossInk, without replacing an existing CrossInk reading position.
 - Space justified EPUB text evenly around German quotation marks without stretching nonbreaking spaces (#1015).
 - Use less memory when looking up saved EPUB progress for sleep screens (adapted from CrossPoint #4634).
+- Reduce screen flashing during OPDS downloads on UC8279 X4 displays (CrossPoint #4799).
 
 ## [v2.0.0] - 2026-11-24
 

@@ -82,6 +82,9 @@ class OpdsBookBrowserActivity final : public Activity {
   std::string statusMessage;
   size_t downloadProgress = 0;
   size_t downloadTotal = 0;
+  freeink::ui::Rect downloadProgressRect{};
+  freeink::ui::Rect lastDownloadProgressRect{};
+  GfxRenderer::Orientation lastDownloadOrientation{};
 
   OpdsCatalogClient catalogClient;
   OpdsServer server;  // Copied at construction — safe even if the store changes during browsing
