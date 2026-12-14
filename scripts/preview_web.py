@@ -77,7 +77,7 @@ MOCK_API = {
          "value": 20, "min": 0, "max": 50, "step": 5},
         {"key": "sleepScreen", "name": "Sleep Screen", "category": "Reading", "type": "enum",
          "value": 0, "options": ["Cover", "Minimal", "Blank"]},
-        {"key": "quickResumeSleepScreen", "name": "Quick Resume on Timeout",
+        {"key": "quickResumeSleepScreen", "name": "Quick Resume on Auto-Sleep",
          "category": "Reading", "type": "toggle", "value": 0},
         {"key": "deviceName", "name": "Device Name", "category": "Network", "type": "string",
          "value": "CrossInk-01"},

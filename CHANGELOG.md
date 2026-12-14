@@ -31,6 +31,7 @@
 - Use FreeType auto-hinting for built-in bitmap reading fonts on X3 and X4 and for newly generated SD font packs.
 - Default to Book's Style paragraph alignment with Extra Paragraph Spacing off on fresh setups. Saved reader settings are unchanged.
 - Open the installed Plugins list with one SD-card scan instead of two (CrossPoint #4651).
+- Clarify which sleep settings apply when the reader goes to sleep automatically (CrossPoint #4802).
 
 ### Fixed
 
