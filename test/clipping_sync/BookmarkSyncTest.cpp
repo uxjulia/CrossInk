@@ -1,6 +1,7 @@
 #include <ArduinoJson.h>
 #include <HalStorage.h>
 #include <KOReaderCredentialStore.h>
+#include <ProgressMapper.h>
 #include <SecureHttpClient.h>
 #include <gtest/gtest.h>
 
@@ -23,9 +24,9 @@ std::string pageReply(uint64_t cursor, const std::string& items, bool more = fal
   return std::string("{\"document\":\"") + DOC + "\",\"sync_version\":2,\"items\":[" + items +
          "],\"cursor\":" + std::to_string(cursor) + ",\"more\":" + (more ? "true" : "false") + "}";
 }
-std::string liveRow(const std::string& id, uint64_t revision) {
+std::string liveRow(const std::string& id, uint64_t revision, const std::string& summary = "server row") {
   return "{\"id\":\"" + id + "\",\"revision\":" + std::to_string(revision) +
-         R"(,"xpath":"/test/incoming","percentage":0.4,"summary":"server row"})";
+         R"(,"xpath":"/test/incoming","percentage":0.4,"summary":")" + summary + R"("})";
 }
 std::string deadRow(const std::string& id, uint64_t revision) {
   return "{\"id\":\"" + id + "\",\"revision\":" + std::to_string(revision) + R"(,"deleted":1})";
@@ -158,6 +159,136 @@ TEST_F(BookmarkSyncExchange, ImportsNormalizedIntraChapterAnchorAndRemoteDeletio
   ASSERT_EQ(book.getBookmarks().size(), 1U);
   EXPECT_EQ(deletes, 0U);
 }
+TEST_F(BookmarkSyncExchange, FirstPullMatchesLocalXPathDespiteVirtualPageRounding) {
+  testCredentials.bookmarks = true;
+  eraseBookmark();
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.addBookmark(3, 0.4f, 10, "Chapter", 42, "local"), BookmarkStore::AddResult::Added);
+  book.unload();
+  // First 8 bytes of SHA-256("/test/path[3]"). The same anchor maps back to 399/999.
+  remotePage = pageReply(
+      1, R"({"id":"5f6013096bd7a0ae","revision":1,"xpath":"/test/path[3]","percentage":0.4,"summary":"server"})");
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(pushes, 0U);
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.getBookmarks().size(), 1U);
+  EXPECT_FLOAT_EQ(book.getBookmarks()[0].progress, 0.4f);
+  EXPECT_STREQ(book.getBookmarks()[0].snippet, "server");
+  book.removeBookmarkForPage(3, 0.4f, 10);
+  book.unload();
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(deletes, 1U);
+}
+
+TEST_F(BookmarkSyncExchange, FirstPullMatchesProgressFallbackWhenParagraphChanged) {
+  testCredentials.bookmarks = true;
+  // The stored paragraph (2) can no longer resolve. Progress fallback produces the
+  // same outgoing path as the server, which maps back to paragraph 42.
+  remotePage = pageReply(1, R"({"id":"5f6013096bd7a0ae","revision":1,"xpath":"/test/path[3]","percentage":0.4})");
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(pushes, 0U);
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.getBookmarks().size(), 1U);
+  EXPECT_EQ(book.getBookmarks()[0].paragraphIndex, 2U);
+  EXPECT_STREQ(book.getBookmarks()[0].snippet, "actual snippet");
+}
+
+TEST_F(BookmarkSyncExchange, ReverseOrderFirstPullMapsEachLocalAnchorOnce) {
+  testCredentials.bookmarks = true;
+  eraseBookmark();
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  for (int i = 1; i <= 4; ++i)
+    ASSERT_EQ(book.addBookmark(3, i / 10.0f, 11, "Chapter", UINT16_MAX), BookmarkStore::AddResult::Added);
+  book.unload();
+  // These legacy bookmarks have no paragraph index. The server sends their XPath hashes in reverse order.
+  remotePage = pageReply(4, R"({"id":"c350757ad34e5e53","revision":1,"xpath":"/test/page[400]","percentage":0.4},)"
+                            R"({"id":"8067c152547aa6bd","revision":2,"xpath":"/test/page[300]","percentage":0.4},)"
+                            R"({"id":"cc0fdacf67421923","revision":3,"xpath":"/test/page[200]","percentage":0.4},)"
+                            R"({"id":"003ff3fd5d56d78d","revision":4,"xpath":"/test/page[100]","percentage":0.4})");
+  ProgressMapper::localMappings = 0;
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(ProgressMapper::localMappings, 4U);
+  EXPECT_EQ(pushes, 0U);
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  EXPECT_EQ(book.getBookmarks().size(), 4U);
+}
+
+TEST_F(BookmarkSyncExchange, ExcerptChangeIsDurableBeforeAcknowledgingRevision) {
+  testCredentials.bookmarks = true;
+  remotePage = pageReply(1, liveRow("ko-1", 1));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  remotePage = pageReply(2, liveRow("ko-1", 2, "updated"));
+  for (const auto& name : Storage.listFiles("/.crosspoint/bookmarks")) {
+    if (!name.ends_with(".bak")) failBookmarkRenameFrom = "/.crosspoint/bookmarks/" + name + ".tmp";
+  }
+  ASSERT_FALSE(failBookmarkRenameFrom.empty());
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::InvalidResponse);
+  failBookmarkRenameFrom.clear();
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(getCursors.back(), 1U);
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(getCursors.back(), 2U);
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.getBookmarks().size(), 2U);
+  EXPECT_STREQ(book.getBookmarks()[0].snippet, "actual snippet");
+  EXPECT_STREQ(book.getBookmarks()[1].snippet, "updated");
+  EXPECT_EQ(pushes, 1U);
+}
+
+TEST_F(BookmarkSyncExchange, UpdatedExcerptStopsAtACompleteCharacterAndCanBeCleared) {
+  testCredentials.bookmarks = true;
+  remotePage = pageReply(1, liveRow("ko-1", 1));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  const std::string prefix(BOOKMARK_SNIPPET_MAX - 2, 'a');
+  remotePage = pageReply(2, liveRow("ko-1", 2, prefix + "é"));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.getBookmarks().size(), 2U);
+  EXPECT_STREQ(book.getBookmarks()[1].snippet, prefix.c_str());
+  book.unload();
+  remotePage = pageReply(3, liveRow("ko-1", 3, ""));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.getBookmarks().size(), 2U);
+  EXPECT_STREQ(book.getBookmarks()[1].snippet, "");
+}
+
+TEST_F(BookmarkSyncExchange, ExcerptChangeDoesNotRestoreLocallyRemovedBookmark) {
+  testCredentials.bookmarks = true;
+  remotePage = pageReply(1, liveRow("ko-1", 1));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  eraseBookmark(1);
+  remotePage = pageReply(2, liveRow("ko-1", 2, "updated"));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(deletes, 1U);
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  EXPECT_EQ(book.getBookmarks().size(), 1U);
+}
+
+TEST_F(BookmarkSyncExchange, UpdatedExcerptWinsAfterLostUploadReply) {
+  testCredentials.bookmarks = true;
+  rejectAck = true;
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::InvalidResponse);
+  JsonDocument sent;
+  ASSERT_FALSE(deserializeJson(sent, testHttp.uploaded));
+  const auto id = sent["items"][0]["id"].as<std::string>();
+  rejectAck = false;
+  remotePage = pageReply(2, liveRow(id, 2, "updated"));
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(pushes, 1U);
+  BookmarkStore book;
+  ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+  ASSERT_EQ(book.getBookmarks().size(), 1U);
+  EXPECT_STREQ(book.getBookmarks()[0].snippet, "updated");
+}
+
 TEST_F(BookmarkSyncExchange, RemoteTombstoneWinsWhenLivePutLostItsAcknowledgment) {
   testCredentials.bookmarks = true;
   rejectAck = true;

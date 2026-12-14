@@ -132,6 +132,7 @@ class BookmarkStore {
 
   // Foreground sync uses a separate instance, outside the reader lifetime.
   bool applySyncedBookmark(const Bookmark& bookmark);
+  void updateSyncedSnippet(size_t index, const char* snippet);
   bool flushSyncChanges();
   bool hasDurableSyncSnapshot() const;
   static std::string syncStatePath(const std::string& filePath);

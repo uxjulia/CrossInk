@@ -512,6 +512,43 @@ TEST_F(BookReadingStatsAtomicTest, InvalidFractionTempFallsBackToValidBackup) {
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 123U);
 }
 
+TEST_F(BookReadingStatsAtomicTest, FinishingAgainRefreshesOnlyAutomaticDates) {
+  BookReadingStats stats;
+  testLocalReadingStatsDateTime.date = {2026, 11, 30};
+  stats.setCompleted(true);
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  stats = BookReadingStats::load(CACHE_PATH);
+  ASSERT_EQ(stats.finishedDate.day, 30);
+  stats.setCompleted(false);
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  stats = BookReadingStats::load(CACHE_PATH);
+  testLocalReadingStatsDateTime.date = {2026, 12, 1};
+  stats.setCompleted(true);
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  stats = BookReadingStats::load(CACHE_PATH);
+  EXPECT_EQ(stats.finishedDate.month, 12);
+  EXPECT_EQ(stats.finishedDate.day, 1);
+
+  testLocalReadingStatsDateTime.date = {2026, 12, 2};
+  stats.setCompleted(true);
+  EXPECT_EQ(stats.finishedDate.day, 1);
+  stats.finishedDateManual = true;
+  stats.setCompleted(false);
+  stats.setCompleted(true);
+  EXPECT_TRUE(stats.finishedDateManual);
+  EXPECT_EQ(stats.finishedDate.day, 1);
+}
+
+TEST_F(BookReadingStatsAtomicTest, RecompletionWithoutClockAllowsLaterDateRecovery) {
+  BookReadingStats stats;
+  stats.finishedDate = {2026, 11, 30};
+  stats.setCompleted(true);
+  EXPECT_FALSE(stats.finishedDate.isValid());
+  testLocalDailyReadingDateTime.date = {2026, 12, 1};
+  EXPECT_TRUE(stats.ensureFinishedDate());
+  EXPECT_EQ(stats.finishedDate.day, 1);
+}
+
 TEST_F(BookReadingStatsAtomicTest, AssignsMissingFinishDateOnlyOnce) {
   BookReadingStats stats;
   stats.isCompleted = true;

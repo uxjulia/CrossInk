@@ -16,8 +16,12 @@ struct KOReaderPosition {
   bool valid = true;
 };
 struct ProgressMapper {
+  static inline unsigned localMappings = 0;
   static KOReaderPosition toKOReader(const std::shared_ptr<Epub>&, const CrossPointPosition& p,
                                      PositionCoordinateSpace) {
+    ++localMappings;
+    if (!p.hasParagraphIndex)
+      return {"/test/page[" + std::to_string(p.pageNumber) + "]", float(p.pageNumber) / (p.totalPages - 1)};
     return {"/test/path[" + std::to_string(p.spineIndex) + "]", float(p.pageNumber) / (p.totalPages - 1)};
   }
   static CrossPointPosition toCrossPoint(const std::shared_ptr<Epub>&, const KOReaderPosition& position, int, int,

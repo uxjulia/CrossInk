@@ -8,6 +8,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <ProgressMapper.h>
+#include <Utf8.h>
 #include <mbedtls/sha256.h>
 
 #include <cmath>
@@ -140,6 +141,13 @@ size_t findLocal(const BookmarkRecords& items, const Key& test) {
   for (size_t i = 0; i < items.size(); ++i)
     if (key(items[i]) == test) return i;
   return items.size();
+}
+
+KOReaderPosition mapLocal(const std::shared_ptr<Epub>& epub, const Key& local, PositionCoordinateSpace coords) {
+  CrossPointPosition pos{local.spine, int((local.progressQ * 999 + 500000) / 1000000), 1000};
+  pos.hasParagraphIndex = local.paragraph != UINT16_MAX && local.paragraph > 0;
+  pos.paragraphIndex = local.paragraph;
+  return ProgressMapper::toKOReader(epub, pos, coords);
 }
 
 Result push(StatsUploadClient& client, const std::string& endpoint, const char* id, const KOReaderPosition* mapped,
@@ -276,6 +284,42 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
   const auto& local = store.getBookmarks();
   size_t requests = 0;
   bool drained = false;
+  // Resolving an XPath streams a whole chapter. Cache only the 8-byte
+  // upload IDs for pre-existing rows during this pull, never the paths.
+  size_t candidateCount = local.size();
+  std::unique_ptr<uint64_t[]> localIds;
+  // First pull can back-map an existing bookmark to a slightly different
+  // fraction (1000 virtual pages). Only match an untracked local anchor
+  // when it would upload the very same XPath and ID.
+  const auto matchLocalAnchor = [&](const char* id, const char* xpath, const Key& incoming, size_t& found) {
+    if (strlen(id) != 16) return Result::Ok;
+    uint64_t hashed;
+    if (!digestId(xpath, hashed)) return Result::InvalidResponse;
+    char expected[17];
+    printId(hashed, expected);
+    if (strcmp(id, expected) != 0) return Result::Ok;
+
+    for (size_t i = 0; i < candidateCount; ++i) {
+      const auto candidate = key(local[i]);
+      if (candidate.spine != incoming.spine || state.track(candidate)) continue;
+      if (stop()) return Result::Cancelled;
+      if (!localIds) {
+        localIds = makeUniqueNoThrow<uint64_t[]>(candidateCount);
+        if (!localIds) return Result::LowMemory;
+      }
+      auto& candidateId = localIds[i];
+      if (!candidateId) {
+        const auto mapped = mapLocal(epub, candidate, coords);
+        if (!mapped.valid || mapped.xpath.empty() || !digestId(mapped.xpath, candidateId))
+          return Result::InvalidResponse;
+      }
+      if (candidateId == hashed) {
+        found = i;
+        break;
+      }
+    }
+    return Result::Ok;
+  };
   const auto applyTombstone = [&](const char* id, const uint64_t revision) {
     for (size_t j = 0; j < state.count;) {
       auto& e = state.items[j];
@@ -295,7 +339,15 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
       }
       const Key removed = e.local;
       state.erase(&e);
-      if (!state.track(removed) && found < local.size() && !store.removeBookmarkAt(found)) return false;
+      if (!state.track(removed) && found < local.size()) {
+        if (!store.removeBookmarkAt(found)) return false;
+        if (found < candidateCount) {
+          --candidateCount;
+          // Keep the cached IDs aligned with the remaining original rows.
+          if (localIds && found < candidateCount)
+            memmove(&localIds[found], &localIds[found + 1], (candidateCount - found) * sizeof(uint64_t));
+        }
+      }
     }
     return store.flushSyncChanges();
   };
@@ -317,6 +369,12 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
       const uint64_t revision = item["revision"];
       const bool deleted = (item["deleted"] | 0u) != 0 || (item["deleted"] | false);
       if (!deleted) {
+        Bookmark bookmark{};
+        const char* summary = item["summary"].as<const char*>();
+        if (summary) {
+          const auto bytes = utf8SafeTruncateBuffer(summary, strnlen(summary, sizeof(bookmark.snippet) - 1));
+          memcpy(bookmark.snippet, summary, bytes);
+        }
         auto* existing = state.index(id);
         if (existing && existing->status == EntryStatus::PendingDelete && revision > existing->deleteAfter) {
           // A newer live server row supersedes the pending deletion. Do not
@@ -325,9 +383,18 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
           existing = nullptr;
         }
         if (existing && existing->status != EntryStatus::PendingImport) {
-          for (size_t i = 0; i < state.count; ++i)
-            if (strcmp(state.items[i].id, id) == 0) state.items[i].status = EntryStatus::Settled;
-          if (!commit()) return Result::InvalidResponse;
+          // A known ID can carry a revised excerpt. Never recreate a locally
+          // deleted row or replace its position with the server's estimate.
+          for (size_t i = 0; i < state.count; ++i) {
+            auto& entry = state.items[i];
+            if (strcmp(entry.id, id) != 0) continue;
+            if (summary && (entry.status == EntryStatus::Settled || entry.status == EntryStatus::PendingPush)) {
+              const auto found = findLocal(local, entry.local);
+              if (found < local.size()) store.updateSyncedSnippet(found, bookmark.snippet);
+            }
+            entry.status = EntryStatus::Settled;
+          }
+          if (!store.flushSyncChanges() || !commit()) return Result::InvalidResponse;
           continue;
         }
         if (!existing && (scanning || state.count == MAX_TRACKED)) {
@@ -344,7 +411,6 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
         if (!mapped.valid || mapped.spineIndex < 0 || mapped.spineIndex >= epub->getSpineItemsCount() ||
             mapped.spineIndex >= UINT16_MAX || mapped.totalPages <= 1)
           return Result::InvalidResponse;
-        Bookmark bookmark{};
         bookmark.spineIndex = mapped.spineIndex;
         bookmark.paragraphIndex = mapped.hasParagraphIndex ? mapped.paragraphIndex : UINT16_MAX;
         bookmark.progress = float(mapped.pageNumber) / (mapped.totalPages - 1);
@@ -353,9 +419,19 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
           const auto title = epub->getTocItem(toc).title;
           snprintf(bookmark.chapterTitle, sizeof(bookmark.chapterTitle), "%s", title.c_str());
         }
-        epub.reset();
-        snprintf(bookmark.snippet, sizeof(bookmark.snippet), "%s", item["summary"] | "");
         const Key localKey = key(bookmark);
+        size_t found = findLocal(local, localKey);
+        if (!existing && found == local.size()) {
+          const auto result = matchLocalAnchor(id, xpath, localKey, found);
+          if (result != Result::Ok) return result;
+        }
+        epub.reset();
+        if (found < local.size() && !existing) {
+          if (!state.append(id, key(local[found]), EntryStatus::Settled) || !commit()) return Result::InvalidResponse;
+          if (summary) store.updateSyncedSnippet(found, bookmark.snippet);
+          if (!store.flushSyncChanges()) return Result::InvalidResponse;
+          continue;
+        }
         // Record account provenance before saving any downloaded text. The
         // pending import makes interruptions retryable without duplicating rows.
         if (!existing) {
@@ -364,8 +440,12 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
         } else if (!(existing->local == localKey)) {
           return Result::InvalidResponse;
         }
-        if (findLocal(local, localKey) == local.size() && !store.applySyncedBookmark(bookmark))
-          return Result::LowMemory;
+        if (found == local.size()) {
+          if (!store.applySyncedBookmark(bookmark)) return Result::LowMemory;
+        } else if (summary) {
+          // A failed ledger write may have left the earlier import on disk.
+          store.updateSyncedSnippet(found, bookmark.snippet);
+        }
         if (!store.flushSyncChanges()) return Result::InvalidResponse;
         existing->status = EntryStatus::Settled;
         if (!commit()) return Result::InvalidResponse;
@@ -395,6 +475,7 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
   }
   if (!drained) return Result::Cancelled;  // Already checkpointed; resume on the next sleep.
 
+  localIds.reset();
   bool allMapped = true;
   for (size_t i = 0; i < local.size(); ++i) {
     const auto& bookmark = local[i];
@@ -409,10 +490,7 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
       allMapped = false;
       continue;
     }
-    CrossPointPosition pos{bookmark.spineIndex, int((localKey.progressQ * 999 + 500000) / 1000000), 1000};
-    pos.hasParagraphIndex = bookmark.paragraphIndex != UINT16_MAX && bookmark.paragraphIndex > 0;
-    pos.paragraphIndex = bookmark.paragraphIndex;
-    const auto mapped = ProgressMapper::toKOReader(epub, pos, coords);
+    const auto mapped = mapLocal(epub, localKey, coords);
     epub.reset();
     uint64_t hashed;
     if (!mapped.valid || mapped.xpath.empty() || mapped.xpath.size() > MAX_XPATH || !std::isfinite(mapped.percentage) ||

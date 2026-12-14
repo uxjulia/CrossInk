@@ -494,9 +494,8 @@ bool toggleBookCompleted(const std::string& fullPath, const std::string& display
 
   BookReadingStats stats = BookReadingStats::load(cachePath);
   completed = !stats.isCompleted;
-  stats.isCompleted = completed;
+  stats.setCompleted(completed);
   const bool trackStats = BookStatsTracking::isEnabled(cachePath);
-  stats.ensureFinishedDate();
 
   if (!stats.save(cachePath)) {
     LOG_ERR("BookActions", "Could not save completion for: %s", fullPath.c_str());

@@ -178,15 +178,23 @@ struct EpubReaderCompletionSmokeTest {
     lastSpine = reader->lastPresentedSpine;
     if (!reader->statsTrackingActive || reader->readingSpeedPageWords.words < 20) std::_Exit(1);
     if (step == 0) capture("session-wpm-warming-up");
-    if (step < 4 || words < BookReadingSpeed::minimumWords || step < 7) {
+    if (words < BookReadingSpeed::minimumWords || step < 8) {
       if (reader->stats.readingSpeed.wordsPerMinute() != 0 || reader->sessionReadingSpeed.wordsPerMinute() != 0)
         std::_Exit(1);
       uint32_t elapsed = 16;
       const char* input = step == 1 ? "auto" : "button";
       if (step == 2) elapsed = 1;
       if (step == 3) elapsed = SETTINGS.getReadingIdleTimeThresholdSeconds() + 2;
-      if (step >= 4) {
-        elapsed = step == 4 ? 40 : 20;
+      if (step == 4) {
+        // Only the last two seconds of this page are timed after closing the menu.
+        reader->pageShownAtMs = millis() - 28000UL;
+        reader->pauseReadingPaceTimer("reader_menu");
+        reader->resumeReadingPaceTimer("reader_menu_return");
+        elapsed = 2;
+      }
+      if (step == 5 && (reader->stats.readingSpeed.words || reader->sessionReadingSpeed.words)) std::_Exit(1);
+      if (step >= 5) {
+        elapsed = step == 5 ? 40 : 20;
         words += reader->readingSpeedPageWords.words;
         seconds += elapsed;
       }

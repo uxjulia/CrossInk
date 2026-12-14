@@ -335,6 +335,20 @@ def run_smoke(args: argparse.Namespace) -> int:
         repaired_css_retry_book = None
         if args.css_toggle:
             simulator_book, repaired_css_retry_book, css_retry_member = prepare_css_retry_fixtures(temp_root, book)
+        elif args.reading_speed and book == DEFAULT_BOOK:
+            # The rendering matrix starts with short pages. Give the timer a
+            # continuous run of prose for warm-up, interruption and reopen.
+            simulator_book = temp_root / "reading-speed.epub"
+            paragraph = (b"<p>It was a fine clear morning. The first train pulled out of the station and we set off "
+                         b"on a journey to the far end of the valley. We watched the mountains rise behind the hills "
+                         b"and saw little boats on the lake.</p>")
+            with zipfile.ZipFile(book) as source, zipfile.ZipFile(simulator_book, "w") as destination:
+                for entry in source.infolist():
+                    data = source.read(entry)
+                    if entry.filename == "OEBPS/chapter1.xhtml":
+                        data = (b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Reading</title></head>'
+                                b'<body>' + paragraph * 100 + b'</body></html>')
+                    destination.writestr(entry, data)
         else:
             simulator_book = book
         simulator_book_path = prepare_fs(temp_root, simulator_book)
@@ -617,6 +631,8 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.receive_folder_captures:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.receive_folder_captures).resolve())
         env["CROSSINK_SIMULATOR_SMOKE_BOOK"] = simulator_book_path
+        if args.reading_speed:
+            env["CROSSINK_SIMULATOR_SMOKE_READING_SPEED"] = "1"
         if args.next_chapter_prefetch:
             env["CROSSINK_SIMULATOR_SMOKE_NEXT_CHAPTER_PREFETCH"] = "1"
         env["CROSSINK_SIMULATOR_SMOKE_PAGE_TURNS"] = str(args.page_turns)
@@ -729,6 +745,10 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator smoke test did not print its success marker", file=sys.stderr)
         return 2
 
+    if args.reading_speed and "Simulator smoke test passed: cumulative EPUB reading speed after sleep" not in proc.stdout:
+        print("Simulator did not complete reading speed checks", file=sys.stderr)
+        return 2
+
     if args.next_chapter_prefetch and "Simulator smoke test passed: next chapter prefetch" not in proc.stdout:
         print("Simulator did not complete next chapter prefetch checks", file=sys.stderr)
         return 2
@@ -825,6 +845,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--factory-flash", action="store_true",
                         help="Use the reported 80 KiB factory partition; verify it remains unchanged (S3 profiles)")
     parser.add_argument("--book", default=str(DEFAULT_BOOK), help="EPUB fixture to copy into the isolated simulator fs_")
+    parser.add_argument("--reading-speed", action="store_true", help="Check EPUB session and book WPM across menu pauses, reopening and sleep")
     parser.add_argument("--next-chapter-prefetch", action="store_true",
                         help="Verify PSRAM chapter prefetch yields to input and reuses its saved pages on a turn")
     parser.add_argument("--publisher-fonts", action="store_true",

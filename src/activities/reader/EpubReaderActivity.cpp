@@ -1789,7 +1789,8 @@ void EpubReaderActivity::pauseReadingPaceTimer(const char* reason) {
     recordCurrentPageReadingTime(reason);
   }
   pageShownAtMs = 0UL;
-  paceSampleWarmupPending = true;
+  // The resumed timer covers only part of the page, but WPM counts all its words.
+  armReadingPaceWarmup(reason);
 }
 
 void EpubReaderActivity::commitReadingStatsSession() {
@@ -6621,8 +6622,7 @@ void EpubReaderActivity::setBookCompleted(bool isCompleted) {
     return;
   }
 
-  stats.isCompleted = isCompleted;
-  stats.ensureFinishedDate();
+  stats.setCompleted(isCompleted);
   if (isCompleted) {
     completionPromptShown = true;
     if (SETTINGS.removeReadBooksFromRecents) {

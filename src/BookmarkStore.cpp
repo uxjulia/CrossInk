@@ -521,6 +521,15 @@ bool BookmarkStore::applySyncedBookmark(const Bookmark& bookmark) {
   return true;
 }
 
+void BookmarkStore::updateSyncedSnippet(size_t index, const char* snippet) {
+  if (!writable || index >= bookmarks.size() || !snippet) return;
+  auto& current = bookmarks[index].snippet;
+  if (strncmp(current, snippet, sizeof(current) - 1) == 0) return;
+  memset(current, 0, sizeof(current));
+  snprintf(current, sizeof(current), "%s", snippet);
+  dirty = true;
+}
+
 bool BookmarkStore::flushSyncChanges() {
   saveToFile();
   return writable && !dirty;

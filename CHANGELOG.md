@@ -109,6 +109,9 @@
 - Space justified EPUB text evenly around German quotation marks without stretching nonbreaking spaces (#1015).
 - Use less memory when looking up saved EPUB progress for sleep screens (adapted from CrossPoint #4634).
 - Reduce screen flashing during OPDS downloads on UC8279 X4 displays (CrossPoint #4799).
+- Avoid duplicate bookmarks on first sync and show updated bookmark excerpts from the server.
+- Keep menu interruptions from inflating session and saved EPUB reading speed.
+- Refresh the automatic finish date when you finish a book again, while keeping dates you set yourself.
 
 ## [v2.0.0] - 2026-11-24
 

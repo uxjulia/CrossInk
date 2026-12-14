@@ -369,6 +369,17 @@ bool BookReadingStats::loadForUpload(const std::string& cachePath, BookReadingSt
   return true;
 }
 
+void BookReadingStats::setCompleted(const bool completed) {
+  if (isCompleted == completed) return;
+  isCompleted = completed;
+  if (!completed || finishedDateManual) return;
+
+  // A previous completion is not a fallback for this one. If offline without
+  // a clock, leave the date unset so sync can supply it later.
+  finishedDate.clear();
+  ensureFinishedDate();
+}
+
 bool BookReadingStats::ensureFinishedDate() {
   if (!isCompleted || finishedDate.isValid()) return false;
 
