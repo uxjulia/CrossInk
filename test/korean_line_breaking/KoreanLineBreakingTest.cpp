@@ -411,3 +411,71 @@ TEST(KoreanLineBreaking, CombiningMarksAndCjkPunctuationStayAttached) {
   const std::vector<std::vector<std::string>> expected{{"（中）", "文\xCC\x81", "字"}};
   EXPECT_EQ(wordsOf(lines), expected);
 }
+
+TEST(EpubJustification, ExplicitSpaceBeforeOpeningQuoteStretches) {
+  for (const char* word : {"»du«", "›du‹", "«du»", "‹du›", "„du“", "“du”"}) {
+    SCOPED_TRACE(word);
+    const auto lines = layout({"Er", "sagt", word, "hier", "xxxxxxxxxxxxxxxx"}, false, 150);
+    ASSERT_GE(lines.size(), 2u);
+    ASSERT_EQ(lines[0].words.size(), 4u);
+    // The three explicit spaces each receive the same share of the spare width.
+    EXPECT_EQ(lines[0].xpos, (std::vector<int16_t>{0, 28, 72, 116}));
+  }
+}
+
+TEST(EpubJustification, NonBreakingSpaceDoesNotStretch) {
+  const auto firstLine = [](const CssTextAlign alignment) {
+    GfxRenderer renderer;
+    BlockStyle style;
+    style.alignment = alignment;
+    ParsedText text(false, false, false, false, false, 0, style);
+    text.addWord("Er", EpdFontFamily::REGULAR);
+    text.addWord("»", EpdFontFamily::REGULAR);
+    // Both nonbreaking spaces arrive from ChapterHtmlSlimParser as attached space tokens.
+    text.addWord(" ", EpdFontFamily::REGULAR, false, true);
+    text.addWord("du", EpdFontFamily::REGULAR, false, true);
+    text.addWord("hier", EpdFontFamily::REGULAR);
+    text.addWord("xxxxxxxxxxxxxxxx", EpdFontFamily::REGULAR);
+    std::vector<int16_t> positions;
+    EXPECT_TRUE(text.layoutAndExtractLines(renderer, 0, 124, [&](std::shared_ptr<TextBlock> line, uint32_t, uint32_t) {
+      if (!positions.empty()) return;
+      ASSERT_EQ(line->wordCount(), 5u);
+      for (size_t i = 0; i < line->wordCount(); ++i) positions.push_back(line->wordXpos(i));
+    }));
+    return positions;
+  };
+  const auto left = firstLine(CssTextAlign::Left);
+  const auto justified = firstLine(CssTextAlign::Justify);
+  ASSERT_EQ(left.size(), 5u);
+  ASSERT_EQ(justified.size(), 5u);
+  EXPECT_EQ(justified[3] - justified[2], left[3] - left[2]);
+  EXPECT_EQ(justified[2] - justified[1], left[2] - left[1]);
+  const int extra = justified[1] - left[1];
+  EXPECT_GT(extra, 0);
+  EXPECT_EQ(justified[4] - justified[3] - (left[4] - left[3]), extra);
+}
+
+TEST(EpubJustification, GuideDotsStayCenteredAroundGermanQuotes) {
+  GfxRenderer renderer;
+  BlockStyle style;
+  style.alignment = CssTextAlign::Justify;
+  ParsedText text(false, false, false, false, true, 0, style);
+  for (const char* word : {"Er", "sagt", "»du«", "hier", "xxxxxxxxxxxxxxxx"})
+    text.addWord(word, EpdFontFamily::REGULAR);
+  size_t lines = 0;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 170, [&](std::shared_ptr<TextBlock> line, uint32_t, uint32_t) {
+    if (lines++ != 0) return;
+    ASSERT_EQ(line->wordCount(), 4u);
+    const auto gap = [](const TextBlock& block, const size_t index) {
+      return block.wordXpos(index + 1) - block.wordXpos(index);
+    };
+    EXPECT_EQ(gap(*line, 1), gap(*line, 2));
+    for (size_t i = 0; i < 3; ++i) {
+      const int wordWidth = GfxRenderer::characters(line->wordText(i)) * 8;
+      const int dotOffset = line->guideDotXOffset(i);
+      EXPECT_GT(dotOffset, wordWidth);
+      EXPECT_EQ(dotOffset - wordWidth, gap(*line, i) - dotOffset - 8);
+    }
+  }));
+  EXPECT_GE(lines, 2u);
+}

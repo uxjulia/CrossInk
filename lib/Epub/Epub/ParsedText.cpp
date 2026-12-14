@@ -110,8 +110,6 @@ bool isNoBreakBeforeCjkPunctuation(const uint32_t cp) {
   }
 }
 
-bool isClosingPunctuationForJustify(const uint32_t cp) { return isNoBreakBeforeCjkPunctuation(cp); }
-
 bool isNoBreakAfterCjkPunctuation(const uint32_t cp) {
   switch (cp) {
     case '(':
@@ -407,9 +405,8 @@ int guideDotNaturalGap(const GfxRenderer& renderer, const int fontId, const std:
          renderer.getSpaceAdvance(fontId, GUIDE_DOT_CODEPOINT, firstCodepoint(rightWord), EpdFontFamily::REGULAR);
 }
 
-size_t guideDotGapSlots(const std::string& rightWord) {
-  return 1 + (isClosingPunctuationForJustify(firstCodepoint(rightWord)) ? 0 : 1);
-}
+// One explicit word space becomes two balanced gaps around the guide dot.
+constexpr size_t GUIDE_DOT_GAP_SLOTS = 2;
 
 int wordSpacingExtraFromGap(const int gap, const uint8_t wordSpacing) { return WordSpacing::extra(gap, wordSpacing); }
 
@@ -458,14 +455,13 @@ size_t gapSlotsBeforeToken(const std::string& leftWord, const std::string& right
                                        parseInlineImageToken(rightWord.c_str(), imageId, imageWidth, imageHeight)))
     return 0;
   if (guideDotBefore) {
-    return guideDotGapSlots(rightWord);
+    return GUIDE_DOT_GAP_SLOTS;
   }
-  // A same-word boundary may allow wrapping after a hyphen, but must not stretch.
-  // CJK boundaries (noSpaceBefore without continues) remain justification slots.
-  if (continues) {
-    return rightWord == " " ? 1 : 0;
-  }
-  return isClosingPunctuationForJustify(firstCodepoint(rightWord)) ? 0 : 1;
+  // Attached tokens include nonbreaking spaces and intra-word breaks after visible hyphens.
+  if (continues) return 0;
+  // A real word space stretches regardless of the following glyph. In particular,
+  // » and › can open a German quotation. Only gapless CJK boundaries need kinsoku.
+  return !noSpaceBefore || !isNoBreakBeforeCjkPunctuation(firstCodepoint(rightWord)) ? 1 : 0;
 }
 
 int guideDotSecondGap(const GfxRenderer& renderer, const int fontId, const std::string& rightWord) {
@@ -2284,9 +2280,7 @@ bool ParsedText::extractLine(Arena& scratchArena, const size_t breakIndex, const
                                      outStyles[outStyles.size() - 2], wordSpacing) /
             2;
         const int secondGap =
-            guideDotSecondGap(renderer, fontId, outWords.back()) +
-            (isClosingPunctuationForJustify(firstCodepoint(outWords.back())) ? 0 : activeJustifyExtra) +
-            wordSpacingSecondHalf;
+            guideDotSecondGap(renderer, fontId, outWords.back()) + activeJustifyExtra + wordSpacingSecondHalf;
         const int dotX = static_cast<int>(lineXPos[i]) - secondGap -
                          renderer.getTextAdvanceX(fontId, GUIDE_DOT_UTF8, EpdFontFamily::REGULAR);
         const int dotDelta = dotX - static_cast<int>(outXPos[outXPos.size() - 2]);

@@ -103,6 +103,7 @@
 - Render wide JPEG chapter decorations when they fit the page at a reduced size.
 - Show the exact EPUB chapter page count after all parts of an Inky-split chapter finish indexing in the background on devices with PSRAM.
 - Resume EPUBs from CrossPoint’s newer cache folders when switching to CrossInk, without replacing an existing CrossInk reading position.
+- Space justified EPUB text evenly around German quotation marks without stretching nonbreaking spaces (#1015).
 
 ## [v2.0.0] - 2026-11-24
 

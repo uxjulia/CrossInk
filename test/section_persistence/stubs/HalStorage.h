@@ -48,6 +48,8 @@ class HalFile : public Print {
   void flush() {}
   size_t size() const { return data_ ? data_->bytes.size() : 0; }
   size_t fileSize() const { return size(); }
+  uint64_t fileSize64() const { return size(); }
+  uint32_t modificationTime() const { return 0; }
   int available() const {
     if (!data_ || cursor_ >= data_->bytes.size()) return 0;
     return static_cast<int>(
@@ -165,7 +167,7 @@ class HalStorage {
     return true;
   }
 
-  HalFile open(const char* path, oflag_t flags) {
+  HalFile open(const char* path, oflag_t flags = O_RDONLY) {
     if (!files_.contains(path) && (flags & O_CREAT)) files_[path] = std::make_shared<HostFileData>();
     const auto found = files_.find(path);
     if (found != files_.end() && (flags & (O_RDWR | O_WRONLY))) {
