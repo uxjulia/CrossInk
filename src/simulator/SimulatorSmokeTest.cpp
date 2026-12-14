@@ -8443,6 +8443,9 @@ class SimulatorSmokeTest {
     const char* contextMenu = std::getenv("CROSSINK_SIMULATOR_SMOKE_CONTEXT_MENU_SYNC_RETURN");
     const bool fromLibrary = contextMenu && std::string_view(contextMenu) == "library";
     const bool fromHome = contextMenu && std::string_view(contextMenu) == "home";
+    const bool fromHomeDrawer = contextMenu && std::string_view(contextMenu) == "home-drawer";
+    const bool fromReaderDrawer = contextMenu && std::string_view(contextMenu) == "reader-drawer";
+    const bool fromFrontlightDrawer = fromHomeDrawer || fromReaderDrawer;
     const char* phase = std::getenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE");
     if (!phase) {
       const char* bookPath = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
@@ -8463,12 +8466,32 @@ class SimulatorSmokeTest {
         }
         if (!RECENT_BOOKS.saveToFile()) fail("Cannot save Library sync fixture");
         activityManager.goToLibrary();
-      } else if (fromHome) {
+      } else if (fromHome || fromFrontlightDrawer) {
         RECENT_BOOKS.addOrUpdateBook(bookPath, "Sync EPUB", "", "", RecentBook::CoverState::Missing);
-        activityManager.goHome();
+        if (fromFrontlightDrawer)
+          activityManager.goToReader(bookPath, true);
+        else
+          activityManager.goHome();
+      } else if (!contextMenu) {
+        // The Frontlight shortcut syncs the last opened book, so it needs the
+        // same saved EPUB metadata that a previously opened book would have.
+        activityManager.goToReader(bookPath, true);
       } else {
         activityManager.goToFileBrowser(bookPath);
       }
+      setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE",
+             fromHomeDrawer || !contextMenu ? "warm-drawer-book" : "launch", 1);
+      settleFrames = 4;
+      return;
+    }
+    if (std::string_view(phase) == "warm-drawer-book") {
+      if (!activityManager.isCurrentActivityNamed("EpubReader") ||
+          activityManager.requestUpdateAndWait() != RequestUpdateResult::Rendered)
+        fail("Could not prepare the previously opened EPUB for Frontlight sync");
+      if (fromHomeDrawer)
+        activityManager.goHome();
+      else
+        activityManager.goToFileBrowser(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"));
       setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "launch", 1);
       settleFrames = 4;
       return;
@@ -8529,6 +8552,22 @@ class SimulatorSmokeTest {
       return;
     }
     if (std::string_view(phase) == "launch") {
+      if (fromFrontlightDrawer) {
+        if (!activityManager.isCurrentActivityNamed(fromReaderDrawer ? "EpubReader" : "Home"))
+          fail("Expected the book or Home before opening the Frontlight drawer");
+        const int width = renderer.getScreenWidth();
+        const int height = renderer.getScreenHeight();
+        setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "drawer", 1);
+        inputScript = {touchDown(width / 2, 8),
+                       touchMove(width / 2, height / 4),
+                       touchRelease(width / 2, height / 4),
+                       render("Frontlight drawer opened", 4),
+                       {ScriptActionType::OpenFrontlightSync, MappedInputManager::Button::Back, nullptr, 0, 0, 0},
+                       render("Frontlight sync choices opened", 4),
+                       press(MappedInputManager::Button::Confirm)};
+        scriptIndex = 0;
+        return;
+      }
       auto* browser = dynamic_cast<FileBrowserActivity*>(activityManager.simulatorCurrentActivity());
       if (!browser || browser->simulatorFolderPath() != "/books" || browser->simulatorSelectedIndex() == 0)
         fail("Expected a selected book inside its folder before sync");
@@ -8571,10 +8610,11 @@ class SimulatorSmokeTest {
       const auto expectedOrigin = fromHome      ? PendingOverlayOrigin::Home
                                   : fromLibrary ? PendingOverlayOrigin::Library
                                                 : PendingOverlayOrigin::FileBrowser;
-      if (APP_STATE.pendingOverlayResume.origin != expectedOrigin ||
-          (fromHome && !APP_STATE.pendingOverlayResume.returnsToHomeAfterBookSync()) ||
-          (!fromHome && !fromLibrary && APP_STATE.pendingOverlayResume.fileBrowserPath != "/books") ||
-          (fromLibrary && APP_STATE.pendingOverlayResume.libraryQuery != "Sync"))
+      if (!fromFrontlightDrawer &&
+          (APP_STATE.pendingOverlayResume.origin != expectedOrigin ||
+           (fromHome && !APP_STATE.pendingOverlayResume.returnsToHomeAfterBookSync()) ||
+           (!fromHome && !fromLibrary && APP_STATE.pendingOverlayResume.fileBrowserPath != "/books") ||
+           (fromLibrary && APP_STATE.pendingOverlayResume.libraryQuery != "Sync")))
         fail("Book list return route was lost across network reboot");
       setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "returned", 1);
       inputScript = {press(MappedInputManager::Button::Back), release(MappedInputManager::Button::Back)};
@@ -8584,8 +8624,27 @@ class SimulatorSmokeTest {
     // The Back input exits Wi-Fi selection and sync, then performs the cleanup
     // reboot. Until that happens, keep feeding the real activity input loop.
     if (!inputScript.empty()) {
-      if (scriptIndex < inputScript.size()) runReaderInputScript();
-      return;
+      if (scriptIndex < inputScript.size()) {
+        runReaderInputScript();
+        return;
+      }
+      if (std::string_view(phase) != "frontlight-closed-book") return;
+    }
+    if (fromFrontlightDrawer) {
+      if (std::string_view(phase) == "returned") {
+        if (!activityManager.isCurrentActivityNamed("EpubReader") ||
+            activityManager.getCurrentBookPath() != std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"))
+          fail("Frontlight sync did not resume directly in the book");
+        setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "frontlight-closed-book", 1);
+        inputScript = {press(MappedInputManager::Button::Back), release(MappedInputManager::Button::Back),
+                       render("Closed the book after Frontlight sync", 4)};
+        scriptIndex = 0;
+        return;
+      }
+      if (!activityManager.isCurrentActivityNamed("Home") || APP_STATE.pendingOverlayResume.valid())
+        fail("Frontlight drawer reopened after closing the synced book");
+      LOG_INF("SMOKE", "Simulator smoke test passed: Frontlight Book Sync keeps the drawer closed");
+      std::_Exit(0);
     }
     if (fromHome) {
       if (!activityManager.isCurrentActivityNamed("Home") ||

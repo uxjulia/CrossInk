@@ -5394,19 +5394,19 @@ bool EpubReaderActivity::handleFrontlightPanelResult(const FrontlightPanelResult
     return false;
   }
 
+  if (result.action == FrontlightPanelAction::SyncProgress) {
+    if (!KOREADER_STORE.hasCredentials()) return startGlobalSyncProgress();
+    // The reader handoff checkpoints progress and carries its orientation
+    // through network boot without requesting that the Frontlight drawer reopen.
+    onReaderMenuConfirm(EpubReaderMenuAction::SYNC, false);
+    return true;
+  }
+
   PendingOverlayResume resume;
   resume.origin = PendingOverlayOrigin::Reader;
   resume.overlay = PendingOverlayType::FrontlightDrawer;
   resume.selectedIndex = result.state.selectedAction;
   resume.bookPath = epub->getPath();
-  if (result.action == FrontlightPanelAction::SyncProgress) {
-    if (!KOREADER_STORE.hasCredentials()) return startGlobalSyncProgress();
-    resume.readerOrientation = SETTINGS.orientation;
-    resume.preserveReaderOrientation = true;
-    // Use the reader's save-and-handoff path; a direct network restart skips onExit().
-    onReaderMenuConfirm(EpubReaderMenuAction::SYNC, false, &resume);
-    return true;
-  }
   if (result.action == FrontlightPanelAction::NearbyPositionSync) {
     onReaderMenuConfirm(EpubReaderMenuAction::NEARBY_POSITION_SYNC, false, &resume);
     return true;
