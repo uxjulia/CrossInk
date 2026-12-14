@@ -46,8 +46,8 @@ const char* ReleaseNotesActivity::primaryLabel() const { return primaryText; }
 bool ReleaseNotesActivity::hasPrimaryAction() const { return updateOffered || mode == Mode::FromSettings; }
 
 int ReleaseNotesActivity::actionCount() const {
-  const bool showLater = mappedInput.hasTouch() && mode == Mode::FirstRun;
-  return static_cast<int>(hasPrimaryAction()) + static_cast<int>(showLater);
+  const bool showDone = mappedInput.hasTouch() && mode == Mode::FirstRun;
+  return static_cast<int>(hasPrimaryAction()) + static_cast<int>(showDone);
 }
 
 namespace {
@@ -371,7 +371,7 @@ void ReleaseNotesActivity::render(RenderLock&&) {
     renderer.drawText(UI_10_FONT_ID, x + contentWidth - width, footerY, indicator);
   }
 
-  const char* labels[2] = {hasPrimaryAction() ? primaryLabel() : tr(STR_LATER), tr(STR_LATER)};
+  const char* labels[2] = {hasPrimaryAction() ? primaryLabel() : tr(STR_DONE), tr(STR_DONE)};
   if (mappedInput.hasTouch()) {
     TouchActionButtons::draw(renderer, actionLayout(renderer, false, actionCount()), labels, 0, -1, UI_10_FONT_ID);
   } else {
