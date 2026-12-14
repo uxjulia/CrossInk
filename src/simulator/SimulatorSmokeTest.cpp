@@ -9685,7 +9685,7 @@ class SimulatorSmokeTest {
         if (std::strcmp(I18N.getCode(), "EN")) fail("Release notes smoke expects the English UI");
         if (!I18N.hasTranslation(StrId::STR_WHATS_NEW) || releaseNotesNeedLanguageUpdate() ||
             notes->simulatorUpdateOffered())
-          fail("English must offer Install Languages, not Update");
+          fail("English must not offer a language update");
         if (notes->simulatorPageCount() < 1) fail("What's New has no pages");
         if (notes->simulatorPageCount() > 1) {
           addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
@@ -9736,6 +9736,8 @@ class SimulatorSmokeTest {
       }
       case 4:
         if (APP_STATE.releaseNotesSeen != 0) fail("Opening Release Notes from Settings changed the seen revision");
+        if (currentReleaseNotes().simulatorActionRect(0).width <= 0)
+          fail("Manually opened Release Notes must still offer Install Languages");
         captureStatusBarScreen("release-notes-from-settings");
         addTap(MappedInputManager::Button::Back);
         inputScript.push_back(render("Release Notes closed to Settings", 4));
@@ -9752,41 +9754,32 @@ class SimulatorSmokeTest {
         if (releaseNotesOfferLanguageUpdate("EN", "EN", 0)) fail("English must not offer Update");
         if (releaseNotesOfferLanguageUpdate("XX-CUSTOM", "EN", 0)) fail("Custom languages must not offer Update");
         activityManager.goHome();
-        queueStep("Home before What's New Install Languages", SmokeStep::Start, 4);
+        queueStep("Home before fresh What's New", SmokeStep::Start, 4);
         releaseNotesPhase = 6;
         break;
       case 6:
-        // FirstRun Install Languages: Settings > System > Device with the Download Languages popup, and the notes seen.
-        if (!activityManager.isCurrentActivityNamed("Home")) fail("Expected Home before What's New Install Languages");
+        if (!activityManager.isCurrentActivityNamed("Home")) fail("Expected Home before fresh What's New");
         saveReleaseNotesState(0, RELEASE_NOTES_REVISION);
-        openFirstRunReleaseNotes("What's New for Install Languages");
+        openFirstRunReleaseNotes("Fresh What's New without Install Languages");
         releaseNotesPhase = 7;
         break;
-      case 7:
-        if (currentReleaseNotes().simulatorUpdateOffered()) fail("English What's New must offer Install Languages");
+      case 7: {
+        const auto& notes = currentReleaseNotes();
+        if (notes.simulatorUpdateOffered() || notes.simulatorActionRect(1).width > 0 ||
+            (notes.simulatorActionRect(0).width > 0) != mappedInputManager.hasTouch())
+          fail("Fresh What's New must show only Later on touch and no on-screen button otherwise");
         addTap(MappedInputManager::Button::Confirm);
-        inputScript.push_back(render("What's New Install Languages", 6));
-        inputScript.push_back(assertActivity("Settings"));
+        inputScript.push_back(render("Fresh What's New dismissed", 6));
+        inputScript.push_back(assertActivity("Home"));
         releaseNotesPhase = 8;
         break;
-      case 8: {
-        auto* settings = dynamic_cast<SettingsActivity*>(activityManager.simulatorCurrentActivity());
-        if (!settings) fail("Install Languages did not open Settings");
-        if (settings->simulatorActiveSubmenu() != SettingAction::SystemDevice)
-          fail("Install Languages did not land in System > Device");
-        if (!settings->simulatorLanguageDownloadsOpen()) fail("Install Languages did not open Download Languages");
+      }
+      case 8:
         if (APP_STATE.releaseNotesSeen != RELEASE_NOTES_REVISION ||
             savedStateValue("releaseNotesSeen") != RELEASE_NOTES_REVISION)
-          fail("Install Languages did not save releaseNotesSeen");
-        {
-          RenderLock lock;
-          captureStatusBarScreen("release-notes-download-languages");
-        }
-        activityManager.goHome();
-        queueStep("Home before What's New Update", SmokeStep::Start, 4);
+          fail("Dismissing fresh What's New did not save releaseNotesSeen");
         releaseNotesPhase = 9;
         break;
-      }
       case 9:
         // Update: a saved German preference that is not active offers the one-click language download.
         if (!activityManager.isCurrentActivityNamed("Home")) fail("Expected Home before What's New Update");
@@ -9857,11 +9850,10 @@ class SimulatorSmokeTest {
         break;
       case 14: {
         const auto& notes = currentReleaseNotes();
-        if (notes.simulatorPageCount() < 2) fail("Touch swipe check needs a multi-page What's New");
         char captureName[48];
         std::snprintf(captureName, sizeof(captureName), "release-notes-touch-orientation-%d", releaseNotesPass);
         captureStatusBarScreen(captureName);
-        const Rect later = notes.simulatorActionRect(1);
+        const Rect later = notes.simulatorActionRect(0);
         if (later.width <= 0 || later.height <= 0) fail("What's New has no Later button");
         const int x = later.x + later.width / 2;
         const int y = later.y + later.height / 2;
@@ -9881,11 +9873,11 @@ class SimulatorSmokeTest {
       }
       case 15: {
         const auto& notes = currentReleaseNotes();
-        const int expectedPage = releaseNotesPass < 4 ? 0 : 1;
+        const int expectedPage = releaseNotesPass < 4 || notes.simulatorPageCount() < 2 ? 0 : 1;
         if (notes.simulatorPage() != expectedPage)
           fail("Later touch check expected page %d, got %d", expectedPage, notes.simulatorPage());
         if (APP_STATE.releaseNotesSeen != 0) fail("Swipe from Later marked What's New seen");
-        const Rect later = notes.simulatorActionRect(1);
+        const Rect later = notes.simulatorActionRect(0);
         const int x = later.x + later.width / 2;
         const int y = later.y + later.height / 2;
         inputScript = {touchDown(x, y), touchRelease(x, y), render("What's New Later tapped", 6),
@@ -9966,9 +9958,9 @@ class SimulatorSmokeTest {
         LOG_INF(
             "SMOKE",
             "Simulator smoke test passed: release notes shown once over Home, Close saves seen, Settings row "
-            "opens notes without changing seen, English offers Install Languages, saved inactive language offers "
+            "opens notes without changing seen, fresh English omits Install Languages, saved inactive language offers "
             "Update, "
-            "Install Languages opens Download Languages, Update reboots to the language download without marking seen"
+            "manual notes retain Install Languages, Update reboots to the language download without marking seen"
 #if CROSSINK_APP_CAP_TOUCH
             ", Later tap dismisses but a swipe from the buttons pages"
 #endif
@@ -10038,7 +10030,7 @@ class SimulatorSmokeTest {
         fail("What's New content escaped the hint-safe area (%d,%d %dx%d vs %d,%d %dx%d)", r.x, r.y, r.width, r.height,
              safe.x, safe.y, safe.width, safe.height);
     }
-    // Touch devices and, since the Install Languages button, button devices both draw an on-screen action.
+    // FirstRun without a language update only draws Later on touch devices.
     const Rect action = notes.simulatorActionRect(0);
     if (action.width <= 0 || action.x < safe.x || action.x + action.width > safe.x + safe.width ||
         action.y + action.height > safe.y + safe.height)
