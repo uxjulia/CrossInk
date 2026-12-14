@@ -122,7 +122,7 @@ float loadEpubSizeProgressPercentFromCachePath(const std::string& cachePath) {
 
 float loadEpubProgressPercent(const RecentBook& book) {
   Epub epub(book.path, "/.crosspoint");
-  if (!epub.load(false, true)) {
+  if (!epub.loadCachedProgressMetadata()) {
     return -1.0f;
   }
 

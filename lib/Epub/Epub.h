@@ -153,6 +153,9 @@ class Epub {
   std::string& getBasePath() { return contentBasePath; }
   bool load(bool buildIfMissing = true, bool skipLoadingCss = false,
             XLocationLoadMode xLocationLoadMode = XLocationLoadMode::Immediate, bool cacheCumulativeSpineSizes = false);
+  // On a fresh Epub, load only the data needed to calculate a saved percentage.
+  // Keep protection and location-based progress semantics without creating a CSS parser.
+  bool loadCachedProgressMetadata();
   // Title and author only, without building the spine/TOC/CSS/cover caches
   // load() does. Reuses an existing metadata cache when there is one unless
   // allowCachedMetadata is false. Cache invalidation is the caller's job, so

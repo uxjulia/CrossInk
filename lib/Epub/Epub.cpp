@@ -979,6 +979,14 @@ bool Epub::openProtection() const {
   return protectionError.empty();
 }
 
+bool Epub::loadCachedProgressMetadata() {
+  if (!openProtection()) return false;
+  bookMetadataCache = makeBookMetadataCacheNoThrow(cachePath, false);
+  if (!bookMetadataCache || !bookMetadataCache->load()) return false;
+  loadXLocations();
+  return true;
+}
+
 // load in the meta data for the epub file
 bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLocationLoadMode xLocationLoadMode,
                 const bool cacheCumulativeSpineSizes) {

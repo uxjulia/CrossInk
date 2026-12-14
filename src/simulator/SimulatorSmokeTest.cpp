@@ -7448,8 +7448,26 @@ class SimulatorSmokeTest {
 
   void verifyCssToggle() {
     RenderLock lock;
-    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint/css-toggle-smoke");
-    if (!book.load(true, true, Epub::XLocationLoadMode::Skip))
+    const char* path = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
+    constexpr char cache[] = "/.crosspoint/css-toggle-smoke";
+    float expectedProgress;
+    bool expectedLocations;
+    {
+      Epub baseline(path, cache);
+      if (!baseline.load(true, true)) fail("Could not load the cached progress baseline");
+      expectedProgress = baseline.calculateProgress(0, 0.5f);
+      expectedLocations = baseline.hasXLocations();
+    }
+    {
+      Epub progressBook(path, cache);
+      if (!progressBook.loadCachedProgressMetadata() || progressBook.getCssParser())
+        fail("Cached progress reader initialized CSS or could not load cached metadata");
+      if (progressBook.hasXLocations() != expectedLocations ||
+          progressBook.calculateProgress(0, 0.5f) != expectedProgress)
+        fail("Cached progress reader changed the saved percentage");
+    }
+    Epub book(path, cache);
+    if (!book.load(false, true, Epub::XLocationLoadMode::Skip))
       fail("Could not open CSS-toggle fixture with styles skipped");
     auto* css = book.getCssParser();
     if (!css || css->hasCache()) fail("CSS-toggle fixture unexpectedly had a CSS cache after skip-loading");
