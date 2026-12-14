@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,7 +40,8 @@ struct ReaderStatusBarContent {
   int chapterPageCount = 0;
   int stablePage = 0;
   int stablePageCount = 0;
-  uint32_t sessionWpm = 0;
+  // Unset outside a tracked EPUB session; zero means the estimate is not ready yet.
+  std::optional<uint32_t> sessionWpm;
   const char* bookTitle = nullptr;
   const char* chapterTitle = nullptr;
   const char* timeLeftBook = nullptr;

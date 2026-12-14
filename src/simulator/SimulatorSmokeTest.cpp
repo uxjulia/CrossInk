@@ -1638,6 +1638,28 @@ struct StatusBarFeatureSmokeTest {
       editor.onExit();
       if (!SETTINGS.loadFromFile() || SETTINGS.readerStatusBar(position).slots[0] != ReaderStatusBarItem::SessionWpm)
         return false;
+      // A tracked session starts with a placeholder and then draws the numeric pace.
+      // Readers without a session must still leave the item blank.
+      ReaderStatusBarContent pace;
+      auto titleReference = SETTINGS.readerStatusBar(position);
+      titleReference.slots[0] = ReaderStatusBarItem::TitleBook;
+      const auto drawPace = [&](const ReaderStatusBarConfig* overrideConfig = nullptr) {
+        renderer.clearScreen();
+        GUI.drawReaderStatusBar(renderer, position, pace, overrideConfig);
+        return framebufferHash();
+      };
+      const auto noSessionHash = drawPace();
+      if (noSessionHash != drawPace(&titleReference)) return false;
+      pace.sessionWpm = 0;
+      const auto pendingHash = drawPace();
+      pace.bookTitle = tr(STR_STATUS_BAR_WPM_PENDING);
+      if (pendingHash == noSessionHash || pendingHash != drawPace(&titleReference)) return false;
+      pace.sessionWpm = 245;
+      const auto numericHash = drawPace();
+      char numericPace[24];
+      snprintf(numericPace, sizeof(numericPace), tr(STR_STATUS_BAR_WPM_FORMAT), 245UL);
+      pace.bookTitle = numericPace;
+      if (numericHash == pendingHash || numericHash != drawPace(&titleReference)) return false;
       // Compare actual glyph pixels against the existing book-percentage formatter.
       // Different book/chapter values catch accidentally rendering the book value.
       config = SETTINGS.readerStatusBar(position);
