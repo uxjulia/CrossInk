@@ -32,6 +32,7 @@
 - Default to Book's Style paragraph alignment with Extra Paragraph Spacing off on fresh setups. Saved reader settings are unchanged.
 - Open the installed Plugins list with one SD-card scan instead of two (CrossPoint #4651).
 - Clarify which sleep settings apply when the reader goes to sleep automatically (CrossPoint #4802).
+- Polish Azerbaijani, Hebrew, and Ukrainian interface translations (CrossPoint #4810).
 
 ### Fixed
 
