@@ -386,6 +386,8 @@ Which entries you see depends on your device. Button devices show **Front Button
 
 - **Language** (in **Device**): Set the menu language. English is included. Download other interface languages on the reader or install them from SD; see [Languages](./languages.md). Text that has not been translated appears in English.
 
+- **Advanced → SD Debug Logging**: Select **Start**, reproduce the issue, then select the setting again to stop and flush the log. Copy `crossink-debug.log` from the root of the SD card; USB serial is not needed. Recording survives normal sleep/wake and ends after 30 minutes of awake use, on a regular reboot, on entering USB Drive mode, or when the file would exceed 256 KiB. New sessions append; copy and remove the old file if it is full or you want a clean capture. Review the file before sharing: it may include book titles, paths, or network details. It cannot reliably capture early startup, ROM/panic output, or messages still buffered when power is lost. Use **Battery Logging** instead when diagnosing battery drain, since general logging adds SD writes.
+
 #### 3.6.5 OPDS Servers (Multiple Libraries)
 
 CrossInk supports saving multiple OPDS servers and switching between them when browsing catalogs.

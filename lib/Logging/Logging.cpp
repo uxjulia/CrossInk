@@ -34,6 +34,10 @@ static constexpr uint32_t LOG_RTC_MAGIC = 0xDEADBEEF;
 // allowing any startup log to overwrite it. This costs no second log buffer.
 static std::atomic<bool> logRetentionPaused{true};
 
+static std::atomic<LogObserver> logObserver{nullptr};
+
+void setLogObserver(LogObserver observer) { logObserver.store(observer, std::memory_order_relaxed); }
+
 void pauseLogRetention(const bool paused) { logRetentionPaused = paused; }
 
 void addToLogRingBuffer(const char* message) {
@@ -80,6 +84,7 @@ void logPrintf(const char* level, const char* origin, const char* format, ...) {
     }
   }
   va_end(args);
+  if (auto observer = logObserver.load(std::memory_order_relaxed)) observer(buf, strlen(buf));
 #if defined(SIMULATOR)
   std::fputs(buf, stderr);
 #elif FREEINK_LOG_TRANSPORT == FREEINK_LOG_TRANSPORT_ROM_PRINTF

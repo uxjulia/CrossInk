@@ -41,6 +41,10 @@ inline void serviceSerialTx() {
 }
 
 void logPrintf(const char* level, const char* origin, const char* format, ...);
+// Optional observer of CrossInk LOG_* messages, independent of USB transport.
+// Called from logging tasks; observers must not block, log or do filesystem I/O.
+using LogObserver = void (*)(const char*, size_t);
+void setLogObserver(LogObserver observer);
 
 #ifdef ENABLE_SERIAL_LOG
 #if LOG_LEVEL >= 0

@@ -620,6 +620,8 @@ def run_smoke(args: argparse.Namespace) -> int:
                     if member.filename == "chapter.xhtml":
                         data = data.replace(b"Before", b"Second")
                     dst.writestr(member, data)
+        if args.sd_debug_log:
+            env["CROSSINK_SIMULATOR_SMOKE_SD_DEBUG_LOG"] = "1"
         if args.wifi_transmit_power:
             env["CROSSINK_SIMULATOR_SMOKE_WIFI_POWER"] = "1"
         if args.image_display:
@@ -761,6 +763,10 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator did not complete bookmark checks", file=sys.stderr)
         return 2
 
+    if args.sd_debug_log and "Simulator smoke test passed: SD debug log" not in proc.stdout:
+        print("Simulator did not complete SD debug log checks", file=sys.stderr)
+        return 2
+
     if args.wifi_transmit_power and "Simulator smoke test passed: Wi-Fi transmit power" not in proc.stdout:
         print("Simulator did not complete Wi-Fi transmit-power checks", file=sys.stderr)
         return 2
@@ -866,6 +872,7 @@ def parse_args() -> argparse.Namespace:
                           help="Check the System picker and charging sleep EPUB caches")
     charging.add_argument("--charge-preparation-small-stack", action="store_true",
                           help="Check charging sleep with the C3 network render stack budget")
+    parser.add_argument("--sd-debug-log", action="store_true", help="Check bounded SD-only debug log recording")
     parser.add_argument("--wifi-transmit-power", action="store_true", help="Check Wi-Fi power defaults, device picker and persistence")
     parser.add_argument("--image-display", action="store_true", help="Check combined image choices and saved preference compatibility")
     parser.add_argument("--tilt-settings", action="store_true", help="Check tilt preference visibility, device editing and persistence")

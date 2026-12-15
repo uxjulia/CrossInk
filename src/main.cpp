@@ -146,6 +146,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "util/DictionaryRegistry.h"
 #include "util/FrontlightSchedule.h"
 #include "util/ScreenshotUtil.h"
+#include "util/SdDebugLog.h"
 #include "util/SleepWakePolicy.h"
 
 GfxRenderer renderer(display);
@@ -1383,6 +1384,7 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   BatteryDiagnosticLog::record(BatteryDiagnosticLog::Event::Sleep, BoardConfig::ACTIVE.name);
   std::optional<RenderLock> storageSleepLock;
   if (!RenderLock::heldByCurrentTask()) storageSleepLock.emplace();
+  SdDebugLog::beforeSleep();
   libraryScanSleepToken.save(!library::libraryIndexNeedsRefresh());
   // Flush and stop SDMMC before cutting rails or isolating the bus pads.
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
@@ -1786,6 +1788,7 @@ void setup() {
     activityManager.goToFullScreenMessage(StrId::STR_SD_START_ERROR, StrId::STR_SD_START_FAILED);
     return;
   }
+  SdDebugLog::resumeAfterSleep(rawResetReason == ESP_RST_DEEPSLEEP || usbSleepWake);
   if (!FilePublication::recoverAtBoot()) LOG_ERR("MAIN", "Interrupted SD transfer needs recovery");
   logBootHeap("storage ready");
   display.startBegin();
@@ -2528,6 +2531,10 @@ void loop() {
   mappedInputManager.clearDeferredHomeGesture();
 #endif
   const unsigned long activityDuration = millis() - activityStartTime;
+  if (!activityManager.requiresExclusiveStorageLoop() && SdDebugLog::active()) {
+    SdDebugLog::poll();
+    if (!SdDebugLog::active()) activityManager.requestUpdate();
+  }
   // A blocking activity (for example an OPDS download) is not idle time.
   lastActivityTime += activityDuration;
 

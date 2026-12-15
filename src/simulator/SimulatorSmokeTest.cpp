@@ -38,6 +38,7 @@
 #include "util/DictionaryRegistry.h"
 #include "util/FolderBookIterator.h"
 #include "util/ImageDisplayMode.h"
+#include "util/SdDebugLog.h"
 #include "util/WordSelectNavigator.h"
 #if CROSSINK_SCALABLE_FONTS
 #include <HalScalableFont.h>
@@ -5602,6 +5603,91 @@ class SimulatorSmokeTest {
     LOG_INF("SMOKE", "Simulator smoke test passed: charging cancellation preserved the image");
   }
 
+  static void verifySdDebugLog() {
+    constexpr auto path = "/crossink-debug.log";
+    auto read = []() { return std::string(Storage.readFile(path).c_str()); };
+    if (Storage.exists(path) || SdDebugLog::active()) fail("Debug logging is not off by default");
+    LOG_INF("SDLOGTEST", "off-before");
+    {
+      SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
+      RenderLock lock;
+      SettingsActivity editor(renderer, mappedInputManager);
+      editor.onEnter();
+      const auto press = [&](MappedInputManager::Button button) {
+        mappedInputManager.simulatorInjectRelease(button);
+        editor.loop();
+        mappedInputManager.simulatorClearInputFrame();
+      };
+      const auto confirmPopup = [&]() {
+        mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Confirm);
+        editor.loop();
+        mappedInputManager.simulatorClearInputFrame();
+        press(MappedInputManager::Button::Confirm);
+      };
+      for (int i = 0; i < 3; ++i) press(MappedInputManager::Button::Confirm);
+      if (editor.simulatorCategoryIndex() != 3) fail("Cannot reach System settings");
+      const auto system = buildSystemSettingsParentList(getSettingsList());
+      const auto advanced = std::find_if(system.begin(), system.end(), [](const SettingInfo& setting) {
+        return setting.action == SettingAction::SystemAdvanced;
+      });
+      if (advanced == system.end()) fail("Cannot find Advanced settings");
+      const auto down = mappedInputManager.menuButton(MappedInputManager::Button::Down);
+      for (size_t i = 0; i <= static_cast<size_t>(advanced - system.begin()); ++i) press(down);
+      press(MappedInputManager::Button::Confirm);
+      if (editor.simulatorActiveSubmenu() != SettingAction::SystemAdvanced) fail("Cannot open Advanced settings");
+      for (int i = 0; i < 2; ++i) press(down);
+      press(MappedInputManager::Button::Confirm);
+      if (!editor.simulatorOptionPopupActive() || SdDebugLog::active()) fail("Debug log requires confirmation");
+      editor.render(std::move(lock));
+      captureStatusBarScreen("sd-debug-log-confirmation");
+      confirmPopup();  // Cancel is selected by default.
+      if (editor.simulatorOptionPopupActive() || SdDebugLog::active() || Storage.exists(path))
+        fail("Cancel wrote a debug log");
+      press(MappedInputManager::Button::Confirm);
+      if (!editor.simulatorOptionPopupActive()) fail("Debug log confirmation did not reopen");
+      press(MappedInputManager::Button::Up);
+      confirmPopup();
+      if (editor.simulatorOptionPopupActive() || !SdDebugLog::active()) fail("Cannot start SD recording from Settings");
+      editor.render(std::move(lock));
+      captureStatusBarScreen("sd-debug-log-active");
+      press(MappedInputManager::Button::Confirm);
+      if (SdDebugLog::active() || editor.simulatorOptionPopupActive()) fail("Turning off the debug log did not flush");
+      editor.onExit();
+      if (!SdDebugLog::start()) fail("Cannot restart recording for sleep test");
+    }
+    LOG_INF("SDLOGTEST", "sleep-marker");
+    SdDebugLog::beforeSleep();
+    if (read().find("sleep-marker") == std::string::npos) fail("Sleep did not flush debug messages");
+    SdDebugLog::stop();  // Simulate the normal RAM objects being reinitialized.
+    SdDebugLog::resumeAfterSleep(true);
+    if (!SdDebugLog::active()) fail("Recording did not resume after sleep");
+    LOG_INF("SDLOGTEST", "wake-marker");
+    SdDebugLog::beforeUsbDrive();
+    LOG_INF("SDLOGTEST", "off-after");
+    const auto retained = read();
+    if (SdDebugLog::active() || retained.find("wake-marker") == std::string::npos ||
+        retained.find("resumed after sleep") == std::string::npos || retained.find("off-before") != std::string::npos ||
+        retained.find("off-after") != std::string::npos)
+      fail("Debug file did not preserve only the enabled session");
+    if (!SdDebugLog::start()) fail("Cannot restart recording");
+    SdDebugLog::beforeSleep();
+    SdDebugLog::stop();
+    SdDebugLog::resumeAfterSleep(false);
+    if (SdDebugLog::active()) fail("Debug logging unexpectedly resumed after a normal reboot");
+    if (!Storage.remove(path)) fail("Cannot reset debug log fixture");
+    {
+      char bytes[1024] = {};
+      auto file = Storage.open(path, O_CREAT | O_WRONLY);
+      if (!file) fail("Cannot create capped log fixture");
+      for (int i = 0; i < 256; ++i) {
+        if (file.write(bytes, sizeof(bytes)) != sizeof(bytes)) fail("Cannot fill capped log fixture");
+      }
+      if (!file.close()) fail("Cannot finish capped log fixture");
+    }
+    if (SdDebugLog::start() || SdDebugLog::active()) fail("Debug logging writes beyond the file limit");
+    LOG_INF("SMOKE", "Simulator smoke test passed: SD debug log");
+  }
+
   static void verifyWifiTransmitPowerSettings() {
     JsonDocument original;
     SETTINGS.toJson(original);
@@ -5609,12 +5695,14 @@ class SimulatorSmokeTest {
     SETTINGS.toJson(saved);
     const auto all = getSettingsList();
     const auto advanced = buildSystemAdvancedSettingsList(all);
-    if (advanced.size() != 2 || advanced[0].valuePtr != &CrossPointSettings::wifiTransmitPower ||
+    if (advanced.size() != 3 || advanced[0].valuePtr != &CrossPointSettings::wifiTransmitPower ||
         advanced[0].enumRawValues != std::vector<uint8_t>({0, 60, 34, 20, 8}))
       fail("Wi-Fi power menu does not expose the supported driver limits");
     if (advanced[1].nameId != StrId::STR_BATTERY_LOGGING ||
         advanced[1].valuePtr != &CrossPointSettings::batteryLogging || advanced[1].type != SettingType::TOGGLE)
       fail("Battery Logging is missing from Advanced settings");
+    if (advanced[2].nameId != StrId::STR_RECORD_DEBUG_LOG || advanced[2].action != SettingAction::RecordDebugLog)
+      fail("SD Debug Logging is missing from Advanced settings");
     for (const uint8_t enabled : {uint8_t{0}, uint8_t{1}}) {
       saved["batteryLogging"] = enabled;
       if (!SETTINGS.fromJson(saved.as<JsonVariantConst>()) || !SETTINGS.saveToFile())
@@ -11522,6 +11610,10 @@ class SimulatorSmokeTest {
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_CHARGE_PREPARATION")) {
           verifyChargePreparation();
+          std::_Exit(0);
+        }
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_SD_DEBUG_LOG")) {
+          verifySdDebugLog();
           std::_Exit(0);
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_WIFI_POWER")) {

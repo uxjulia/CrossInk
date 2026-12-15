@@ -1162,9 +1162,10 @@ inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<
 
 inline std::vector<SettingInfo> buildSystemAdvancedSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(2);
+  settings.reserve(3);
   addSettingByKey(settings, allSettings, "wifiTransmitPower");
   addSettingByKey(settings, allSettings, "batteryLogging");
+  settings.push_back(SettingInfo::Action(StrId::STR_RECORD_DEBUG_LOG, SettingAction::RecordDebugLog));
   return settings;
 }
 

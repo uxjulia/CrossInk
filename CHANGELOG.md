@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Use **Settings > System > Advanced > SD Debug Logging** to collect CrossInk logs on the SD card without USB serial. Recording stops after 30 minutes of awake use or when the log reaches its size limit.
+
 ### Fixed
 
 - Open the correct OPDS catalog section when it also includes a search link (Free-Ink SDK #275).

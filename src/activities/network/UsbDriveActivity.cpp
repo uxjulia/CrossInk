@@ -15,6 +15,7 @@
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/SdDebugLog.h"
 
 void UsbDriveActivity::onEnter() {
   Activity::onEnter();
@@ -37,6 +38,7 @@ void UsbDriveActivity::onEnter() {
     RenderLock lock(*this);
     filenameFontSystem.suspend(renderer);
   }
+  SdDebugLog::beforeUsbDrive();
 #ifndef SIMULATOR
   // The host can replace fonts without going through firmware file APIs.
   sdFontSystem.markRegistryDirty();

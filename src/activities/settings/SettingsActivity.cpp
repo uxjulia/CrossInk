@@ -30,6 +30,7 @@
 #include "HyphenationManagerActivity.h"
 #include "activities/home/FileBrowserActivity.h"
 #include "util/PluginEvents.h"
+#include "util/SdDebugLog.h"
 #if CROSSINK_SCALABLE_FONTS
 #include "TtfRenderOptionsActivity.h"
 #endif
@@ -107,6 +108,15 @@ void formatFrontlightScheduleTime(const uint16_t timeOfDay, char* const buf, con
   const FrontlightSchedule::TimeOfDay time = FrontlightSchedule::timeOfDayFromMinutes(timeOfDay);
   snprintf(buf, len, "%u:%02u %s", static_cast<unsigned>(time.hour12), static_cast<unsigned>(time.minute),
            I18N.get(time.isPm ? StrId::STR_PM : StrId::STR_AM));
+}
+
+bool isSettingsToggle(const SettingInfo& setting) {
+  return setting.type == SettingType::TOGGLE || setting.action == SettingAction::RecordDebugLog;
+}
+
+bool settingsToggleChecked(const SettingInfo& setting) {
+  if (setting.action == SettingAction::RecordDebugLog) return SdDebugLog::active();
+  return setting.valuePtr && SETTINGS.*(setting.valuePtr);
 }
 
 bool isDarkModeScheduleTime(const SettingInfo& setting) {
@@ -1557,6 +1567,25 @@ void SettingsActivity::toggleCurrentSetting() {
     auto resultHandler = [this](const ActivityResult&) { SETTINGS.saveToFile(); };
 
     switch (setting.action) {
+      case SettingAction::RecordDebugLog: {
+        auto showError = [this]() {
+          std::optional<RenderLock> lock;
+          if (!RenderLock::heldByCurrentTask()) lock.emplace();
+          GUI.drawPopup(renderer, tr(STR_DEBUG_LOG_SD_ERROR));
+        };
+        if (SdDebugLog::active()) {
+          if (!SdDebugLog::stop()) showError();
+          requestUpdate();
+        } else {
+          static constexpr StrId choices[] = {StrId::STR_START, StrId::STR_CANCEL};
+          optionPopup.show(StrId::STR_RECORD_DEBUG_LOG_HELP, choices, 2, 1, [this, showError](int index) {
+            if (index == 0 && !SdDebugLog::start()) showError();
+            requestUpdate();
+          });
+          requestUpdate();
+        }
+        break;
+      }
       case SettingAction::ScreenCalibration: {
         auto activity = makeUniqueNoThrow<ScreenCalibrationActivity>(renderer, mappedInput);
         if (!activity) {
@@ -1963,10 +1992,10 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
       row.valueText = screen.theme().bodyText;
       row.sidePadding = static_cast<int16_t>(metrics.listSidePadding);
       row.state = showSettingSelection && selectedSettingIndex == i + 1 ? fui::StateSelected : fui::StateNormal;
-      if (setting.type == SettingType::TOGGLE && setting.valuePtr != nullptr) {
+      if (isSettingsToggle(setting)) {
         fui::ToggleRowProps toggle;
         toggle.row = row;
-        toggle.checked = SETTINGS.*(setting.valuePtr);
+        toggle.checked = settingsToggleChecked(setting);
         toggle.toggleAction = ACTION_ROW;
         toggle.toggleValue = static_cast<int16_t>(i);
         screen.toggleRow(toggle);
@@ -2132,9 +2161,9 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     item.icon = itemIcon;
     if (!isSectionHeader && !values[i].empty()) item.value = values[i].c_str();
     item.isHeader = isSectionHeader;
-    item.toggle = !isSectionHeader && settings[i].type == SettingType::TOGGLE;
+    item.toggle = !isSectionHeader && isSettingsToggle(settings[i]);
     if (item.toggle) {
-      item.toggleChecked = settings[i].valuePtr != nullptr && SETTINGS.*(settings[i].valuePtr) != 0;
+      item.toggleChecked = settingsToggleChecked(settings[i]);
       item.value = nullptr;
     }
     item.actionValue = static_cast<int16_t>(i);
