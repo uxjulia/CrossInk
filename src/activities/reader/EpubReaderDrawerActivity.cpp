@@ -523,7 +523,7 @@ void EpubReaderDrawerActivity::onEnter() {
   // Only the full-screen button drawer displays the book/chapter summary.
   if (!mappedInput.hasTouchHardware()) {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
   if (mappedInput.hasTouchHardware()) mappedInput.setReaderTouchscreenOverride(true);
 

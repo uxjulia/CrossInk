@@ -71,7 +71,7 @@ void XtcReaderMenuActivity::onEnter() {
   Activity::onEnter();
   {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
   mappedInput.setReaderTouchscreenOverride(true);
   selectedIndex = 0;

@@ -1501,8 +1501,8 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   if (!loadReaderResources) {
     LOG_DBG("MAIN", "Deferring SD reader fonts for minimal network boot");
   }
-  // Startup notices and minimal-network screens use translated UI text too.
-  filenameFontSystem.ensureLoaded(renderer);
+  // Set up lazy UI fallback; the first missing character loads it before shaping/drawing.
+  filenameFontSystem.enableOnDemand(renderer);
 }
 
 static bool isolatedBoot = false;

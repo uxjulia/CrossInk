@@ -1,11 +1,14 @@
 #include "FilenameFontSystem.h"
 
+#include <Arduino.h>
 #include <FontFileTypes.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <ShapingTokens.h>
+#include <Utf8.h>
 #include <strings.h>
 
 #include <algorithm>
@@ -197,6 +200,50 @@ void FilenameFontSystem::release(GfxRenderer& renderer) {
   invalidate();
 }
 
+void FilenameFontSystem::enableOnDemand(GfxRenderer& renderer) {
+#if CROSSINK_SCALABLE_FONTS
+  // With no selection there is nothing to load or probe until settings change.
+  if (!SETTINGS.filenameFallbackFont[0]) ensureLoaded(renderer);
+  renderer.setFilenameFallbackPreparation(
+      [](GfxRenderer& target, const int fontId, const char* text, uint32_t cp, const EpdFontFamily::Style style) {
+        if (fontId != SMALL_FONT_ID && fontId != UI_10_FONT_ID && fontId != UI_12_FONT_ID) return;
+        auto& system = filenameFontSystem;
+        if (!system.dirty_.load(std::memory_order_acquire)) return;
+        ScalableFontAccess access;
+        // An attempt (even a failed one) is cached until selection or storage changes.
+        if (system.regular_ || !system.dirty_.load(std::memory_order_acquire) || system.suspensionCount_ ||
+            !SETTINGS.filenameFallbackFont[0])
+          return;
+        const auto it = target.getFontMap().find(fontId);
+        if (it == target.getFontMap().end()) return;
+        const auto needsFallback = [&](const uint32_t codepoint) {
+          return codepoint >= 32 && !utf8IsVariationSelector(codepoint) && codepoint != 0x200C && codepoint != 0x200D &&
+                 !shaping::inTokenPlanes(codepoint) && !it->second.hasCodepoint(codepoint, style);
+        };
+        if (text) {
+          const auto* next = reinterpret_cast<const uint8_t*>(text);
+          while ((cp = utf8NextCodepoint(&next)) != 0 && !needsFallback(cp)) {
+          }
+          if (cp == 0) return;
+        } else if (!needsFallback(cp)) {
+          return;
+        }
+        system.ensureLoaded(target);
+      });
+#else
+  (void)renderer;
+#endif
+}
+
+void FilenameFontSystem::refreshIfLoaded(GfxRenderer& renderer) {
+#if CROSSINK_SCALABLE_FONTS
+  ScalableFontAccess access;
+  if (regular_) ensureLoaded(renderer);
+#else
+  (void)renderer;
+#endif
+}
+
 bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
@@ -209,7 +256,9 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
   std::strncpy(attemptedFamily_, wanted, sizeof(attemptedFamily_) - 1);
   if (!wanted[0]) return true;
   SdCardFontFamilyInfo family;
+  const auto scanStart = millis();
   lastError_ = scanFamily(wanted, family);
+  const auto scanEnd = millis();
   if (lastError_ != FontLoadError::None) {
     LOG_ERR("FNFONT", "Filename font %s unavailable; using built-in glyphs", wanted);
     return false;
@@ -246,6 +295,7 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
       boldPath_ = boldFile->path;
     }
   }
+  const auto openEnd = millis();
   static constexpr int primaryIds[] = {SMALL_FONT_ID, UI_10_FONT_ID, UI_12_FONT_ID};
   static constexpr uint8_t sizes[] = {8, 10, 12};
   for (size_t i = 0; i < 3; ++i) {
@@ -256,9 +306,13 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
       LOG_ERR("FNFONT", "Cannot prepare filename font UI sizes");
       release(renderer);
       lastError_ = error;
+      std::strncpy(attemptedFamily_, wanted, sizeof(attemptedFamily_) - 1);
+      dirty_.store(false, std::memory_order_release);
       return false;
     }
   }
+  LOG_INF("FNFONT", "Setup ms: scan=%ld open=%ld sizes=%ld", static_cast<long>((scanEnd - scanStart)),
+          static_cast<long>((openEnd - scanEnd)), static_cast<long>((millis() - openEnd)));
   LOG_INF("FNFONT", "Loaded filename fallback %s (%s)", wanted, bold_ ? "regular/bold" : "regular");
 #endif
   return true;

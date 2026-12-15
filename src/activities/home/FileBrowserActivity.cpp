@@ -435,7 +435,7 @@ bool FileBrowserActivity::handleFrontlightPanelResult(const FrontlightPanelResul
 void FileBrowserActivity::onEnter() {
   if (mode != Mode::PickRecoveryFirmware) {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
 
   Activity::onEnter();

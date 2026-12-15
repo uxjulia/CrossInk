@@ -75,7 +75,7 @@ void FrontlightPanelActivity::onEnter() {
   Activity::onEnter();
   if (context.activeReaderBook) {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
 
   // The HAL is the live source of truth; SETTINGS only mirrors it for boot.

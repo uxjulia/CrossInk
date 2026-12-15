@@ -163,7 +163,7 @@ void EpubReaderClippingListActivity::onEnter() {
   Activity::onEnter();
   {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
   selectedIndex = 0;
   topIndex = 0;

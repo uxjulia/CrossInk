@@ -8792,6 +8792,17 @@ class SimulatorSmokeTest {
         UITheme::getInstance().reload();
         filenameFontSystem.invalidate();
         if (!filenameFontSystem.ensureLoaded(renderer)) fail("None filename font failed");
+        std::strncpy(SETTINGS.filenameFallbackFont, family, sizeof(SETTINGS.filenameFallbackFont) - 1);
+        filenameFontSystem.invalidate();
+        filenameFontSystem.refreshIfLoaded(renderer);
+        renderer.getTextWidth(UI_10_FONT_ID, "English title");
+        if (filenameFontSystem.fingerprint()) fail("Built-in Latin text loaded the SD fallback");
+        renderer.getTextWidth(UI_10_FONT_ID, "\xE4\xB8\x80");
+        if (!filenameFontSystem.fingerprint() || !renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
+          fail("Measuring a missing character did not load the SD fallback");
+        SETTINGS.filenameFallbackFont[0] = '\0';
+        filenameFontSystem.invalidate();
+        if (!filenameFontSystem.ensureLoaded(renderer)) fail("Cannot restore no fallback before picker test");
         const auto device = buildSystemDeviceSettingsList(getSettingsList());
         if (std::none_of(device.begin(), device.end(), [](const SettingInfo& setting) {
               return setting.action == SettingAction::FilenameFallbackFont;
