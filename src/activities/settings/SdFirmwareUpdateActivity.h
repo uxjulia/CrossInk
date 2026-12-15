@@ -4,6 +4,7 @@
 #include <string>
 
 #include "activities/Activity.h"
+#include "activities/RegionalProgressRefresh.h"
 #include "network/FirmwareFlasher.h"
 
 /**
@@ -20,6 +21,8 @@
  * activity launched in boot recovery mode (left side button + power on X3).
  */
 class SdFirmwareUpdateActivity : public Activity {
+  RegionalProgressRefresh progressRefresh_;
+
  public:
   enum class State {
     PICKING,
@@ -34,6 +37,8 @@ class SdFirmwareUpdateActivity : public Activity {
       : Activity("SdFirmwareUpdate", renderer, mappedInput), recoveryMode(recoveryMode) {}
 
   void onEnter() override;
+  void prepareForSleep() override { progressRefresh_.reset(); }
+  void onFrontlightPanelOpened() override { progressRefresh_.reset(); }
   void loop() override;
   void render(RenderLock&&) override;
   bool preventAutoSleep() override { return state == State::UPDATING || state == State::VALIDATING; }

@@ -10,7 +10,10 @@
 
 #include <cstddef>
 
-#include "DirectPixelWriter.h"
+#include "DecodePixelWriter.h"
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+#include <ImageOps.h>
+#endif
 #include "DitherUtils.h"
 #include "PixelCache.h"
 
@@ -44,6 +47,9 @@ struct JpegContext {
   int32_t invScaleFPY{1 << 16};   // Y: dst -> src row mapping
 
   PixelCache cache;
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+  DecodePixelScratch packedScratch;
+#endif
   bool caching{false};
   uint32_t lastYieldMs{0};
 };
@@ -236,8 +242,14 @@ int jpegDrawCallback(JPEGDRAW* pDraw) {
   if (dstYStart >= dstYEnd || dstXStart >= dstXEnd) return 1;
 
   // Pre-compute orientation and render-mode state once per callback invocation
-  DirectPixelWriter pw;
-  pw.init(renderer, ctx->config->useGrayscale, ctx->config->finalMonochrome);
+  DecodePixelWriter pw;
+  pw.init(renderer, ctx->config->useGrayscale, ctx->config->finalMonochrome, cfgX + dstXStart, cfgX + dstXEnd,
+          cfgY + dstYStart, cfgY + dstYEnd
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+          ,
+          &ctx->packedScratch
+#endif
+  );
 
   // The cache streams to disk one MCU-row band at a time. Flushing rows below
   // this block (raster order guarantees they are final) repositions the band;
@@ -263,6 +275,22 @@ int jpegDrawCallback(JPEGDRAW* pDraw) {
       pw.beginRow(outY);
       if (caching) cw.beginRow(outY, cacheOriginY);
       const uint8_t* row = &pixels[(dstY - blockY) * stride];
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+      if (useDithering && !finalMonochrome && dstXEnd - dstXStart >= 16) {
+        alignas(16) uint8_t levels[64];
+        for (int dstX = dstXStart; dstX < dstXEnd;) {
+          const int count = std::min(static_cast<int>(sizeof(levels)), dstXEnd - dstX);
+          const int startX = cfgX + dstX;
+          imageops::ditherBayer4LevelSpan(row + dstX - blockX, levels, count, startX, outY);
+          for (int i = 0; i < count; ++i) {
+            pw.writePixel(startX + i, levels[i]);
+            if (caching) cw.writePixel(startX + i, levels[i]);
+          }
+          dstX += count;
+        }
+        continue;
+      }
+#endif
       for (int dstX = dstXStart; dstX < dstXEnd; dstX++) {
         const int outX = cfgX + dstX;
         uint8_t gray = row[dstX - blockX];
@@ -528,6 +556,14 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
     }
   }
 
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+  if (config.useGrayscale && !config.finalMonochrome && !renderer.isDisplayInverted() &&
+      (renderer.getOrientation() == GfxRenderer::Portrait ||
+       renderer.getOrientation() == GfxRenderer::PortraitInverted)) {
+    const int visibleWidth = std::min(ctx.screenWidth, config.x + destWidth) - std::max(0, config.x);
+    ctx.packedScratch.reserve(visibleWidth);
+  }
+#endif
   ctx.lastYieldMs = millis();
   const uint32_t decodeStarted = millis();
   rc = jpeg->decode(0, 0, jpegScaleOption);

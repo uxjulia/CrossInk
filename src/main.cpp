@@ -17,6 +17,7 @@
 #include <HalSystem.h>
 #include <HalTiltSensor.h>
 #include <I18n.h>
+#include <ImageToneProfile.h>
 #include <LibraryBuilder.h>
 #include <LibraryScanSleepToken.h>
 #include <Logging.h>
@@ -1458,6 +1459,9 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   display.begin();
 #else
   display.begin(seamless);
+  uint8_t panelGrayLevels[4]{0, 85, 170, 255};
+  display.imageGrayLevels(panelGrayLevels);
+  imageTone::setPanelGrayLevels(panelGrayLevels);
 #endif
   renderer.begin();
   renderer.setViewableInsets(HalScreenCalibration::load());

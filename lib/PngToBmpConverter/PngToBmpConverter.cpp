@@ -3,6 +3,10 @@
 #include <HalDisplay.h>
 #include <HalStorage.h>
 #include <InflateStream.h>
+#if defined(ARDUINO) || defined(ESP_PLATFORM)
+#include <ImageRgb24.h>
+#include <ImageRgb24Config.h>
+#endif
 #include <Logging.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -435,11 +439,15 @@ static void convertScanlineToGray(const PngDecodeContext& ctx, uint8_t* grayRow)
 
     case PNG_COLOR_RGB:
       if (ctx.bitDepth == 8) {
-        // Fast path: most common EPUB cover format
+        // Preserve the cover-specific weights rather than use the reader's Rec. 601.
+#if defined(CROSSINK_RGB24_USE_S3_PIE) && CROSSINK_RGB24_USE_S3_PIE
+        imageops::rgb24ToCoverGraySpan(src, grayRow, w);
+#else
         for (uint32_t x = 0; x < w; x++) {
           const uint8_t* p = src + x * 3;
           grayRow[x] = (p[0] * 25 + p[1] * 50 + p[2] * 25) / 100;
         }
+#endif
       } else {
         for (uint32_t x = 0; x < w; x++) {
           grayRow[x] = (src[x * 6] * 25 + src[x * 6 + 2] * 50 + src[x * 6 + 4] * 25) / 100;

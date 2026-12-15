@@ -10,7 +10,8 @@
 
 namespace imagePacked {
 Writer::Writer(const glyphBitmap::Target& target, int width, int first, int end, int top, int bottom,
-               glyphBitmap::Plane plane, bool absolute, bool whiteAsTransparent, bool enabled)
+               glyphBitmap::Plane plane, bool absolute, bool whiteAsTransparent, bool enabled,
+               std::span<uint8_t> scratch)
     : target(target),
       width(width),
       first(first),
@@ -32,7 +33,12 @@ Writer::Writer(const glyphBitmap::Target& target, int width, int first, int end,
                         this->end);
   if (this->first >= this->end || top >= bottom) return;
   const size_t bytes = static_cast<size_t>(stride) * 8;
-  storage = makeUniqueNoThrow<uint8_t[]>(bytes);
+  if (!scratch.empty()) {
+    if (scratch.size() >= bytes) storage = scratch.data();
+    return;
+  }
+  ownedStorage = makeUniqueNoThrow<uint8_t[]>(bytes);
+  storage = ownedStorage.get();
   if (!storage) LOG_ERR("GFX", "Packed image rows OOM (%u bytes); using pixel output", static_cast<unsigned>(bytes));
 }
 
@@ -47,7 +53,7 @@ bool Writer::writeRow(const uint8_t* row, int screenY) {
   if (valid && nextByte != byte) flush();
   byte = nextByte;
   const int lane = physicalX & 7;
-  memcpy(storage.get() + lane * stride, row, stride);
+  memcpy(storage + lane * stride, row, stride);
   valid |= 0x80u >> lane;
   if (valid == 0xff) flush();
   return true;
@@ -56,7 +62,7 @@ bool Writer::writeRow(const uint8_t* row, int screenY) {
 void Writer::flush() {
   if (!valid) return;
   const int localY = target.frame.y + first * target.frame.dxY - target.originY;
-  drawStridedBand(storage.get(), stride, valid, {width, first, end},
+  drawStridedBand(storage, stride, valid, {width, first, end},
                   {target.buffer + static_cast<size_t>(localY) * target.stride + byte, target.stride * target.frame.dxY,
                    plane, absolute},
                   whiteAsTransparent ? WhitePixels::KeepBackground : WhitePixels::Draw);

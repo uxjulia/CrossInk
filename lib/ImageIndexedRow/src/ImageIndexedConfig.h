@@ -1,0 +1,12 @@
+#pragma once
+#if defined(ARDUINO) || defined(ESP_PLATFORM)
+#include <sdkconfig.h>
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
+#ifndef CROSSINK_ACCELERATED_IMAGES
+#define CROSSINK_ACCELERATED_IMAGES 1
+#endif
+#define CROSSINK_INDEXED_ROW_PIE CROSSINK_ACCELERATED_IMAGES
+#else
+#define CROSSINK_INDEXED_ROW_PIE 0
+#endif

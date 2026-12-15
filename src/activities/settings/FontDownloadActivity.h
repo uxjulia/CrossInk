@@ -11,6 +11,7 @@
 #include "FontInstaller.h"
 #include "SdCardFont.h"
 #include "activities/Activity.h"
+#include "activities/RegionalProgressRefresh.h"
 #include "activities/ScreenTransitionRefresh.h"
 #include "util/ButtonNavigator.h"
 
@@ -38,6 +39,7 @@ struct Rect;
 #endif
 
 class FontDownloadActivity : public Activity {
+  RegionalProgressRefresh progressRefresh_;
 #ifdef SIMULATOR
   friend struct ScreenCalibrationSmokeTest;
 #endif
@@ -45,6 +47,8 @@ class FontDownloadActivity : public Activity {
   explicit FontDownloadActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
   void onEnter() override;
+  void prepareForSleep() override { progressRefresh_.reset(); }
+  void onFrontlightPanelOpened() override { progressRefresh_.reset(); }
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;

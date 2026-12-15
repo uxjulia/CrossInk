@@ -6,7 +6,9 @@
 
 ### Changed
 
-- Speed up drawing cached EPUB images in portrait and processing RGB PNG and GIF images on ESP32-S3 readers (adapted from CrossPoint #4575).
+- Render EPUB and BMP images faster on ESP32-S3 readers, including when decoding images for the first time (adapted from CrossPoint #4575).
+- Use the screen's measured gray levels for unfiltered book covers and custom sleep images where supported (adapted from CrossPoint #4774).
+- Refresh only the changing area on supported screens during downloads and firmware updates, reducing full-screen flicker (adapted from CrossPoint #4799).
 
 ### Fixed
 

@@ -28,6 +28,9 @@
 
 #include "FontCacheManager.h"
 #include "GlyphBitmap.h"
+#if defined(ARDUINO) || defined(ESP_PLATFORM) || defined(CROSSINK_ACCELERATED_IMAGES)
+#include "ImagePackedWriter.h"
+#endif
 #include "ScaledGlyphBitmap.h"
 
 namespace {
@@ -2441,6 +2444,25 @@ bool GfxRenderer::drawBitmap(const Bitmap& bitmap, const int x, const int y, con
   auto* outputRow = bitmapScratchOutputRow_;
   auto* rowBytes = bitmapScratchRowBytes_;
 
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+  // Keep BW white pixels transparent, while absolute gray must still write
+  // white into both planes. Scaled/cropped logic stays in the original loop.
+  const auto target =
+      glyphTarget(*this, {x - cropPixX, 0, 1, 0, 0, 1}, orientation, panelWidth, panelHeight, panelWidthBytes);
+  bool canPack = !isScaled && !monochromeMask && cropPixX >= 0 && cropPixY >= 0;
+#if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
+  canPack = canPack && !grayPairMsb_;
+#endif
+  const int imageX = x - cropPixX;
+  const int left = textClipActive_ ? std::max(0, textClipLeft_) : 0;
+  const int right = textClipActive_ ? std::min(getScreenWidth(), textClipRight_) : getScreenWidth();
+  const int top = textClipActive_ ? std::max(0, textClipTop_) : 0;
+  const int bottom = textClipActive_ ? std::min(getScreenHeight(), textClipBottom_) : getScreenHeight();
+  imagePacked::Writer packed(target, bitmap.getWidth(), std::max(cropPixX, left - imageX),
+                             std::min(bitmap.getWidth() - cropPixX, right - imageX), top, bottom,
+                             glyphPlane(renderMode), absoluteGrayPlanes, renderMode == BW, canPack);
+#endif
+
   for (int bmpY = 0; bmpY < (bitmap.getHeight() - cropPixY); bmpY++) {
     // The BMP's (0, 0) is the bottom-left corner (if the height is positive, top-left if negative).
     // Screen's (0, 0) is the top-left corner.
@@ -2464,6 +2486,9 @@ bool GfxRenderer::drawBitmap(const Bitmap& bitmap, const int x, const int y, con
       continue;
     }
 
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+    if (packed.writeRow(outputRow, screenY)) continue;
+#endif
     for (int bmpX = cropPixX; bmpX < bitmap.getWidth() - cropPixX; bmpX++) {
       int screenX = bmpX - cropPixX;
       if (isScaled) {
@@ -2494,6 +2519,9 @@ bool GfxRenderer::drawBitmap(const Bitmap& bitmap, const int x, const int y, con
   const int sourceHeight = bitmap.getHeight() - cropPixY * 2;
   const int renderedWidth = isScaled ? static_cast<int>(std::floor((sourceWidth - 1) * scale)) + 1 : sourceWidth;
   const int renderedHeight = isScaled ? static_cast<int>(std::floor((sourceHeight - 1) * scale)) + 1 : sourceHeight;
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+  packed.flush();
+#endif
   preserveImagePolarity(x, y, renderedWidth, renderedHeight);
   return true;
 }
@@ -3169,6 +3197,14 @@ bool GfxRenderer::supportsBoundedMonochromeWindow() const {
   return false;
 #else
   return !fadingFix && display.supportsBoundedMonochromeWindow();
+#endif
+}
+
+bool GfxRenderer::supportsMonochromeProgressWindow() const {
+#ifdef SIMULATOR
+  return false;
+#else
+  return !fadingFix && display.supportsMonochromeProgressWindow();
 #endif
 }
 

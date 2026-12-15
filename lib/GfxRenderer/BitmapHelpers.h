@@ -149,13 +149,20 @@ struct ImageTonePalette {
 
 inline constexpr ImageTonePalette legacyTonePalette{{30, 50, 140}, {15, 30, 80, 210}};
 inline constexpr ImageTonePalette evenTonePalette{{43, 128, 213}, {0, 85, 170, 255}};
-constexpr const ImageTonePalette& paletteFor(ImageToneProfile profile) {
+inline ImageTonePalette paletteFor(ImageToneProfile profile) {
   switch (profile) {
     case ImageToneProfile::Legacy:
       return legacyTonePalette;
     case ImageToneProfile::Even:
-    case ImageToneProfile::PiccoCover:
       return evenTonePalette;
+    case ImageToneProfile::PiccoCover:
+    case ImageToneProfile::Panel: {
+      const auto& v = imageTone::panelGrayLevels;
+      // Ceiling of the arithmetic midpoint maintains the existing tie policy.
+      return {{static_cast<uint8_t>((v[0] + v[1] + 1) / 2), static_cast<uint8_t>((v[1] + v[2] + 1) / 2),
+               static_cast<uint8_t>((v[2] + v[3] + 1) / 2)},
+              {v[0], v[1], v[2], v[3]}};
+    }
   }
   return legacyTonePalette;
 }
@@ -229,7 +236,7 @@ class AtkinsonDitherer {
   }
 
  private:
-  const ImageTonePalette& palette;
+  const ImageTonePalette palette;
   size_t rowSize{0};
   std::unique_ptr<int16_t[]> errorRows;
   int16_t* errorRow0 = nullptr;
@@ -334,7 +341,7 @@ class FloydSteinbergDitherer {
   }
 
  private:
-  const ImageTonePalette& palette;
+  const ImageTonePalette palette;
   int rowCount;
   size_t rowSize{0};
   std::unique_ptr<int16_t[]> errorRows;

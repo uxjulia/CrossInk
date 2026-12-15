@@ -12,6 +12,13 @@ namespace {
 alignas(16) constexpr int16_t RGB_WEIGHTS[] = {77,   77,   77,   77,   77,   77, 77, 77, -106, -106, -106,
                                                -106, -106, -106, -106, -106, 29, 29, 29, 29,   29,   29,
                                                29,   29,   1,    1,    1,    1,  1,  1,  1,    1};
+alignas(16) constexpr int16_t BGR_WEIGHTS[] = {29,   29,   29,   29,   29,   29, 29, 29, -106, -106, -106,
+                                               -106, -106, -106, -106, -106, 77, 77, 77, 77,   77,   77,
+                                               77,   77,   1,    1,    1,    1,  1,  1,  1,    1};
+alignas(16) constexpr int16_t COVER_WEIGHTS[] = {64,   64,   64,   64,   64,   64, 64, 64, -128, -128, -128,
+                                                 -128, -128, -128, -128, -128, 64, 64, 64, 64,   64,   64,
+                                                 64,   64,   1,    1,    1,    1,  1,  1,  1,    1};
+// Green's signed weight plus 256 is the effective coefficient.
 // count is a positive multiple of eight pixels.
 void convertBlocks(const uint8_t* input, uint8_t* output, size_t count, const int16_t* weights) {
   if (((reinterpret_cast<uintptr_t>(input) | reinterpret_cast<uintptr_t>(output)) & 3) == 0) {
@@ -44,6 +51,36 @@ void rgb24ToGraySpan(const uint8_t* input, uint8_t* output, size_t count) {
 #endif
   for (size_t x = 0; x < count; ++x) {
     output[x] = static_cast<uint8_t>((77u * input[x * 3] + 150u * input[x * 3 + 1] + 29u * input[x * 3 + 2]) >> 8);
+  }
+}
+
+void bgr24ToGraySpan(const uint8_t* input, uint8_t* output, size_t count) {
+#if CROSSINK_RGB24_USE_S3_PIE
+  const size_t vectorCount = count & ~size_t{7};
+  if (vectorCount) {
+    convertBlocks(input, output, vectorCount, BGR_WEIGHTS);
+    input += vectorCount * 3;
+    output += vectorCount;
+    count -= vectorCount;
+  }
+#endif
+  for (size_t x = 0; x < count; ++x) {
+    output[x] = static_cast<uint8_t>((29u * input[x * 3] + 150u * input[x * 3 + 1] + 77u * input[x * 3 + 2]) >> 8);
+  }
+}
+
+void rgb24ToCoverGraySpan(const uint8_t* input, uint8_t* output, size_t count) {
+#if CROSSINK_RGB24_USE_S3_PIE
+  const size_t vectorCount = count & ~size_t{7};
+  if (vectorCount) {
+    convertBlocks(input, output, vectorCount, COVER_WEIGHTS);
+    input += vectorCount * 3;
+    output += vectorCount;
+    count -= vectorCount;
+  }
+#endif
+  for (size_t x = 0; x < count; ++x) {
+    output[x] = static_cast<uint8_t>((input[x * 3] + 2u * input[x * 3 + 1] + input[x * 3 + 2]) >> 2);
   }
 }
 

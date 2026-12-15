@@ -17,6 +17,7 @@
 #include "network/FirmwareFlasher.h"
 
 void SdFirmwareUpdateActivity::onEnter() {
+  progressRefresh_.reset();
   Activity::onEnter();
   // Build-identity marker — confirms which firmware build owns the SD update flow.
   LOG_INF("FW", "SdFirmwareUpdateActivity build=%s %s recovery=%d", __DATE__, __TIME__, recoveryMode ? 1 : 0);
@@ -320,5 +321,7 @@ void SdFirmwareUpdateActivity::render(RenderLock&&) {
     }
   }
 
-  renderer.displayBuffer();
+  const bool progressScreen = state == State::UPDATING;
+  progressRefresh_.present(renderer, HalDisplay::FAST_REFRESH, progressScreen ? top : 0,
+                           progressScreen ? pageHeight : 0);
 }

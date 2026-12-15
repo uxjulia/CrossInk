@@ -182,6 +182,7 @@ bool FontDownloadActivity::pollCancelInput(const bool includeDownloadScreenButto
 // --- Lifecycle ---
 
 void FontDownloadActivity::onEnter() {
+  progressRefresh_.reset();
   Activity::onEnter();
   // Free the whole SD font registry, not just the active glyph font, before the
   // network + manifest work. With many families installed the registry, the
@@ -1322,5 +1323,8 @@ void FontDownloadActivity::render(RenderLock&&) {
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
 
-  renderer.displayBuffer(screenTransitionRefresh_.modeFor(static_cast<uint8_t>(state_)));
+  const bool progressScreen = state_ == DOWNLOADING;
+  progressRefresh_.present(renderer, screenTransitionRefresh_.modeFor(static_cast<uint8_t>(state_)),
+                           progressScreen ? centerY - 2 * lineHeight : 0,
+                           progressScreen ? renderer.getScreenHeight() : 0);
 }

@@ -2,10 +2,12 @@
 
 #include "I18nKeys.h"
 #include "activities/Activity.h"
+#include "activities/RegionalProgressRefresh.h"
 #include "activities/ScreenTransitionRefresh.h"
 #include "network/OtaUpdater.h"
 
 class OtaUpdateActivity : public Activity {
+  RegionalProgressRefresh progressRefresh_;
 #ifdef SIMULATOR
   friend struct ScreenCalibrationSmokeTest;
 #endif
@@ -36,6 +38,8 @@ class OtaUpdateActivity : public Activity {
   explicit OtaUpdateActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
       : Activity("OtaUpdate", renderer, mappedInput), updater() {}
   void onEnter() override;
+  void prepareForSleep() override { progressRefresh_.reset(); }
+  void onFrontlightPanelOpened() override { progressRefresh_.reset(); }
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;

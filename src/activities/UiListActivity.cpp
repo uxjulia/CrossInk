@@ -169,5 +169,5 @@ void UiListActivity::render(RenderLock&&) {
     Host::render();
   }
   drawFooter();
-  renderer.displayBuffer();
+  presentFrame();
 }

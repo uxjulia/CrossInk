@@ -87,6 +87,7 @@ void OtaUpdateActivity::onWifiSelectionComplete(const bool success) {
 }
 
 void OtaUpdateActivity::onEnter() {
+  progressRefresh_.reset();
   Activity::onEnter();
   sdFontSystem.releaseLoadedFont(renderer);
 
@@ -200,7 +201,9 @@ void OtaUpdateActivity::render(RenderLock&&) {
     UITheme::drawCenteredWrappedText(renderer, hintBounds, UI_10_FONT_ID, hintY, tr(STR_POWER_ON_HINT), 3);
   }
 
-  renderer.displayBuffer(screenTransitionRefresh.modeFor(static_cast<uint8_t>(state)));
+  const bool progressScreen = state == UPDATE_IN_PROGRESS;
+  progressRefresh_.present(renderer, screenTransitionRefresh.modeFor(static_cast<uint8_t>(state)),
+                           progressScreen ? top : 0, progressScreen ? safe.y + pageHeight : 0);
 }
 
 void OtaUpdateActivity::runUpdateInstall() {

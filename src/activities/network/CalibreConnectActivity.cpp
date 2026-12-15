@@ -20,6 +20,7 @@ constexpr const char* HOSTNAME = "crosspoint";
 }  // namespace
 
 void CalibreConnectActivity::onEnter() {
+  progressRefresh_.reset();
   Activity::onEnter();
   sdFontSystem.releaseLoadedFont(renderer);
 
@@ -179,6 +180,7 @@ void CalibreConnectActivity::render(RenderLock&&) {
   const auto height = renderer.getLineHeight(UI_10_FONT_ID);
   const auto top = safe.y + (pageHeight - height) / 2;
 
+  int statusTop = 0;
   if (state == CalibreConnectState::SERVER_STARTING) {
     renderer.drawCenteredText(UI_12_FONT_ID, top, tr(STR_CALIBRE_STARTING));
   } else if (state == CalibreConnectState::ERROR) {
@@ -211,6 +213,7 @@ void CalibreConnectActivity::render(RenderLock&&) {
                       EpdFontFamily::BOLD);
     y += heightText12 + metrics.verticalSpacing * 2;
 
+    statusTop = y - metrics.verticalSpacing;
     const bool showUploadProgress = progress.total > 0 && progress.received <= progress.total;
     if (showUploadProgress) {
       std::string label = tr(STR_CALIBRE_RECEIVING);
@@ -237,5 +240,6 @@ void CalibreConnectActivity::render(RenderLock&&) {
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_EXIT)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
-  renderer.displayBuffer(screenTransitionRefresh.modeFor(static_cast<uint8_t>(state)));
+  progressRefresh_.present(renderer, screenTransitionRefresh.modeFor(static_cast<uint8_t>(state)), statusTop,
+                           statusTop > 0 ? renderer.getScreenHeight() : 0);
 }

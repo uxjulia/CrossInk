@@ -50,16 +50,26 @@ namespace {
 constexpr bool TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH = true;
 constexpr int sleepBuildInfoSideMargin = 20;
 
+bool panelSupportsGrayscale() {
+#ifdef SIMULATOR
+  return false;
+#else
+  return display.grayscaleCapabilities().supported();
+#endif
+}
+
 ImageToneProfile bookCoverToneProfile(const GfxRenderer& renderer) {
   if (SETTINGS.sleepScreenCoverFilter != CrossPointSettings::NO_FILTER) return ImageToneProfile::Legacy;
 #if FREEINK_DEVICE_PICCO
   const char* controller = display.getControllerName();
   if (controller && std::string_view(controller) == "SSD2677") {
-    return SETTINGS.sleepScreen == CrossPointSettings::COVER_OVERLAY ? ImageToneProfile::Even
+    return SETTINGS.sleepScreen == CrossPointSettings::COVER_OVERLAY ? ImageToneProfile::Panel
                                                                      : ImageToneProfile::PiccoCover;
   }
 #endif
-  return imageToneProfile(renderer.supportsAbsoluteGrayscale());
+  const bool grayscale = renderer.supportsAbsoluteGrayscale() ||
+                         (SETTINGS.sleepScreen != CrossPointSettings::COVER_OVERLAY && panelSupportsGrayscale());
+  return grayscale ? ImageToneProfile::Panel : ImageToneProfile::Legacy;
 }
 
 bool sleepCoverFilterInvertsGeneratedScreen() {
@@ -696,9 +706,9 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
     return false;
   }
   LOG_INF("SLP", "Loading custom sleep image: %s", path.c_str());
-  const auto toneProfile =
-      imageToneProfile(renderer.supportsAbsoluteGrayscale() &&
-                       SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER);
+  const bool calibrated = SETTINGS.sleepScreenCoverFilter == CrossPointSettings::NO_FILTER &&
+                          (renderer.supportsAbsoluteGrayscale() || panelSupportsGrayscale());
+  const auto toneProfile = calibrated ? ImageToneProfile::Panel : ImageToneProfile::Legacy;
   const bool crop = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
   uint64_t fingerprint = 0;
   if (!sleepImageFingerprint(file, fingerprint)) {
@@ -708,7 +718,7 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
   // Rebuild when the image, screen bounds, sizing mode or tone mapping changes.
   const std::string key = path + '|' + std::to_string(fingerprint) + '|' + std::to_string(renderer.getScreenWidth()) +
                           'x' + std::to_string(renderer.getScreenHeight()) + (crop ? "|c" : "|f") +
-                          coverToneSuffix(toneProfile) + "|v2";
+                          imageTone::cacheSuffix(toneProfile) + "|v2";
   const std::string cachePath = "/.crosspoint/sleep_" + std::to_string(std::hash<std::string>{}(key)) + ".bmp";
   if (!Storage.exists(cachePath.c_str())) {
     const std::string tmpPath = cachePath + ".tmp";

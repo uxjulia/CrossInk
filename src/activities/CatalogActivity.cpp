@@ -17,6 +17,7 @@
 
 void CatalogActivity::onEnter() {
   UiListActivity::onEnter();
+  downloadRefresh_.reset();
   app.on(ACTION_SEARCH, &CatalogActivity::onSearchEvent, this);
   app.on(ACTION_CANCEL, &CatalogActivity::onCancelEvent, this);
 }
@@ -157,6 +158,7 @@ void CatalogActivity::navigateButtons() {
 }
 
 void CatalogActivity::beginDownload(const std::string& title) {
+  downloadRefresh_.reset();
   state = State::DOWNLOADING;
   statusMessage = title;
   downloadProgress = downloadTotal = 0;
@@ -245,9 +247,17 @@ void CatalogActivity::screenHeader(UiScreen& screen, const char* title) {
                       search ? ACTION_SEARCH : freeink::ui::NO_ACTION);
 }
 
+void CatalogActivity::presentFrame() {
+  const bool downloading = state == State::DOWNLOADING;
+  downloadRefresh_.present(renderer, HalDisplay::FAST_REFRESH, downloading ? downloadBodyTop_ : 0,
+                           downloading ? downloadBodyBottom_ : 0);
+}
+
 bool CatalogActivity::buildStatusScreen(UiScreen& screen, const bool boldError, const bool showDownloadTotal) {
   switch (state) {
     case State::DOWNLOADING:
+      downloadBodyTop_ = screen.body().y;
+      downloadBodyBottom_ = downloadBodyTop_ + screen.body().height;
       catalogDownloadScreen(screen, statusMessage.c_str(), downloadProgress, showDownloadTotal ? downloadTotal : 0,
                             ACTION_CANCEL);
       break;

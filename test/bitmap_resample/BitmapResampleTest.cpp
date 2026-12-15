@@ -412,3 +412,35 @@ TEST(BitmapResample, MonochromeExpansionPreservesPalettePixelsAndPadding) {
     }
   }
 }
+
+TEST(BitmapResample, PanelTonesAffectOnlyCalibratedProfilesAndCacheKeys) {
+  const uint8_t measured[4]{0, 92, 199, 255};
+  imageTone::setPanelGrayLevels(measured);
+  const auto measuredPalette = paletteFor(ImageToneProfile::Panel);
+  const auto legacyPalette = paletteFor(ImageToneProfile::Legacy);
+  const auto evenPalette = paletteFor(ImageToneProfile::Even);
+  const auto panelKey = imageTone::cacheSuffix(ImageToneProfile::Panel);
+  const auto piccoKey = imageTone::cacheSuffix(ImageToneProfile::PiccoCover);
+  const auto legacyKey = imageTone::cacheSuffix(ImageToneProfile::Legacy);
+
+  const uint8_t invalid[4]{0, 199, 92, 255};
+  imageTone::setPanelGrayLevels(invalid);
+  const auto fallbackPalette = paletteFor(ImageToneProfile::Panel);
+  EXPECT_EQ(measuredPalette.quantize(45), 0);
+  EXPECT_EQ(measuredPalette.quantize(46), 1);
+  EXPECT_EQ(measuredPalette.quantize(145), 1);
+  EXPECT_EQ(measuredPalette.quantize(146), 2);
+  EXPECT_EQ(measuredPalette.quantize(226), 2);
+  EXPECT_EQ(measuredPalette.quantize(227), 3);
+  EXPECT_EQ(measuredPalette.levels[1], 92);
+  EXPECT_EQ(measuredPalette.levels[2], 199);
+  EXPECT_EQ(legacyPalette.quantize(30), 1);
+  EXPECT_EQ(evenPalette.quantize(43), 1);
+  EXPECT_EQ(fallbackPalette.quantize(43), 1);
+  EXPECT_EQ(fallbackPalette.levels[2], 170);
+  EXPECT_EQ(panelKey, "_panel_lv005cc7ff");
+  EXPECT_EQ(piccoKey, "_picco_image_lv005cc7ff");
+  EXPECT_EQ(imageTone::cacheSuffix(ImageToneProfile::Panel), "_panel");
+  EXPECT_EQ(imageTone::cacheSuffix(ImageToneProfile::PiccoCover), "_picco_image");
+  EXPECT_TRUE(legacyKey.empty());
+}

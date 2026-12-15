@@ -12,6 +12,8 @@ class HalDisplay {
   using GrayscaleCapabilities = freeink::GrayscaleCapabilities;
   using GrayscaleBase = freeink::GrayscaleBase;
   GrayscaleCapabilities grayscaleCapabilities(GrayscaleMode mode = GrayscaleMode::Overlay) const;
+  // Reads panel tones if the SDK implements calibration; otherwise leaves the caller defaults intact.
+  void imageGrayLevels(uint8_t (&levels)[4]) const;
   // Constructor with pin configuration
   HalDisplay();
 
@@ -59,6 +61,7 @@ class HalDisplay {
   void displayWindow(uint16_t x, uint16_t y, uint16_t width, uint16_t height, bool turnOffScreen);
   // True only on the pinned SDK driver that bounds the monochrome waveform's scan.
   bool supportsBoundedMonochromeWindow() const;
+  bool supportsMonochromeProgressWindow() const;
   bool canUpdateGrayscaleWindow() const;
   bool displayGrayscaleWindow(uint16_t x, uint16_t y, uint16_t width, uint16_t height);
   // Persistently invert panel output while leaving framebuffer drawing in its

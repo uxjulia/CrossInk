@@ -6,6 +6,7 @@
 
 #include "CalibreUploadProgress.h"
 #include "activities/Activity.h"
+#include "activities/RegionalProgressRefresh.h"
 #include "activities/ScreenTransitionRefresh.h"
 #include "network/CrossPointWebServer.h"
 
@@ -16,6 +17,7 @@ enum class CalibreConnectState { WIFI_SELECTION, SERVER_STARTING, SERVER_RUNNING
  * but renders Calibre-specific instructions instead of the web transfer UI.
  */
 class CalibreConnectActivity final : public Activity {
+  RegionalProgressRefresh progressRefresh_;
   CalibreConnectState state = CalibreConnectState::WIFI_SELECTION;
   ScreenTransitionRefresh screenTransitionRefresh;
 
@@ -40,6 +42,8 @@ class CalibreConnectActivity final : public Activity {
   explicit CalibreConnectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool returnToReader = false)
       : Activity("CalibreConnect", renderer, mappedInput), returnToReader(returnToReader) {}
   void onEnter() override;
+  void prepareForSleep() override { progressRefresh_.reset(); }
+  void onFrontlightPanelOpened() override { progressRefresh_.reset(); }
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;

@@ -1751,7 +1751,10 @@ void PluginCatalogActivity::drawFooter() {
 }
 
 void PluginCatalogActivity::render(RenderLock&& lock) {
-  if (pluginHubPopup.processRender(renderer, mappedInput)) return;
+  if (pluginHubPopup.processRender(renderer, mappedInput)) {
+    downloadRefresh_.reset();
+    return;
+  }
   CatalogActivity::render(std::move(lock));
 }
 

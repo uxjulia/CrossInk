@@ -1,5 +1,9 @@
 #include "Bitmap.h"
 
+#if defined(ARDUINO) || defined(ESP_PLATFORM)
+#include <ImageRgb24.h>
+#include <ImageRgb24Config.h>
+#endif
 #include <Logging.h>
 #include <Memory.h>
 
@@ -335,6 +339,23 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer) const {
     return BmpReaderError::Ok;
   }
 
+  if (bpp == 2 && nativePalette && !atkinsonDitherer && !fsDitherer && !resampleSums && outputWidth == width) {
+    // Map two palette indices per lookup, preserving custom/inverted palette
+    // order and the same tone adjustment that the unrolled scalar path uses.
+    uint8_t levels[4];
+    uint8_t pairs[16];
+    for (int i = 0; i < 4; ++i) levels[i] = static_cast<uint8_t>(adjustPixel(paletteLum[i]) >> 6);
+    for (int i = 0; i < 16; ++i) pairs[i] = (levels[i >> 2] << 2) | levels[i & 3];
+    const int count = (width + 3) / 4;
+    for (int i = 0; i < count; ++i) {
+      const uint8_t value = rowBuffer[i];
+      data[i] = (pairs[value >> 4] << 4) | pairs[value & 15];
+    }
+    if (width & 3) data[count - 1] &= static_cast<uint8_t>(0xFF << (2 * (4 - (width & 3))));
+    ++outputRowsRead;
+    return BmpReaderError::Ok;
+  }
+
   uint8_t* outPtr = data;
   uint8_t currentOutByte = 0;
   int bitShift = 6;
@@ -366,11 +387,24 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer) const {
     }
   };
 
-  for (int outputX = 0; outputX < outputWidth; outputX++) {
-    const uint32_t area = static_cast<uint32_t>(width) * height;
-    const uint8_t lum = resampleSums ? static_cast<uint8_t>((resampleSums[outputX] + area / 2) / area)
-                                     : pixelLuminance(rowBuffer, outputX);
-    packPixel(lum, outputX);
+#if defined(CROSSINK_RGB24_USE_S3_PIE) && CROSSINK_RGB24_USE_S3_PIE
+  if (bpp == 24 && !resampleSums && outputWidth == width) {
+    alignas(4) uint8_t gray[32];
+    for (int x = 0; x < width;) {
+      const int count = std::min(static_cast<int>(sizeof(gray)), width - x);
+      imageops::bgr24ToGraySpan(rowBuffer + 3 * x, gray, count);
+      for (int i = 0; i < count; ++i) packPixel(gray[i], x + i);
+      x += count;
+    }
+  } else
+#endif
+  {
+    for (int outputX = 0; outputX < outputWidth; outputX++) {
+      const uint32_t area = static_cast<uint32_t>(width) * height;
+      const uint8_t lum = resampleSums ? static_cast<uint8_t>((resampleSums[outputX] + area / 2) / area)
+                                       : pixelLuminance(rowBuffer, outputX);
+      packPixel(lum, outputX);
+    }
   }
 
   if (atkinsonDitherer)
@@ -391,6 +425,12 @@ BmpReaderError Bitmap::readRowGray(const int y, uint8_t* gray, uint8_t* rowBuffe
   const uint32_t fileRow = topDown ? y : height - 1 - y;
   if (!file.seek(bfOffBits + fileRow * rowBytes)) return BmpReaderError::SeekPixelDataFailed;
   if (file.read(rowBuffer, rowBytes) != rowBytes) return BmpReaderError::ShortReadRow;
+#if defined(CROSSINK_RGB24_USE_S3_PIE) && CROSSINK_RGB24_USE_S3_PIE
+  if (bpp == 24) {
+    imageops::bgr24ToGraySpan(rowBuffer, gray, width);
+    return BmpReaderError::Ok;
+  }
+#endif
   for (int x = 0; x < width; ++x) gray[x] = pixelLuminance(rowBuffer, x);
   return BmpReaderError::Ok;
 }

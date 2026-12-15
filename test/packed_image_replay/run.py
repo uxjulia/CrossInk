@@ -18,3 +18,15 @@ with tempfile.TemporaryDirectory() as scratch:
         str(repo / "lib/ImageOps/src/TilePlanes.cpp"), "-o", str(binary),
     ], check=True)
     subprocess.run([str(binary)], check=True)
+
+    decode = Path(scratch) / "decode_pixel_writer"
+    subprocess.run([
+        os.environ.get("CXX", "c++"), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
+        "-DCROSSINK_ACCELERATED_IMAGES=1",
+        "-I", str(test / "stubs"), "-I", str(repo / "lib/Epub/Epub/converters"),
+        "-I", str(repo / "lib/GfxRenderer"), "-I", str(repo / "lib/ImageOps/include"),
+        str(test / "DecodePixelWriterTest.cpp"), str(repo / "lib/GfxRenderer/ImagePackedWriter.cpp"),
+        str(repo / "lib/ImageOps/src/TilePlanes.cpp"), str(repo / "lib/ImageOps/src/BayerDither.cpp"),
+        "-o", str(decode),
+    ], check=True)
+    subprocess.run([str(decode)], check=True)

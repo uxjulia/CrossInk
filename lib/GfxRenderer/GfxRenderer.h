@@ -327,6 +327,7 @@ class GfxRenderer {
   bool canUpdateGrayscaleWindow() const;
   bool displayWindow(int x, int y, int width, int height, bool preserveGrayscale) const;
   bool supportsBoundedMonochromeWindow() const;
+  bool supportsMonochromeProgressWindow() const;
   void invertScreen() const;
   void invertRect(int x, int y, int width, int height) const;
   void clearScreen(uint8_t color = 0xFF) const;

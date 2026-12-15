@@ -2,6 +2,7 @@
 
 #include <I18n.h>
 
+#include "RegionalProgressRefresh.h"
 #include "UiListActivity.h"
 #include "network/HttpDownloader.h"
 
@@ -25,6 +26,8 @@ class CatalogActivity : public UiListActivity {
   };
 
   void onEnter() override;
+  void prepareForSleep() override { downloadRefresh_.reset(); }
+  void onFrontlightPanelOpened() override { downloadRefresh_.reset(); }
   void onExit() override;
 
  protected:
@@ -46,6 +49,8 @@ class CatalogActivity : public UiListActivity {
 
   bool handleCustomInput() override;
   void navigateButtons() override;
+  void presentFrame() override;
+  RegionalProgressRefresh downloadRefresh_;
   // Only work in progress keeps the device awake: a connection, fetch,
   // transfer, sign-in poll, or child flow (Wi-Fi picker, search keyboard).
   // Settled screens (lists, pickers, errors, done, not signed in) may auto-sleep.
@@ -70,6 +75,8 @@ class CatalogActivity : public UiListActivity {
   bool buildStatusScreen(UiScreen& screen, bool boldError = true, bool showDownloadTotal = false);
 
  private:
+  int downloadBodyTop_ = 0;
+  int downloadBodyBottom_ = 0;
   static void onSearchEvent(const freeink::ui::ActionEvent&, void* user);
   static void onCancelEvent(const freeink::ui::ActionEvent&, void* user);
 

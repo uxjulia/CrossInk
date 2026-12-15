@@ -12,6 +12,8 @@ int main() {
     x = random >> 24;
   }
   imageops::rgb24ToGraySpan(nullptr, nullptr, 0);
+  imageops::bgr24ToGraySpan(nullptr, nullptr, 0);
+  imageops::rgb24ToCoverGraySpan(nullptr, nullptr, 0);
   for (size_t offsets = 0; offsets < 16; ++offsets) {
     size_t ioff = offsets / 4, ooff = offsets % 4;
     for (size_t n = 0; n <= 257; ++n) {
@@ -20,6 +22,16 @@ int main() {
       for (size_t i = 0; i < n; ++i) {
         const auto* p = in.data() + ioff + 3 * i;
         assert(out[i + ooff] == (77u * p[0] + 150u * p[1] + 29u * p[2]) / 256u);
+      }
+      imageops::bgr24ToGraySpan(in.data() + ioff, out.data() + ooff, n);
+      for (size_t i = 0; i < n; ++i) {
+        const auto* p = in.data() + ioff + 3 * i;
+        assert(out[i + ooff] == (29u * p[0] + 150u * p[1] + 77u * p[2]) / 256u);
+      }
+      imageops::rgb24ToCoverGraySpan(in.data() + ioff, out.data() + ooff, n);
+      for (size_t i = 0; i < n; ++i) {
+        const auto* p = in.data() + ioff + 3 * i;
+        assert(out[i + ooff] == (25u * p[0] + 50u * p[1] + 25u * p[2]) / 100u);
       }
       for (size_t i = 0; i < ooff; ++i) assert(out[i] == 0xa5);
       for (size_t i = ooff + n; i < out.size(); ++i) assert(out[i] == 0xa5);

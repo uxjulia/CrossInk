@@ -102,7 +102,7 @@ std::string Txt::getCoverBmpPath(ImageToneProfile toneProfile, bool* sourceBitma
       return sourcePath;
     }
   }
-  return cachePath + "/cover" + coverToneSuffix(toneProfile) + ".bmp";
+  return cachePath + "/cover" + imageTone::cacheSuffix(toneProfile) + ".bmp";
 }
 
 bool Txt::generateCoverBmp(ImageToneProfile toneProfile) const {

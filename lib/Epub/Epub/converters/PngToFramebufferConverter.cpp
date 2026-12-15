@@ -3,6 +3,8 @@
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <ImageIndexedConfig.h>
+#include <ImageIndexedRow.h>
 #include <ImageRgb24.h>
 #include <ImageToneMapper.h>
 #include <Logging.h>
@@ -13,7 +15,7 @@
 #include <cstdlib>
 #include <new>
 
-#include "DirectPixelWriter.h"
+#include "DecodePixelWriter.h"
 #include "DitherUtils.h"
 #include "PixelCache.h"
 #include "PngToneMapperPolicy.h"
@@ -39,10 +41,14 @@ struct PngContext {
 
   PixelCache cache;
   bool caching{false};
+  DecodePixelWriter pixelWriter;
 
   freeink::ImageToneMapper* toneMapper{nullptr};
   int nextSourceY{0};
   uint8_t* grayLineBuffer{nullptr};
+#if CROSSINK_INDEXED_ROW_PIE
+  imageops::IndexedGrayPalette indexedGrayPalette;
+#endif
   uint32_t lastYieldMs{0};
 };
 
@@ -144,7 +150,10 @@ uint8_t expandSampleToByte(uint8_t sample, int bitsPerSample) {
 // For indexed PNGs with tRNS chunk, alpha values are stored at palette[768] onwards.
 // Processing the whole line at once improves cache locality and reduces per-pixel overhead.
 void convertLineToGray(const uint8_t* pPixels, uint8_t* grayLine, int width, int pixelType, int bitsPerSample,
-                       uint8_t* palette, int hasAlpha) {
+                       uint8_t* palette, int hasAlpha, PngContext& ctx) {
+#if !CROSSINK_INDEXED_ROW_PIE
+  (void)ctx;
+#endif
   switch (pixelType) {
     case PNG_PIXEL_GRAYSCALE:
       if (bitsPerSample == 8) {
@@ -161,6 +170,10 @@ void convertLineToGray(const uint8_t* pPixels, uint8_t* grayLine, int width, int
       break;
 
     case PNG_PIXEL_INDEXED:
+#if CROSSINK_INDEXED_ROW_PIE
+      ctx.indexedGrayPalette.expand(pPixels, grayLine, static_cast<size_t>(width), static_cast<unsigned>(bitsPerSample),
+                                    palette, hasAlpha);
+#else
       if (palette) {
         if (hasAlpha) {
           for (int x = 0; x < width; x++) {
@@ -182,6 +195,7 @@ void convertLineToGray(const uint8_t* pPixels, uint8_t* grayLine, int width, int
           grayLine[x] = expandSampleToByte(readPackedSample(pPixels, x, bitsPerSample), bitsPerSample);
         }
       }
+#endif
       break;
 
     case PNG_PIXEL_GRAY_ALPHA:
@@ -212,8 +226,7 @@ void convertLineToGray(const uint8_t* pPixels, uint8_t* grayLine, int width, int
 void mappedPngRow(void* user, int dstY, const uint8_t* levels, int width) {
   auto* ctx = static_cast<PngContext*>(user);
   const int outY = ctx->config->y + dstY;
-  DirectPixelWriter pw;
-  pw.init(*ctx->renderer, ctx->config->useGrayscale, ctx->config->finalMonochrome);
+  auto& pw = ctx->pixelWriter;
   pw.beginRow(outY);
   DirectCacheWriter cw;
   if (ctx->caching) {
@@ -252,7 +265,7 @@ int pngDrawCallback(PNGDRAW* pDraw) {
       return 0;
     }
     convertLineToGray(pDraw->pPixels, ctx->grayLineBuffer, srcWidth, pDraw->iPixelType, pDraw->iBpp, pDraw->pPalette,
-                      pDraw->iHasAlpha);
+                      pDraw->iHasAlpha, *ctx);
     ctx->toneMapper->addSourceRow(ctx->grayLineBuffer);
     ++ctx->nextSourceY;
     return 1;
@@ -275,7 +288,7 @@ int pngDrawCallback(PNGDRAW* pDraw) {
 
   // Convert entire source line to grayscale (improves cache locality)
   convertLineToGray(pDraw->pPixels, ctx->grayLineBuffer, srcWidth, pDraw->iPixelType, pDraw->iBpp, pDraw->pPalette,
-                    pDraw->iHasAlpha);
+                    pDraw->iHasAlpha, *ctx);
 
   // Render scaled rows using Bresenham-style integer stepping (no floating-point division)
   int dstWidth = ctx->dstWidth;
@@ -284,8 +297,7 @@ int pngDrawCallback(PNGDRAW* pDraw) {
   bool useDithering = ctx->config->useDithering;
 
   // Pre-compute orientation and render-mode state once per callback.
-  DirectPixelWriter pw;
-  pw.init(*ctx->renderer, ctx->config->useGrayscale, ctx->config->finalMonochrome);
+  auto& pw = ctx->pixelWriter;
 
   for (int dstY = firstDstY; dstY < endDstY; dstY++) {
     ctx->lastDstY = dstY;
@@ -505,6 +517,9 @@ bool PngToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     }
   }
 
+  ctx.pixelWriter.init(renderer, config.useGrayscale, config.finalMonochrome, std::max(0, config.x),
+                       std::min(ctx.screenWidth, config.x + ctx.dstWidth), std::max(0, config.y),
+                       std::min(ctx.screenHeight, config.y + ctx.dstHeight));
   ctx.lastYieldMs = millis();
   rc = png->decode(&ctx, 0);
 

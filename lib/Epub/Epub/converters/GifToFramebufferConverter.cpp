@@ -12,7 +12,7 @@
 
 #include <cstring>
 
-#include "DirectPixelWriter.h"
+#include "DecodePixelWriter.h"
 #include "DitherUtils.h"
 #include "PixelCache.h"
 
@@ -36,6 +36,7 @@ struct GifContext {
   std::unique_ptr<uint8_t[]> whiteRow;
   PixelCache cache;
   bool caching{false};
+  DecodePixelWriter pixelWriter;
   bool success{true};
   uint32_t lastYieldMs{0};
 };
@@ -62,8 +63,7 @@ void renderCanvasRow(const uint8_t* grayRow, int srcY, GifContext& ctx) {
   if (firstDstY >= endDstY || firstDstY >= ctx.dstHeight) return;
   if (endDstY > ctx.dstHeight) endDstY = ctx.dstHeight;
 
-  DirectPixelWriter pw;
-  pw.init(*ctx.renderer, ctx.config->useGrayscale, ctx.config->finalMonochrome);
+  auto& pw = ctx.pixelWriter;
 
   for (int dstY = firstDstY; dstY < endDstY; ++dstY) {
     ctx.lastDstY = dstY;
@@ -337,6 +337,9 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
   }
 
   int delayMs = 0;
+  ctx.pixelWriter.init(renderer, config.useGrayscale, config.finalMonochrome, std::max(0, config.x),
+                       std::min(ctx.screenWidth, config.x + ctx.dstWidth), std::max(0, config.y),
+                       std::min(ctx.screenHeight, config.y + ctx.dstHeight));
   ctx.lastYieldMs = millis();
   const int frameState = gif->playFrame(false, &delayMs, &ctx);
   if (!ctx.success || (gif->getLastError() != GIF_SUCCESS && gif->getLastError() != GIF_EMPTY_FRAME)) {
