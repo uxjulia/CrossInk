@@ -129,6 +129,8 @@ class Epub {
                        SyncMetadata* syncMetadata = nullptr, ZipFile* sharedZip = nullptr);
   bool parseTocNcxFile(ZipFile* sharedZip = nullptr) const;
   bool parseTocNavFile(ZipFile* sharedZip = nullptr) const;
+  enum class CssFileResult : uint8_t { Parsed, IoError, ParseError };
+  CssFileResult parseCssFile(CssParser& parser, const std::string& cssPath, const std::string& tmpCssPath) const;
   CssParseStatus parseCssFiles(bool forceRebuild = false, bool preserveExistingPartialOnFailure = false) const;
   void discoverCssFilesFromZip(ZipFile* sharedZip = nullptr);
   void releaseCssFileList();
@@ -274,6 +276,11 @@ class Epub {
   bool findCurrentSpineForSource(int sourceIndex, uint8_t containerDepth, const char* childName,
                                  uint16_t sourceSiblingIndex, int& currentSpineIndex,
                                  uint16_t& currentSiblingIndex) const;
+  // Chapter layout must never consult the aggregate book font/size catalog.
+  using ExtendChapterCssInput = bool (*)(void*, size_t);
+  std::unique_ptr<CssParser> loadChapterCss(const std::string& htmlPath, const std::string& chapterHref,
+                                            CssParser::CacheLoadMode mode, size_t fullSize = 0,
+                                            ExtendChapterCssInput extend = nullptr, void* context = nullptr) const;
   CssParser* getCssParser() const { return cssParser.get(); }
   // Load or build the CSS rule cache on demand when the reader enables
   // publisher styles after opening a book with CSS loading skipped.

@@ -1299,7 +1299,15 @@ A missing or mismatched record falls back to individual chapter cache checks.
 
 ## `section.bin`
 
-### Version 135 (current development)
+### Version 136 (current development)
+
+Chapter layouts apply only the stylesheets linked from their XHTML, in link
+order. Complete and suspended layouts rebuild (136 and `0xA2` respectively);
+the binary layout and saved reading position are unchanged. Compiled stylesheet
+sets use the existing revision 27 CSS format under `chapter_css/<hash>/`;
+the book-wide CSS cache still provides font and size metadata.
+
+### Version 135
 
 Inline ornaments respect their container width, paragraph indent and neighboring text.
 Left floats use standalone image placement. PageImage uses bit 0 of its flags byte

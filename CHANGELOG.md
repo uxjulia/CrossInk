@@ -16,6 +16,7 @@
 - Keep the Frontlight drawer closed after using **Sync Book** from Home or the reader.
 - On touch devices, tap the back arrow or the Footnotes heading to return to the page you were reading.
 - Wake without loading the selected UI Fallback Font until a character actually needs it (#1012).
+- Keep EPUB styles from leaking between chapters so **Ignore Body Font** uses your chosen font for body text.
 
 ## [v2.1.0] - 2026-12-14
 

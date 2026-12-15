@@ -80,6 +80,37 @@ def prepare_fs(temp_root: Path, book: Path) -> str:
     return f"/books/{book.name}"
 
 
+def prepare_css_scope_fixture(temp_root: Path) -> Path:
+    """Chapters use the same paragraph class, with conflicting and unlinked CSS."""
+    target = temp_root / "stylesheet-scope.epub"
+    files = ("base.css", "late sheet.css")
+    orders = (("base.css",), ("base.css", "late%20sheet.css"), ("late%20sheet.css", "base.css"), ())
+    manifest = "".join(f'<item id="c{i}" href="Text/c{i}.xhtml" media-type="application/xhtml+xml"/>' for i in range(4))
+    spine = "".join(f'<itemref idref="c{i}"/>' for i in range(4))
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as out:
+        out.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        out.writestr("META-INF/container.xml", '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                    '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
+                    '</rootfiles></container>')
+        out.writestr("OEBPS/content.opf", '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+                    '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Stylesheet Scope</dc:title>'
+                    '<dc:language>en</dc:language></metadata><manifest>' + manifest +
+                    '<item id="a" href="Styles/base.css" media-type="text/css"/>'
+                    '<item id="b" href="Styles/late%20sheet.css" media-type="text/css"/>'
+                    '</manifest><spine>' + spine + '</spine></package>')
+        out.writestr("OEBPS/Styles/" + files[0], "p.same { font-style: italic; font-weight: normal }")
+        out.writestr("OEBPS/Styles/" + files[1], "p.same { font-style: normal; font-weight: bold }")
+        for i, order in enumerate(orders):
+            links = "".join(f'<link rel="stylesheet" href="../Styles/./{name}"/>' for name in order)
+            inline = ' style="font-style: italic"' if not order else ""
+            # Place one chapter's link list beyond the 16 KiB staged input prefix.
+            head_padding = "<!--" + " " * 20000 + "-->" if i == 2 else ""
+            filler = "<p>Ordinary text for staged reading.</p>" * 2700 if i == 2 else ""
+            out.writestr(f"OEBPS/Text/c{i}.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><head>'
+                        f'{head_padding}{links}</head><body><p class="same"{inline}>Scopecheck</p>{filler}</body></html>')
+    return target
+
+
 def prepare_css_retry_fixtures(temp_root: Path, book: Path) -> tuple[Path, Path, str]:
     """Make a source-read failure fixture and its repaired version for partial CSS retries."""
     with zipfile.ZipFile(book) as source:
@@ -333,7 +364,9 @@ def run_smoke(args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory(prefix="crossink-sim-smoke-") as temp_dir_name:
         temp_root = Path(temp_dir_name)
         repaired_css_retry_book = None
-        if args.css_toggle:
+        if args.css_scope:
+            simulator_book = prepare_css_scope_fixture(temp_root)
+        elif args.css_toggle:
             simulator_book, repaired_css_retry_book, css_retry_member = prepare_css_retry_fixtures(temp_root, book)
         elif args.reading_speed and book == DEFAULT_BOOK:
             # The rendering matrix starts with short pages. Give the timer a
@@ -368,6 +401,8 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.font_dir:
             shutil.copytree(Path(args.font_dir), temp_root / "fs_" / "fonts", dirs_exist_ok=True)
         env = os.environ.copy()
+        if args.css_scope:
+            env["CROSSINK_SIMULATOR_SMOKE_CSS_SCOPE"] = "1"
         if args.publisher_fonts:
             env["CROSSINK_SIMULATOR_SMOKE_PUBLISHER_FONTS"] = "1"
         if args.css_toggle:
@@ -721,6 +756,9 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator did not complete publisher-font checks", file=sys.stderr)
         return 2
 
+    if args.css_scope and "Simulator smoke test passed: stylesheet scope" not in proc.stdout:
+        print("Simulator did not complete stylesheet scope checks", file=sys.stderr)
+        return 2
     if args.css_toggle and "Simulator smoke test passed: CSS toggle" not in proc.stdout:
         print("Simulator did not complete CSS-toggle checks", file=sys.stderr)
         return 2
@@ -856,6 +894,7 @@ def parse_args() -> argparse.Namespace:
                         help="Verify PSRAM chapter prefetch yields to input and reuses its saved pages on a turn")
     parser.add_argument("--publisher-fonts", action="store_true",
                         help="Run publisher-font cache, registration and extraction checks")
+    parser.add_argument("--css-scope", action="store_true", help="Check EPUB stylesheet scoping and cascade order")
     parser.add_argument("--css-toggle", action="store_true",
                         help="Build CSS and full/incremental sections, then verify partial-cache retry preservation")
     parser.add_argument("--publisher-font-key-change-book",

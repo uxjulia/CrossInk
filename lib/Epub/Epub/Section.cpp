@@ -30,11 +30,11 @@ namespace {
 constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 
 // Skip 134 (0x86), used for suspended sections during ornament testing.
-constexpr uint8_t SECTION_FILE_VERSION = 135;
+constexpr uint8_t SECTION_FILE_VERSION = 136;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xA1;
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xA2;
 constexpr uint32_t SHAPING_STAMP_MAGIC = 0x31524853;  // "SHR1"
 constexpr uint32_t SHAPING_STAMP_BYTES = 7 * sizeof(uint32_t);
 
@@ -407,20 +407,13 @@ uint32_t Section::publisherBodyFontFamily() {
   // The incremental parser may own this HTML reader. Release it before probing;
   // it resumes from its saved offset on the next build step.
   releaseBuildFile();
-  auto* css = epub->getCssParser();
-  if (!css) return 0;
-  const bool ownsCss = !build_ || !build_->cssParser;
-  if (ownsCss && !css->loadFromCache()) {
-    LOG_ERR("SCT", "Cannot load CSS for publisher body font");
-    css->clear();
-    return 0;
+  if (build_ && build_->cssParser) {
+    return ChapterHtmlSlimParser::publisherBodyFontFamily(build_->parsePath, *build_->cssParser);
   }
-  const std::string path =
-      build_ ? build_->parsePath
-             : chapterDirectory(*epub, "/content", spineIndex) + "/" + std::to_string(spineIndex) + ".html";
-  const auto family = ChapterHtmlSlimParser::publisherBodyFontFamily(path, *css);
-  if (ownsCss) css->clear();
-  return family;
+  const auto path = chapterDirectory(*epub, "/content", spineIndex) + "/" + std::to_string(spineIndex) + ".html";
+  const auto css =
+      epub->loadChapterCss(path, epub->getSpineItem(spineIndex).href, CssParser::CacheLoadMode::PrioritizeLayoutHeap);
+  return css ? ChapterHtmlSlimParser::publisherBodyFontFamily(path, *css) : 0;
 }
 #endif
 
@@ -1011,32 +1004,15 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   std::string contentBase = (lastSlash != std::string::npos) ? localPath.substr(0, lastSlash + 1) : "";
   std::string imageBasePath = epub->getCachePath() + "/img_" + std::to_string(spineIndex) + "_";
 
-  CssParser* cssParser = nullptr;
+  std::unique_ptr<CssParser> cssParser;
   if (embeddedStyle) {
-    cssParser = epub->getCssParser();
-    if (cssParser) {
-      const bool cssCacheExisted = cssParser->hasCache();
-      const auto cssHeapBefore = MemoryBudget::snapshot();
-      const bool cssLoaded = cssParser->loadFromCache();
-      const auto cssHeapAfter = MemoryBudget::snapshot();
-      LOG_DBG("SCT", "CSS cache load: ok=%u partial=%u rules=%u free=%u->%u delta=%d maxAlloc=%u->%u delta=%d",
-              cssLoaded ? 1U : 0U, cssParser->isCachePartial() ? 1U : 0U, static_cast<unsigned>(cssParser->ruleCount()),
-              cssHeapBefore.freeHeap, cssHeapAfter.freeHeap,
-              static_cast<int32_t>(cssHeapAfter.freeHeap) - static_cast<int32_t>(cssHeapBefore.freeHeap),
-              cssHeapBefore.maxAllocHeap, cssHeapAfter.maxAllocHeap,
-              static_cast<int32_t>(cssHeapAfter.maxAllocHeap) - static_cast<int32_t>(cssHeapBefore.maxAllocHeap));
-      if (!cssLoaded) {
-        if (!cssCacheExisted) {
-          LOG_ERR("SCT", "CSS was requested but its cache is missing; preserving the previous section cache");
-        } else {
-          LOG_ERR("SCT", "Could not hydrate CSS cache; preserving the previous section cache");
-        }
-        cssParser->clear();
-        file.close();
-        Storage.remove(tmpSectionPath.c_str());
-        cleanupTempHtml();
-        return false;
-      }
+    cssParser = epub->loadChapterCss(parsePath, localPath, CssParser::CacheLoadMode::Automatic);
+    if (!cssParser) {
+      LOG_ERR("SCT", "Could not load chapter CSS; preserving previous layout");
+      file.close();
+      Storage.remove(tmpSectionPath.c_str());
+      cleanupTempHtml();
+      return false;
     }
   }
 
@@ -1101,9 +1077,9 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
         }
         pageIndex.appendPrepared({fileOffset, paragraphIndex, listItemIndex, visibleTextOffset, referenceTextOffset});
       },
-      embeddedStyle, contentBase, imageBasePath, imageRendering, std::move(tocAnchors), popupFn, cssParser, renderMode,
-      buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{}, buildOptions.previewMaxPages,
-      true, spec.characterSpacing);
+      embeddedStyle, contentBase, imageBasePath, imageRendering, std::move(tocAnchors), popupFn, cssParser.get(),
+      renderMode, buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{},
+      buildOptions.previewMaxPages, true, spec.characterSpacing);
   visitor.setTrackMalformedInputCrc(previousCacheCandidate);
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   ComplexShaper::setDocumentLanguage(epub->getLanguage().c_str());
@@ -1535,30 +1511,19 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   ctx->imageBasePath = epub->getCachePath() + "/img_" + std::to_string(spineIndex) + "_";
 
   if (embeddedStyle) {
-    ctx->cssParser = epub->getCssParser();
-    if (ctx->cssParser) {
-      const bool cssCacheExisted = ctx->cssParser->hasCache();
-      const auto cssHeapBefore = MemoryBudget::snapshot();
-      const bool cssLoaded = ctx->cssParser->loadFromCache(CssParser::CacheLoadMode::PrioritizeLayoutHeap);
-      const auto cssHeapAfter = MemoryBudget::snapshot();
-      LOG_DBG("SCT", "CSS cache load: ok=%u partial=%u rules=%u free=%u->%u delta=%d maxAlloc=%u->%u delta=%d",
-              cssLoaded ? 1U : 0U, ctx->cssParser->isCachePartial() ? 1U : 0U,
-              static_cast<unsigned>(ctx->cssParser->ruleCount()), cssHeapBefore.freeHeap, cssHeapAfter.freeHeap,
-              static_cast<int32_t>(cssHeapAfter.freeHeap) - static_cast<int32_t>(cssHeapBefore.freeHeap),
-              cssHeapBefore.maxAllocHeap, cssHeapAfter.maxAllocHeap,
-              static_cast<int32_t>(cssHeapAfter.maxAllocHeap) - static_cast<int32_t>(cssHeapBefore.maxAllocHeap));
-      if (!cssLoaded) {
-        if (!cssCacheExisted) {
-          LOG_ERR("SCT", "CSS was requested but its cache is missing; preserving the previous section cache");
-        } else {
-          LOG_ERR("SCT", "Could not hydrate CSS cache; preserving the previous section cache");
-        }
-        ctx->cssParser->clear();
-        file.close();
-        Storage.remove(tmpSectionPath.c_str());
-        cleanupTempHtml();
-        return false;
-      }
+    const auto extendCssInput = [](void* context, size_t wanted) {
+      return static_cast<StagedChapter*>(context)->extend(wanted);
+    };
+    auto* stagedInput = ctx->stagedChapter.get();
+    ctx->cssParser = epub->loadChapterCss(ctx->parsePath, localPath, CssParser::CacheLoadMode::PrioritizeLayoutHeap,
+                                          stagedInput ? stagedInput->total : 0, stagedInput ? +extendCssInput : nullptr,
+                                          stagedInput);
+    if (!ctx->cssParser) {
+      LOG_ERR("SCT", "Could not load chapter CSS; preserving previous layout");
+      file.close();
+      Storage.remove(tmpSectionPath.c_str());
+      cleanupTempHtml();
+      return false;
     }
   }
 
@@ -1606,8 +1571,9 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
             {fileOffset, paragraphIndex, listItemIndex, visibleTextOffset, referenceTextOffset});
       },
       embeddedStyle, ctxPtr->contentBase, ctxPtr->imageBasePath, imageRendering, std::move(tocAnchors), popupFn,
-      ctxPtr->cssParser, renderMode, buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{},
-      buildOptions.previewMaxPages, true, spec.characterSpacing);
+      ctxPtr->cssParser.get(), renderMode,
+      buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{}, buildOptions.previewMaxPages,
+      true, spec.characterSpacing);
   if (!ctx->parser) {
     LOG_ERR("SCT", "Failed to allocate section parser");
     lastLayoutAbortedForLowMemory_ = true;

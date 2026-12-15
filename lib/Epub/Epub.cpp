@@ -14,6 +14,7 @@
 #include <PngToBmpConverter.h>
 #include <Utf8.h>
 #include <ZipFile.h>
+#include <expat.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
@@ -727,6 +728,198 @@ void Epub::releaseCssFileList() {
   // vector so hundreds of generator-emitted paths do not remain resident
   // while the chapter itself is laid out.
   std::vector<std::string>().swap(cssFiles);
+}
+
+Epub::CssFileResult Epub::parseCssFile(CssParser& parser, const std::string& cssPath,
+                                       const std::string& tmpCssPath) const {
+  FsFile file;
+  if (!Storage.openFileForWrite("EBP", tmpCssPath, file)) {
+    LOG_ERR("EBP", "Could not create temporary CSS file");
+    return CssFileResult::IoError;
+  }
+  const bool read = readItemContentsToStream(cssPath, file, 1024);
+  const bool closed = file.close();
+  if (!read || !closed || !Storage.openFileForRead("EBP", tmpCssPath, file)) {
+    LOG_ERR("EBP", "Could not stage CSS: %s", cssPath.c_str());
+    Storage.remove(tmpCssPath.c_str());
+    return CssFileResult::IoError;
+  }
+  const auto slash = cssPath.find_last_of('/');
+  const auto base = slash == std::string::npos ? std::string_view{} : std::string_view(cssPath).substr(0, slash + 1);
+  const bool parsed = parser.loadFromStream(file, base);
+  file.close();
+  Storage.remove(tmpCssPath.c_str());
+  return parsed ? CssFileResult::Parsed : CssFileResult::ParseError;
+}
+
+namespace {
+struct ChapterStylesheets {
+  XML_Parser parser;
+  std::string_view base;
+  std::vector<std::string> paths;
+  size_t pathBytes = 0;
+  bool inHead = false;
+  bool finished = false;
+  bool tooMany = false;
+
+  static bool hasToken(std::string_view values, std::string_view token) {
+    while (true) {
+      const auto first = values.find_first_not_of(" \r\n\t");
+      if (first == std::string_view::npos) return false;
+      values.remove_prefix(first);
+      const auto end = values.find_first_of(" \r\n\t");
+      const auto word = values.substr(0, end);
+      if (word.size() == token.size() && strncasecmp(word.data(), token.data(), token.size()) == 0) return true;
+      if (end == std::string_view::npos) return false;
+      values.remove_prefix(end);
+    }
+  }
+
+  void stop() {
+    finished = true;
+    XML_StopParser(parser, XML_FALSE);
+  }
+
+  static void start(void* context, const char* tag, const char** attributes) {
+    auto& self = *static_cast<ChapterStylesheets*>(context);
+    if (strcmp(tag, "head") == 0) self.inHead = true;
+    if (strcmp(tag, "body") == 0) self.stop();
+    if (!self.inHead || strcmp(tag, "link") != 0) return;
+    std::string_view rel, href, type;
+    for (auto attr = attributes; attr && *attr; attr += 2) {
+      if (strcmp(attr[0], "rel") == 0) rel = attr[1];
+      if (strcmp(attr[0], "href") == 0) href = attr[1];
+      if (strcmp(attr[0], "type") == 0) type = attr[1];
+    }
+    if (!hasToken(rel, "stylesheet") || hasToken(rel, "alternate") ||
+        (!type.empty() && strcasecmp(type.data(), "text/css") != 0))
+      return;
+    const auto first = href.find_first_not_of(" \r\n\t");
+    if (first == std::string_view::npos) return;
+    href = href.substr(first, href.find_last_not_of(" \r\n\t") - first + 1);
+    href = href.substr(0, href.find_first_of("?#"));
+    // Only ZIP-local links. Never fetch an external stylesheet.
+    if (href.empty() || href.starts_with("//") || href.find(':') != std::string_view::npos) return;
+    if (href.size() > 1024 || self.paths.size() >= 64 || self.pathBytes + href.size() + self.base.size() > 8192) {
+      self.tooMany = true;
+      self.stop();
+      return;
+    }
+    auto path = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(
+        href.front() == '/' ? std::string(href.substr(1)) : std::string(self.base) + std::string(href)));
+    if (path.empty() || path.find('\0') != std::string::npos) return;
+    // Retain duplicates: A, B, A may have a different cascade from A, B.
+    self.pathBytes += path.size();
+    self.paths.push_back(std::move(path));
+  }
+
+  static void end(void* context, const char* tag) {
+    if (strcmp(tag, "head") == 0) static_cast<ChapterStylesheets*>(context)->stop();
+  }
+};
+}  // namespace
+
+std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string& htmlPath, const std::string& chapterHref,
+                                                const CssParser::CacheLoadMode mode, size_t fullSize,
+                                                const ExtendChapterCssInput extend, void* context) const {
+  FsFile html;
+  if (!Storage.openFileForRead("EBP", htmlPath, html)) return nullptr;
+  if (!extend) fullSize = html.size();
+
+  const auto slash = chapterHref.find_last_of('/');
+  const auto base =
+      slash == std::string::npos ? std::string_view{} : std::string_view(chapterHref).substr(0, slash + 1);
+  ChapterStylesheets links{XML_ParserCreate(nullptr), base, {}};
+  if (!links.parser) {
+    LOG_ERR("EBP", "Could not allocate XHTML stylesheet probe");
+    html.close();
+    return nullptr;
+  }
+  XML_SetUserData(links.parser, &links);
+  XML_SetElementHandler(links.parser, ChapterStylesheets::start, ChapterStylesheets::end);
+  bool readOk = true;
+  size_t position = 0;
+  constexpr size_t probeChunk = 1024;
+  while (!links.finished && position < fullSize && !cancelled()) {
+    const auto wanted = std::min(probeChunk, fullSize - position);
+    if (html.size() - position < wanted && extend) {
+      html.close();
+      if (!extend(context, position + wanted) || !Storage.openFileForRead("EBP", htmlPath, html) ||
+          !html.seek(position)) {
+        readOk = false;
+        break;
+      }
+    }
+    void* buffer = XML_GetBuffer(links.parser, static_cast<int>(wanted));
+    if (!buffer || html.read(buffer, wanted) != static_cast<int>(wanted)) {
+      readOk = false;
+      break;
+    }
+    position += wanted;
+    if (XML_ParseBuffer(links.parser, static_cast<int>(wanted), position == fullSize) == XML_STATUS_ERROR) {
+      // Match the reader's malformed-markup salvage: retain only links already
+      // seen in this document, never fall back to rules from another chapter.
+      readOk = XML_GetErrorCode(links.parser) != XML_ERROR_NO_MEMORY;
+      break;
+    }
+  }
+  XML_ParserFree(links.parser);
+  html.close();
+  if (!readOk || cancelled()) {
+    LOG_ERR("EBP", "Could not read XHTML stylesheet links: %s", chapterHref.c_str());
+    return nullptr;
+  }
+  if (links.tooMany) LOG_ERR("EBP", "XHTML stylesheet link limit reached: %s", chapterHref.c_str());
+  if (links.paths.empty()) {
+    // An empty parser still enables inline style attributes.
+    return makeCssParserNoThrow({});
+  }
+
+  // Share the compiled sheet set across chapters with the same links in the
+  // same order. Include separators so differently split path lists cannot alias.
+  uint64_t hash = 14695981039346656037ULL;
+  for (const auto& path : links.paths) {
+    for (const unsigned char byte : path) hash = (hash ^ byte) * 1099511628211ULL;
+    hash *= 1099511628211ULL;
+  }
+  CssCacheSource::Identity source{};
+  if (CssCacheSource::read(filepath, CssParser::CSS_CACHE_VERSION, CssParser::maxSourceBytes(), source)) {
+    for (const auto value : source) hash = (hash ^ value) * 1099511628211ULL;
+  }
+  char suffix[17];
+  snprintf(suffix, sizeof(suffix), "%016llx", static_cast<unsigned long long>(hash));
+  const auto cacheDir = cachePath + "/chapter_css/" + suffix;
+  auto parser = makeCssParserNoThrow(cacheDir);
+  if (!parser) return nullptr;
+  // Avoid a second full validation pass over the stylesheet on the warm path.
+  if (parser->hasCache()) {
+    if (parser->loadFromCache(mode)) return parser;
+    if (parser->inspectCache() != CssParser::CacheStatus::Invalid) return nullptr;
+  }
+  if (!Storage.exists(cacheDir.c_str()) && !Storage.mkdir(cacheDir.c_str())) {
+    LOG_ERR("EBP", "Could not create chapter CSS cache directory");
+    return nullptr;
+  }
+  parser->allowDiskCompilation();
+  const auto tmpCss = cacheDir + "/.tmp.css";
+  for (const auto& path : links.paths) {
+    if (cancelled()) return nullptr;
+    size_t size = 0;
+    // Broken links and oversized resources must not make the chapter unreadable.
+    if (!getItemSize(path, &size) || size > CssParser::maxSourceBytes()) continue;
+    if (ESP.getFreeHeap() < 64U * 1024U) parser->spillParsedRulesForHeap();
+    if (ESP.getFreeHeap() < 64U * 1024U) {
+      LOG_ERR("EBP", "Insufficient heap for chapter CSS compilation");
+      return nullptr;
+    }
+    if (parseCssFile(*parser, path, tmpCss) != CssFileResult::Parsed) {
+      if (!parser->ruleLimitReached()) return nullptr;
+      break;
+    }
+  }
+  if (cancelled() || !parser->saveToCache(!parser->ruleLimitReached())) return nullptr;
+  if (!parser->loadFromCache(mode)) return nullptr;
+  return parser;
 }
 
 Epub::CssParseStatus Epub::parseCssFiles(const bool forceRebuild, const bool preserveExistingPartialOnFailure) const {

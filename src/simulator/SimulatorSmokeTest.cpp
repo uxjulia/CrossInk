@@ -7588,6 +7588,51 @@ class SimulatorSmokeTest {
     LOG_INF("SMOKE", "Partial CSS retry preserved cache/layout bytes, then completed and rebuilt cleanly");
   }
 
+  void verifyChapterStylesheets() {
+    RenderLock lock;
+    Epub book("/books/stylesheet-scope.epub", "/.crosspoint");
+    if (!book.load(true, false, Epub::XLocationLoadMode::Skip) || book.getSpineItemsCount() != 4)
+      fail("Could not open scope fixture");
+    auto spec = SETTINGS.readerRenderSpec(renderer.getScreenWidth() - 40, renderer.getScreenHeight() - 40);
+    spec.embeddedStyle = true;
+    // Chapters share the class and tag names but link different style sets.
+    // The fourth chapter deliberately has no links but keeps an inline style.
+    static constexpr uint8_t expected[] = {EpdFontFamily::ITALIC, EpdFontFamily::BOLD, EpdFontFamily::ITALIC,
+                                           EpdFontFamily::ITALIC};
+    for (const bool incremental : {true, false}) {
+      for (const int index : {1, 0, 2, 3, 0}) {
+        Section section(book, index, renderer, incremental ? "-scope-incremental" : "-scope-full");
+        if (incremental) {
+          SectionBuildOptions options;
+          options.streamFirstPage = true;
+          options.deferAdvancePrewarm = true;
+          if (!section.startBuild(spec, options)) fail("Could not start incremental stylesheet test");
+          while (section.isBuilding()) {
+            if (!section.buildSomeMore(1)) fail("Could not continue incremental stylesheet test");
+          }
+        } else if (!section.createSectionFile(spec)) {
+          fail("Could not complete full section stylesheet test");
+        }
+        if (!section.loadSectionFile(spec)) fail("Could not reopen scoped layout");
+        section.currentPage = 0;
+        const auto page = section.loadPageFromSectionFile();
+        if (!page) fail("Could not load scoped page");
+        bool found = false;
+        for (const auto& element : page->elements) {
+          if (element->getTag() != TAG_PageLine) continue;
+          const auto& text = *static_cast<const PageLine&>(*element).getBlock();
+          for (uint16_t word = 0; word < text.wordCount(); ++word) {
+            if (std::strcmp(text.wordText(word), "Scopecheck") != 0) continue;
+            if ((text.wordStyle(word) & 3) != expected[index]) fail("Stylesheet scope or link order was wrong");
+            found = true;
+          }
+        }
+        if (!found) fail("Could not find synthetic stylesheet test word");
+      }
+    }
+    LOG_INF("SMOKE", "Stylesheet scope, link order, warm reuse and inline-only layouts passed");
+  }
+
   void verifyCssToggle() {
     RenderLock lock;
     const char* path = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
@@ -11445,6 +11490,11 @@ class SimulatorSmokeTest {
           inputScript.push_back(assertActivity("Home"));
           step = SmokeStep::ReaderInput;
           break;
+        }
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_CSS_SCOPE")) {
+          verifyChapterStylesheets();
+          LOG_INF("SMOKE", "Simulator smoke test passed: stylesheet scope");
+          std::_Exit(0);
         }
 #if CROSSINK_SCALABLE_FONTS
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_READER_FONT_LAYOUT")) {
