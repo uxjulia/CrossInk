@@ -3,6 +3,7 @@
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <ImageRgb24.h>
 #include <ImageToneMapper.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -156,10 +157,7 @@ void convertLineToGray(const uint8_t* pPixels, uint8_t* grayLine, int width, int
       break;
 
     case PNG_PIXEL_TRUECOLOR:
-      for (int x = 0; x < width; x++) {
-        const uint8_t* p = &pPixels[x * 3];
-        grayLine[x] = (uint8_t)((p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8);
-      }
+      imageops::rgb24ToGraySpan(pPixels, grayLine, static_cast<size_t>(width));
       break;
 
     case PNG_PIXEL_INDEXED:

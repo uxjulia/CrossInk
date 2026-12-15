@@ -2,6 +2,11 @@
 
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
+
+#if (defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES) || \
+    (!defined(SIMULATOR) && (defined(ARDUINO) || defined(ESP_PLATFORM)))
+#include <ImagePackedWriter.h>
+#endif
 #include <Logging.h>
 #include <Memory.h>
 #include <MemoryBudget.h>
@@ -269,6 +274,26 @@ RetainedPxcEntry* prepareRetainedPxcEntry(const size_t pixelBytes) {
   return allocateRetainedPxcEntry(*empty, pixelBytes) ? empty : nullptr;
 }
 
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+// DirectPixelWriter remains authoritative for mono/night dithering and for
+// landscape. The tile path uses the same physical transform and clip.
+imagePacked::Writer packedCacheWriter(const GfxRenderer& renderer, const DirectPixelWriter& pw, int width,
+                                      const CachedImageClip& clip, int x, int y) {
+  const auto plane = pw.mode == GfxRenderer::GRAYSCALE_LSB   ? glyphBitmap::Plane::GrayLSB
+                     : pw.mode == GfxRenderer::GRAYSCALE_MSB ? glyphBitmap::Plane::GrayMSB
+                                                             : glyphBitmap::Plane::BW;
+  return imagePacked::Writer({pw.fb,
+                              renderer.getDisplayWidth(),
+                              pw.displayWidthBytes,
+                              pw.originY,
+                              pw.clipRows,
+                              {pw.phyXBase + x * pw.phyXStepX, pw.phyYBase + x * pw.phyYStepX, pw.phyXStepX,
+                               pw.phyYStepX, pw.phyXStepY, pw.phyYStepY}},
+                             width, clip.x0, clip.x1, y + clip.y0, y + clip.y1, plane, pw.absoluteGray, false,
+                             pw.grayscale && !pw.finalMonochrome);
+}
+#endif
+
 bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint16_t cachedWidth,
                         const uint16_t cachedHeight, const int x, const int y, const bool imageGrayscale) {
   if (!pixels) return false;
@@ -278,8 +303,14 @@ bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint
   const int bytesPerRow = (cachedWidth + 3) / 4;
   DirectPixelWriter pw;
   pw.init(renderer, imageGrayscale, !imageGrayscale);
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+  auto packed = packedCacheWriter(renderer, pw, cachedWidth, clip, x, y);
+#endif
   for (int row = clip.y0; row < clip.y1; ++row) {
     const uint8_t* rowBuffer = pixels + static_cast<size_t>(row) * bytesPerRow;
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+    if (packed.writeRow(rowBuffer, y + row)) continue;
+#endif
     pw.beginRow(y + row);
     for (int col = clip.x0; col < clip.x1; ++col) {
       const int byteIdx = col >> 2;
@@ -371,6 +402,9 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
 
   DirectPixelWriter pw;
   pw.init(renderer, imageGrayscale, !imageGrayscale);
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+  auto packed = packedCacheWriter(renderer, pw, cachedWidth, clip, x, y);
+#endif
 
   const size_t dataOffset = 4U + static_cast<size_t>(clip.y0) * static_cast<size_t>(bytesPerRowInt);
   if (!cacheFile.seek(dataOffset)) {
@@ -400,6 +434,9 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
     bufferRow++;
 
     const int destY = y + row;
+#if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
+    if (packed.writeRow(rowBuffer, destY)) continue;
+#endif
     pw.beginRow(destY);
     // Clip before unpacking, including portrait strip columns. Row reads stay
     // sequential and batched; this reduces pixel work, not portrait SD bytes.

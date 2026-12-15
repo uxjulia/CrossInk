@@ -6,6 +6,7 @@
 #include <GfxRenderer.h>
 #include <GifCommon.h>
 #include <HalStorage.h>
+#include <ImageRgb24.h>
 #include <Logging.h>
 #include <Memory.h>
 
@@ -44,10 +45,7 @@ void updateGrayPalette(const GIFDRAW* pDraw, GifContext& ctx) {
   if (palette24 == nullptr || palette24 == ctx.activePalette24) return;
 
   ctx.activePalette24 = palette24;
-  for (int i = 0; i < 256; ++i) {
-    const uint8_t* pixel = &palette24[i * 3];
-    ctx.grayPalette[i] = static_cast<uint8_t>((pixel[0] * 77 + pixel[1] * 150 + pixel[2] * 29) >> 8);
-  }
+  imageops::rgb24ToGraySpan(palette24, ctx.grayPalette, 256);
 }
 
 void renderCanvasRow(const uint8_t* grayRow, int srcY, GifContext& ctx) {
