@@ -3789,6 +3789,9 @@ void EpubReaderActivity::loop() {
   const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput,
                                                       epub && ReaderUtils::isRtlBookLanguage(epub->getLanguage()));
 #if CROSSINK_APP_CAP_TOUCH
+  // The preview header can overlap the reader's top status-bar tap area.
+  if (touch.tapped && handleFootnoteBackTap(touch.x, touch.y)) return;
+
   if (SETTINGS.tapToHideStatusBar && touch.tapped &&
       (ReaderUtils::isBottomStatusBarTap(renderer, touch.y, bottomStatusBarTapHeight.load(std::memory_order_relaxed)) ||
        ReaderUtils::isTopStatusBarTap(renderer, touch.y, topStatusBarTapHeight.load(std::memory_order_relaxed)))) {
@@ -3852,14 +3855,6 @@ void EpubReaderActivity::loop() {
     LOG_DBG("ERS", "Back requested while EPUB indexing is busy; cancelling build");
     return;
   }
-
-#if CROSSINK_APP_CAP_TOUCH
-  if (activeFootnotePreview && touch.tapped && !RenderLock::peek() &&
-      TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    restoreSavedPosition();
-    return;
-  }
-#endif
 
   if (!userInputPending) advanceBackgroundSectionBuild();
 
@@ -7637,10 +7632,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
         }
         const bool shouldRestoreFootnoteOrigin = buildingFootnotePreview && footnoteDepth > 0;
         section.reset();
-        if (buildingFootnotePreview) {
-          pendingFootnotePreviewAnchor.clear();
-          activeFootnotePreview = false;
-        }
+        if (buildingFootnotePreview) clearFootnotePreviewState();
         if (shouldRestoreFootnoteOrigin) {
           const int depth = footnoteDepth.load(std::memory_order_relaxed) - 1;
           const SavedPosition& origin = savedPositions[depth];
@@ -7689,7 +7681,11 @@ void EpubReaderActivity::render(RenderLock&& lock) {
               ESP.getMaxAllocHeap());
     }
 
-    activeFootnotePreview = buildingFootnotePreview;
+    if (buildingFootnotePreview) {
+      activeFootnotePreview = true;
+    } else {
+      clearFootnotePreviewState();
+    }
 
     if (!buildingFootnotePreview && usedRenderMode != selectedRenderMode && !safeModeBuildSucceeded) {
       SETTINGS.epubRenderMode = static_cast<uint8_t>(usedRenderMode);
@@ -8669,12 +8665,19 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   const bool pageHasImagesNeedingDecode =
       !deferImageLoading && pageHasImages && page->hasImagesNeedingDecode(needsImageGrayscale);
 
+#if CROSSINK_APP_CAP_TOUCH
+  const Rect previewHeader = activeFootnotePreview ? TouchHeaderBackButton::headerRect(renderer, mappedInput) : Rect{};
+  if (activeFootnotePreview && updatePanel) {
+    setFootnoteBackTarget(TouchHeaderBackButton::titleTouchRect(renderer, previewHeader, tr(STR_FOOTNOTES)),
+                          footnoteDepth.load(std::memory_order_relaxed));
+  }
+#endif
   const auto finalizeBufferComposition = [&]() {
     drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
     drawPublisherPageMarkers(renderer, *page, orientedMarginTop, contentBottom, foregroundBlack);
 #if CROSSINK_APP_CAP_TOUCH
     if (activeFootnotePreview) {
-      TouchHeaderBackButton::draw(renderer, TouchHeaderBackButton::headerRect(renderer, mappedInput), tr(STR_FOOTNOTES),
+      TouchHeaderBackButton::draw(renderer, previewHeader, tr(STR_FOOTNOTES),
                                   /*readerContext=*/true);
     }
 #else
@@ -9058,6 +9061,27 @@ Rect footnoteTapArea(const FootnoteLinkTarget& target, const GfxRenderer& render
   return Rect(left, top, expandedWidth, expandedHeight);
 }
 }  // namespace
+
+void EpubReaderActivity::setFootnoteBackTarget(const Rect& target, const int depth) {
+  taskENTER_CRITICAL(&footnoteBackTargetMux);
+  footnoteBackTarget = target;
+  footnoteBackTargetDepth = depth;
+  taskEXIT_CRITICAL(&footnoteBackTargetMux);
+}
+
+bool EpubReaderActivity::handleFootnoteBackTap(const int touchX, const int touchY) {
+  taskENTER_CRITICAL(&footnoteBackTargetMux);
+  const Rect target = footnoteBackTarget;
+  const int depth = footnoteBackTargetDepth;
+  taskEXIT_CRITICAL(&footnoteBackTargetMux);
+  if (depth == 0 || touchX < target.x || touchX >= target.x + target.width || touchY < target.y ||
+      touchY >= target.y + target.height)
+    return false;
+
+  // The header may already be visible while its refresh still holds RenderLock.
+  if (!restoreSavedPosition(depth)) deferredFootnoteBackDepth = depth;
+  return true;
+}
 
 void EpubReaderActivity::buildFootnoteTouchTargets(const Page& page, const int fontId, const int orientedMarginTop,
                                                    const int orientedMarginLeft) {
@@ -9659,6 +9683,9 @@ std::string EpubReaderActivity::footnotePreviewCacheSuffix(const EpubRenderMode 
 void EpubReaderActivity::clearFootnotePreviewState() {
   pendingFootnotePreviewAnchor.clear();
   activeFootnotePreview = false;
+#if CROSSINK_APP_CAP_TOUCH
+  setFootnoteBackTarget(Rect{}, 0);
+#endif
 }
 
 void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool savePosition,
@@ -9716,8 +9743,8 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
                                     (preferFootnotePreview || targetSpineIndex != currentSpineIndex) &&
                                     !isTocChapterDestination(targetSpineIndex, anchor);
     pendingAnchor = anchor;
-    pendingFootnotePreviewAnchor = useFootnotePreview ? anchor : std::string{};
-    activeFootnotePreview = false;
+    clearFootnotePreviewState();
+    if (useFootnotePreview) pendingFootnotePreviewAnchor = anchor;
     currentSpineIndex = targetSpineIndex;
     nextPageNumber = 0;
     section.reset();

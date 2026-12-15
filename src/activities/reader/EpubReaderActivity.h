@@ -377,6 +377,9 @@ class EpubReaderActivity final : public Activity {
   ReaderPinchGesture pinchFontGesture;
   std::atomic<int> topStatusBarTapHeight{0};
   std::atomic<int> bottomStatusBarTapHeight{0};
+  portMUX_TYPE footnoteBackTargetMux = portMUX_INITIALIZER_UNLOCKED;
+  Rect footnoteBackTarget;
+  int footnoteBackTargetDepth = 0;
   FootnoteLinkTargets currentPageFootnoteTouchTargets{};
   uint16_t footnoteTouchFrame = 0;
   struct DeferredFootnoteTap {
@@ -592,6 +595,8 @@ class EpubReaderActivity final : public Activity {
   bool handlePinchFontResize();
   void resetPinchFontGesture();
   void buildFootnoteTouchTargets(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft);
+  void setFootnoteBackTarget(const Rect& target, int depth);
+  bool handleFootnoteBackTap(int touchX, int touchY);
   bool handleTouchFootnoteLink(int touchX, int touchY);
   bool replayDeferredFootnoteTap();
   bool openFootnoteAt(int touchX, int touchY);
