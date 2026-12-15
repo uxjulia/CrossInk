@@ -224,7 +224,6 @@ jobs:
             release-candidate-firmware/crossink-languages-${{ env.RC_TAG }}.zip
             release-candidate-firmware/language-template/english_template.yaml
             release-candidate-firmware/language-template/language-template.json
-            release-candidate-firmware/*.bin.provenance.json
             release-candidate-firmware/firmware-x3-x4-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
             release-candidate-firmware/firmware-sticky-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
             release-candidate-firmware/firmware-x4-pro-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
