@@ -1186,6 +1186,32 @@ void SettingsActivity::applyUiSettingChange(uint8_t CrossPointSettings::* valueP
 }
 
 void SettingsActivity::loop() {
+#if FREEINK_DEVICE_EEGO_A4
+  // Run on the activity loop after the confirmation callback has returned.
+  if (eegoDisplayCalibrationPending) {
+    eegoDisplayCalibrationPending = false;
+    RenderLock lock(*this);
+    optionPopup.clear();
+    renderer.clearScreen();
+    GUI.drawPopup(renderer, tr(STR_EEGO_DISPLAY_CALIBRATING));
+#ifndef SIMULATOR
+    const auto vcom = display.calibrateVcom();
+#else
+    const uint8_t vcom = 0;  // A simulator cannot measure panel voltage.
+#endif
+    if (vcom) {
+      LOG_INF("SET", "EEGO display calibration saved: VCOM 0x%02X", static_cast<unsigned>(vcom));
+    } else {
+      LOG_ERR("SET", "EEGO display calibration failed; previous value kept");
+    }
+    static constexpr StrId options[] = {StrId::STR_OK};
+    optionPopup.show(vcom ? StrId::STR_EEGO_DISPLAY_CALIBRATION_SAVED : StrId::STR_EEGO_DISPLAY_CALIBRATION_FAILED,
+                     options, 1, 0, [this](int) { requestUpdate(); });
+    renderer.clearScreen();
+    requestUpdate();
+    return;
+  }
+#endif
 #if CROSSINK_SCALABLE_FONTS
   if (filenameFontSelectionPending) {
     filenameFontSelectionPending = false;
@@ -1586,6 +1612,18 @@ void SettingsActivity::toggleCurrentSetting() {
         }
         break;
       }
+#if FREEINK_DEVICE_EEGO_A4
+      case SettingAction::EegoDisplayCalibration: {
+        static constexpr StrId options[] = {StrId::STR_CANCEL, StrId::STR_CONFIRM};
+        RenderLock lock(*this);
+        optionPopup.show(
+            StrId::STR_EEGO_DISPLAY_CALIBRATION, options, 2, 0,
+            [this](int choice) { eegoDisplayCalibrationPending = choice == 1; },
+            OptionPopup::Note("", tr(STR_EEGO_DISPLAY_CALIBRATION_HINT)));
+        requestUpdate();
+        return;
+      }
+#endif
       case SettingAction::ScreenCalibration: {
         auto activity = makeUniqueNoThrow<ScreenCalibrationActivity>(renderer, mappedInput);
         if (!activity) {
