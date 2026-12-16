@@ -3044,8 +3044,12 @@ void EpubReaderDrawerActivity::loop() {
       });
       if (mappedInput.wasReleased(button)) requestUpdate();
     };
-    handleDirection(MappedInputManager::Button::Left, ReaderButtonSliderInput::Previous, -1);
-    handleDirection(MappedInputManager::Button::Right, ReaderButtonSliderInput::Next, 1);
+    const bool characterSpacing = state.pane == ReaderDrawerPane::CharacterSpacing && buttonSliderState.editing;
+    const auto decrease = characterSpacing ? mappedInput.frontSliderDecreaseButton() : MappedInputManager::Button::Left;
+    const auto increase =
+        characterSpacing ? mappedInput.frontSliderIncreaseButton() : MappedInputManager::Button::Right;
+    handleDirection(decrease, ReaderButtonSliderInput::Previous, -1);
+    handleDirection(increase, ReaderButtonSliderInput::Next, 1);
     // Outside edit mode the side keys select a row; while editing they adjust its value.
     const auto previous =
         buttonSliderState.editing ? mappedInput.sliderDecreaseButton() : MappedInputManager::Button::Up;
@@ -3173,8 +3177,10 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
       previousLabel = tr(STR_DIR_LEFT);
       nextLabel = tr(STR_DIR_RIGHT);
     } else if (fineAdjustment) {
-      previousLabel = "-1";
-      nextLabel = "+1";
+      const bool increaseOnLeft = state.pane == ReaderDrawerPane::CharacterSpacing &&
+                                  mappedInput.frontSliderIncreaseButton() == MappedInputManager::Button::Left;
+      previousLabel = increaseOnLeft ? "+1" : "-1";
+      nextLabel = increaseOnLeft ? "-1" : "+1";
     }
     const auto labels =
         mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, previousLabel, nextLabel);

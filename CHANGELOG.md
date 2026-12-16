@@ -25,6 +25,7 @@
 - On EEGO A4, return Home without replugging if USB Drive stays open after safely ejecting and unplugging (#990).
 - Render progressive JPEG illustrations with more detail in EPUBs on readers with PSRAM (#1017).
 - Show why book progress couldn't sync, including unreadable positions, SD card errors, and server errors even when stats or clippings sync separately.
+- In landscape, the upper front adjustment button increases character spacing and the lower button decreases it.
 
 ## [v2.1.0] - 2026-12-14
 

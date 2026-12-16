@@ -200,6 +200,19 @@ MappedInputManager::Button MappedInputManager::sliderIncreaseButton() const {
   return horizontal ? Button::Down : Button::Up;
 }
 
+MappedInputManager::Button MappedInputManager::frontSliderIncreaseButton() const {
+  const auto orientation = static_cast<GfxRenderer::Orientation>(menuOrientation());
+  const bool clockwise = orientation == GfxRenderer::LandscapeClockwise;
+  if (!clockwise && orientation != GfxRenderer::LandscapeCounterClockwise) return Button::Right;
+
+  // Front hint slots are in portrait hardware order. That order runs down
+  // the screen in CW and up in CCW; compare actual assignments after remaps.
+  const auto left = mappedFrontButtonFor(Button::Left);
+  const auto right = mappedFrontButtonFor(Button::Right);
+  if (left > HalGPIO::BTN_RIGHT || right > HalGPIO::BTN_RIGHT || left == right) return Button::Right;
+  return (clockwise ? left < right : left > right) ? Button::Left : Button::Right;
+}
+
 uint8_t MappedInputManager::mappedSideButtonFor(const Button button) const {
   const ButtonIndex physical = button == Button::Up ? HalGPIO::BTN_UP : HalGPIO::BTN_DOWN;
   const uint8_t context = navigationContext.load(std::memory_order_relaxed);

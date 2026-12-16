@@ -5021,6 +5021,41 @@ class SimulatorSmokeTest {
         interval.onExit();
         // Touch percent selection uses a keypad, and touch reader sliders route their own UI events.
         if (input.hasTouchHardware()) continue;
+        const auto checkCharacterFrontKeys = [&](auto& picker) {
+          const bool cw = orientation == GfxRenderer::LandscapeClockwise;
+          const bool ccw = orientation == GfxRenderer::LandscapeCounterClockwise;
+          const auto assignedLeft = SETTINGS.frontButtonLeft;
+          const auto assignedRight = SETTINGS.frontButtonRight;
+          const bool plusIsAssignedLeft = (cw && assignedLeft < assignedRight) ||
+                                          (ccw && assignedLeft > assignedRight) ||
+                                          orientation == GfxRenderer::PortraitInverted;
+          const auto plus = plusIsAssignedLeft ? assignedLeft : assignedRight;
+          const auto minus = plusIsAssignedLeft ? assignedRight : assignedLeft;
+          const int before = SliderOrientationSmokeTest::value(picker);
+          tap(picker, plus);
+          if (SliderOrientationSmokeTest::value(picker) != before + 1) {
+            fail("Upper character spacing front key did not increase by one (orientation=%d)", orientation);
+          }
+          tap(picker, minus);
+          if (SliderOrientationSmokeTest::value(picker) != before) {
+            fail("Lower character spacing front key did not decrease by one (orientation=%d)", orientation);
+          }
+          checks += 2;
+        };
+        IntervalSelectionActivity characterSpacing(renderer, input, "CharacterSpacingOrientation",
+                                                   StrId::STR_CHARACTER_SPACING, 5, 0, 10, 1, 1);
+        characterSpacing.onEnter();
+        checkCharacterFrontKeys(characterSpacing);
+        if (orientation == GfxRenderer::LandscapeClockwise || orientation == GfxRenderer::LandscapeCounterClockwise) {
+          std::swap(SETTINGS.frontButtonLeft, SETTINGS.frontButtonRight);
+          checkCharacterFrontKeys(characterSpacing);
+          std::swap(SETTINGS.frontButtonLeft, SETTINGS.frontButtonRight);
+        }
+        if (!aware) {
+          characterSpacing.render(std::move(lock));
+          captureStatusBarScreen(("slider-character-settings-" + std::to_string(orientation)).c_str());
+        }
+        characterSpacing.onExit();
         input.setReaderMode(true);
         EpubReaderPercentSelectionActivity percentSlider(renderer, input, 50.0f);
         percentSlider.onEnter();
@@ -5078,6 +5113,13 @@ class SimulatorSmokeTest {
             if (pane != ReaderDrawerPane::Percent && pane != ReaderDrawerPane::AutoPageTurn)
               tap(drawer, SETTINGS.frontButtonConfirm);  // Enter value editing through the real loop.
             checkDirections(drawer, pane == ReaderDrawerPane::Spacing && focus == 0);
+            if (pane == ReaderDrawerPane::CharacterSpacing) {
+              checkCharacterFrontKeys(drawer);
+              if (!aware) {
+                drawer.render(std::move(lock));
+                captureStatusBarScreen(("slider-character-reader-" + std::to_string(orientation)).c_str());
+              }
+            }
             if (!aware && pane == ReaderDrawerPane::Spacing && focus == 0) {
               drawer.render(std::move(lock));
               captureStatusBarScreen(("slider-reader-line-height-" + std::to_string(orientation)).c_str());

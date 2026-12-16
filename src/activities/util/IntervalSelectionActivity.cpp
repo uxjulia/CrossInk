@@ -598,8 +598,11 @@ void IntervalSelectionActivity::loop() {
   }
 #endif
 
-  buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Left}, [this] { adjustValue(-smallStep); });
-  buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Right}, [this] { adjustValue(smallStep); });
+  const bool characterSpacing = titleId == StrId::STR_CHARACTER_SPACING && !mappedInput.hasTouchHardware();
+  const auto decrease = characterSpacing ? mappedInput.frontSliderDecreaseButton() : MappedInputManager::Button::Left;
+  const auto increase = characterSpacing ? mappedInput.frontSliderIncreaseButton() : MappedInputManager::Button::Right;
+  buttonNavigator.onPressAndContinuous({decrease}, [this] { adjustValue(-smallStep); });
+  buttonNavigator.onPressAndContinuous({increase}, [this] { adjustValue(smallStep); });
 
   buttonNavigator.onPressAndContinuous({mappedInput.sliderIncreaseButton()}, [this] { adjustValue(largeStep); });
   buttonNavigator.onPressAndContinuous({mappedInput.sliderDecreaseButton()}, [this] { adjustValue(-largeStep); });
@@ -728,8 +731,11 @@ void IntervalSelectionActivity::render(RenderLock&&) {
     char increaseLabel[12];
     snprintf(decreaseLabel, sizeof(decreaseLabel), "%+d", -smallStep);
     snprintf(increaseLabel, sizeof(increaseLabel), "%+d", smallStep);
-    const auto labels =
-        mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), decreaseLabel, increaseLabel);
+    const bool increaseOnLeft = titleId == StrId::STR_CHARACTER_SPACING &&
+                                mappedInput.frontSliderIncreaseButton() == MappedInputManager::Button::Left;
+    const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
+                                              increaseOnLeft ? increaseLabel : decreaseLabel,
+                                              increaseOnLeft ? decreaseLabel : increaseLabel);
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, readerActivity);
   }
 
