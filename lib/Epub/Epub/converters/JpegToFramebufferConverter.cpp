@@ -8,7 +8,9 @@
 #include <Memory.h>
 #include <MemoryBudget.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <cstring>
 
 #include "DecodePixelWriter.h"
 #if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
@@ -16,6 +18,9 @@
 #endif
 #include "DitherUtils.h"
 #include "PixelCache.h"
+#if defined(BOARD_HAS_PSRAM) && !defined(SIMULATOR)
+#include "lowzag/lowzag.h"
+#endif
 
 namespace {
 
@@ -185,18 +190,11 @@ constexpr int FP_SHIFT = 16;
 constexpr int32_t FP_ONE = 1 << FP_SHIFT;
 constexpr int32_t FP_MASK = FP_ONE - 1;
 
-int jpegDrawCallback(JPEGDRAW* pDraw) {
-  JpegContext* ctx = reinterpret_cast<JpegContext*>(pDraw->pUser);
+int drawGrayBlock(JpegContext* ctx, int blockX, int blockY, int stride, int validW, int blockH, const uint8_t* pixels,
+                  bool overlapLastRow = false) {
   if (!ctx || !ctx->config || !ctx->renderer) return 0;
 
   ImageToFramebufferDecoder::yieldDuringDecode(ctx->lastYieldMs);
-
-  // In EIGHT_BIT_GRAYSCALE mode, pPixels contains 8-bit grayscale values
-  // Buffer is densely packed: stride = pDraw->iWidth, valid columns = pDraw->iWidthUsed
-  uint8_t* pixels = reinterpret_cast<uint8_t*>(pDraw->pPixels);
-  const int stride = pDraw->iWidth;
-  const int validW = pDraw->iWidthUsed;
-  const int blockH = pDraw->iHeight;
 
   if (stride <= 0 || blockH <= 0 || validW <= 0) return 1;
 
@@ -216,11 +214,9 @@ int jpegDrawCallback(JPEGDRAW* pDraw) {
   GfxRenderer& renderer = *ctx->renderer;
   const int cfgX = ctx->config->x;
   const int cfgY = ctx->config->y;
-  const int blockX = pDraw->x;
-  const int blockY = pDraw->y;
 
   // Determine destination pixel range covered by this source block
-  const int srcYEnd = blockY + blockH;
+  const int srcYEnd = blockY + blockH - (overlapLastRow ? 1 : 0);
   const int srcXEnd = blockX + validW;
 
   int dstYStart = (int)((int64_t)blockY * fineScaleFPY >> FP_SHIFT);
@@ -420,6 +416,131 @@ int jpegDrawCallback(JPEGDRAW* pDraw) {
   return 1;
 }
 
+int jpegDrawCallback(JPEGDRAW* draw) {
+  // JPEGDEC emits tightly packed 8-bit grayscale; iWidthUsed is the clipped width.
+  return drawGrayBlock(static_cast<JpegContext*>(draw->pUser), draw->x, draw->y, draw->iWidth, draw->iWidthUsed,
+                       draw->iHeight, reinterpret_cast<const uint8_t*>(draw->pPixels));
+}
+
+#if defined(BOARD_HAS_PSRAM) && !defined(SIMULATOR)
+// Keep a separate, bounded PSRAM buffer so a malformed or interrupted
+// progressive decode cannot leave a partial image in the framebuffer/cache.
+struct ProgressiveImage {
+  HeapByteBuffer pixels;
+  FsFile file;
+  const RenderConfig& config;
+  size_t inputOffset{0};
+  uint32_t lastYieldMs{millis()};
+  int width{0};
+  int height{0};
+  int rowsWritten{0};
+};
+
+int readProgressive(void* user, uint8_t* buffer, size_t size) {
+  auto& image = *static_cast<ProgressiveImage*>(user);
+  if (!image.config.sourceData) return image.file.read(buffer, size);
+  const auto length = std::min(size, image.config.sourceSize - image.inputOffset);
+  memcpy(buffer, image.config.sourceData + image.inputOffset, length);
+  image.inputOffset += length;
+  return static_cast<int>(length);
+}
+
+void writeProgressiveRow(void* user, int y, int width, const uint8_t* rgb) {
+  auto& image = *static_cast<ProgressiveImage*>(user);
+  if (width != image.width || y != image.rowsWritten || y >= image.height) return;
+  ++image.rowsWritten;
+  uint8_t* row = image.pixels.get() + static_cast<size_t>(y) * width;
+  for (int x = 0; x < width; ++x, rgb += 3) {
+    row[x] = static_cast<uint8_t>((77 * rgb[0] + 150 * rgb[1] + 29 * rgb[2]) >> 8);
+  }
+}
+
+bool decodeProgressive(const std::string& path, ProgressiveImage& image, int srcWidth, int srcHeight, int dstWidth,
+                       int dstHeight) {
+  constexpr size_t MAX_MEMORY = 4 * 1024 * 1024;
+  constexpr size_t PSRAM_RESERVE = 1024 * 1024;
+  const auto pool = byteHeapSnapshot(MemoryPool::Psram);
+  if (pool.free <= PSRAM_RESERVE) return false;
+  const auto budget = std::min(MAX_MEMORY, pool.free - PSRAM_RESERVE);
+  if (!image.config.sourceData && !Storage.openFileForRead("JPG", path, image.file)) return false;
+
+  lowzag_cfg_t options{};
+  options.struct_size = sizeof(options);
+  options.target_w = std::min(srcWidth, dstWidth);
+  options.target_h = std::min(srcHeight, dstHeight);
+  options.mem_limit = budget;
+  options.read = readProgressive;
+  options.read_ctx = &image;
+  options.row = writeProgressiveRow;
+  options.row_ctx = &image;
+  options.alloc = [](void*, size_t size) -> void* {
+    return makeAlignedByteBufferNoThrow(size, MemoryPool::Psram).release();
+  };
+  options.free = [](void*, void* ptr) { HeapByteBuffer owner(static_cast<uint8_t*>(ptr)); };
+  options.cancel = [](void* user) {
+    auto& image = *static_cast<ProgressiveImage*>(user);
+    ImageToFramebufferDecoder::yieldDuringDecode(image.lastYieldMs);
+    return 0;
+  };
+  options.cancel_ctx = &image;
+  // The frame header is normally near the beginning. Unusually large
+  // metadata ahead of it keeps the established JPEGDEC fallback.
+  constexpr size_t MAX_HEADER_BYTES = 64 * 1024;
+  HeapByteBuffer header;
+  const uint8_t* headerData = image.config.sourceData;
+  size_t headerSize = image.config.sourceSize;
+  if (!headerData) {
+    header = makeAlignedByteBufferNoThrow(MAX_HEADER_BYTES, MemoryPool::Psram);
+    if (!header) return false;
+    const int bytesRead = image.file.read(header.get(), MAX_HEADER_BYTES);
+    if (bytesRead <= 0) return false;
+    headerSize = static_cast<size_t>(bytesRead);
+    headerData = header.get();
+  }
+
+  lowzag_estimate_t estimate{};
+  estimate.struct_size = sizeof(estimate);
+  int firstScale = 1;
+  for (const int scale : {2, 4}) {
+    if ((srcWidth + scale - 1) / scale >= options.target_w && (srcHeight + scale - 1) / scale >= options.target_h) {
+      firstScale = scale;
+    }
+  }
+  for (int denom = firstScale; denom <= 4; denom *= 2) {
+    options.force_scale = denom;
+    const auto status = lowzag_estimate(&options, headerData, headerSize, &estimate);
+    if (status == LOWZAG_ERR_NOMEM) continue;
+    if (status != LOWZAG_OK) return false;
+    const size_t pixels = static_cast<size_t>(estimate.out_w) * estimate.out_h;
+    if (estimate.scale == denom && estimate.alloc_bytes > 0 && pixels <= pool.largest &&
+        estimate.total_bytes <= budget && pixels <= budget - estimate.total_bytes) {
+      image.pixels = makeAlignedByteBufferNoThrow(pixels, MemoryPool::Psram);
+      if (image.pixels) {
+        image.width = estimate.out_w;
+        image.height = estimate.out_h;
+        // Lowzag's limit excludes the working state; include it in our ceiling.
+        options.mem_limit = budget - pixels - estimate.working_bytes;
+        break;
+      }
+    }
+  }
+  header.reset();
+  if (!image.pixels) return false;
+  image.inputOffset = 0;
+  if (!image.config.sourceData && !image.file.seek(0)) return false;
+  lowzag_info_t info{};
+  info.struct_size = sizeof(info);
+  if (lowzag_decode(&options, &info) != LOWZAG_OK || image.rowsWritten != image.height ||
+      info.rows_delivered != image.height || info.out_w != image.width || info.out_h != image.height) {
+    image.pixels.reset();
+    return false;
+  }
+  LOG_INF("JPG", "Progressive JPEG decoded at %dx%d (1/%d; %u bytes peak PSRAM)", info.out_w, info.out_h, info.scale,
+          static_cast<unsigned>(estimate.total_bytes + static_cast<size_t>(image.width) * image.height));
+  return true;
+}
+#endif
+
 }  // namespace
 
 bool JpegToFramebufferConverter::getDimensionsStatic(const std::string& imagePath, ImageDimensions& out) {
@@ -460,10 +581,17 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
 
   // Keep exactly one close after every attempted open, including malformed
   // JPEGs where JPEGDEC returns from JPEGInit without closing its file handle.
-  const auto closeJpeg = ScopedCleanup{[&jpeg] { jpeg->close(); }};
-  int rc = config.sourceData ? jpeg->openRAM(const_cast<uint8_t*>(config.sourceData),
+  bool jpegOpenAttempted = false;
+  const auto closeJpeg = ScopedCleanup{[&] {
+    if (jpegOpenAttempted) jpeg->close();
+  }};
+  const auto openJpeg = [&] {
+    jpegOpenAttempted = true;
+    return config.sourceData ? jpeg->openRAM(const_cast<uint8_t*>(config.sourceData),
                                              static_cast<int>(config.sourceSize), jpegDrawCallback)
                              : jpeg->open(imagePath.c_str(), jpegOpen, jpegClose, jpegRead, jpegSeek, jpegDrawCallback);
+  };
+  int rc = openJpeg();
   if (rc != 1) {
     LOG_ERR("JPG", "Failed to open JPEG (err=%d): %s", jpeg->getLastError(), imagePath.c_str());
     return false;
@@ -477,10 +605,7 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
     return false;
   }
 
-  bool isProgressive = jpeg->getJPEGType() == JPEG_MODE_PROGRESSIVE;
-  if (isProgressive) {
-    LOG_INF("JPG", "Progressive JPEG detected - decoding DC coefficients only (lower quality)");
-  }
+  const bool isProgressive = jpeg->getJPEGType() == JPEG_MODE_PROGRESSIVE;
 
   // Calculate overall target scale
   float targetScale;
@@ -525,8 +650,30 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
     return false;
   }
 
+  bool fullProgressive = false;
+  bool attemptedProgressive = false;
   ctx.scaledSrcWidth = (srcWidth + jpegScaleDenom - 1) / jpegScaleDenom;
   ctx.scaledSrcHeight = (srcHeight + jpegScaleDenom - 1) / jpegScaleDenom;
+#if defined(BOARD_HAS_PSRAM) && !defined(SIMULATOR)
+  ProgressiveImage progressive{.config = config};
+  if (isProgressive && psramHeapAvailable()) {
+    attemptedProgressive = true;
+    // Don't keep JPEGDEC's input open across a second reader or the cache writer.
+    jpeg->close();
+    jpegOpenAttempted = false;
+    fullProgressive = decodeProgressive(imagePath, progressive, srcWidth, srcHeight, destWidth, destHeight);
+    if (!config.sourceData) progressive.file.close();
+    if (!fullProgressive && openJpeg() != 1) {
+      LOG_ERR("JPG", "Failed to reopen progressive JPEG for fallback (err=%d)", jpeg->getLastError());
+      return false;
+    }
+  }
+  if (fullProgressive) {
+    ctx.scaledSrcWidth = progressive.width;
+    ctx.scaledSrcHeight = progressive.height;
+  }
+#endif
+  if (isProgressive && !fullProgressive) LOG_INF("JPG", "Using progressive JPEG DC-only fallback");
   ctx.dstWidth = destWidth;
   ctx.dstHeight = destHeight;
   if (ctx.scaledSrcWidth <= 0 || ctx.scaledSrcHeight <= 0) {
@@ -541,13 +688,17 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
   ctx.invScaleFPY = (int32_t)((int64_t)ctx.scaledSrcHeight * FP_ONE / destHeight);
 
   // Set pixel type to 8-bit grayscale (must be after open())
-  jpeg->setPixelType(EIGHT_BIT_GRAYSCALE);
-  jpeg->setUserPointer(&ctx);
+  if (!fullProgressive) {
+    jpeg->setPixelType(EIGHT_BIT_GRAYSCALE);
+    jpeg->setUserPointer(&ctx);
+  }
 
   // Start streaming the pixel cache to disk. The band only needs to hold the
   // tallest single decode block: a JPEGDEC MCU cell is at most 16 scaled-source
   // rows tall, which our fine scale maps to this many output rows.
-  ctx.caching = !config.cachePath.empty();
+  // A temporary PSRAM shortage should not leave a blocky image in the
+  // detailed JPEG cache. C3 retains its original cache behavior.
+  ctx.caching = !config.cachePath.empty() && (!attemptedProgressive || fullProgressive);
   if (ctx.caching) {
     const int maxBlockDstRows = (int)(((int64_t)16 * ctx.fineScaleFPY) >> FP_SHIFT) + 2;
     if (!ctx.cache.begin(config.cachePath, destWidth, destHeight, config.x, config.y, maxBlockDstRows)) {
@@ -566,7 +717,21 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
 #endif
   ctx.lastYieldMs = millis();
   const uint32_t decodeStarted = millis();
-  rc = jpeg->decode(0, 0, jpegScaleOption);
+#if defined(BOARD_HAS_PSRAM) && !defined(SIMULATOR)
+  if (fullProgressive) {
+    for (int y = 0; y < progressive.height; y += 16) {
+      const int end = std::min(y + 16, progressive.height);
+      // Keep the next row for interpolation, but leave its output to the next band.
+      const bool overlap = end < progressive.height;
+      drawGrayBlock(&ctx, 0, y, progressive.width, progressive.width, end - y + overlap,
+                    progressive.pixels.get() + static_cast<size_t>(y) * progressive.width, overlap);
+    }
+    rc = 1;
+  } else
+#endif
+  {
+    rc = jpeg->decode(0, 0, jpegScaleOption);
+  }
   LOG_DBG("JPG", "Decoded %s: ok=%d time=%ums", imagePath.c_str(), rc == 1,
           static_cast<unsigned>(millis() - decodeStarted));
 

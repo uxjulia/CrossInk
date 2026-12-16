@@ -1,6 +1,7 @@
 #include "ImageBlock.h"
 
 #include <FontCacheManager.h>
+#include <FsHelpers.h>
 #include <GfxRenderer.h>
 
 #if (defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES) || \
@@ -48,6 +49,9 @@ std::string getCachePath(const std::string& imagePath, const bool grayscale) {
   // invalidates old resized optimizer pixels; mono stores only 0/3 endpoints.
   const size_t dotPos = imagePath.rfind('.');
   const char* suffix = grayscale ? "_gray_v4.pxc" : "_mono_v1.pxc";
+  if (psramHeapAvailable() && FsHelpers::hasJpgExtension(std::string_view(imagePath))) {
+    suffix = grayscale ? "_gray_jpeg_v1.pxc" : "_mono_jpeg_v1.pxc";
+  }
   return (dotPos != std::string::npos ? imagePath.substr(0, dotPos) : imagePath) + suffix;
 }
 

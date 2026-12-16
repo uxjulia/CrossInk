@@ -39,3 +39,10 @@ target_include_directories(JpegThumbnailTest PRIVATE ../pxc_v2/stubs ../gif_supp
 target_compile_definitions(JpegThumbnailTest PRIVATE JPEG_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 target_link_libraries(JpegThumbnailTest PRIVATE crosspoint_test_common GTest::gtest_main jpegdec_host)
 gtest_discover_tests(JpegThumbnailTest)
+
+set(LOWZAG_DIR "${REPO_ROOT}/lib/Epub/Epub/converters/lowzag")
+add_executable(ProgressiveJpegTest ProgressiveJpegTest.cpp ${LOWZAG_DIR}/lowzag.c)
+target_include_directories(ProgressiveJpegTest PRIVATE ${LOWZAG_DIR})
+target_compile_definitions(ProgressiveJpegTest PRIVATE JPEG_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+target_link_libraries(ProgressiveJpegTest PRIVATE GTest::gtest_main)
+gtest_discover_tests(ProgressiveJpegTest)
