@@ -7,7 +7,7 @@
 class DoublePress {
  public:
   enum class Event : uint8_t { None, Single, Double };
-  static constexpr uint32_t WINDOW_MS = 280;
+  static constexpr uint32_t WINDOW_MS = 220;
 
   Event update(const uint32_t now, const bool down, const bool released) {
     if (pending_ && down && now - firstRelease_ < WINDOW_MS) secondStarted_ = true;

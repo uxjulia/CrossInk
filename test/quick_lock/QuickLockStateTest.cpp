@@ -265,17 +265,17 @@ TEST(DoublePress, SingleFiresOnceAfterWindowIncludingClockWrap) {
   using Event = DoublePress::Event;
   constexpr uint32_t first = UINT32_MAX - 100;
   EXPECT_EQ(clicks.update(first, false, true), Event::None);
-  EXPECT_EQ(clicks.update(first + 279, false, false), Event::None);
-  EXPECT_EQ(clicks.update(first + 280, false, false), Event::Single);
-  EXPECT_EQ(clicks.update(first + 281, false, false), Event::None);
+  EXPECT_EQ(clicks.update(first + 219, false, false), Event::None);
+  EXPECT_EQ(clicks.update(first + 220, false, false), Event::Single);
+  EXPECT_EQ(clicks.update(first + 221, false, false), Event::None);
 }
 
 TEST(DoublePress, SecondPressInWindowCanReleaseAfterWindow) {
   DoublePress clicks;
   using Event = DoublePress::Event;
   EXPECT_EQ(clicks.update(1000, false, true), Event::None);
-  EXPECT_EQ(clicks.update(1260, true, false), Event::None);
-  EXPECT_EQ(clicks.update(1290, true, false), Event::None);
+  EXPECT_EQ(clicks.update(1219, true, false), Event::None);
+  EXPECT_EQ(clicks.update(1230, true, false), Event::None);
   EXPECT_EQ(clicks.update(1350, false, true), Event::Double);
   EXPECT_EQ(clicks.update(1650, false, false), Event::None);
 }
@@ -284,9 +284,9 @@ TEST(DoublePress, JustOutsideWindowIsTwoSinglesAndCancelDropsPending) {
   DoublePress clicks;
   using Event = DoublePress::Event;
   EXPECT_EQ(clicks.update(1000, false, true), Event::None);
-  EXPECT_EQ(clicks.update(1280, true, false), Event::None);
-  EXPECT_EQ(clicks.update(1290, false, true), Event::Single);
-  EXPECT_EQ(clicks.update(1570, false, false), Event::Single);
+  EXPECT_EQ(clicks.update(1220, true, false), Event::None);
+  EXPECT_EQ(clicks.update(1230, false, true), Event::Single);
+  EXPECT_EQ(clicks.update(1450, false, false), Event::Single);
   EXPECT_EQ(clicks.update(2000, false, true), Event::None);
   EXPECT_EQ(clicks.update(2100, true, false), Event::None);
   clicks.reset();  // A hold, chord, or context change invalidates both taps.

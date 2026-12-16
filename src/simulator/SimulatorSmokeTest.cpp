@@ -6831,6 +6831,7 @@ class SimulatorSmokeTest {
         fail("Side-button menu is missing an individual shortcut");
     }
 
+    SETTINGS.sideButtonUpDouble = SETTINGS.sideButtonDownDouble = CrossPointSettings::IGNORE;
     ReaderButtonShortcuts shortcuts;
     mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Up);
     const auto heldUp = shortcuts.update(mappedInputManager, 1000);
@@ -11188,19 +11189,31 @@ class SimulatorSmokeTest {
     // Raw GPIO events from the runner expire on the following input frame,
     // including when main returns early after handling a shortcut.
     static bool initialized = false;
+    static bool checkedImmediate = false;
     static bool checkedSingle = false;
     const auto now = millis();
     if (!initialized) {
       if (!activityManager.isHomeActivity()) return;
       verifySideButtonMigrationAndInput();
       SETTINGS.shortPwrBtn = CrossPointSettings::LIBRARY;
-      SETTINGS.doublePwrBtn = CrossPointSettings::QUICK_ACTIONS;
+      SETTINGS.doublePwrBtn = CrossPointSettings::IGNORE;
       SETTINGS.quickActionSlots[0] = CrossPointSettings::FORCE_REFRESH;
       initialized = true;
     }
+    if (!checkedImmediate) {
+      if (activityManager.isCurrentActivityNamed("Library")) {
+        if (now >= 5200) fail("Single Power waited with no double-press shortcut");
+        checkedImmediate = true;
+        SETTINGS.doublePwrBtn = CrossPointSettings::QUICK_ACTIONS;
+        activityManager.goHome();
+      } else if (now >= 5200) {
+        fail("Single Power did not open Library promptly with double-press off");
+      }
+      return;
+    }
     if (!checkedSingle) {
       if (activityManager.isCurrentActivityNamed("Library")) {
-        if (now < 6340) fail("Single Power ran before the double-press window elapsed");
+        if (now < 6280) fail("Single Power ran before the double-press window elapsed");
         checkedSingle = true;
         activityManager.goHome();
       } else if (now > 7400) {
