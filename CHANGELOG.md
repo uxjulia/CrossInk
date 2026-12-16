@@ -28,6 +28,7 @@
 - Show why book progress couldn't sync, including unreadable positions, SD card errors, and server errors even when stats or clippings sync separately.
 - In landscape, the upper front adjustment button increases character spacing and the lower button decreases it.
 - Show Loading on slow cached EPUB opens while keeping quick opens popup-free.
+- Avoid a screen flash when opening the reader drawer over text on X4 Pro.
 
 ## [v2.1.0] - 2026-12-14
 

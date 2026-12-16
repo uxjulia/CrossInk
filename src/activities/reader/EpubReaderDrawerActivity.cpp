@@ -3186,7 +3186,15 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
         mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, previousLabel, nextLabel);
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   }
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  {
+#if FREEINK_DEVICE_X4PRO
+    // Keep the visible book in reader mode even after a child screen restores
+    // the backdrop. Restore UI mode before any preview passes.
+    const bool overlay = !buttonDevice && drawerEdge > 0;
+    const ReaderUtils::ReaderRefreshScope refresh(renderer, GfxRenderer::RefreshContent::Text, overlay);
+#endif
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  }
   // Button menus repaint the sample on every navigation step. A grayscale pass
   // here would add a second panel refresh and flash the preview each time.
   if (!CROSSINK_APP_READER_SAMPLE_PREVIEW &&
