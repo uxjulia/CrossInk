@@ -502,7 +502,7 @@ class EpubReaderActivity final : public Activity {
   std::string footnotePreviewCacheSuffix(EpubRenderMode renderMode, const std::string& anchor) const;
   void clearFootnotePreviewState();
   void silentIndexNextChapterIfNeeded(uint16_t viewportWidth, uint16_t viewportHeight);
-  void advanceNextChapterBuild();
+  bool advanceNextChapterBuild();
   void suspendNextChapterBuild();
   void cancelSilentPrefetchForInput();
   bool restoreCurrentPageBufferAfterSilentIndex();
@@ -711,7 +711,7 @@ class EpubReaderActivity final : public Activity {
              (!hasIndexingPsram || section->currentPage + PARTIAL_REBUILD_START_MARGIN >= section->pageCount)));
   }
   void advanceBackgroundSectionBuild();
-  void runBackgroundSectionBuildStep();
+  bool runBackgroundSectionBuildStep();
   bool backgroundSectionBuildHasHeap();
   void idlePrewarmNextPage();
   bool skipLoopDelay() override {

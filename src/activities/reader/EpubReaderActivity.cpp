@@ -3309,7 +3309,7 @@ void EpubReaderActivity::advanceBackgroundSectionBuild() {
   requestIdleChapterWork(IdleChapterWork::PrepareNextChapter);
 }
 
-void EpubReaderActivity::advanceNextChapterBuild() {
+bool EpubReaderActivity::advanceNextChapterBuild() {
   // The foreground estimate already resolved the explicit group metadata. Keep
   // its bounds even when a completed sibling invalidates the cached totals.
   const bool grouped = chapterGroupEstimate.currentSpineIndex == currentSpineIndex;
@@ -3338,22 +3338,23 @@ void EpubReaderActivity::advanceNextChapterBuild() {
   };
   if (nextSpine >= epub->getSpineItemsCount()) {
     nextChapterBuildAttempted = true;
-    return;
+    return false;
   }
 
   releaseGrayscaleStripScratch();
   const uint32_t loansBefore = renderer.frameBufferLoanCount();
+  bool finished = false;
   if (!nextChapterBuild) {
     if (!MemoryBudget::hasHeap(MemoryBudget::snapshot(), MemoryBudget::OPTIONAL_EPUB_REBUILD_MIN_FREE,
                                MemoryBudget::OPTIONAL_EPUB_REBUILD_MIN_MAX_ALLOC))
-      return;
+      return false;
     const auto profile = buildProfileForRenderMode(normalizeRenderMode(SETTINGS.epubRenderMode));
     auto next =
         makeUniqueNoThrow<Section>(epub, nextSpine, renderer, sectionCacheSuffixForRenderMode(profile.renderMode));
     if (!next) {
       LOG_ERR("ERS", "Failed to allocate incremental next-chapter builder: spine=%d", nextSpine);
       finishCandidate(false);
-      return;
+      return false;
     }
     const int fontId = completeSibling && activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
     const auto spec = readerRenderSpecForProfile(fontId, buildViewportWidth, buildViewportHeight, profile);
@@ -3361,12 +3362,12 @@ void EpubReaderActivity::advanceNextChapterBuild() {
     if (next->loadSectionFile(spec, &layoutMismatch)) {
       if (!next->isPartial() || (!completeSibling && next->pageCount >= NEXT_CHAPTER_PREFETCH_PAGES)) {
         finishCandidate(false);
-        return;
+        return false;
       }
     } else if (!layoutMismatch && next->hasLayoutCache()) {
       // Preserve a cache when a read error leaves its compatibility uncertain.
       finishCandidate(false);
-      return;
+      return false;
     }
     SectionBuildOptions options{};
     options.deferAdvancePrewarm = true;
@@ -3391,6 +3392,7 @@ void EpubReaderActivity::advanceNextChapterBuild() {
     finishCandidate(false);
   } else if (nextChapterBuild->isBuildComplete() ||
              (!completeSibling && nextChapterBuild->pageCount >= NEXT_CHAPTER_PREFETCH_PAGES)) {
+    finished = true;
     const bool complete = nextChapterBuild->isBuildComplete();
     nextChapterBuild->suspendBuild(nextChapterBuildReplacesLayout);
     LOG_DBG("ERS", "Idle %s ready: spine=%d pages=%u complete=%d", completeSibling ? "chapter sibling" : "next chapter",
@@ -3399,6 +3401,7 @@ void EpubReaderActivity::advanceNextChapterBuild() {
     finishCandidate(complete);
   }
   invalidatePageBufferAfterBuild(loansBefore);
+  return finished || nextChapterBuild != nullptr;
 }
 
 void EpubReaderActivity::suspendNextChapterBuild() {
@@ -3408,9 +3411,9 @@ void EpubReaderActivity::suspendNextChapterBuild() {
 }
 
 // Called with RenderLock held. Yield to foreground rendering between steps.
-void EpubReaderActivity::runBackgroundSectionBuildStep() {
+bool EpubReaderActivity::runBackgroundSectionBuildStep() {
   releaseGrayscaleStripScratch();
-  if (!backgroundSectionBuildHasHeap()) return;
+  if (!backgroundSectionBuildHasHeap()) return false;
   const uint32_t loansBefore = renderer.frameBufferLoanCount();
   if (!section->isBuilding()) {
     const int fontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
@@ -3424,7 +3427,7 @@ void EpubReaderActivity::runBackgroundSectionBuildStep() {
       LOG_ERR("ERS", "Failed to start deferred partial extension build");
       sectionCacheRepair.markFailed(currentSpineIndex);
     }
-    return;
+    return !partialRebuildStartFailed;
   }
 
   const bool prewarmed = section->activeBuildHasCaughtReadablePages() &&
@@ -3457,6 +3460,7 @@ void EpubReaderActivity::runBackgroundSectionBuildStep() {
       lastIdleIndexMs = millis();
     }
   }
+  return built;
 }
 
 void EpubReaderActivity::idlePrewarmNextPage() {
@@ -9430,14 +9434,18 @@ void EpubReaderActivity::renderIdle() {
     chapterCountRefreshPending = false;
     refreshChapterGroupEstimate(buildViewportWidth, buildViewportHeight);
     refreshChapterCountStatusBars();
-  } else if (work == IdleChapterWork::PrepareNextChapter) {
-    if (readerInputWakePending()) return;
-    advanceNextChapterBuild();
-    lastIdleIndexMs = millis();
-  } else {
-    runBackgroundSectionBuildStep();
-    if (work == IdleChapterWork::ContinueIndexing) lastIdleIndexMs = millis();
+    return;
   }
+  if (work == IdleChapterWork::PrepareNextChapter && readerInputWakePending()) return;
+  const bool advanced =
+      work == IdleChapterWork::PrepareNextChapter ? advanceNextChapterBuild() : runBackgroundSectionBuildStep();
+  if (work != IdleChapterWork::BuildAhead) lastIdleIndexMs = millis();
+#ifndef SIMULATOR
+  // Bridge the 150 ms gap between indexing slices, but let stalled builds idle.
+  if (advanced) powerManager.deferPowerSaving(250);
+#else
+  (void)advanced;
+#endif
 }
 
 void EpubReaderActivity::refreshChapterCountStatusBars() {

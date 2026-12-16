@@ -113,6 +113,14 @@ bool HalPowerManager::updateBatteryCalibration() {
   return batteryCalibrationPending;
 }
 
+// Called before releasing a power lock. This never resets the auto-sleep timer.
+void HalPowerManager::deferPowerSaving(uint32_t durationMs) {
+  xSemaphoreTake(modeMutex, portMAX_DELAY);
+  graceStartedMs = millis();
+  graceDurationMs = durationMs;
+  xSemaphoreGive(modeMutex);
+}
+
 void HalPowerManager::setPowerSaving(bool enabled) {
   if (normalFreq <= 0) {
     return;  // invalid state
@@ -128,7 +136,8 @@ void HalPowerManager::setPowerSaving(bool enabled) {
     enabled = false;
   }
 
-  const bool locked = lockCount > 0;
+  if (graceDurationMs && static_cast<uint32_t>(millis() - graceStartedMs) >= graceDurationMs) graceDurationMs = 0;
+  const bool locked = lockCount > 0 || graceDurationMs != 0;
 
   if (!locked && enabled && !isLowPower) {
     logPowerTransition(true);
