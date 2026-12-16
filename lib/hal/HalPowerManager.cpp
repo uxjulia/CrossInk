@@ -47,6 +47,21 @@ class BatterySampleLock {
 HalPowerManager powerManager;  // Singleton instance
 
 namespace {
+void logPowerTransition(bool lowPower) {
+#if defined(ENABLE_SERIAL_LOG) && LOG_LEVEL >= 2
+  constexpr uint32_t intervalMs = 5000;
+  static uint32_t lastLow = -intervalMs;
+  static uint32_t lastNormal = -intervalMs;
+  auto& last = lowPower ? lastLow : lastNormal;
+  const uint32_t now = millis();
+  if (now - last < intervalMs) return;
+  last = now;
+  LOG_DBG("PWR", "%s", lowPower ? "Going to low-power mode" : "Restoring normal CPU frequency");
+#else
+  (void)lowPower;
+#endif
+}
+
 void disableWiFiBeforeDeepSleep() {
   const wifi_mode_t wifiMode = WiFi.getMode();
   if (wifiMode == WIFI_MODE_NULL) {
@@ -116,7 +131,7 @@ void HalPowerManager::setPowerSaving(bool enabled) {
   const bool locked = lockCount > 0;
 
   if (!locked && enabled && !isLowPower) {
-    LOG_DBG("PWR", "Going to low-power mode");
+    logPowerTransition(true);
     if (!setCpuFrequencyMhz(LOW_POWER_FREQ)) {
       LOG_DBG("PWR", "Failed to set CPU frequency = %d MHz", LOW_POWER_FREQ);
       if (modeMutex != nullptr) {
@@ -127,7 +142,7 @@ void HalPowerManager::setPowerSaving(bool enabled) {
     isLowPower = true;
 
   } else if ((!enabled || locked) && isLowPower) {
-    LOG_DBG("PWR", "Restoring normal CPU frequency");
+    logPowerTransition(false);
     if (!setCpuFrequencyMhz(normalFreq)) {
       LOG_DBG("PWR", "Failed to set CPU frequency = %d MHz", normalFreq);
       if (modeMutex != nullptr) {
