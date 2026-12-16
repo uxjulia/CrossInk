@@ -632,3 +632,44 @@ TEST(CenteredReaderStatusBar, WebPayloadRoundTripsCenteredPerBar) {
   EXPECT_FALSE(loaded.bottom.centered);
   EXPECT_EQ(loaded.bottom.separator, ReaderStatusBarSeparator::Bullet);
 }
+
+TEST(AlignedReaderStatusBar, ExtraSpaceStaysWithinEachSideGroup) {
+  const SlotWidths widths{30, 0, 20, 10, 10, 0, 20};
+  const auto g = layoutReaderStatusBarItems(10, 200, widths, 13, 8, 5);
+  EXPECT_EQ(g.x[0], 31);  // Bookmark gap stays 8.
+  EXPECT_EQ(g.x[2] - (g.x[0] + widths[0]), 13);
+  EXPECT_EQ(g.x[6] - (g.x[4] + widths[4]), 13);
+  EXPECT_EQ(g.x[6] + widths[6], 200);
+  EXPECT_EQ(g.centerLeft - (g.x[2] + widths[2]), 8);
+  EXPECT_EQ(g.x[4] - g.centerRight, 8);
+}
+
+TEST(AlignedReaderStatusBar, FittingReservesSpaceForGlyphs) {
+  SlotWidths widths{45, 0, 45, 0, 45, 0, 45};
+  fitReaderStatusBarSideWidths(widths, 120, 13, 8, 5);
+  const auto g = layoutReaderStatusBarItems(0, 120, widths, 13, 8, 5);
+  EXPECT_LE(g.x[2] + widths[2], g.x[4]);
+  EXPECT_EQ(g.x[6] + widths[6], 120);
+}
+
+TEST(AlignedReaderStatusBar, PersistsIndependentlyAndDefaultsOffForOldSettings) {
+  ReaderStatusBarConfig original;
+  original.separator = ReaderStatusBarSeparator::Dash;
+  original.alignedSeparator = ReaderStatusBarSeparator::MiddleDot;
+  JsonDocument doc;
+  writeReaderStatusBarJson(doc.to<JsonObject>(), original);
+  ReaderStatusBarConfig loaded;
+  ASSERT_TRUE(readReaderStatusBarJson(doc.as<JsonVariantConst>(), loaded, true, 3, 3, 3));
+  EXPECT_EQ(loaded.alignedSeparator, ReaderStatusBarSeparator::MiddleDot);
+  EXPECT_EQ(loaded.separator, ReaderStatusBarSeparator::Dash);
+  EXPECT_FALSE(loaded.centered);
+
+  doc.remove("alignedSeparator");
+  ASSERT_TRUE(readReaderStatusBarJson(doc.as<JsonVariantConst>(), loaded, true, 3, 3, 3));
+  EXPECT_EQ(loaded.alignedSeparator, ReaderStatusBarSeparator::None);
+  doc["alignedSeparator"] = 5;
+  EXPECT_FALSE(readReaderStatusBarJson(doc.as<JsonVariantConst>(), loaded, true, 3, 3, 3));
+  EXPECT_TRUE(repairReaderStatusBarJson(doc.as<JsonVariantConst>(), loaded, true, 3, 3, 3));
+  EXPECT_EQ(loaded.alignedSeparator, ReaderStatusBarSeparator::None);
+  EXPECT_EQ(loaded.separator, ReaderStatusBarSeparator::Dash);
+}

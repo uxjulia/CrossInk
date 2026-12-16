@@ -978,9 +978,9 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
     return value && value[0] ? std::min(maxWidth, renderer.getTextWidth(fontId, value)) : 0;
   };
   const auto drawItem = [&](const ReaderStatusBarItem item, const int x, const int allowedWidth,
-                            const bool alignRight) {
+                            const bool alignRight) -> int {
     if (item == ReaderStatusBarItem::Battery && batteryIcon) {
-      if (allowedWidth < metrics.batteryWidth) return;
+      if (allowedWidth < metrics.batteryWidth) return 0;
       char percent[8];
       snprintf(percent, sizeof(percent), "%u%%", static_cast<unsigned>(batteryPercentage));
       const bool showPercent = batteryPercent && allowedWidth >= metrics.batteryWidth + batteryPercentSpacing +
@@ -997,11 +997,11 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
         drawBatteryLeft(renderer, Rect{x, textY, metrics.batteryWidth, metrics.batteryHeight}, batteryPercentage,
                         showPercent, foregroundBlack, fontId);
       }
-      return;
+      return metrics.batteryWidth + (showPercent ? batteryPercentSpacing + renderer.getTextWidth(fontId, percent) : 0);
     }
     char scratch[48];
     const char* value = itemText(item, scratch, sizeof(scratch));
-    if (!value || !value[0] || allowedWidth <= 0) return;
+    if (!value || !value[0] || allowedWidth <= 0) return 0;
     std::string clipped;
     int width = renderer.getTextWidth(fontId, value);
     if (width > allowedWidth) {
@@ -1014,6 +1014,7 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
     if (item == ReaderStatusBarItem::Battery && clipped.empty() && !content.previewClock)
       BatteryDiagnosticLog::noteDisplayPercent(batteryPercentage, textY + renderer.getLineHeight(fontId));
 #endif
+    return width;
   };
 
   constexpr int itemGap = 8;
@@ -1079,14 +1080,28 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
   for (unsigned i = ReaderStatusBarConfig::RIGHT_FIRST; i <= ReaderStatusBarConfig::RIGHT_THIRD; ++i) {
     widths[i] = measureItem(config.slots[i], available);
   }
-  fitReaderStatusBarSideWidths(widths, available, bookmarkReserve, itemGap);
-  const auto placement = layoutReaderStatusBarItems(leftEdge, rightEdge, widths, bookmarkReserve, itemGap);
-  for (unsigned i = ReaderStatusBarConfig::LEFT_FIRST; i <= ReaderStatusBarConfig::LEFT_THIRD; ++i) {
-    if (widths[i] > 0) drawItem(config.slots[i], placement.x[i], widths[i], false);
-  }
-  for (unsigned i = ReaderStatusBarConfig::RIGHT_FIRST; i <= ReaderStatusBarConfig::RIGHT_THIRD; ++i) {
-    if (widths[i] > 0) drawItem(config.slots[i], placement.x[i], widths[i], true);
-  }
+  const char* alignedGlyph = readerStatusBarSeparatorGlyph(config.alignedSeparator);
+  const int alignedGlyphWidth = alignedGlyph[0] ? renderer.getTextWidth(fontId, alignedGlyph) : 0;
+  fitReaderStatusBarSideWidths(widths, available, bookmarkReserve, itemGap, alignedGlyphWidth);
+  const auto placement =
+      layoutReaderStatusBarItems(leftEdge, rightEdge, widths, bookmarkReserve, itemGap, alignedGlyphWidth);
+  const auto drawSide = [&](const unsigned first, const unsigned last, const bool right) {
+    int previousEnd = -1;
+    for (unsigned i = first; i <= last; ++i) {
+      if (widths[i] <= 0) continue;
+      const int drawnWidth = drawItem(config.slots[i], placement.x[i], widths[i], right);
+      if (drawnWidth <= 0) continue;
+      const bool anchoredRight = right && (top || !batteryIcon || config.slots[i] != ReaderStatusBarItem::Battery);
+      const int x = placement.x[i] + (anchoredRight ? widths[i] - drawnWidth : 0);
+      if (alignedGlyphWidth > 0 && previousEnd >= 0 && x - previousEnd >= alignedGlyphWidth) {
+        renderer.drawText(fontId, previousEnd + (x - previousEnd - alignedGlyphWidth) / 2, textY, alignedGlyph,
+                          foregroundBlack);
+      }
+      previousEnd = x + drawnWidth;
+    }
+  };
+  drawSide(ReaderStatusBarConfig::LEFT_FIRST, ReaderStatusBarConfig::LEFT_THIRD, false);
+  drawSide(ReaderStatusBarConfig::RIGHT_FIRST, ReaderStatusBarConfig::RIGHT_THIRD, true);
 
   const int centerWidth = placement.centerRight - placement.centerLeft;
   const auto centerItem =

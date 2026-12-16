@@ -1571,7 +1571,7 @@ struct StatusBarFeatureSmokeTest {
   static bool open(StatusBarSettingsActivity& editor) { return press(editor) && editor.optionPopup.isActive(); }
   // Toggle rows flip in place without opening a popup.
   static bool flip(StatusBarSettingsActivity& editor) { return press(editor) && !editor.optionPopup.isActive(); }
-  static bool choose(StatusBarSettingsActivity& editor, int index, RenderLock& lock) {
+  static bool choose(StatusBarSettingsActivity& editor, int index, RenderLock& lock, int steps = -1) {
     editor.render(std::move(lock));
 #if CROSSINK_APP_CAP_TOUCH
     if (mappedInputManager.hasTouchHardware()) {
@@ -1587,7 +1587,7 @@ struct StatusBarFeatureSmokeTest {
     }
 #endif
     // Start from the current option, and move through the real menu mapping.
-    for (int i = 0; i < index; ++i) {
+    for (int i = 0; i < (steps < 0 ? index : steps); ++i) {
       mappedInputManager.simulatorInjectRelease(mappedInputManager.menuButton(MappedInputManager::Button::Down));
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
@@ -1746,7 +1746,15 @@ struct StatusBarFeatureSmokeTest {
     editor.onEnter();
     editor.selectedIndex = 1;
     editor.handleSelection();
-    if (editor.visibleItemCount != centerRow + 1) return false;
+    if (editor.visibleItemCount != separatorRow + 1) return false;
+    editor.selectedIndex = separatorRow;
+    editor.render(std::move(lock));
+    capture("aligned-settings-off");
+    if (!open(editor) || std::strcmp(editor.optionPopup.simulatorOptionLabel(4), tr(STR_OFF)) != 0) return false;
+    // The physical picker wraps from Off through Bullet and Dash to Pipe.
+    if (!choose(editor, 2, lock, 3)) return false;
+    if (SETTINGS.readerStatusBar(ReaderStatusBarPosition::Bottom).alignedSeparator != ReaderStatusBarSeparator::Pipe)
+      return false;
     editor.selectedIndex = centerRow;
     editor.render(std::move(lock));
     editor.render(std::move(lock));
@@ -1771,7 +1779,8 @@ struct StatusBarFeatureSmokeTest {
     const auto saved = SETTINGS.readerStatusBar(ReaderStatusBarPosition::Bottom);
     SETTINGS.setReaderStatusBar(ReaderStatusBarPosition::Bottom, original);
     SETTINGS.saveToFile();
-    return saved.centered && saved.separator == ReaderStatusBarSeparator::MiddleDot;
+    return saved.centered && saved.separator == ReaderStatusBarSeparator::MiddleDot &&
+           saved.alignedSeparator == ReaderStatusBarSeparator::Pipe;
   }
   static bool settings(RenderLock& lock, const Capture& capture) {
     SETTINGS.legacyXtcTopUsesBottom = 1;
@@ -6870,7 +6879,7 @@ class SimulatorSmokeTest {
                            ReaderStatusBarItem::ChapterPageCount,
                            ReaderStatusBarItem::BookProgressPercentage,
                            ReaderStatusBarItem::Battery};
-      std::array<uint64_t, static_cast<size_t>(ReaderStatusBarSeparator::Count)> hashes{};
+      std::array<uint64_t, static_cast<size_t>(ReaderStatusBarSeparator::None)> hashes{};
       for (uint8_t sep = 0; sep < hashes.size(); ++sep) {
         centeredBar.separator = static_cast<ReaderStatusBarSeparator>(sep);
         renderer.clearScreen();
@@ -6881,6 +6890,21 @@ class SimulatorSmokeTest {
       }
       if (hashes[0] == hashes[1] || hashes[1] == hashes[2] || hashes[0] == hashes[2])
         fail("Centered status bar separators did not change the rendered bar");
+      auto alignedBar = centeredBar;
+      alignedBar.centered = false;
+      alignedBar.alignedSeparator = ReaderStatusBarSeparator::MiddleDot;
+      renderer.clearScreen();
+      GUI.drawReaderStatusBar(renderer, ReaderStatusBarPosition::Top, content, &alignedBar);
+      GUI.drawReaderStatusBar(renderer, ReaderStatusBarPosition::Bottom, content, &alignedBar);
+      const auto alignedHash = hashBytes(renderer.getFrameBuffer(), renderer.getBufferSize());
+      capture("aligned-middle-dot");
+      alignedBar.alignedSeparator = ReaderStatusBarSeparator::None;
+      renderer.clearScreen();
+      GUI.drawReaderStatusBar(renderer, ReaderStatusBarPosition::Top, content, &alignedBar);
+      GUI.drawReaderStatusBar(renderer, ReaderStatusBarPosition::Bottom, content, &alignedBar);
+      if (alignedHash == hashBytes(renderer.getFrameBuffer(), renderer.getBufferSize()) || alignedHash == hashes[3])
+        fail("Aligned separators did not render distinctly from off and centered");
+      capture("aligned-off");
       content.chapterTitle = longTitle;
       content.bookmarked = true;
       centeredBar.separator = ReaderStatusBarSeparator::Bullet;

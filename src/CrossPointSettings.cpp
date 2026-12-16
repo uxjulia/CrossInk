@@ -1344,7 +1344,8 @@ void CrossPointSettings::setReaderStatusBar(const ReaderStatusBarPosition positi
         topReaderStatusBar.progressBar != config.progressBar ||
         topReaderStatusBar.progressBarThickness != config.progressBarThickness ||
         topReaderStatusBar.batteryStyle != config.batteryStyle || topReaderStatusBar.centered != config.centered ||
-        topReaderStatusBar.separator != config.separator) {
+        topReaderStatusBar.separator != config.separator ||
+        topReaderStatusBar.alignedSeparator != config.alignedSeparator) {
       legacyXtcTopUsesBottom = 0;
     }
     topReaderStatusBar = config;

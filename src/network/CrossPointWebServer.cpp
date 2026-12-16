@@ -1858,7 +1858,7 @@ void CrossPointWebServer::handleGetStatusBars() const {
             {StrId::STR_PROGRESS_BAR_THIN, StrId::STR_PROGRESS_BAR_MEDIUM, StrId::STR_PROGRESS_BAR_THICK});
   addLabels("hideOptions", {StrId::STR_OFF, StrId::STR_ON});
   JsonArray separators = doc["separators"].to<JsonArray>();
-  for (uint8_t i = 0; i < static_cast<uint8_t>(ReaderStatusBarSeparator::Count); ++i) {
+  for (uint8_t i = 0; i < static_cast<uint8_t>(ReaderStatusBarSeparator::None); ++i) {
     separators.add(readerStatusBarSeparatorGlyph(static_cast<ReaderStatusBarSeparator>(i)));
   }
   addLabels("textSizes", {StrId::STR_SMALL, StrId::STR_MEDIUM, StrId::STR_LARGE});
@@ -1904,6 +1904,7 @@ void CrossPointWebServer::handlePostStatusBars() {
         previousTop.progressBarThickness != bars.top.progressBarThickness ||
         (!doc["top"]["centered"].isUnbound() && previousTop.centered != bars.top.centered) ||
         (!doc["top"]["separator"].isUnbound() && previousTop.separator != bars.top.separator) ||
+        (!doc["top"]["alignedSeparator"].isUnbound() && previousTop.alignedSeparator != bars.top.alignedSeparator) ||
         (!doc["top"]["battery"].isUnbound() && previousTop.batteryStyle != bars.top.batteryStyle) ||
         SETTINGS.xtcStatusBarMode != bars.xtcMode) {
       SETTINGS.legacyXtcTopUsesBottom = 0;
@@ -1915,6 +1916,10 @@ void CrossPointWebServer::handlePostStatusBars() {
     if (doc["bottom"]["centered"].isUnbound()) bars.bottom.centered = SETTINGS.bottomReaderStatusBar.centered;
     if (doc["top"]["separator"].isUnbound()) bars.top.separator = previousTop.separator;
     if (doc["bottom"]["separator"].isUnbound()) bars.bottom.separator = SETTINGS.bottomReaderStatusBar.separator;
+    if (doc["top"]["alignedSeparator"].isUnbound()) bars.top.alignedSeparator = previousTop.alignedSeparator;
+    if (doc["bottom"]["alignedSeparator"].isUnbound()) {
+      bars.bottom.alignedSeparator = SETTINGS.bottomReaderStatusBar.alignedSeparator;
+    }
     if (doc["top"]["battery"].isUnbound()) bars.top.batteryStyle = previousTop.batteryStyle;
     if (doc["bottom"]["battery"].isUnbound()) bars.bottom.batteryStyle = SETTINGS.bottomReaderStatusBar.batteryStyle;
     SETTINGS.topReaderStatusBar = bars.top;

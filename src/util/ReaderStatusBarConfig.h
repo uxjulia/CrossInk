@@ -41,12 +41,12 @@ constexpr bool validReaderStatusBarItemValue(const int value, const bool clockAv
 // How a Battery slot renders. Values are persisted; keep them stable.
 enum class ReaderStatusBarBatteryStyle : uint8_t { IconAndPercent = 0, IconOnly, PercentOnly, Count };
 
-// Glyph joining items when a bar is centered. Values are persisted; keep them stable.
-enum class ReaderStatusBarSeparator : uint8_t { Bullet = 0, Dash, Pipe, MiddleDot, Count };
+// Glyph joining items within a group. Values are persisted; keep them stable.
+enum class ReaderStatusBarSeparator : uint8_t { Bullet = 0, Dash, Pipe, MiddleDot, None, Count };
 
 // Flash-resident glyphs: bullet U+2022, en dash U+2013, vertical bar, middle dot U+00B7.
 inline const char* readerStatusBarSeparatorGlyph(const ReaderStatusBarSeparator separator) {
-  static const char* const GLYPHS[] = {"\xE2\x80\xA2", "\xE2\x80\x93", "|", "\xC2\xB7"};
+  static const char* const GLYPHS[] = {"\xE2\x80\xA2", "\xE2\x80\x93", "|", "\xC2\xB7", ""};
   const auto index = static_cast<unsigned>(separator);
   return index < sizeof(GLYPHS) / sizeof(GLYPHS[0]) ? GLYPHS[index] : GLYPHS[0];
 }
@@ -76,6 +76,7 @@ struct ReaderStatusBarConfig {
   bool hidden = false;
   bool centered = false;
   ReaderStatusBarSeparator separator = ReaderStatusBarSeparator::Bullet;
+  ReaderStatusBarSeparator alignedSeparator = ReaderStatusBarSeparator::None;
 
   constexpr bool contains(ReaderStatusBarItem item) const {
     return std::any_of(slots.begin(), slots.end(), [item](const auto slot) { return slot == item; });
@@ -178,7 +179,8 @@ struct ReaderStatusBarGeometry {
 // Keep short edge items at their natural width. When the edge clusters would
 // overlap, trim the longest items until both clusters fit the available row.
 inline void fitReaderStatusBarSideWidths(std::array<int, ReaderStatusBarConfig::SLOT_COUNT>& widths,
-                                         const int available, const int bookmarkReserve = 0, const int gap = 8) {
+                                         const int available, const int bookmarkReserve = 0, const int gap = 8,
+                                         const int separatorWidth = 0) {
   const int leftCount = static_cast<int>(std::count_if(widths.begin() + ReaderStatusBarConfig::LEFT_FIRST,
                                                        widths.begin() + ReaderStatusBarConfig::LEFT_THIRD + 1,
                                                        [](const int width) { return width > 0; }));
@@ -186,9 +188,9 @@ inline void fitReaderStatusBarSideWidths(std::array<int, ReaderStatusBarConfig::
                                                         widths.begin() + ReaderStatusBarConfig::RIGHT_THIRD + 1,
                                                         [](const int width) { return width > 0; }));
   if (leftCount + rightCount == 0) return;
-  const int gaps =
-      std::max(0, leftCount - 1) + std::max(0, rightCount - 1) + (bookmarkReserve > 0 && leftCount > 0 ? 1 : 0);
-  const int budget = std::max(0, available - bookmarkReserve - gaps * gap);
+  const int innerGaps = std::max(0, leftCount - 1) + std::max(0, rightCount - 1);
+  const int bookmarkGap = bookmarkReserve > 0 && leftCount > 0 ? gap : 0;
+  const int budget = std::max(0, available - bookmarkReserve - bookmarkGap - innerGaps * (gap + separatorWidth));
   int low = 0;
   int high = budget;
   while (low < high) {
@@ -210,31 +212,34 @@ inline void fitReaderStatusBarSideWidths(std::array<int, ReaderStatusBarConfig::
 
 inline ReaderStatusBarGeometry layoutReaderStatusBarItems(
     const int leftEdge, const int rightEdge, const std::array<int, ReaderStatusBarConfig::SLOT_COUNT>& widths,
-    const int bookmarkReserve = 0, const int gap = 8) {
+    const int bookmarkReserve = 0, const int gap = 8, const int separatorWidth = 0) {
   ReaderStatusBarGeometry result;
   int leftX = leftEdge + bookmarkReserve;
-  bool hasLeft = bookmarkReserve > 0;
+  bool hasLeftItem = false;
   for (unsigned i = ReaderStatusBarConfig::LEFT_FIRST; i <= ReaderStatusBarConfig::LEFT_THIRD; ++i) {
     if (widths[i] <= 0) continue;
-    if (hasLeft) leftX += gap;
+    if (hasLeftItem)
+      leftX += gap + separatorWidth;
+    else if (bookmarkReserve > 0)
+      leftX += gap;
     result.x[i] = leftX;
     leftX += widths[i];
-    hasLeft = true;
+    hasLeftItem = true;
   }
 
   int rightWidth = 0;
   for (unsigned i = ReaderStatusBarConfig::RIGHT_FIRST; i <= ReaderStatusBarConfig::RIGHT_THIRD; ++i) {
     if (widths[i] <= 0) continue;
-    if (rightWidth > 0) rightWidth += gap;
+    if (rightWidth > 0) rightWidth += gap + separatorWidth;
     rightWidth += widths[i];
   }
   int rightX = rightEdge - rightWidth;
   for (unsigned i = ReaderStatusBarConfig::RIGHT_FIRST; i <= ReaderStatusBarConfig::RIGHT_THIRD; ++i) {
     if (widths[i] <= 0) continue;
     result.x[i] = rightX;
-    rightX += widths[i] + gap;
+    rightX += widths[i] + gap + separatorWidth;
   }
-  result.centerLeft = std::clamp(leftX + (hasLeft ? gap : 0), leftEdge, rightEdge);
+  result.centerLeft = std::clamp(leftX + (hasLeftItem || bookmarkReserve > 0 ? gap : 0), leftEdge, rightEdge);
   result.centerRight = std::clamp(rightEdge - rightWidth - (rightWidth > 0 ? gap : 0), result.centerLeft, rightEdge);
   return result;
 }

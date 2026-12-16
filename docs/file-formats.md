@@ -100,8 +100,11 @@ settings export/import and the web status-bar editor.
 optional booleans (Center Status Bar). Missing values default to `false`. When
 `true`, that bar draws every non-empty slot as one centered row in slot order.
 `readerStatusBars.top.separator` and `readerStatusBars.bottom.separator` pick the
-glyph between items: bullet `•` (`0`), en dash `–` (`1`), or `|` (`2`). Missing
-or invalid values fall back to the bullet. Bar height and reader pagination are
+glyph between items: bullet `•` (`0`), en dash `–` (`1`), vertical bar `|` (`2`),
+or middle dot `·` (`3`). Missing or invalid values fall back to the bullet.
+The optional `alignedSeparator` field on each bar uses the same glyph values,
+plus Off (`4`, the default). It applies only between items in each left or
+right group when centering is off. Bar height and reader pagination are
 unaffected. These fields round-trip through settings export/import and the web
 status-bar editor.
 

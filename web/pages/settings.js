@@ -361,9 +361,13 @@ let allSettings = [];
     html += statusBarRow(labels.centered, statusBarSelect('bar-' + position + '-centered',
       statusBars.hideOptions.map(function(label, index) { return { value: index, label: label }; }),
       bar.centered ? 1 : 0, 'statusBarChanged()'));
+    const glyphs = statusBars.separators.map(function(glyph, index) { return { value: index, label: glyph }; });
+    const off = statusBars.separators.length;
     html += statusBarRow(labels.separator, statusBarSelect('bar-' + position + '-separator',
-      statusBars.separators.map(function(glyph, index) { return { value: index, label: glyph }; }),
-      Number(bar.separator), 'statusBarChanged()'), 'bar-' + position + '-separator-row');
+      glyphs, Number(bar.separator), 'statusBarChanged()'), 'bar-' + position + '-separator-row');
+    html += statusBarRow(labels.separator, statusBarSelect('bar-' + position + '-alignedSeparator',
+      glyphs.concat([{ value: off, label: statusBars.hideOptions[0] }]),
+      Number(bar.alignedSeparator ?? off), 'statusBarChanged()'), 'bar-' + position + '-aligned-separator-row');
     html += '<div class="status-bar-preview" id="bar-' + position + '-preview"></div></div>';
     return html;
   }
@@ -399,14 +403,15 @@ let allSettings = [];
       thickness: Number(document.getElementById('bar-' + position + '-thickness').value),
       hidden: document.getElementById('bar-' + position + '-hidden').value === '1',
       centered: document.getElementById('bar-' + position + '-centered').value === '1',
-      separator: Number(document.getElementById('bar-' + position + '-separator').value)
+      separator: Number(document.getElementById('bar-' + position + '-separator').value),
+      alignedSeparator: Number(document.getElementById('bar-' + position + '-alignedSeparator').value)
     };
   }
 
   function updateStatusBarPreview(position) {
     const bar = readStatusBarForm(position);
-    // The separator only applies to a centered bar.
     document.getElementById('bar-' + position + '-separator-row').style.display = bar.centered ? '' : 'none';
+    document.getElementById('bar-' + position + '-aligned-separator-row').style.display = bar.centered ? 'none' : '';
     if (bar.hidden) {
       document.getElementById('bar-' + position + '-preview').innerHTML = '';
       return;
@@ -427,10 +432,12 @@ let allSettings = [];
         '<span>' + joined + '</span></div>' + (position === 'bottom' ? progress : '');
       return;
     }
-    const right = [4, 5, 6].map(slot).filter(Boolean).join(' &nbsp; ');
+    const alignedGlyph = statusBars.separators[bar.alignedSeparator];
+    const joiner = alignedGlyph ? ' ' + escapeHtml(alignedGlyph) + ' ' : ' &nbsp; ';
+    const right = [4, 5, 6].map(slot).filter(Boolean).join(joiner);
     document.getElementById('bar-' + position + '-preview').innerHTML =
       (position === 'top' ? progress : '') + '<div class="status-bar-preview-items"><span>' +
-      [slot(0), slot(1), slot(2)].filter(Boolean).join(' &nbsp; ') + '</span><span>' + slot(3) +
+      [slot(0), slot(1), slot(2)].filter(Boolean).join(joiner) + '</span><span>' + slot(3) +
       '</span><span>' + right + '</span></div>' + (position === 'bottom' ? progress : '');
   }
 
