@@ -533,6 +533,7 @@ class EpubReaderActivity final : public Activity {
   // background indexing, so this guard prevents it from drawing over an already-visible page.
   bool buildPopupPending = false;
   void showBuildPopup();
+  bool showPendingCachedLoading();
   // Remap the cached reading position once the saved paragraph and prior readable watermark are rebuilt
   // (used after a settings change re-paginates a chapter). Returns true if currentPage moved.
   bool isRelayoutCatchUpComplete() const;

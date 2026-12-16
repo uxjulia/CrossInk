@@ -64,6 +64,8 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
     // The popup replaces the restored Quick Resume frame, so the reader must clean it.
     allowFastInitialRefresh = false;
     openingFeedback.showIndexing(renderer);
+  } else if (openingFeedback.showCachedEpubLoading(renderer)) {
+    allowFastInitialRefresh = false;
   }
   // Lend the framebuffer's 48 KB for every EPUB load: even a cached book may
   // rebuild stale/missing CSS and need miniz's ~43 KB streaming workspace. The
@@ -74,6 +76,11 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
       Epub::XLocationLoadMode::Immediate, true);
   if (loaded) epub->ensureOptimizerImageIndex();
   loan.end();
+  // The framebuffer is available again. Don't leave a slow cached metadata
+  // open silent while the reader resolves and loads its first layout.
+  if (loaded && !uncached && openingFeedback.showCachedEpubLoading(renderer)) {
+    allowFastInitialRefresh = false;
+  }
   // The reader applies its settings on entry; failed opens return to the original UI.
   renderer.setOrientation(previousOrientation);
   if (loaded) {
@@ -212,7 +219,7 @@ void ReaderActivity::onEnter() {
     }
     onGoToTxtReader(std::move(txt));
   } else {
-    // A slow cache lookup should not refresh the panel just before Indexing or the saved page.
+    // Prefer one opening notice: Loading for slow cached work, Indexing for rebuilds.
 #ifdef SIMULATOR
     const bool usablePsram = ESP.getPsramSize() > 0;
 #else

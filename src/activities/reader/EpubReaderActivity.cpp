@@ -3161,6 +3161,15 @@ void EpubReaderActivity::openReaderMenu() {
   });
 }
 
+bool EpubReaderActivity::showPendingCachedLoading() {
+  if (!section || section->pageCount == 0 || section->isBuilding() || section->isPartial() ||
+      !openingFeedback.showCachedEpubLoading(renderer)) {
+    return false;
+  }
+  pagesUntilFullRefresh = 1;
+  return true;
+}
+
 void EpubReaderActivity::showBuildPopup() {
   if (!buildPopupPending || !renderer.hasFrameBuffer()) return;
   // drawPopup() already refreshes the panel with a FAST waveform.
@@ -7906,6 +7915,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     section->currentPage = section->pageCount - 1;
   }
 
+  // Now that the requested layout is available without indexing, a slow
+  // cached open can show Loading before resolving progress and reading the page.
+  showPendingCachedLoading();
+
   applyDeferredReposition(resumeUsingMatchingCache);
 
   if (!activeFootnotePreview) {
@@ -7979,6 +7992,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       showPendingSyncSaveError();
       return;
     }
+    if (showPendingCachedLoading()) renderer.clearScreen(ReaderUtils::readerBackgroundColor());
     pageLoadRetryCount = 0;
     if (sectionCacheRepair.isStaging(currentSpineIndex) && !section->isBuilding()) {
       sectionCacheRepair.markCommitted(currentSpineIndex);
@@ -8674,6 +8688,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   }
 #endif
 
+  if (updatePanel && showPendingCachedLoading()) renderer.clearScreen(ReaderUtils::readerBackgroundColor());
+
   const bool pageHasImages = page->hasImages();
   const auto refreshContent = pageHasImages ? GfxRenderer::RefreshContent::Image
                                             : ReaderUtils::ReaderRefreshScope::text(SETTINGS.twoToneTextAA);
@@ -8725,7 +8741,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #endif
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
   const bool quietBookSelection = updatePanel && fromBookSelection && openingFeedback.defersFirstOpenWork() &&
-                                  !openingFeedback.hasDrawnOpeningIndexing();
+                                  !openingFeedback.hasDrawnOpeningNotice();
 #endif
   if (updatePanel) openingFeedback.finish();
 
