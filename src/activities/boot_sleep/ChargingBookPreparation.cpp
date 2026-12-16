@@ -8,6 +8,9 @@
 #include <Logging.h>
 #include <MemoryBudget.h>
 
+#include <algorithm>
+#include <array>
+
 #ifndef SIMULATOR
 #include <InputWake.h>
 #endif
@@ -157,23 +160,28 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
     return FsHelpers::hasEpubExtension(path) && Storage.exists(path.c_str()) &&
            !BookActions::isBookCompletedForList(path);
   };
-  const std::string* priority = nullptr;
-  if (!cancel.load()) {
-    if (isEligiblePriority(APP_STATE.openEpubPath)) {
-      priority = &APP_STATE.openEpubPath;
-    } else {
-      for (const auto& recent : RECENT_BOOKS.getBooks()) {
-        if (cancel.load()) break;
-        if (isEligiblePriority(recent.path)) {
-          priority = &recent.path;
-          break;
-        }
-      }
-    }
+  // Borrow paths from the current book and the bounded recent list. No path
+  // copies or directory walker are needed until the priority pass is done.
+  std::array<const std::string*, RecentBooksStore::MAX_RECENT_BOOKS + 1> attempted{};
+  size_t attemptedCount = 0;
+  const auto alreadyAttempted = [&](const std::string& path) {
+    return std::any_of(attempted.begin(), attempted.begin() + attemptedCount,
+                       [&](const std::string* prior) { return *prior == path; });
+  };
+  const auto preparePriority = [&](const std::string& path) {
+    if (cancel.load() || stopScan) return false;
+    if (alreadyAttempted(path) || !isEligiblePriority(path)) return true;
+    attempted[attemptedCount++] = &path;
+    return prepare(path);
+  };
+  bool continueScan = preparePriority(APP_STATE.openEpubPath);
+  if (continueScan) {
+    const auto& recentBooks = RECENT_BOOKS.getBooks();
+    continueScan = std::all_of(recentBooks.begin(), recentBooks.end(),
+                               [&](const auto& recent) { return preparePriority(recent.path); });
   }
 
-  // Do not allocate traversal state until the priority book has been prepared.
-  if (!cancel.load() && (!priority || prepare(*priority))) {
+  if (continueScan && !cancel.load()) {
     auto books = makeUniqueNoThrow<FolderBookIterator>(APP_STATE.chargePreparationFolder,
                                                        FolderBookIterator::TraversalLimit::Skip);
     if (!books) {
@@ -194,7 +202,7 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
           break;
         }
         if (result != FolderBookIterator::Result::Book || !FsHelpers::hasEpubExtension(bookPath) ||
-            (priority && bookPath == *priority) || BookActions::isBookCompletedForList(bookPath))
+            alreadyAttempted(bookPath) || BookActions::isBookCompletedForList(bookPath))
           continue;
         if (!prepare(bookPath)) break;
       }

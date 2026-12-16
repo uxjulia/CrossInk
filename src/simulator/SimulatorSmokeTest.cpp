@@ -5392,6 +5392,17 @@ class SimulatorSmokeTest {
     }
     const std::string priority = "/priority.epub";
     std::filesystem::copy_file("fs_" + path, "fs_" + priority);
+    const std::string olderRecent = "/older-recent.epub";
+    const std::string newerRecent = "/newer-recent.epub";
+    for (const auto& recent : {olderRecent, newerRecent}) std::filesystem::copy_file("fs_" + path, "fs_" + recent);
+    // The active book is not the newest entry. One recent is also inside Books
+    // and must not be prepared again when the folder walker finds it.
+    RECENT_BOOKS.addOrUpdateBook(priority, "Current", "", "");
+    RECENT_BOOKS.addOrUpdateBook(olderRecent, "Older", "", "");
+    RECENT_BOOKS.addOrUpdateBook(sibling, "In folder", "", "");
+    RECENT_BOOKS.addOrUpdateBook(newerRecent, "Newer", "", "");
+    const std::string missingRecent = "/missing-recent.epub";
+    RECENT_BOOKS.addOrUpdateBook(missingRecent, "Missing", "", "");
     APP_STATE.openEpubPath = priority;
     const auto [cablePainted, cableWoke] = chargeWhileAsleep(SleepTrigger::CableBoot);
     if (cablePainted || cableWoke) fail("Charging cable boot replaced its retained sleep screen");
@@ -5399,6 +5410,21 @@ class SimulatorSmokeTest {
     const auto priorityChapter = priorityBook.getCachePath() + "/layout/0/0.bin";
     if (!Storage.exists(priorityChapter.c_str())) fail("Charging session skipped the open EPUB outside the folder");
     const auto priorityStamp = std::filesystem::last_write_time("fs_" + priorityChapter);
+    const auto firstChapterStamp = [&](const std::string& recent) {
+      const auto chapter = Epub::cachePathForFilePath(recent, "/.crosspoint") + "/layout/0/0.bin";
+      if (!Storage.exists(chapter.c_str())) fail("Charging did not prepare %s", recent.c_str());
+      return std::filesystem::last_write_time("fs_" + chapter);
+    };
+    const auto newerStamp = firstChapterStamp(newerRecent);
+    const auto inFolderStamp = firstChapterStamp(sibling);
+    const auto olderStamp = firstChapterStamp(olderRecent);
+    if (!(priorityStamp < newerStamp && newerStamp < inFolderStamp && inFolderStamp < olderStamp &&
+          olderStamp < firstChapterStamp(expectedBooks.back())))
+      fail("Charging did not prepare current, recents newest first, then the selected folder");
+    if (Storage.exists(Epub::cachePathForFilePath(missingRecent, "/.crosspoint").c_str()))
+      fail("Charging created a cache for a missing recent EPUB");
+    for (const auto& recent : {priority, olderRecent, newerRecent, sibling, missingRecent})
+      RECENT_BOOKS.removeByPath(recent);
     if (APP_STATE.openEpubPath != priority) fail("Charging session changed the current book");
 
     // An open book and a book found by the folder walker can both have a
