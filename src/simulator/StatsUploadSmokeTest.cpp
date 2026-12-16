@@ -680,6 +680,26 @@ struct SyncDiagnosticsSmokeTest {
       reader->performUpload();
       require(reader->state == KOReaderSyncActivity::SYNC_FAILED,
               "missing local position cannot enter the upload path");
+      require(reader->statusMessage == tr(STR_SYNC_LOCAL_POSITION_UNAVAILABLE),
+              "unreadable saved progress gives a recovery hint");
+      reader->localPositionUnavailable = false;
+      reader->localProgress.valid = true;
+      reader->remotePosition.valid = false;
+      reader->finishComparison(KOReaderSyncClient::OK);
+      require(reader->statusMessage == tr(STR_SYNC_REMOTE_POSITION_UNAVAILABLE),
+              "unmapped server position explains the book mismatch");
+      KOReaderSyncClient::lastHttpCode = 503;
+      reader->finishComparison(KOReaderSyncClient::SERVER_ERROR);
+      require(reader->statusMessage.find("503") != std::string::npos, "progress failure retains the server status");
+      reader->extrasAttempted = true;
+      reader->extrasResult.stats = StatsUploadClient::Result::Ok;
+      reader->extrasResult.clippings = StatsUploadClient::Result::Ok;
+      capture(portrait ? "progress-http-503-portrait" : "progress-http-503-landscape", *reader);
+      reader->statusMessage.clear();
+      capture(portrait ? "progress-no-reason-portrait" : "progress-no-reason-landscape", *reader);
+      KOReaderSyncClient::lastHttpCode = 0;
+      reader->localPositionUnavailable = true;
+      reader->localProgress.valid = false;
       reader->remotePosition.valid = true;
       reader->remotePosition.spineIndex = 0;
       reader->remotePosition.pageNumber = 12;

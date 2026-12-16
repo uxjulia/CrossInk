@@ -882,7 +882,7 @@ std::string KOReaderSyncClient::errorString(Error error) {
     case INVALID_AUTH_RESPONSE:
       return tr(STR_KOREADER_SYNC_BAD_RESPONSE);
     case STORAGE_ERROR:
-      return tr(STR_SYNC_FAILED_MSG);
+      return tr(STR_SYNC_SD_ERROR);
     case LOW_MEMORY:
       return tr(STR_KOREADER_SYNC_LOW_MEMORY);
     case FEED_UNSUPPORTED:
