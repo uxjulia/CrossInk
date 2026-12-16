@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "ButtonShortcutController.h"
+#include "DoublePress.h"
 #include "QuickLockState.h"
 
 TEST(QuickLockState, NeverTimeoutDoesNotSleep) {
@@ -257,4 +258,45 @@ TEST(ButtonShortcutController, ModalAndQuickLockBlockDisabledTouchRecovery) {
   EXPECT_EQ(locked.event, Event::None);
   EXPECT_TRUE(locked.consumeInput);
   EXPECT_TRUE(lockedController.isQuickLocked());
+}
+
+TEST(DoublePress, SingleFiresOnceAfterWindowIncludingClockWrap) {
+  DoublePress clicks;
+  using Event = DoublePress::Event;
+  constexpr uint32_t first = UINT32_MAX - 100;
+  EXPECT_EQ(clicks.update(first, false, true), Event::None);
+  EXPECT_EQ(clicks.update(first + 279, false, false), Event::None);
+  EXPECT_EQ(clicks.update(first + 280, false, false), Event::Single);
+  EXPECT_EQ(clicks.update(first + 281, false, false), Event::None);
+}
+
+TEST(DoublePress, SecondPressInWindowCanReleaseAfterWindow) {
+  DoublePress clicks;
+  using Event = DoublePress::Event;
+  EXPECT_EQ(clicks.update(1000, false, true), Event::None);
+  EXPECT_EQ(clicks.update(1260, true, false), Event::None);
+  EXPECT_EQ(clicks.update(1290, true, false), Event::None);
+  EXPECT_EQ(clicks.update(1350, false, true), Event::Double);
+  EXPECT_EQ(clicks.update(1650, false, false), Event::None);
+}
+
+TEST(DoublePress, JustOutsideWindowIsTwoSinglesAndCancelDropsPending) {
+  DoublePress clicks;
+  using Event = DoublePress::Event;
+  EXPECT_EQ(clicks.update(1000, false, true), Event::None);
+  EXPECT_EQ(clicks.update(1280, true, false), Event::None);
+  EXPECT_EQ(clicks.update(1290, false, true), Event::Single);
+  EXPECT_EQ(clicks.update(1570, false, false), Event::Single);
+  EXPECT_EQ(clicks.update(2000, false, true), Event::None);
+  EXPECT_EQ(clicks.update(2100, true, false), Event::None);
+  clicks.reset();  // A hold, chord, or context change invalidates both taps.
+  EXPECT_EQ(clicks.update(2400, false, false), Event::None);
+}
+
+TEST(DoublePress, QuickLockOnlyAcceptsMatchingDoublePressTrigger) {
+  ButtonShortcutController controller;
+  controller.toggleQuickLock(100, QuickLockTrigger::SideDownDouble);
+  EXPECT_FALSE(controller.tryUnlockWithTrigger(200, QuickLockTrigger::SideDownShort));
+  EXPECT_FALSE(controller.tryUnlockWithTrigger(200, QuickLockTrigger::SideUpDouble));
+  EXPECT_TRUE(controller.tryUnlockWithTrigger(200, QuickLockTrigger::SideDownDouble));
 }

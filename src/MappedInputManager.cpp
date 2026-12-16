@@ -125,6 +125,7 @@ void MappedInputManager::setMenuMode(const bool enabled) {
 }
 
 void MappedInputManager::update() const {
+  powerDoublePressActive = powerReleaseDeferred = powerReleaseReplayed = false;
   gpio.update();
   expireReleaseSuppressions();
   for (const auto button : {HalGPIO::BTN_BACK, HalGPIO::BTN_CONFIRM, HalGPIO::BTN_LEFT, HalGPIO::BTN_RIGHT}) {
@@ -914,7 +915,7 @@ bool MappedInputManager::wasPressed(const Button button) const {
       return true;
     }
 
-    return shouldUsePowerAsConfirmFallback() &&
+    return !powerDoublePressActive && shouldUsePowerAsConfirmFallback() &&
            !isPowerButtonActionAvailableOutsideReader(
                static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.shortPwrBtn)) &&
            gpio.wasPressed(HalGPIO::BTN_POWER);
@@ -972,7 +973,8 @@ bool MappedInputManager::wasReleased(const Button button) const {
       return true;
     }
 
-    if (!shouldUsePowerAsConfirmFallback() || !gpio.wasReleased(HalGPIO::BTN_POWER)) {
+    if (!shouldUsePowerAsConfirmFallback() || powerReleaseDeferred ||
+        (!powerReleaseReplayed && !gpio.wasReleased(HalGPIO::BTN_POWER))) {
       return false;
     }
 
@@ -984,13 +986,15 @@ bool MappedInputManager::wasReleased(const Button button) const {
       return false;
     }
 
-    const bool longPress = gpio.getHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
+    const bool longPress = getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
     const auto action = longPress ? static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.longPwrBtn)
                                   : static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.shortPwrBtn);
     return !isPowerButtonActionAvailableOutsideReader(action);
   }
 
   if (button == Button::Power) {
+    if (powerReleaseDeferred) return false;
+    if (powerReleaseReplayed) return true;
     const bool released = simulatedRelease || mapButton(button, &HalGPIO::wasReleased);
     if (!released) {
       // A release edge stays visible for one full input loop. Once that loop
@@ -1124,6 +1128,16 @@ uint32_t MappedInputManager::buttonSampleTime() const {
 #else
   return gpio.buttonSampleTime();
 #endif
+}
+
+unsigned long MappedInputManager::getPowerHeldTime() const {
+  if (powerReleaseReplayed) return 0;
+#ifdef SIMULATOR
+  const auto i = buttonIndex(Button::Power);
+  if (simulatorHeld[i]) return millis() - simulatorPressStart[i];
+  if (simulatorReleased[i]) return simulatorReleasedHeldTime[i];
+#endif
+  return gpio.getPowerButtonHeldTime();
 }
 
 unsigned long MappedInputManager::getHeldTime() const {

@@ -97,6 +97,15 @@ class MappedInputManager {
   void update() const;
   void suppressNextBackRelease() { releaseSuppression.suppressBack(); }
   void suppressNextConfirmRelease() { releaseSuppression.suppressConfirm(); }
+  // Power taps can be delayed for one double-press window; replay only in the deciding frame.
+  void setPowerDoublePressFrame(bool active, bool deferRelease, bool replayRelease) {
+    powerDoublePressActive = active;
+    powerReleaseDeferred = deferRelease;
+    powerReleaseReplayed = replayRelease;
+  }
+  void cancelDoublePressContext() { ++doublePressEpoch; }
+  uint32_t doublePressContext() const { return doublePressEpoch; }
+  unsigned long getPowerHeldTime() const;
   void suppressNextPowerRelease() { releaseSuppression.suppressPower(); }
   void suppressNextSideRelease(Button button);
   void suppressNextFrontRelease(Button button);
@@ -311,6 +320,10 @@ class MappedInputManager {
   bool edgeSlideQualified = false;
 #endif
   mutable ReleaseSuppression releaseSuppression;
+  mutable bool powerDoublePressActive = false;
+  mutable bool powerReleaseDeferred = false;
+  mutable bool powerReleaseReplayed = false;
+  uint32_t doublePressEpoch = 0;
   mutable uint8_t suppressedFrontReleases = 0;
 #ifdef SIMULATOR
   mutable uint8_t suppressedSimulatedFrontReleases = 0;

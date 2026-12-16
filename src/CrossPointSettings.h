@@ -558,6 +558,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t shortPwrBtn = IGNORE;
   // Long power button action behaviour
   uint8_t longPwrBtn = SLEEP;
+  uint8_t doublePwrBtn = IGNORE;
   // Power + Up shortcut action. Disabled by default so the established
   // Power + Down screenshot chord remains screenshot-only.
   uint8_t powerChordAction = CHORD_DISABLED;
@@ -584,6 +585,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Legacy shared side-button long action, retained for migration only.
   uint8_t sideButtonLongPress = SIDE_LONG_CHAPTER_SKIP;
   uint8_t sideButtonUpShort = PREVIOUS_PAGE;
+  uint8_t sideButtonUpDouble = IGNORE;
+  uint8_t sideButtonDownDouble = IGNORE;
   uint8_t sideButtonUpLong = SIDE_PREVIOUS_CHAPTER;
   uint8_t sideButtonDownShort = PAGE_TURN;
   uint8_t sideButtonDownLong = SIDE_NEXT_CHAPTER;

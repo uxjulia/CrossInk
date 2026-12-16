@@ -174,6 +174,7 @@ void TxtReaderActivity::onEnter() {
 }
 
 void TxtReaderActivity::onExit() {
+  readerButtonShortcuts.cancelDoublePresses();
   mappedInput.setReaderTouchscreenOverride(false);
   Activity::onExit();
   if (auto* fontCache = renderer.getFontCacheManager()) {
@@ -206,6 +207,7 @@ bool TxtReaderActivity::handleFrontlightPanelResult(const FrontlightPanelResult&
 
 void TxtReaderActivity::loop() {
   pluginEvents.pollWhenIdle(getCurrentBookPath());
+  if (quickActionsPopup.isActive()) readerButtonShortcuts.cancelDoublePresses();
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
 #if CROSSINK_APP_CAP_TOUCH
   // TXT has no reader drawer: the bottom edge exits directly on every touch device.
@@ -469,7 +471,7 @@ bool TxtReaderActivity::consumeLongPowerButtonRelease() {
 
 bool TxtReaderActivity::consumeLongPowerButtonHold() {
   if (longPowerButtonHandled || !mappedInput.isPressed(MappedInputManager::Button::Power) ||
-      mappedInput.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration()) {
+      mappedInput.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration()) {
     return false;
   }
 
@@ -550,7 +552,7 @@ bool TxtReaderActivity::executeReaderShortcutAction(const CrossPointSettings::SH
 
 bool TxtReaderActivity::executePowerButtonAction() {
   if (mappedInput.wasReleased(MappedInputManager::Button::Power) &&
-      mappedInput.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration()) {
+      mappedInput.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration()) {
     return executeReaderShortcutAction(static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.shortPwrBtn));
   }
 

@@ -1959,7 +1959,8 @@ void CrossPointWebServer::handleGetSettings() const {
     doc.clear();
     doc["key"] = s.key;
     if (isSideButtonActionSetting(s)) {
-      const bool up = settingKeyIs(s, "sideButtonUpShort") || settingKeyIs(s, "sideButtonUpLong");
+      const bool up = settingKeyIs(s, "sideButtonUpShort") || settingKeyIs(s, "sideButtonUpLong") ||
+                      settingKeyIs(s, "sideButtonUpDouble");
       doc["name"] = sideButtonGroupLabel(up) + " " + I18N.get(s.nameId);
     } else {
       doc["name"] = I18N.get(s.nameId);
@@ -1976,7 +1977,7 @@ void CrossPointWebServer::handleGetSettings() const {
       }
       case SettingType::ENUM: {
         doc["type"] = "enum";
-        if (s.valuePtr == &CrossPointSettings::shortPwrBtn || s.valuePtr == &CrossPointSettings::longPwrBtn) {
+        if (isPowerButtonActionSetting(s)) {
           doc["footnotesIndex"] = enumDisplayIndexForWeb(s, CrossPointSettings::FOOTNOTES);
         } else if (s.valuePtr == &CrossPointSettings::longPressMenuAction ||
                    s.valuePtr == &CrossPointSettings::longPressBackAction) {

@@ -554,6 +554,9 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_LIFECYCLE"] = "1"
         if args.chapter_percentage:
             env["CROSSINK_SIMULATOR_SMOKE_CHAPTER_PERCENTAGE"] = "1"
+        if args.double_press_shortcuts:
+            env["CROSSINK_SIMULATOR_SMOKE_DOUBLE_PRESS"] = "1"
+            env["CROSSPOINT_SIM_INPUT_SCRIPT"] = "6000:POWER:80;8000:POWER:80;8190:POWER:80"
         if args.centered_status_bar:
             env["CROSSINK_SIMULATOR_SMOKE_CENTERED_STATUS_BAR"] = "1"
         if args.status_bar_feature:
@@ -916,6 +919,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--image-display", action="store_true", help="Check combined image choices and saved preference compatibility")
     parser.add_argument("--tilt-settings", action="store_true", help="Check tilt preference visibility, device editing and persistence")
     parser.add_argument("--chapter-percentage", action="store_true", help="Check chapter percentage slot selection, removal, reload and rendered formats")
+    parser.add_argument("--double-press-shortcuts", action="store_true", help="Check Power and Side double-press shortcut handling")
     parser.add_argument("--centered-status-bar", action="store_true", help="Check Center Status Bar and Separator rows, popups and persistence")
     parser.add_argument("--status-bar-feature", action="store_true", help="Check status bar visibility, independent sizes, disk reload and rendered theme/orientation matrix")
     parser.add_argument("--theme-calibration", action="store_true", help="Check Minimal/Dashboard home and sleep artwork against calibrated bounds")

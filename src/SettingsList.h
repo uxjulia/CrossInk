@@ -93,7 +93,13 @@ inline bool isPageGestureSettingDisabled(const SettingInfo& setting) {
 
 inline bool isSideButtonActionSetting(const SettingInfo& setting) {
   return settingKeyIs(setting, "sideButtonUpShort") || settingKeyIs(setting, "sideButtonUpLong") ||
-         settingKeyIs(setting, "sideButtonDownShort") || settingKeyIs(setting, "sideButtonDownLong");
+         settingKeyIs(setting, "sideButtonDownShort") || settingKeyIs(setting, "sideButtonDownLong") ||
+         settingKeyIs(setting, "sideButtonUpDouble") || settingKeyIs(setting, "sideButtonDownDouble");
+}
+
+inline bool isPowerButtonActionSetting(const SettingInfo& setting) {
+  return settingKeyIs(setting, "shortPwrBtn") || settingKeyIs(setting, "longPwrBtn") ||
+         settingKeyIs(setting, "doublePwrBtn");
 }
 
 inline bool isFrontButtonActionSetting(const SettingInfo& setting) {
@@ -616,9 +622,9 @@ inline SettingInfo buildSideButtonActionSetting(const StrId nameId, uint8_t Cros
 // UI consumers own their descriptors; persistence visits and releases each entry.
 // Counts include conditional publisher-font, touch and slide-switch entries.
 #if CROSSINK_SCALABLE_FONTS
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 114 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 117 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
 #else
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 113 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 116 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
 #endif
 
 #if FREEINK_DEVICE_PICCO
@@ -651,7 +657,7 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
   if (!QuickActions::supportsTiltPageTurn()) {
     v.erase(std::remove_if(v.begin(), v.end(), isTiltPageTurnSetting), v.end());
     for (auto& setting : v) {
-      if (settingKeyIs(setting, "shortPwrBtn") || settingKeyIs(setting, "longPwrBtn")) {
+      if (isPowerButtonActionSetting(setting)) {
         removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::TOGGLE_TILT_PAGE_TURN));
       } else if (setting.nameId == StrId::STR_LONG_PRESS_MENU_ACTION ||
                  setting.nameId == StrId::STR_LONG_PRESS_BACK_ACTION) {
@@ -666,6 +672,7 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
         removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::MINIMAL_STATS_SLEEP));
       } else if (setting.valuePtr == &CrossPointSettings::shortPwrBtn ||
                  setting.valuePtr == &CrossPointSettings::longPwrBtn ||
+                 setting.valuePtr == &CrossPointSettings::doublePwrBtn ||
                  setting.valuePtr == &CrossPointSettings::homeButtonTapAction ||
                  setting.valuePtr == &CrossPointSettings::homeButtonDoubleTapAction ||
                  setting.valuePtr == &CrossPointSettings::homeButtonLongPressAction ||
@@ -764,7 +771,7 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
                            }),
             v.end());
     for (auto& setting : v) {
-      if (settingKeyIs(setting, "shortPwrBtn") || settingKeyIs(setting, "longPwrBtn")) {
+      if (isPowerButtonActionSetting(setting)) {
         removeEnumRawValue(setting, CrossPointSettings::TOGGLE_HOME_BUTTON_IN_READER);
       } else if (settingKeyIs(setting, "powerChordAction") || settingKeyIs(setting, "sideButtonChordAction")) {
         removeEnumRawValue(setting, shortcutRawValue(ShortcutOptionCatalog::ButtonChord,
@@ -774,8 +781,8 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
   }
   if (!Frontlight.present() || !gpio.hasTouch()) {
     for (auto& setting : v) {
-      if (!settingKeyIs(setting, "shortPwrBtn") && !settingKeyIs(setting, "longPwrBtn") &&
-          !settingKeyIs(setting, "powerChordAction") && !settingKeyIs(setting, "sideButtonChordAction")) {
+      if (!isPowerButtonActionSetting(setting) && !settingKeyIs(setting, "powerChordAction") &&
+          !settingKeyIs(setting, "sideButtonChordAction")) {
         continue;
       }
       const auto catalog = settingKeyIs(setting, "powerChordAction") || settingKeyIs(setting, "sideButtonChordAction")
@@ -1015,11 +1022,13 @@ inline std::vector<SettingInfo> buildControlsHomeButtonSettingsList(const std::v
 
 inline std::vector<SettingInfo> buildControlsPowerSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(4);
+  settings.reserve(5);
   addSettingByKey(settings, allSettings, "shortPwrBtn");
+  addSettingByKey(settings, allSettings, "doublePwrBtn");
   addSettingByKey(settings, allSettings, "longPwrBtn");
   if (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES ||
       SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES ||
+      SETTINGS.doublePwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES ||
       SETTINGS.longPressMenuAction == CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_FOOTNOTES ||
       SETTINGS.longPressBackAction == CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_FOOTNOTES) {
     addSettingByName(settings, allSettings, StrId::STR_PWR_BTN_FOOTNOTE_BACK);
@@ -1045,16 +1054,18 @@ inline std::vector<SettingInfo> buildControlsFrontButtonSettingsList(const std::
 inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
   const bool hasChord = hasSideButtonChordSetting(allSettings);
-  settings.reserve(8 + (hasChord ? 1u : 0u));
+  settings.reserve(10 + (hasChord ? 1u : 0u));
   addSettingByKey(settings, allSettings, "sideButtonOrientationAware");
   if (hasChord) {
     addSettingByName(settings, allSettings, StrId::STR_SIDE_BUTTON_CHORD);
   }
   settings.push_back(SettingInfo::SectionHeader(StrId::STR_DIR_LEFT));
   addSettingByKey(settings, allSettings, "sideButtonUpShort");
+  addSettingByKey(settings, allSettings, "sideButtonUpDouble");
   addSettingByKey(settings, allSettings, "sideButtonUpLong");
   settings.push_back(SettingInfo::SectionHeader(StrId::STR_DIR_RIGHT));
   addSettingByKey(settings, allSettings, "sideButtonDownShort");
+  addSettingByKey(settings, allSettings, "sideButtonDownDouble");
   addSettingByKey(settings, allSettings, "sideButtonDownLong");
   return settings;
 }

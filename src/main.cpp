@@ -145,6 +145,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "util/ButtonShortcutController.h"
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
+#include "util/DoublePress.h"
 #include "util/FrontlightSchedule.h"
 #include "util/ScreenshotUtil.h"
 #include "util/SdDebugLog.h"
@@ -159,6 +160,17 @@ DictionaryRegistry dictionaryRegistry;
 FontCacheManager fontCacheManager(renderer.getFontMap(), renderer.getSdCardFonts());
 static unsigned long allowSleepAt = 0;
 static ButtonShortcutController buttonShortcutController;
+static DoublePress powerDoublePress;
+static DoublePress quickUnlockDoublePress;
+static uint32_t quickUnlockPressedAt = 0;
+static bool quickUnlockTracking = false;
+
+static void cancelButtonDoublePresses() {
+  powerDoublePress.reset();
+  quickUnlockDoublePress.reset();
+  quickUnlockTracking = false;
+  mappedInputManager.cancelDoublePressContext();
+}
 static unsigned long lastX4ProHomeKeyTapAt = 0;
 static bool x4ProHomeKeyTapPending = false;
 // A held power button can span deep-sleep wake and the first main-loop frame.
@@ -590,13 +602,13 @@ CrossPointSettings::SHORT_PWRBTN getPowerButtonAction() {
       return CrossPointSettings::SHORT_PWRBTN::IGNORE;
     }
 
-    return mappedInputManager.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration()
+    return mappedInputManager.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration()
                ? static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.shortPwrBtn)
                : static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.longPwrBtn);
   }
 
   if (longPowerButtonHandled || !mappedInputManager.isPressed(MappedInputManager::Button::Power) ||
-      mappedInputManager.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration()) {
+      mappedInputManager.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration()) {
     return CrossPointSettings::SHORT_PWRBTN::IGNORE;
   }
 
@@ -610,6 +622,7 @@ CrossPointSettings::SHORT_PWRBTN getPowerButtonAction() {
 }
 
 void notifyQuickLockChanged() {
+  cancelButtonDoublePresses();
   const bool locked = buttonShortcutController.isQuickLocked();
   x4ProHomeKeyTapPending = false;
   mappedInputManager.clearInjectedReleases();
@@ -761,6 +774,41 @@ bool dispatchShortcutAction(const CrossPointSettings::SHORT_PWRBTN action) {
     return true;
   }
   return handleGlobalPowerButtonAction(action) || activityManager.handleShortcutAction(action);
+}
+
+static bool tryUnlockDoubleButtonPress(const uint32_t now) {
+  using Button = MappedInputManager::Button;
+  const auto trigger = buttonShortcutController.quickLockTrigger();
+  Button button;
+  switch (trigger) {
+    case QuickLockTrigger::DoublePower:
+      button = Button::Power;
+      break;
+    case QuickLockTrigger::SideUpDouble:
+      button = Button::Up;
+      break;
+    case QuickLockTrigger::SideDownDouble:
+      button = Button::Down;
+      break;
+    default:
+      return false;
+  }
+  if (mappedInputManager.wasPressed(button)) {
+    quickUnlockPressedAt = now;
+    quickUnlockTracking = true;
+  }
+  const bool down = mappedInputManager.isPhysicalPressed(button);
+  const bool released = mappedInputManager.wasReleased(button);
+  const uint32_t holdMs =
+      button == Button::Power ? SETTINGS.getPowerButtonLongPressDuration() : ReaderUtils::SKIP_HOLD_MS;
+  if (quickUnlockTracking && now - quickUnlockPressedAt >= holdMs) {
+    quickUnlockDoublePress.reset();
+    if (released || !down) quickUnlockTracking = false;
+    return false;
+  }
+  const auto click = quickUnlockDoublePress.update(now, down, released && quickUnlockTracking);
+  if (!down) quickUnlockTracking = false;
+  return click == DoublePress::Event::Double && buttonShortcutController.tryUnlockWithTrigger(now, trigger);
 }
 
 ButtonShortcutController::ChordAction configuredChordAction() {
@@ -1449,6 +1497,7 @@ static void sleepWithChargingPreparation(SleepRequest request) {
 }
 
 void enterDeepSleep(bool fromTimeout) {
+  cancelButtonDoublePresses();
   sleepWithChargingPreparation({.trigger = fromTimeout ? SleepTrigger::Timeout : SleepTrigger::PowerButton});
 }
 
@@ -2230,6 +2279,7 @@ void loop() {
   simulatorHomeKeyInput.update();
 #endif
   if (activityManager.requiresExclusiveStorageLoop()) {
+    cancelButtonDoublePresses();
     // USB Drive owns the USB PHY and raw SD card. Keep the normal serial
     // transfer handler suspended with the other filesystem users.
     activityManager.loop();
@@ -2325,6 +2375,7 @@ void loop() {
   // a page turn, refresh, or other short power-button action.
   if (wakePowerReleasePending && !gpio.isPressed(HalGPIO::BTN_POWER)) {
     wakePowerReleasePending = false;
+    cancelButtonDoublePresses();
     return;
   }
 
@@ -2341,6 +2392,7 @@ void loop() {
     ScreenshotUtil::takeScreenshot(renderer);
   }
   if (screenshotChordResult.consumeInput) {
+    cancelButtonDoublePresses();
     return;
   }
 
@@ -2352,6 +2404,7 @@ void loop() {
       mappedInputManager.buttonSampleTime(), gpio.isPressed(HalGPIO::BTN_UP), gpio.isPressed(HalGPIO::BTN_DOWN),
       configuredSideButtonChordAction(), touchscreenEscapeHatch, modalOwnsInput);
   if (dispatchButtonShortcut(sideButtonShortcutResult) || sideButtonShortcutResult.consumeInput) {
+    cancelButtonDoublePresses();
     lastActivityTime = millis();
     return;
   }
@@ -2361,12 +2414,24 @@ void loop() {
   const bool chordButtonPressed = gpio.isPressed(HalGPIO::BTN_UP);
   const bool shortPowerRelease = gpio.wasReleased(HalGPIO::BTN_POWER) &&
                                  gpio.getPowerButtonHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
+  const auto* inputActivity = activityManager.inputActivity();
+  static const Activity* powerClickOwner = nullptr;
+  if (powerClickOwner != inputActivity || modalOwnsInput) {
+    cancelButtonDoublePresses();
+    powerClickOwner = inputActivity;
+  }
+  const bool powerDoubleEnabled =
+      SETTINGS.doublePwrBtn != CrossPointSettings::IGNORE && powerButtonReleasedSinceWake && millis() >= allowSleepAt &&
+      !modalOwnsInput && inputActivity && !inputActivity->allowPowerAsConfirmInReaderMode() &&
+      (activityManager.isReaderActivity() || activityManager.isHomeActivity() ||
+       isGlobalPowerButtonAction(static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.shortPwrBtn)));
   const bool quickLockOnShortPower =
-      shortPowerRelease && SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::QUICK_LOCK;
+      !powerDoubleEnabled && shortPowerRelease && SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::QUICK_LOCK;
   const auto shortcutResult = buttonShortcutController.update(
       mappedInputManager.buttonSampleTime(), powerPressed, chordButtonPressed, shortPowerRelease, quickLockOnShortPower,
       configuredChordAction(), modalOwnsInput);
   if (dispatchButtonShortcut(shortcutResult)) {
+    cancelButtonDoublePresses();
     lastActivityTime = millis();
     return;
   }
@@ -2377,6 +2442,11 @@ void loop() {
     // is active; ordinary smoke scenarios still wait for unlocked input.
     if (std::getenv("CROSSINK_SIMULATOR_SMOKE_QUICK_LOCK_TOUCH_RECOVERY")) runSimulatorSmokeTestTick();
 #endif
+    if (tryUnlockDoubleButtonPress(mappedInputManager.buttonSampleTime())) {
+      notifyQuickLockChanged();
+      lastActivityTime = millis();
+      return;
+    }
     const bool longPowerPressed =
         powerPressed && gpio.getPowerButtonHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
     if (buttonShortcutController.tryUnlockLongPower(mappedInputManager.buttonSampleTime(), longPowerPressed)) {
@@ -2436,7 +2506,10 @@ void loop() {
 
   // The entire chord is consumed until both buttons are released, so the
   // Power release cannot also run its ordinary short-press action.
-  if (shortcutResult.consumeInput) return;
+  if (shortcutResult.consumeInput) {
+    cancelButtonDoublePresses();
+    return;
+  }
 
 #ifdef SIMULATOR
   if (gpio.consumeSimulatorSleepRequest()) {
@@ -2464,6 +2537,32 @@ void loop() {
     return;
   }
 
+  if (powerDoubleEnabled) {
+    using Button = MappedInputManager::Button;
+    const bool released = mappedInputManager.wasReleased(Button::Power);
+    const bool down = mappedInputManager.isPressed(Button::Power);
+    const bool held =
+        (down || released) && mappedInputManager.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
+    if (held || mappedInputManager.isPowerReleaseSuppressed()) {
+      powerDoublePress.reset();
+    } else {
+      const auto click = powerDoublePress.update(mappedInputManager.buttonSampleTime(), down, released);
+      mappedInputManager.setPowerDoublePressFrame(true, released && click != DoublePress::Event::Single,
+                                                  click == DoublePress::Event::Single);
+      if (click == DoublePress::Event::Double) {
+        const auto action = static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.doublePwrBtn);
+        if (action == CrossPointSettings::QUICK_LOCK)
+          handleGlobalPowerButtonAction(action, QuickLockTrigger::DoublePower);
+        else
+          dispatchShortcutAction(action);
+        lastActivityTime = millis();
+        return;
+      }
+    }
+  } else {
+    powerDoublePress.reset();
+  }
+
   // Do not feed the wake gesture into getPowerButtonAction(). In particular,
   // the release edge can otherwise run the configured short/long Power action
   // in the same loop that arms the post-wake guard.
@@ -2474,7 +2573,7 @@ void loop() {
   } else if (millis() >= allowSleepAt) {
     const auto powerAction = getPowerButtonAction();
     if (powerAction == CrossPointSettings::SHORT_PWRBTN::QUICK_LOCK) {
-      const bool longPower = gpio.getPowerButtonHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
+      const bool longPower = mappedInputManager.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
       if (handleGlobalPowerButtonAction(powerAction,
                                         longPower ? QuickLockTrigger::LongPower : QuickLockTrigger::ShortPower)) {
         lastActivityTime = millis();

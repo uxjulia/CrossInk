@@ -228,6 +228,10 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                                    "sideButtonUpShort"));
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::sideButtonUpLong,
                                    "sideButtonUpLong"));
+  add(buildSideButtonActionSetting(StrId::STR_DOUBLE_PRESS_ACTION, &CrossPointSettings::sideButtonUpDouble,
+                                   "sideButtonUpDouble"));
+  add(buildSideButtonActionSetting(StrId::STR_DOUBLE_PRESS_ACTION, &CrossPointSettings::sideButtonDownDouble,
+                                   "sideButtonDownDouble"));
   add(buildSideButtonActionSetting(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::sideButtonDownShort,
                                    "sideButtonDownShort"));
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::sideButtonDownLong,
@@ -238,6 +242,12 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
 
   add(buildShortcutSetting(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::shortPwrBtn, "shortPwrBtn",
                            ShortcutOptionCatalog::PowerButton));
+  auto doublePower = buildShortcutSetting(StrId::STR_DOUBLE_PRESS_ACTION, &CrossPointSettings::doublePwrBtn,
+                                          "doublePwrBtn", ShortcutOptionCatalog::PowerButton);
+  // Double-press recognition runs only while awake; waking remains a separate setting.
+  removeEnumRawValue(doublePower, CrossPointSettings::WAKE_ONLY);
+  removeEnumRawValue(doublePower, CrossPointSettings::SLEEP);
+  add(std::move(doublePower));
   // Persist IMU preferences even when the hardware probe fails.
   add(SettingInfo::Toggle(StrId::STR_TILT_PAGE_TURN, &CrossPointSettings::tiltPageTurn, "tiltPageTurn",
                           StrId::STR_CAT_CONTROLS));

@@ -2875,6 +2875,7 @@ void EpubReaderActivity::updateRecentBookEntry() const {
 }
 
 void EpubReaderActivity::onExit() {
+  readerButtonShortcuts.cancelDoublePresses();
   flushFirstOpenRecents();
   nextChapterBuild.reset();
   sdFontSystem.setContentSizeScales({512, 192});
@@ -3770,6 +3771,7 @@ void EpubReaderActivity::loop() {
     cancelSilentPrefetchForInput();
   }
 
+  if (quickActionsPopup.isActive()) readerButtonShortcuts.cancelDoublePresses();
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
   if (!epub) {
     // Should never happen
@@ -4184,16 +4186,16 @@ void EpubReaderActivity::loop() {
   nextTriggered = nextTriggered || touch.next;
   const bool powerReleased = mappedInput.wasReleased(MappedInputManager::Button::Power);
   const bool shortPowerTurn = SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && powerReleased &&
-                              mappedInput.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
+                              mappedInput.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
   const bool shortPowerPrevious = SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE &&
                                   powerReleased &&
-                                  mappedInput.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
+                                  mappedInput.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
   const bool releasedLongPowerTurn = SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN &&
                                      powerReleased &&
-                                     mappedInput.getHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
+                                     mappedInput.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
   const bool releasedLongPowerPrevious = SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE &&
                                          powerReleased &&
-                                         mappedInput.getHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
+                                         mappedInput.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
   bool heldLongPowerTurn = false;
   if (SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && consumeLongPowerButtonHold()) {
     nextTriggered = true;
@@ -6398,7 +6400,7 @@ void EpubReaderActivity::executeFootnoteQuickAction(const bool suppressInitialPo
 
 bool EpubReaderActivity::executeShortPowerButtonAction() {
   if (!mappedInput.wasReleased(MappedInputManager::Button::Power) ||
-      mappedInput.getHeldTime() >= SETTINGS.getPowerButtonLongPressDuration()) {
+      mappedInput.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration()) {
     return false;
   }
 
@@ -6506,7 +6508,7 @@ bool EpubReaderActivity::consumeLongPowerButtonRelease() {
 
 bool EpubReaderActivity::consumeLongPowerButtonHold() {
   if (longPowerButtonHandled || !mappedInput.isPressed(MappedInputManager::Button::Power) ||
-      mappedInput.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration()) {
+      mappedInput.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration()) {
     return false;
   }
 

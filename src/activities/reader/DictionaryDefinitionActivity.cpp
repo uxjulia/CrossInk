@@ -1418,8 +1418,9 @@ void DictionaryDefinitionActivity::loop() {
 
   // Power is not part of the logical side-button mapping. Handle its page
   // assignment here before it can fall back to Confirm on this screen.
-  const auto powerAction = mappedInput.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration() ? SETTINGS.shortPwrBtn
-                                                                                                  : SETTINGS.longPwrBtn;
+  const auto powerAction = mappedInput.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration()
+                               ? SETTINGS.shortPwrBtn
+                               : SETTINGS.longPwrBtn;
   const bool powerReleased = mappedInput.wasReleased(MappedInputManager::Button::Power);
   const bool powerPrevious = powerReleased && powerAction == CrossPointSettings::PREVIOUS_PAGE;
   const bool powerNext = powerReleased && powerAction == CrossPointSettings::PAGE_TURN;

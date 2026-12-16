@@ -6343,7 +6343,7 @@ class SimulatorSmokeTest {
     }
     for (const auto action : {CrossPointSettings::BACK_HOME, CrossPointSettings::HOME_READER}) {
       if (!QuickActions::isQuickActionSlotActionAvailable(action)) fail("Navigation missing from Quick Actions");
-      for (const char* key : {"shortPwrBtn", "longPwrBtn"}) {
+      for (const char* key : {"shortPwrBtn", "longPwrBtn", "doublePwrBtn"}) {
         if (!containsShortcut(allSettings, key, ShortcutOptionCatalog::PowerButton, action))
           fail("Navigation missing from power shortcut %s", key);
       }
@@ -6530,7 +6530,7 @@ class SimulatorSmokeTest {
     };
     verifySleepChoice("shortPwrBtn", ShortcutOptionCatalog::PowerButton);
     verifySleepChoice("longPwrBtn", ShortcutOptionCatalog::PowerButton);
-    for (const char* key : {"shortPwrBtn", "longPwrBtn"}) {
+    for (const char* key : {"shortPwrBtn", "longPwrBtn", "doublePwrBtn"}) {
       const auto setting = std::find_if(allSettings.begin(), allSettings.end(),
                                         [key](const SettingInfo& candidate) { return settingKeyIs(candidate, key); });
       if (setting == allSettings.end()) fail("Power shortcut setting is missing: %s", key);
@@ -6695,7 +6695,7 @@ class SimulatorSmokeTest {
 
     SETTINGS.fromJson(original.as<JsonVariantConst>());
     const auto sideSettings = buildControlsSideButtonSettingsList(getSettingsList());
-    const size_t expected = 7 + (deviceSupportsSideButtonChord(gpio) ? 1u : 0u);
+    const size_t expected = 9 + (deviceSupportsSideButtonChord(gpio) ? 1u : 0u);
     if (sideSettings.size() != expected) fail("Side-button menu row count mismatch");
     for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonDownShort", "sideButtonDownLong"}) {
       if (std::find_if(sideSettings.begin(), sideSettings.end(),
@@ -6752,7 +6752,42 @@ class SimulatorSmokeTest {
     if (!lock.tryUnlockSide(6000, false, false, false, true, true, false, false, true, ReaderUtils::SKIP_HOLD_MS) ||
         lock.isQuickLocked())
       fail("Side-button long Quick Lock did not unlock on a fresh hold");
-    LOG_INF("SMOKE", "Side-button migration and press/release checks passed");
+    SETTINGS.sideButtonUpDouble = CrossPointSettings::SIDE_NEXT_CHAPTER;
+    SETTINGS.sideButtonDownDouble = CrossPointSettings::QUICK_LOCK;
+    SETTINGS.doublePwrBtn = CrossPointSettings::QUICK_ACTIONS;
+    JsonDocument doubleSettings;
+    SETTINGS.toJson(doubleSettings);
+    SETTINGS.sideButtonUpDouble = SETTINGS.sideButtonDownDouble = SETTINGS.doublePwrBtn = CrossPointSettings::IGNORE;
+    SETTINGS.fromJson(doubleSettings.as<JsonVariantConst>());
+    if (SETTINGS.sideButtonUpDouble != CrossPointSettings::SIDE_NEXT_CHAPTER ||
+        SETTINGS.sideButtonDownDouble != CrossPointSettings::QUICK_LOCK ||
+        SETTINGS.doublePwrBtn != CrossPointSettings::QUICK_ACTIONS)
+      fail("Double-press settings did not survive reload");
+
+    const auto tap = [&](const MappedInputManager::Button key, const uint32_t now) {
+      mappedInputManager.simulatorInjectPress(key);
+      if (shortcuts.update(mappedInputManager, now).triggered) fail("Double-enabled side action fired on press");
+      mappedInputManager.simulatorClearInputFrame();
+      mappedInputManager.simulatorInjectRelease(key);
+      const auto action = shortcuts.update(mappedInputManager, now + 30);
+      mappedInputManager.simulatorClearInputFrame();
+      return action;
+    };
+    if (tap(MappedInputManager::Button::Up, 7000).triggered) fail("Side single ran before double-press deadline");
+    const auto single = shortcuts.update(mappedInputManager, 7330);
+    if (!single.triggered || single.doublePress || single.action != SETTINGS.sideButtonUpShort)
+      fail("Side single did not fire after deadline");
+    if (tap(MappedInputManager::Button::Down, 8000).triggered) fail("First Down fired");
+    const auto doublePress = tap(MappedInputManager::Button::Down, 8130);
+    if (!doublePress.triggered || !doublePress.doublePress || doublePress.action != SETTINGS.sideButtonDownDouble ||
+        ReaderButtonShortcuts::quickLockTrigger(doublePress) != QuickLockTrigger::SideDownDouble ||
+        shortcuts.update(mappedInputManager, 8530).triggered)
+      fail("Down double did not dispatch exactly once");
+    if (tap(MappedInputManager::Button::Up, 9000).triggered) fail("First Up fired");
+    mappedInputManager.cancelDoublePressContext();
+    if (shortcuts.update(mappedInputManager, 9430).triggered) fail("Side single survived context change");
+    SETTINGS.fromJson(original.as<JsonVariantConst>());
+    LOG_INF("SMOKE", "Side-button migration, persistence and single/double/long presses passed");
   }
 
   // Keeps remote-progress.json (first.epub at page 7 of 10) for `bookPath`,
@@ -11021,8 +11056,46 @@ class SimulatorSmokeTest {
     std::_Exit(0);
   }
 
+  void tickDoublePress() {
+    // Raw GPIO events from the runner expire on the following input frame,
+    // including when main returns early after handling a shortcut.
+    static bool initialized = false;
+    static bool checkedSingle = false;
+    const auto now = millis();
+    if (!initialized) {
+      if (!activityManager.isHomeActivity()) return;
+      verifySideButtonMigrationAndInput();
+      SETTINGS.shortPwrBtn = CrossPointSettings::LIBRARY;
+      SETTINGS.doublePwrBtn = CrossPointSettings::QUICK_ACTIONS;
+      SETTINGS.quickActionSlots[0] = CrossPointSettings::FORCE_REFRESH;
+      initialized = true;
+    }
+    if (!checkedSingle) {
+      if (activityManager.isCurrentActivityNamed("Library")) {
+        if (now < 6340) fail("Single Power ran before the double-press window elapsed");
+        checkedSingle = true;
+        activityManager.goHome();
+      } else if (now > 7400) {
+        fail("Delayed Power press did not open Library");
+      }
+      return;
+    }
+    if (now < 8300) return;
+    if (!activityManager.isHomeActivity()) fail("Power double ran the single shortcut");
+    if (!activityManager.blocksGlobalInput()) {
+      if (now > 9100) fail("Double Power did not open Quick Actions");
+      return;
+    }
+    LOG_INF("SMOKE", "Simulator smoke test passed: power and side double-press shortcuts");
+    std::_Exit(0);
+  }
+
   void tickImpl() {
     mappedInputManager.simulatorClearInputFrame();
+    if (std::getenv("CROSSINK_SIMULATOR_SMOKE_DOUBLE_PRESS")) {
+      tickDoublePress();
+      return;
+    }
     if (std::getenv("CROSSINK_SIMULATOR_SMOKE_SLEEP_SCREEN_COLORS")) {
       tickSleepScreenColors();
       return;

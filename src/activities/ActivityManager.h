@@ -236,6 +236,7 @@ class ActivityManager {
   // The active activity has an open modal that owns all global shortcuts and
   // gestures until it is dismissed.
   bool blocksGlobalInput() const;
+  const Activity* inputActivity() const { return currentActivity.get(); }
   bool isHomeActivity() const;
   bool canSyncOpenEpubOverUsb() const;
   bool closeOpenEpubForUsbSync(std::string& path);

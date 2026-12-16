@@ -54,8 +54,8 @@ X4 Pro only. See [Home Button (X4 Pro)](#home-button-x4-pro) below.
 
 - **Orientation Aware**
 - **Up + Down Combo** (X4 and touchscreen devices except EEGO)
-- **Left/Up** short-press and long-press actions
-- **Right/Down** short-press and long-press actions
+- **Left/Up** short-press, double-press, and long-press actions
+- **Right/Down** short-press, double-press, and long-press actions
 
 ### Taps & Gestures
 
@@ -184,10 +184,11 @@ your finger. XTC books cannot be resized or use the EPUB chapter actions.
 ## Side Button Actions
 
 Open **Settings > Controls > Side Buttons** to give each side button a
-**Short-press** action (a quick press) and a **Long-press** action (hold for
+**Short-press** action (a quick press), an optional **Double-Press** action (two quick presses), and a **Long-press** action (hold for
 about 0.7 seconds). You can set **Left/Up** and **Right/Down** separately.
 These actions apply while reading. A long press does not also run the short
-action.
+action. A double press runs only its own shortcut. Assigning one makes a
+single press wait briefly to see whether you press again.
 
 By default, **Left/Up** goes to the previous page (long press: previous
 chapter) and **Right/Down** goes to the next page (long press: next chapter).
@@ -215,6 +216,7 @@ otherwise use.
 Defaults:
 
 - Power **Short-press**: **Ignore**
+- Power **Double-Press**: **Ignore** (while awake only; never changes how Power wakes the reader)
 - Power **Long-press**: **Sleep/Wake**
 - **Long-press Back** (button devices, in the reader): **Browse Files**
 - **Long-press Menu** (button devices, in the reader): **Ignore**
@@ -225,7 +227,7 @@ Available actions include:
 - **Ignore**
 - **Sleep** (also available to the combo shortcuts and the Home button). On the
   Power button this appears as **Sleep/Wake**, together with **Sleep** and
-  **Wake**, which do only one of the two.
+  **Wake**, which do only one of the two. **Double-Press** offers **Sleep** only.
 - **Next Page**, **Previous Page**
 - **Select Chapter**
 - **Toggle Bookmark**

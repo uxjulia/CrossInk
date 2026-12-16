@@ -841,6 +841,10 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       shortPwrBtn = IGNORE;
       needsResave = true;
     }
+    if (doublePwrBtn == TOGGLE_HOME_BUTTON_IN_READER) {
+      doublePwrBtn = IGNORE;
+      needsResave = true;
+    }
     if (longPwrBtn == TOGGLE_HOME_BUTTON_IN_READER) {
       longPwrBtn = SLEEP;
       needsResave = true;

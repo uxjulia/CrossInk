@@ -161,6 +161,7 @@ void XtcReaderActivity::onEnter() {
 }
 
 void XtcReaderActivity::onExit() {
+  readerButtonShortcuts.cancelDoublePresses();
   mappedInput.setReaderTouchscreenOverride(false);
   Activity::onExit();
 
@@ -228,6 +229,7 @@ void XtcReaderActivity::loop() {
     return;
   }
   syncStatsTrackingState();
+  if (quickActionsPopup.isActive()) readerButtonShortcuts.cancelDoublePresses();
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
 
   bool shortcutPageTurn = shortcutPageTurnPending;
@@ -449,12 +451,12 @@ void XtcReaderActivity::loop() {
     longPowerPageTurnHandled = false;
     return;
   }
-  if (powerReleased && mappedInput.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration() &&
+  if (powerReleased && mappedInput.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration() &&
       executeReaderShortcutAction(static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.shortPwrBtn))) {
     return;
   }
   if (!longPowerPageTurnHandled && mappedInput.isPressed(MappedInputManager::Button::Power) &&
-      mappedInput.getHeldTime() >= SETTINGS.getPowerButtonLongPressDuration() &&
+      mappedInput.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration() &&
       executeReaderShortcutAction(static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.longPwrBtn))) {
     // Reader long-press actions execute while Power is still held. Consume its
     // later release so the app-wide shortcut dispatcher cannot run it again.
@@ -464,13 +466,13 @@ void XtcReaderActivity::loop() {
   }
 
   const bool shortPowerTurn = SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && powerReleased &&
-                              mappedInput.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
+                              mappedInput.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
   const bool longPowerTurn = SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && powerReleased &&
-                             mappedInput.getHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
+                             mappedInput.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
   const bool timedLongPowerTurn = SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN &&
                                   !longPowerPageTurnHandled &&
                                   mappedInput.isPressed(MappedInputManager::Button::Power) &&
-                                  mappedInput.getHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
+                                  mappedInput.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
   if (timedLongPowerTurn) {
     longPowerPageTurnHandled = true;
   }

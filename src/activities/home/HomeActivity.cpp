@@ -1504,7 +1504,7 @@ void HomeActivity::loop() {
 
   if (SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::QUICK_ACTIONS &&
       mappedInput.isPressed(MappedInputManager::Button::Power) &&
-      mappedInput.getHeldTime() >= SETTINGS.getPowerButtonLongPressDuration()) {
+      mappedInput.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration()) {
     quickActionsLongPowerHandled = true;
     handleShortcutAction(CrossPointSettings::SHORT_PWRBTN::QUICK_ACTIONS);
     return;
