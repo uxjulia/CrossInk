@@ -43,5 +43,13 @@ class UsbDriveActivity final : public Activity {
 #if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
   UsbDriveUnplugDetector unplugDetector;
 #endif
+#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+  bool canRequestManualDisconnect() const;
+  void attemptManualDisconnect();
+  bool confirmManualDisconnect = false;
+  bool manualDisconnectPending = false;
+  bool manualDisconnectDraining = false;
+  unsigned long manualDisconnectAttemptAt = 0;
+#endif
   ScreenTransitionRefresh screenTransitionRefresh;
 };

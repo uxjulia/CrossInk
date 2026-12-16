@@ -21,6 +21,7 @@
 - Wake without loading the selected UI Fallback Font until a character actually needs it (#1012).
 - Keep EPUB styles from leaking between chapters so **Ignore Body Font** uses your chosen font for body text.
 - Avoid an overly strict memory check when loading more pages in Plugin Hub on X3 and X4 (#1006).
+- On EEGO A4, return Home without replugging if USB Drive stays open after safely ejecting and unplugging (#990).
 
 ## [v2.1.0] - 2026-12-14
 

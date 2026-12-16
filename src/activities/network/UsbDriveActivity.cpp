@@ -17,10 +17,43 @@
 #include "fontIds.h"
 #include "util/SdDebugLog.h"
 
+#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+namespace {
+Rect disconnectButton(const GfxRenderer& renderer, const bool confirmButton) {
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const int height = renderer.getLineHeight(UI_10_FONT_ID) * 2 + 16;
+  const int width = safe.width * 3 / 4;
+  return Rect{safe.x + (safe.width - width) / 2, safe.y + safe.height - (confirmButton ? 2 : 1) * (height + 8), width,
+              height};
+}
+
+bool tapped(const MappedInputManager& input, const Rect& rect) {
+  return input.hasTouchHardware() && input.wasTapInRect(rect.x, rect.y, rect.width, rect.height);
+}
+
+void drawDisconnectButton(GfxRenderer& renderer, const Rect& rect, const char* label) {
+  renderer.drawRect(rect.x, rect.y, rect.width, rect.height);
+  UITheme::drawCenteredWrappedText(renderer, Rect{rect.x + 8, rect.y, rect.width - 16, rect.height}, UI_10_FONT_ID,
+                                   rect.y + 8, label, 2, true, EpdFontFamily::BOLD);
+}
+}  // namespace
+
+bool UsbDriveActivity::canRequestManualDisconnect() const {
+  return !preparing && !manualDisconnectPending && !forcedDisconnectRequested &&
+         (state == State::Connected || state == State::Accessed);
+}
+#endif
+
 void UsbDriveActivity::onEnter() {
   Activity::onEnter();
   state = State::Unsupported;
   preparing = true;
+#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+  confirmManualDisconnect = false;
+  manualDisconnectPending = false;
+  manualDisconnectDraining = false;
+  manualDisconnectAttemptAt = 0;
+#endif
   startFailed = false;
   restartRequested = false;
   forcedDisconnectRequested = false;
@@ -114,6 +147,43 @@ void UsbDriveActivity::loop() {
     return;
   }
 
+#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+  if (manualDisconnectPending) {
+    if (state == State::Ejected || state == State::Disconnected) {
+      manualDisconnectPending = false;
+      restartToHome();
+    } else if (millis() - manualDisconnectAttemptAt >= FORCED_DISCONNECT_TIMEOUT_MS) {
+      attemptManualDisconnect();
+    }
+    return;
+  }
+
+  if (canRequestManualDisconnect()) {
+    using Button = MappedInputManager::Button;
+    const bool touchAvailable = mappedInput.hasTouchHardware();
+    const bool confirm =
+        mappedInput.wasReleased(Button::Confirm) || (!touchAvailable && mappedInput.wasReleased(Button::Power));
+    if (confirmManualDisconnect) {
+      if (mappedInput.wasPressed(Button::Back) || (!touchAvailable && mappedInput.wasPressed(Button::Up)) ||
+          tapped(mappedInput, disconnectButton(renderer, false))) {
+        confirmManualDisconnect = false;
+        requestUpdate();
+      } else if (confirm || tapped(mappedInput, disconnectButton(renderer, true))) {
+        confirmManualDisconnect = false;
+        attemptManualDisconnect();
+      }
+    } else if (confirm || tapped(mappedInput, disconnectButton(renderer, false))) {
+      confirmManualDisconnect = true;
+      if (requestUpdateAndWait() != RequestUpdateResult::Rendered) {
+        confirmManualDisconnect = false;
+        requestUpdate();
+      }
+    }
+    return;
+  }
+  confirmManualDisconnect = false;
+#endif
+
   if (forcedDisconnectRequested) {
     if (millis() - forcedDisconnectRequestedAt >= FORCED_DISCONNECT_TIMEOUT_MS) {
       LOG_ERR("USB", "USB Drive host disconnect grace period ended; draining storage");
@@ -150,6 +220,25 @@ void UsbDriveActivity::loop() {
   }
 }
 
+#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+void UsbDriveActivity::attemptManualDisconnect() {
+  // MSC mount and suspend indicate protocol state, not EEGO VBUS. Only an
+  // explicit request may close admission when there is no observed eject.
+  manualDisconnectAttemptAt = millis();
+  if (Storage.disconnectUsbDriveHost()) {
+    manualDisconnectPending = false;
+    manualDisconnectDraining = true;
+    forcedDisconnectRequested = true;
+    forcedDisconnectRequestedAt = manualDisconnectAttemptAt;
+    LOG_INF("USB", "User requested USB Drive disconnect");
+  } else {
+    manualDisconnectPending = true;
+    LOG_ERR("USB", "USB Drive disconnect failed; retaining SD card for retry");
+  }
+  requestUpdate();
+}
+#endif
+
 void UsbDriveActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const char* title = tr(STR_USB_DRIVE);
@@ -159,6 +248,31 @@ void UsbDriveActivity::render(RenderLock&&) {
   } else {
     CompactHeader::drawTitle(renderer, title);
   }
+
+#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+  if (manualDisconnectPending || manualDisconnectDraining) {
+    renderMessage(manualDisconnectDraining ? tr(STR_USB_DRIVE_DISCONNECT) : tr(STR_USB_DRIVE_ERROR));
+    renderer.displayBuffer(screenTransitionRefresh.modeFor(0));
+    return;
+  }
+  if (canRequestManualDisconnect()) {
+    if (confirmManualDisconnect) {
+      renderMessage(tr(STR_USB_DRIVE_DISCONNECT), tr(STR_USB_DRIVE_DISCONNECT_WARNING));
+      drawDisconnectButton(renderer, disconnectButton(renderer, true), tr(STR_USB_DRIVE_DISCONNECT));
+      drawDisconnectButton(renderer, disconnectButton(renderer, false), tr(STR_CANCEL));
+    } else {
+      renderMessage(tr(STR_USB_DRIVE_CONNECTED), tr(STR_USB_DRIVE_EJECT_HINT));
+      drawDisconnectButton(renderer, disconnectButton(renderer, false), tr(STR_USB_DRIVE_DISCONNECT));
+    }
+    if (!mappedInput.hasTouchHardware()) {
+      const auto labels =
+          mappedInput.mapLabels(confirmManualDisconnect ? tr(STR_CANCEL) : "", tr(STR_USB_DRIVE_DISCONNECT), "", "");
+      GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    }
+    renderer.displayBuffer(screenTransitionRefresh.modeFor(0));
+    return;
+  }
+#endif
 
   if (preparing) {
     renderMessage(tr(STR_USB_DRIVE_PREPARING), tr(STR_USB_DRIVE_EJECT_HINT));
@@ -215,6 +329,9 @@ void UsbDriveActivity::restartToHome() {
   if (!Storage.endUsbDrive()) {
     LOG_ERR("USB", "USB Drive flush failed; retaining storage for retry");
     restartRequested = false;
+#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+    manualDisconnectDraining = false;
+#endif
     forcedDisconnectRequestedAt = millis();
     state = State::IoError;
     requestUpdate();
