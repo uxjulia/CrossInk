@@ -31,6 +31,7 @@
 - Show Loading on slow cached EPUB opens while keeping quick opens popup-free.
 - Avoid a screen flash when opening the reader drawer over text on X4 Pro.
 - Keep the numeral 8 upright in the Small UI font.
+- Keep the highlight visible when navigating or wrapping around scrolling option lists with buttons.
 
 ## [v2.1.0] - 2026-12-14
 

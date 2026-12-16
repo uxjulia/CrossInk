@@ -216,6 +216,7 @@ TEST(OptionPopup, OutsideTouchDismissesWhenEnabled) {
   const char* options[] = {"Action"};
   popup.show("Image actions", options, 1, 0, [](const int) {});
   popup.setDismissOnOutsideTouchDown(true);
+  popup.render(renderer);
 
   input.injectTouchDown(0, 0);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
@@ -256,6 +257,7 @@ TEST(OptionPopup, SwipeMovesByAVisiblePage) {
   std::vector<std::string> options;
   for (int i = 0; i < 25; ++i) options.push_back(std::to_string(i));
   popup.show("Long popup", options, 0, [&](const int index) { selectedIndex = index; });
+  popup.render(renderer);
 
   input.injectSwipe(MappedInputManager::SwipeDir::Up);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
@@ -265,12 +267,39 @@ TEST(OptionPopup, SwipeMovesByAVisiblePage) {
   EXPECT_EQ(selectedIndex, 10);
 
   popup.show("Long popup", options, 24, [&](const int index) { selectedIndex = index; });
+  popup.render(renderer);
   input.injectSwipe(MappedInputManager::SwipeDir::Down);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
   popup.render(renderer);
   EXPECT_EQ(GUI.getLastFirstOptionIndex(), 5);
   touch.touchPopup(popup, 80, [] {});
   EXPECT_EQ(selectedIndex, 5);
+}
+
+TEST(OptionPopup, SwipesBeforeTheNextFrameAccumulateAndButtonsRestoreFocus) {
+  GfxRenderer renderer;
+  HalGPIO gpio;
+  MappedInputManager input(gpio, renderer);
+  OptionPopup popup;
+
+  std::vector<std::string> options;
+  for (int i = 0; i < 35; ++i) options.push_back(std::to_string(i));
+  popup.show("Long popup", options, 0, [](int) {});
+  popup.render(renderer);
+
+  for (int i = 0; i < 2; ++i) {
+    input.injectSwipe(MappedInputManager::SwipeDir::Up);
+    ASSERT_TRUE(popup.handleInput(input, [] {}));
+  }
+  popup.render(renderer);
+  EXPECT_EQ(GUI.getLastFirstOptionIndex(), 20);
+  EXPECT_EQ(popup.simulatorOptionRect(0).height, 0);
+
+  ButtonNavigator::injectNextRelease();
+  ASSERT_TRUE(popup.handleInput(input, [] {}));
+  popup.render(renderer);
+  EXPECT_EQ(popup.simulatorSelectedIndex(), 1);
+  EXPECT_GT(popup.simulatorOptionRect(1).height, 0);
 }
 
 TEST(OptionPopup, SwipeDoesNotHighlightTheTouchDownOption) {
@@ -282,6 +311,8 @@ TEST(OptionPopup, SwipeDoesNotHighlightTheTouchDownOption) {
   std::vector<std::string> options;
   for (int i = 0; i < 25; ++i) options.push_back(std::to_string(i));
   popup.show("Long popup", options, 0, [](const int) {});
+
+  popup.render(renderer);
 
   // The second visible row is a tentative touch target. Do not redraw it as
   // selected until the contact completes as a tap rather than a swipe.
@@ -311,9 +342,11 @@ TEST(OptionPopup, SwipeKeepsDisabledDestinationUnselectableWithoutWrapping) {
   std::vector<bool> disabled(25, false);
   disabled[10] = true;
   popup.setDisabledOptions(std::move(disabled));
+  popup.render(renderer);
 
   input.injectSwipe(MappedInputManager::SwipeDir::Up);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
+  popup.render(renderer);
   touch.touchPopup(popup, 80, [] {});
   EXPECT_EQ(selectedIndex, -1);
   EXPECT_TRUE(popup.isActive());

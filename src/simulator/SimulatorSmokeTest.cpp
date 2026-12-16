@@ -1600,6 +1600,66 @@ struct StatusBarFeatureSmokeTest {
     mappedInputManager.simulatorClearInputFrame();
     return !editor.optionPopup.isActive();
   }
+  static bool listFocus(RenderLock& lock, const Capture& capture, const bool variableNotes) {
+    for (const auto orientation :
+         {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise, GfxRenderer::LandscapeCounterClockwise}) {
+      renderer.setOrientation(orientation);
+      mappedInputManager.setMenuMode(true);
+      for (const auto theme : {CrossPointSettings::CLASSIC, CrossPointSettings::LYRA, CrossPointSettings::DASHBOARD}) {
+        SETTINGS.uiTheme = theme;
+        SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
+        UITheme::getInstance().reload();
+        auto config = ReaderStatusBarConfig{};
+        config.slots[0] = ReaderStatusBarItem::TitleChapter;
+        SETTINGS.setReaderStatusBar(ReaderStatusBarPosition::Bottom, config);
+        StatusBarSettingsActivity editor(renderer, mappedInputManager, true);
+        editor.onEnter();
+        editor.selectedIndex = 1;
+        editor.handleSelection();
+        editor.handleSelection();  // Bottom Status Bar, first slot choice list.
+        if (!editor.optionPopup.isActive()) return false;
+        const int count = halClock.isAvailable() ? 14 : 12;
+        if (variableNotes) {
+          std::vector<OptionPopup::Note> notes(count);
+          const int index = halClock.isAvailable() ? 9 : 7;
+          notes[index] = OptionPopup::Note("Info:", "A longer option note uses part of the visible list.");
+          notes[count - 1] = OptionPopup::Note("Info:", "A longer option note uses part of the visible list.");
+          editor.optionPopup.setOptionNotes(std::move(notes));
+        }
+        const auto focused = [&] {
+          renderer.clearScreen();
+          editor.render(std::move(lock));
+          const int index = editor.optionPopup.simulatorSelectedIndex();
+          const Rect rect = editor.optionPopup.simulatorOptionRect(index);
+          int ink = 0;
+          if (rect.width > 15 && rect.height > 6) {
+            for (int x = rect.x + 7; x < rect.x + 15; ++x)
+              for (int y = rect.y + 3; y < rect.y + rect.height - 3; ++y) ink += renderer.isPixelBlack(x, y);
+          }
+          if (ink == 0) {
+            LOG_ERR("SMOKE", "Missing option highlight: theme=%u orientation=%u index=%d label=%s rect=%dx%d", theme,
+                    orientation, index, editor.optionPopup.simulatorOptionLabel(index), rect.width, rect.height);
+            capture("status-bar-list-focus-failure");
+            return false;
+          }
+          return true;
+        };
+        if (!focused()) return false;
+        for (const auto direction : {MappedInputManager::Button::Up, MappedInputManager::Button::Down}) {
+          for (int step = 0; step < count + 2; ++step) {
+            const int before = editor.optionPopup.simulatorSelectedIndex();
+            mappedInputManager.simulatorInjectRelease(mappedInputManager.menuButton(direction));
+            editor.loop();
+            mappedInputManager.simulatorClearInputFrame();
+            const int expected = (before + (direction == MappedInputManager::Button::Up ? count - 1 : 1)) % count;
+            if (editor.optionPopup.simulatorSelectedIndex() != expected || !focused()) return false;
+          }
+        }
+        editor.onExit();
+      }
+    }
+    return true;
+  }
   static bool chapterPercentage(RenderLock& lock, const Capture& capture) {
     const auto framebufferHash = [] {
       uint64_t hash = 14695981039346656037ull;
@@ -11846,6 +11906,14 @@ class SimulatorSmokeTest {
           const auto capture = [&](const std::string& name) { captureStatusBarScreen(name.c_str()); };
           if (!StatusBarFeatureSmokeTest::centeredBar(lock, capture)) fail("Centered status bar settings failed");
           LOG_INF("SMOKE", "Simulator smoke test passed: centered status bar");
+          std::_Exit(0);
+        }
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_LIST_FOCUS")) {
+          RenderLock lock;
+          const auto capture = [&](const std::string& name) { captureStatusBarScreen(name.c_str()); };
+          if (!StatusBarFeatureSmokeTest::listFocus(lock, capture, std::getenv("CROSSINK_SIMULATOR_LIST_NOTES")))
+            fail("Status bar option list lost focus");
+          LOG_INF("SMOKE", "Simulator smoke test passed: status bar list focus");
           std::_Exit(0);
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_FEATURE")) {

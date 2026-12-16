@@ -8,6 +8,9 @@
 
 class GfxRenderer {
  public:
+  enum Orientation { Portrait, LandscapeClockwise };
+  Orientation getOrientation() const { return orientation; }
+  Orientation orientation = Portrait;
   std::array<int, 4> insets{};
   int getScreenWidth() const { return 800; }
   int getScreenHeight() const { return 480; }
