@@ -126,6 +126,20 @@ class EpubReaderActivity final : public Activity {
 
  private:
   ReaderUtils::DeferredGrayscalePlanes deferredGrayscalePlanes;
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
+  struct PrerenderKey {
+    int spine, page, pageCount, fontId, top, left;
+    uint32_t layout;
+    uint8_t orientation, darkness;
+    bool operator==(const PrerenderKey&) const = default;
+  };
+  PrerenderKey prerenderKey(int page, int fontId, int top, int left) const;
+  void prerenderAdjacentPage(int target, int fontId, int top, int left);
+  HeapByteBuffer prerenderBw;
+  size_t prerenderBwBytes = 0;
+  std::optional<PrerenderKey> preparedTextPage;
+  int8_t prerenderTurnDirection = 0;
+#endif
   // The on-disk settings record also carries the dictionary family. Keeping it
   // out of the long-lived reader object matters on the C3: this activity is
   // allocated immediately before an EPUB section needs its largest block.

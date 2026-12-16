@@ -12,6 +12,7 @@
 - Render EPUB and BMP images faster on ESP32-S3 readers, including when decoding images for the first time (adapted from CrossPoint #4575).
 - Use the screen's measured gray levels for unfiltered book covers and custom sleep images where supported (adapted from CrossPoint #4774).
 - Refresh only the changing area on supported screens during downloads and firmware updates, reducing full-screen flicker (adapted from CrossPoint #4799).
+- Prepare the next EPUB text page during screen refresh on supported X4 Pro, X4 Classic, and EEGO A4 panels (adapted from CrossPoint #4518).
 
 ### Fixed
 

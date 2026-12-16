@@ -6954,6 +6954,9 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
     return;
   }
   pageLoadRetryCount = 0;
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
+  prerenderTurnDirection = 0;
+#endif
   if (activeFootnotePreview) {
     if (isForwardTurn) {
       if (section && section->currentPage < section->pageCount - 1) {
@@ -7006,6 +7009,9 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
     // the live pageCount alone would mistake the build watermark for the end of a giant spine.
     if (section->currentPage < section->pageCount - 1 || section->isBuilding() || section->isPartial()) {
       section->currentPage++;
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
+      prerenderTurnDirection = 1;
+#endif
     } else {
       if (shouldQueueCompletionPromptOnChapterExit()) {
         clearPendingManualPageTurns();
@@ -7046,6 +7052,9 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
     armReadingPaceWarmup("back_page");
     if (section->currentPage > 0) {
       section->currentPage--;
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
+      prerenderTurnDirection = -1;
+#endif
     } else if (currentSpineIndex > 0) {
       nextPageNumber = 0;
       pendingPageJump = std::numeric_limits<uint16_t>::max();
@@ -8516,6 +8525,60 @@ void EpubReaderActivity::prepareCurrentSectionForRelayout(const bool preserveSta
   if (preserveStatusBarAnchor && statusBarRelayoutOffset) cachedVisibleTextOffset = statusBarRelayoutOffset;
 }
 
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
+EpubReaderActivity::PrerenderKey EpubReaderActivity::prerenderKey(const int page, const int fontId, const int top,
+                                                                  const int left) const {
+  return {currentSpineIndex,
+          page,
+          section->pageCount,
+          fontId,
+          top,
+          left,
+          section->layoutSignature(),
+          static_cast<uint8_t>(renderer.getOrientation()),
+          SETTINGS.textDarkness};
+}
+
+void EpubReaderActivity::prerenderAdjacentPage(const int target, const int fontId, const int top, const int left) {
+  // Read only the atomic queue summary from the display task, not main-loop input state.
+  if (pendingManualPageTurns.hasPending() || ESP.getFreeHeap() < 60000 || ESP.getMaxAllocHeap() < 24 * 1024) return;
+  const size_t bytes = renderer.getBufferSize();
+  if (!bytes || deferredGrayscalePlanes.bytes != bytes) return;
+  if (!prerenderBw || prerenderBwBytes != bytes) {
+    prerenderBw.reset();
+    const auto psram = byteHeapSnapshot(MemoryPool::Psram);
+    if (psram.free < bytes + 128 * 1024 || psram.largest < bytes) return;
+    prerenderBw = makePsramByteBufferNoThrow(bytes);
+    if (!prerenderBw) return;
+    prerenderBwBytes = bytes;
+  }
+  auto page = section->loadPage(target);
+  auto* fonts = renderer.getFontCacheManager();
+  if (!page || !fonts || page->hasImages() || !page->hasText()) return;
+  auto scope = fonts->createPrewarmScope();
+  page->renderText(renderer, fontId, left, top);
+  if (!scope.endScanAndPrewarm()) return;
+
+  // Speculation owns only PSRAM targets: the panel, live framebuffer, and
+  // progress/status state still belong to the page actually being presented.
+  renderer.beginStripTarget(prerenderBw.get(), 0, renderer.getDisplayHeight());
+  renderer.clearScreen(0xFF);
+  {
+    const GfxRenderer::ScaledGlyphAntialiasScope antialias(renderer, true);
+    page->renderText(renderer, fontId, left, top);
+  }
+  renderer.endStripTarget();
+  renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
+  renderer.beginGrayPairTarget(deferredGrayscalePlanes.lsb.get(), deferredGrayscalePlanes.msb.get());
+  renderer.clearScreen(0x00);
+  page->renderText(renderer, fontId, left, top);
+  renderer.endStripTarget();
+  renderer.setRenderMode(GfxRenderer::BW);
+  preparedTextPage = prerenderKey(target, fontId, top, left);
+  LOG_DBG("ERS", "Prerendered text for page %d", target);
+}
+#endif
+
 bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fontId, const int orientedMarginTop,
                                         const int orientedMarginRight, const int orientedMarginBottom,
                                         const int orientedMarginLeft, const bool updatePanel) {
@@ -8643,6 +8706,23 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   if (deferImageLoading) {
     needsImageGrayscale = false;
   }
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
+  const int turnDirection = std::exchange(prerenderTurnDirection, 0);
+  const bool prerenderEligible = updatePanel && section && !section->isBuilding() && !section->isPartial() &&
+                                 !activeFootnotePreview && needsTextGrayscale && !pageHasImages &&
+                                 pagesUntilFullRefresh > 1 && !pendingManualPageTurns.hasPending() &&
+                                 !renderer.grayPlanesAreAbsolute() &&
+                                 (renderer.combinesGrayscaleBase() || renderer.supportsDeferredGrayscaleBase()) &&
+                                 display.supportsTextPagePrerender();
+  const bool prerenderHit =
+      prerenderEligible && turnDirection && prerenderBw && preparedTextPage && deferredGrayscalePlanes.lsb &&
+      deferredGrayscalePlanes.msb && prerenderBwBytes == renderer.getBufferSize() &&
+      deferredGrayscalePlanes.bytes == prerenderBwBytes &&
+      *preparedTextPage == prerenderKey(section->currentPage, fontId, orientedMarginTop, orientedMarginLeft);
+  preparedTextPage.reset();
+#else
+  constexpr bool prerenderHit = false;
+#endif
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
   const bool quietBookSelection = updatePanel && fromBookSelection && openingFeedback.defersFirstOpenWork() &&
                                   !openingFeedback.hasDrawnOpeningIndexing();
@@ -8707,7 +8787,15 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     ruling.drawPage(renderer, *page, fontId, orientedMarginTop);
   };
   const auto composePageBuffer = [&]() {
-    drawTextAndRules(updatePanel && needsTextGrayscale);
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
+    if (prerenderHit) {
+      memcpy(renderer.getFrameBuffer(), prerenderBw.get(), prerenderBwBytes);
+      ruling.drawPage(renderer, *page, fontId, orientedMarginTop);
+    } else
+#endif
+    {
+      drawTextAndRules(updatePanel && needsTextGrayscale);
+    }
     if (deferImageLoading) {
       page->renderImagesWithPlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
                                          /*renderCachedImages=*/false, SETTINGS.imageGrayscale);
@@ -8720,7 +8808,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 
   bool imageReplayOk = true;
   const auto composeGrayscaleBuffer = [&]() {
-    if (needsTextGrayscale) {
+    if (needsTextGrayscale && !prerenderHit) {
       page->renderText(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
     }
     if (needsImageGrayscale) {
@@ -8906,6 +8994,32 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   // Defer the ordinary entry scrub to the next turn, rather than treating
   // the fast entry as a strong cleanup and restarting the whole cadence.
   int deferredRefreshCountdown = trySinglePassEntry ? 2 : pagesUntilFullRefresh;
+  void (*presentPrerender)(void*) = nullptr;
+  void* presentContext = nullptr;
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
+  struct PresentContext {
+    EpubReaderActivity& reader;
+    std::optional<FontCacheManager::PrewarmScope>& currentFonts;
+    int target, fontId, top, left;
+    bool ran = false;
+    void run() {
+      ran = true;
+      currentFonts.reset();
+      reader.prerenderAdjacentPage(target, fontId, top, left);
+    }
+  } next{*this,  pageRenderScope,   section ? section->currentPage + (turnDirection == -1 ? -1 : 1) : -1,
+         fontId, orientedMarginTop, orientedMarginLeft};
+  if (prerenderEligible && !deferQueuedTurnRendering && next.target >= 0 && next.target < section->pageCount) {
+    presentContext = &next;
+    presentPrerender = [](void* context) {
+      auto& candidate = *static_cast<PresentContext*>(context);
+      display.setRefreshIdleHook([](void* hook) { static_cast<PresentContext*>(hook)->run(); }, context);
+      candidate.reader.renderer.displayGrayBuffer();
+      display.setRefreshIdleHook(nullptr, nullptr);
+      if (!candidate.ran && display.isRefreshPending()) candidate.run();
+    };
+  }
+#endif
   if (needsAnyGrayscale && !pageHasImages &&
       ReaderUtils::displayDeferredGrayscale(
           renderer, deferredRefreshCountdown, deferredGrayscalePlanes,
@@ -8913,7 +9027,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
             composeGrayscaleBuffer();
             return true;
           },
-          /*pairTextPlanes=*/!activeFootnotePreview)) {
+          /*pairTextPlanes=*/!activeFootnotePreview, prerenderHit, presentPrerender, presentContext)) {
+    if (prerenderHit) LOG_DBG("ERS", "Presented prerendered text for page %d", section->currentPage);
     pagesUntilFullRefresh = deferredRefreshCountdown;
     if (trySinglePassEntry) LOG_DBG("OPEN", "Requested single-pass UC8179 EPUB entry");
     presentedPageUsesGrayscale = true;

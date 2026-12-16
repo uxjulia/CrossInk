@@ -94,6 +94,9 @@ class HalDisplay {
   // True when displayBufferAsync() genuinely overlaps (panel driver defers);
   // false where it falls back to a blocking refresh.
   bool supportsAsyncRefresh() const;
+  bool supportsTextPagePrerender() const;
+  void setRefreshIdleHook(void (*hook)(void*), void* context);
+  bool isRefreshPending() const;
   // True when the normal async refresh is equivalent to the panel's grayscale
   // base pass. X3 has a dedicated grayscale waveform and must stay blocking.
   bool supportsAsyncGrayscaleBase() const;

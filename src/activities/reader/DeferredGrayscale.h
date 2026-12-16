@@ -45,7 +45,9 @@ inline bool allocateDeferredGrayscalePlanes(const GfxRenderer& renderer, Deferre
 // the caller takes its blocking path.
 template <typename PlaneFn>
 bool displayDeferredGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh, DeferredGrayscalePlanes& planes,
-                              PlaneFn&& renderPlane, [[maybe_unused]] const bool pairTextPlanes = false) {
+                              PlaneFn&& renderPlane, [[maybe_unused]] const bool pairTextPlanes = false,
+                              const bool textPlanesPrepared = false, void (*present)(void*) = nullptr,
+                              void* presentContext = nullptr) {
   if (pagesUntilFullRefresh <= 1) return false;
   const bool combined = renderer.combinesGrayscaleBase();
   if (!combined && !renderer.supportsDeferredGrayscaleBase()) return false;
@@ -65,7 +67,7 @@ bool displayDeferredGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh,
   if (pairTextPlanes && !renderer.grayPlanesAreAbsolute()) {
     renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
     renderer.beginGrayPairTarget(lsb.get(), msb.get());
-    renderer.clearScreen(0x00);
+    if (!textPlanesPrepared) renderer.clearScreen(0x00);
     ok = renderPlane();
     renderer.endStripTarget();
   } else
@@ -76,7 +78,7 @@ bool displayDeferredGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh,
       renderer.setRenderMode(mode);
       renderer.beginStripTarget(mode == GfxRenderer::GRAYSCALE_LSB ? lsb.get() : msb.get(), 0,
                                 renderer.getDisplayHeight());
-      renderer.clearScreen(0x00);
+      if (!textPlanesPrepared) renderer.clearScreen(0x00);
       ok = renderPlane();
       renderer.endStripTarget();
     }
@@ -85,7 +87,10 @@ bool displayDeferredGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh,
   if (!combined) renderer.waitRefreshComplete();
   if (ok) {
     renderer.copyGrayscalePlanes(lsb.get(), msb.get());
-    renderer.displayGrayBuffer();
+    if (present)
+      present(presentContext);
+    else
+      renderer.displayGrayBuffer();
   }
   renderer.cleanupGrayscaleWithFrameBuffer();
   return true;
