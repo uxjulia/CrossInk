@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- On EEGO A4, use **Settings > System > Advanced > Calibrate Display Voltage** to help reduce ghosting (adapted from CrossPoint #4813).
+
 ## [v2.1.0] - 2026-12-14
 
 ### Added

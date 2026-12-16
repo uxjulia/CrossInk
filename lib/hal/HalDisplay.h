@@ -41,6 +41,10 @@ class HalDisplay {
   // Selected SDK driver identity; nullptr before display initialization.
   const char* getControllerName() const;
   const char* getPanelName() const;
+#if FREEINK_DEVICE_EEGO_A4
+  // Returns the saved median VCOM, or zero when the previous value was kept.
+  uint8_t calibrateVcom();
+#endif
 
   // Display dimensions
   static constexpr uint16_t DISPLAY_WIDTH = EInkDisplay::DISPLAY_WIDTH;
