@@ -2848,13 +2848,9 @@ void EpubReaderActivity::onEnter() {
   // Save current epub as last opened epub and add to recent books
   APP_STATE.openEpubPath = epub->getPath();
   APP_STATE.saveToFile();
-  if (!skipRecentBookUpdateOnEntry) {
-    if (openingFeedback.defersFirstOpenWork()) {
-      recentBookUpdatePending = true;
-    } else {
-      updateRecentBookEntry();
-    }
-  }
+  // Like YACP's cached-reader wake, keep recent-book bookkeeping out of
+  // the first paint. Flush it when idle or at reader exit, even on C3.
+  recentBookUpdatePending = !skipRecentBookUpdateOnEntry;
 
   // Trigger first update
   requestUpdate();
@@ -2864,6 +2860,7 @@ void EpubReaderActivity::flushFirstOpenRecents() {
   if (!recentBookUpdatePending || !epub) return;
   recentBookUpdatePending = false;
   updateRecentBookEntry();
+  LOG_INF("OPEN", "Flushed deferred EPUB recents");
 }
 
 void EpubReaderActivity::updateRecentBookEntry() const {
