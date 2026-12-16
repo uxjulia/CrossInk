@@ -5330,7 +5330,8 @@ bool EpubReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetail
   details.title = epub->getTitle();
   details.author = epub->getAuthor();
   // A footnote preview moves the spine to the notes file; don't title it as a chapter.
-  details.chapter = activeFootnotePreview ? std::string{} : currentChapterTitle();
+  details.chapterParent.clear();
+  details.chapter = activeFootnotePreview ? std::string{} : currentChapterTitle(&details.chapterParent);
   details.progressPercent = clampPercent(static_cast<int>(getCurrentBookProgressPercent() + 0.5f));
   int chapterPage = section ? section->currentPage + 1 : 0;
   int chapterPageCount = section ? section->estimatedTotalPages() : 0;
@@ -5346,14 +5347,26 @@ bool EpubReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetail
   return true;
 }
 
-std::string EpubReaderActivity::currentChapterTitle() const {
+std::string EpubReaderActivity::currentChapterTitle(std::string* parentTitle) const {
   if (!epub) return {};
   int titleSpineIndex = currentSpineIndex;
   int groupLastSpineIndex = currentSpineIndex;
   epub->resolveChapterGroupRange(currentSpineIndex, titleSpineIndex, groupLastSpineIndex);
   const int tocIndex = epub->getTocIndexForSpineIndex(titleSpineIndex);
   if (tocIndex < 0 || tocIndex >= epub->getTocItemsCount()) return {};
-  return epub->getTocItem(tocIndex).title;
+  auto chapter = epub->getTocItem(tocIndex);
+  if (parentTitle && !chapter.title.empty() && chapter.level > 0) {
+    // TOC entries are stored in preorder. The first shallower entry is
+    // the parent, not the previous sibling. Resolve the split group first
+    // so that all continuation files use the same chapter and parent.
+    for (int i = tocIndex - 1; i >= 0; --i) {
+      auto entry = epub->getTocItem(i);
+      if (entry.level >= chapter.level) continue;
+      if (entry.title != chapter.title) *parentTitle = std::move(entry.title);
+      break;
+    }
+  }
+  return std::move(chapter.title);
 }
 
 void EpubReaderActivity::onFrontlightPanelOpened() {

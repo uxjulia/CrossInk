@@ -15,6 +15,7 @@
 - Prepare the next EPUB text page during screen refresh on supported X4 Pro, X4 Classic, and EEGO A4 panels (adapted from CrossPoint #4518).
 - Prepare your current book and other recently opened unfinished EPUBs before scanning the selected folder while charging.
 - Keep the CPU at normal speed between closely spaced EPUB indexing steps.
+- Show the part name next to nested EPUB chapter titles in the Frontlight drawer.
 
 ### Fixed
 
