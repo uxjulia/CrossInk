@@ -24,6 +24,7 @@ FIXTURE = r'''
 #define LOG_DBG(...) ((void)0)
 #define LOG_ERR(...) ((void)0)
 struct CrossPointSettings {
+  static constexpr uint8_t WORD_HOLD_USE_GLOBAL = 3, WORD_HOLD_ASK = 2;
   static constexpr uint8_t INDEXING_FULL_SECTION = 1, INDEXING_METHOD_COUNT = 2;
   static constexpr uint8_t MIN_SCREEN_MARGIN = 5, MAX_WORD_SPACING = 8, MAX_CHARACTER_SPACING = 10;
 };
@@ -41,7 +42,8 @@ struct FsFile {
   size_t write(const void* in, size_t n) {
     auto p = static_cast<const uint8_t*>(in); bytes->insert(bytes->end(), p, p + n); return n;
   }
-  void close() {}
+  bool sync() { return true; }
+  bool close() { return true; }
 };
 struct StorageFake {
   std::vector<uint8_t> bytes;
@@ -53,11 +55,42 @@ struct StorageFake {
   bool openFileForWrite(const char*, const std::string&, FsFile& f) {
     bytes.clear(); f.bytes = &bytes; return true;
   }
+  void remove(const std::string&) {}
 } Storage;
+namespace OwnedFileSwap {
+bool recover(const std::string&) { return true; }
+bool publish(const std::string&, const std::string&) { return true; }
+}
 '''
 
 CASES = r'''
 int main() {
+  for (uint8_t global : {0, 1}) {
+    globalSnapshot.epubAutoFitLineSpacing = global;
+    Storage.bytes.clear();
+    auto data = loadBookReaderSettingsFile("");
+    assert(data.readerSettings.epubAutoFitLineSpacing == global);
+    assert(saveBookReaderSettingsFile("", data) && Storage.bytes[0] == 16);
+    assert(loadBookReaderSettingsFile("").readerSettings.epubAutoFitLineSpacing == global);
+    data.wordHoldAction = CrossPointSettings::WORD_HOLD_ASK;
+    assert(saveBookReaderSettingsFile("", data) && Storage.bytes[0] == 17);
+    assert(loadBookReaderSettingsFile("").readerSettings.epubAutoFitLineSpacing == global);
+    data.readerSettings.epubAutoFitLineSpacing = !global;
+    data.readerSettingsOverrideMask = changedReaderSettingsMask(data.readerSettings, globalSnapshot);
+    assert(data.readerSettingsOverrideMask == AUTO_FIT_LINE_SPACING_OVERRIDE);
+    assert(data.readerSettingsOverrideMask & READER_LAYOUT_SETTING_OVERRIDES);
+    for (uint8_t hold : {CrossPointSettings::WORD_HOLD_ASK, CrossPointSettings::WORD_HOLD_USE_GLOBAL}) {
+      data.wordHoldAction = hold;
+      assert(saveBookReaderSettingsFile("", data) && Storage.bytes[0] == 18);
+      auto loaded = loadBookReaderSettingsFile("");
+      assert(loaded.readerSettings.epubAutoFitLineSpacing == !global && loaded.wordHoldAction == hold);
+      Storage.bytes.back() = 2;
+      assert(loadBookReaderSettingsFile("").readerSettings.epubAutoFitLineSpacing == global);
+      assert(saveBookReaderSettingsFile("", data));
+      Storage.bytes.pop_back();
+      assert(loadBookReaderSettingsFile("").readerSettings.epubAutoFitLineSpacing == global);
+    }
+  }
   for (uint8_t global : {0, 1, 2, 3}) {
     globalSnapshot.ruledLines = global;
     for (uint8_t book : {0, 1, 2, 3}) {
@@ -67,7 +100,8 @@ int main() {
       data.readerSettings.ruledLines = book;
       data.readerSettingsOverrideMask = changedReaderSettingsMask(data.readerSettings, globalSnapshot);
       assert(data.readerSettingsOverrideMask == (book == global ? 0 : RULED_LINES_OVERRIDE));
-      assert(!(data.readerSettingsOverrideMask & READER_LAYOUT_SETTING_OVERRIDES));
+      // Ruled-line enablement affects layout; shade-only changes are filtered by the reader.
+      assert((data.readerSettingsOverrideMask & READER_LAYOUT_SETTING_OVERRIDES) == data.readerSettingsOverrideMask);
       assert(saveBookReaderSettingsFile("", data));
       assert(loadBookReaderSettingsFile("").readerSettings.ruledLines == book);
     }
@@ -231,7 +265,7 @@ void captureReaderSettings(EpubReaderActivity::ReaderSettingsSnapshot& out) { ou
         source.write_text(program)
         subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Wno-unused-const-variable', str(source), '-o', str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
-    print('PASS: ruled lines round trips, version 15 inheritance, two-tone AA round trips, version 14 inheritance, text darkness round trips, version 13 inheritance, grayscale overrides, inheritance, version 9/10 migrations, font preservation, truncated records')
+    print('PASS: auto-fit line spacing round trips, v16/v17 inheritance, ruled lines round trips, version 15 inheritance, two-tone AA round trips, version 14 inheritance, text darkness round trips, version 13 inheritance, grayscale overrides, inheritance, version 9/10 migrations, font preservation, truncated records')
 
 
 if __name__ == '__main__':

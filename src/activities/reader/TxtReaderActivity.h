@@ -26,6 +26,10 @@ class TxtReaderActivity final : public Activity {
   friend struct ScreenCalibrationSmokeTest;
 #endif
   OptionPopup quickActionsPopup;
+  uint16_t fittedSpacingTenths = 0;
+  char fittedSpacingLabel[16] = {};        // Popup note borrows this value until dismissed.
+  uint8_t autoFitLineSpacingOverride = 0;  // 0 inherit, 1 off, 2 on
+  void showAutoFitLineSpacingOptions();
   std::unique_ptr<Txt> txt;
 
   int currentPage = 0;
@@ -81,7 +85,9 @@ class TxtReaderActivity final : public Activity {
   static size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOffset, size_t fileSize,
                                   int linesPerPage, const GfxRenderer& renderer, int fontId, int vw,
                                   std::vector<PageLine>* outLines, int8_t characterSpacing, int ruledViewportHeight,
-                                  int requestedHeight);
+                                  int requestedHeight, bool* fullPage = nullptr);
+  static uint16_t fitPageLineSpacing(std::vector<PageLine>& lines, GfxRenderer& renderer, int fontId,
+                                     int viewportHeight, int8_t spacing, bool ruled, bool fullPage);
   bool loadPageAtOffset(size_t offset, std::vector<PageLine>* outLines, size_t& nextOffset, uint8_t* scratch = nullptr);
   void buildPageIndex();
   bool loadPageIndexCache();

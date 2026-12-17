@@ -4,6 +4,7 @@
 #include "EpubReaderMenuModel.h"
 #include "FrontlightPanelModel.h"
 #include "PendingOverlayResume.h"
+#include "TxtLineSpacingFit.h"
 #include "components/SliderValue.h"
 
 TEST(ReaderDrawerModel, TabOrderMatchesTouchDesign) {
@@ -119,19 +120,26 @@ TEST(ReaderDrawerModel, ResumeRestoresScrollToTheActiveRootOrPane) {
 TEST(ReaderDrawerModel, CatalogOrderAndConditionalRowsMatchTouchDesign) {
   const ReaderDrawerCatalog minimal = makeReaderDrawerCatalog({});
   const auto& font = minimal[static_cast<size_t>(ReaderDrawerTab::Font)];
+#if CROSSINK_SCALABLE_FONTS
+  constexpr int publisherFontRow = 1;
+#else
+  constexpr int publisherFontRow = 0;
+#endif
 #if FREEINK_DEVICE_EEGO_A4
   constexpr int extraToneRow = 1;
-  EXPECT_EQ(font.items[4], ReaderDrawerCatalogItem::TwoToneTextAa);
+  EXPECT_EQ(font.items[5 + publisherFontRow], ReaderDrawerCatalogItem::TwoToneTextAa);
 #else
   constexpr int extraToneRow = 0;
 #endif
-  EXPECT_EQ(font.count, 8 + extraToneRow);
-  EXPECT_EQ(font.items[3], ReaderDrawerCatalogItem::TextAa);
+  EXPECT_EQ(font.count, 9 + publisherFontRow + extraToneRow);
   EXPECT_EQ(font.items[0], ReaderDrawerCatalogItem::ReaderFont);
-  EXPECT_EQ(font.items[4 + extraToneRow], ReaderDrawerCatalogItem::TextDarkness);
-  EXPECT_EQ(font.items[5 + extraToneRow], ReaderDrawerCatalogItem::Focus);
-  EXPECT_EQ(font.items[6 + extraToneRow], ReaderDrawerCatalogItem::GuideDots);
-  EXPECT_EQ(font.items[7 + extraToneRow], ReaderDrawerCatalogItem::RuledLines);
+  EXPECT_EQ(font.items[2 + publisherFontRow], ReaderDrawerCatalogItem::Spacing);
+  EXPECT_EQ(font.items[3 + publisherFontRow], ReaderDrawerCatalogItem::AutoFitLineSpacing);
+  EXPECT_EQ(font.items[4 + publisherFontRow], ReaderDrawerCatalogItem::TextAa);
+  EXPECT_EQ(font.items[5 + publisherFontRow + extraToneRow], ReaderDrawerCatalogItem::TextDarkness);
+  EXPECT_EQ(font.items[6 + publisherFontRow + extraToneRow], ReaderDrawerCatalogItem::Focus);
+  EXPECT_EQ(font.items[7 + publisherFontRow + extraToneRow], ReaderDrawerCatalogItem::GuideDots);
+  EXPECT_EQ(font.items[8 + publisherFontRow + extraToneRow], ReaderDrawerCatalogItem::RuledLines);
 
   const auto& layout = minimal[static_cast<size_t>(ReaderDrawerTab::Layout)];
   EXPECT_EQ(layout.count, 9);
@@ -418,4 +426,22 @@ TEST(ReaderDrawerModel, AutoPageTurnOffKeepsEveryExistingIntervalSelectable) {
   }
   EXPECT_EQ(secondsFor(LAST_SLOT), MAX_SECONDS);
   EXPECT_EQ(secondsFor(LAST_SLOT + 1), MAX_SECONDS);
+}
+
+TEST(TxtLineSpacingFit, FitsOnlyFullPagesWithSmallPositiveGap) {
+  using txt_line_spacing::gap;
+  EXPECT_EQ(gap(601, 588, 20, 25, true), 13);
+  EXPECT_EQ(gap(601, 588, 20, 25, false), 0);  // EOF or short chunk
+  EXPECT_EQ(gap(601, 561, 20, 25, true), 0);   // at least another row of space
+  EXPECT_EQ(gap(601, 601, 20, 25, true), 0);
+  EXPECT_EQ(gap(601, 605, 20, 25, true), 0);  // ink already reaches the footer
+  EXPECT_EQ(gap(601, 588, 20, 1, true), 0);
+}
+
+TEST(TxtLineSpacingFit, DistributesRemainderWithoutMovingTheFirstLineOrGrowingLastRow) {
+  using txt_line_spacing::extraAfter;
+  EXPECT_EQ(extraAfter(0, 4, 8), 2);
+  EXPECT_EQ(extraAfter(1, 4, 8), 3);
+  EXPECT_EQ(extraAfter(2, 4, 8), 3);
+  EXPECT_EQ(extraAfter(3, 4, 8), 0);
 }

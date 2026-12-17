@@ -144,7 +144,8 @@ constexpr uint8_t PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION = 13;
 constexpr uint8_t PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION = 14;
 constexpr uint8_t PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION = 15;
 constexpr uint8_t PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION = 16;
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = 17;
+constexpr uint8_t PRE_AUTO_FIT_READER_SETTINGS_FILE_VERSION = 17;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = 18;
 constexpr uint8_t READER_SETTINGS_FLAG_CUSTOM = 1 << 0;
 constexpr uint8_t READER_SETTINGS_FLAG_AUTO_PAGE_TURN = 1 << 1;
 constexpr uint8_t READER_SETTINGS_FLAG_RENDER_MODE = 1 << 2;
@@ -1276,6 +1277,7 @@ void captureReaderSettings(EpubReaderActivity::ReaderSettingsSnapshot& out) {
   out.twoToneTextAA = SETTINGS.twoToneTextAA;
   out.textDarkness = SETTINGS.textDarkness;
   out.ruledLines = SETTINGS.ruledLines;
+  out.epubAutoFitLineSpacing = SETTINGS.epubAutoFitLineSpacing;
   out.imageRendering = SETTINGS.imageRendering;
   out.imageGrayscale = SETTINGS.imageGrayscale;
   out.extraParagraphSpacing = SETTINGS.extraParagraphSpacing;
@@ -1321,6 +1323,7 @@ void applyReaderSettings(const EpubReaderActivity::ReaderSettingsSnapshot& in) {
   SETTINGS.twoToneTextAA = in.twoToneTextAA != 0;
   SETTINGS.textDarkness = in.textDarkness <= 2 ? in.textDarkness : 0;
   SETTINGS.ruledLines = in.ruledLines <= 3 ? in.ruledLines : 0;
+  SETTINGS.epubAutoFitLineSpacing = in.epubAutoFitLineSpacing != 0;
   SETTINGS.imageRendering =
       in.imageRendering < CrossPointSettings::IMAGE_RENDERING_COUNT ? in.imageRendering : SETTINGS.imageRendering;
   SETTINGS.imageGrayscale = in.imageGrayscale ? 1 : 0;
@@ -1335,7 +1338,7 @@ void applyReaderSettings(const EpubReaderActivity::ReaderSettingsSnapshot& in) {
 }
 
 using ReaderSettingsSnapshot = EpubReaderActivity::ReaderSettingsSnapshot;
-constexpr std::array<uint8_t ReaderSettingsSnapshot::*, 24> READER_SETTING_FIELDS = {
+constexpr std::array<uint8_t ReaderSettingsSnapshot::*, 25> READER_SETTING_FIELDS = {
     &ReaderSettingsSnapshot::fontFamily,
     &ReaderSettingsSnapshot::readerFontPointSize,
     &ReaderSettingsSnapshot::lineHeightPercent,
@@ -1360,6 +1363,7 @@ constexpr std::array<uint8_t ReaderSettingsSnapshot::*, 24> READER_SETTING_FIELD
     &ReaderSettingsSnapshot::textDarkness,
     &ReaderSettingsSnapshot::twoToneTextAA,
     &ReaderSettingsSnapshot::ruledLines,
+    &ReaderSettingsSnapshot::epubAutoFitLineSpacing,
 };
 // Preserve the existing SD-family bit when appending the new field.
 constexpr uint32_t SD_FONT_FAMILY_OVERRIDE = 1U << 19;
@@ -1368,7 +1372,8 @@ constexpr uint32_t PUBLISHER_FONTS_OVERRIDE = 1U << 21;
 constexpr uint32_t TEXT_DARKNESS_OVERRIDE = 1U << 22;
 constexpr uint32_t TWO_TONE_TEXT_AA_OVERRIDE = 1U << 23;
 constexpr uint32_t RULED_LINES_OVERRIDE = 1U << 24;
-constexpr uint32_t ALL_READER_SETTING_OVERRIDES = (RULED_LINES_OVERRIDE << 1) - 1;
+constexpr uint32_t AUTO_FIT_LINE_SPACING_OVERRIDE = 1U << 25;
+constexpr uint32_t ALL_READER_SETTING_OVERRIDES = (AUTO_FIT_LINE_SPACING_OVERRIDE << 1) - 1;
 constexpr uint32_t readerSettingBit(size_t index) { return 1U << (index < 19 ? index : index + 1); }
 constexpr uint32_t READER_FONT_OVERRIDES = (1U << 0) | (1U << 1) | SD_FONT_FAMILY_OVERRIDE;
 constexpr uint32_t IMAGE_GRAYSCALE_OVERRIDE = 1U << 18;
@@ -1509,7 +1514,8 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
       version != PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION &&
       version != PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION &&
       version != PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION &&
-      version != PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION && version != READER_SETTINGS_FILE_VERSION) {
+      version != PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION &&
+      version != PRE_AUTO_FIT_READER_SETTINGS_FILE_VERSION && version != READER_SETTINGS_FILE_VERSION) {
     file.close();
     LOG_DBG("ERS", "Reader settings version mismatch, using defaults");
     return data;
@@ -1545,8 +1551,9 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
                                : version == PRE_PUBLISHER_FONTS_READER_SETTINGS_FILE_VERSION   ? (1U << 21) - 1
                                : version == PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION     ? (1U << 22) - 1
                                : version == PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION       ? (1U << 23) - 1
-                               : version == PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION ? (1U << 24) - 1
-                                                                                         : ALL_READER_SETTING_OVERRIDES;
+                               : version == PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION       ? (1U << 24) - 1
+                               : version < READER_SETTINGS_FILE_VERSION ? AUTO_FIT_LINE_SPACING_OVERRIDE - 1
+                                                                        : ALL_READER_SETTING_OVERRIDES;
     ok = readU32(file, overrideMask) && (overrideMask & ~validMask) == 0;
     if (version == PRE_IMAGE_GRAYSCALE_READER_SETTINGS_FILE_VERSION) {
       // Version 10 used bit 18 for the SD font; the added field moves it to bit 19.
@@ -1575,8 +1582,11 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
     ok = readU8(file, snapshot.ruledLines) && snapshot.ruledLines <= 3;
   }
   uint8_t wordHoldAction = CrossPointSettings::WORD_HOLD_USE_GLOBAL;
-  if (ok && version >= READER_SETTINGS_FILE_VERSION) {
+  if (ok && version >= PRE_AUTO_FIT_READER_SETTINGS_FILE_VERSION) {
     ok = readU8(file, wordHoldAction);
+  }
+  if (ok && version >= READER_SETTINGS_FILE_VERSION) {
+    ok = readU8(file, snapshot.epubAutoFitLineSpacing) && snapshot.epubAutoFitLineSpacing <= 1;
   }
   file.close();
   if (!ok) {
@@ -1595,7 +1605,8 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
         version < PRE_IMAGE_GRAYSCALE_READER_SETTINGS_FILE_VERSION
             ? ALL_READER_SETTING_OVERRIDES &
                   ~(IMAGE_GRAYSCALE_OVERRIDE | CHARACTER_SPACING_OVERRIDE | PUBLISHER_FONTS_OVERRIDE |
-                    TEXT_DARKNESS_OVERRIDE | TWO_TONE_TEXT_AA_OVERRIDE | RULED_LINES_OVERRIDE)
+                    TEXT_DARKNESS_OVERRIDE | TWO_TONE_TEXT_AA_OVERRIDE | RULED_LINES_OVERRIDE |
+                    AUTO_FIT_LINE_SPACING_OVERRIDE)
             : overrideMask;
     data.hasCustomReaderSettings = data.readerSettingsOverrideMask != 0;
     applyReaderSettingsOverrides(data.readerSettings, snapshot, data.readerSettingsOverrideMask);
@@ -1641,10 +1652,12 @@ bool saveBookReaderSettingsFile(const std::string& cachePath, const BookReaderSe
   const uint16_t clampedSeconds = clampAutoPageTurnIntervalSeconds(data.autoPageTurnSeconds);
   EpubReaderActivity::ReaderSettingsSnapshot normalizedReaderSettings = data.readerSettings;
   normalizedReaderSettings.epubRenderMode = normalizeRenderModeRaw(data.renderMode);
-  // Keep version 16 readable by older firmware when the book has no long-press override.
+  // Keep the existing file version for books that do not use the new override.
   const bool hasWordHoldOverride = data.wordHoldAction <= CrossPointSettings::WORD_HOLD_ASK;
-  const uint8_t version =
-      hasWordHoldOverride ? READER_SETTINGS_FILE_VERSION : PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION;
+  const bool hasAutoFitOverride = (data.readerSettingsOverrideMask & AUTO_FIT_LINE_SPACING_OVERRIDE) != 0;
+  const uint8_t version = hasAutoFitOverride    ? READER_SETTINGS_FILE_VERSION
+                          : hasWordHoldOverride ? PRE_AUTO_FIT_READER_SETTINGS_FILE_VERSION
+                                                : PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION;
   const bool ok =
       writeU8(file, version) && writeU8(file, flags) && writeU16(file, clampedSeconds) &&
       writeU8(file, normalizeRenderModeRaw(data.renderMode)) &&
@@ -1659,7 +1672,9 @@ bool saveBookReaderSettingsFile(const std::string& cachePath, const BookReaderSe
       writeU8(file, normalizedReaderSettings.textDarkness <= 2 ? normalizedReaderSettings.textDarkness : 0) &&
       writeU8(file, normalizedReaderSettings.twoToneTextAA != 0) &&
       writeU8(file, normalizedReaderSettings.ruledLines <= 3 ? normalizedReaderSettings.ruledLines : 0) &&
-      (!hasWordHoldOverride || writeU8(file, data.wordHoldAction));
+      (!(hasWordHoldOverride || hasAutoFitOverride) ||
+       writeU8(file, hasWordHoldOverride ? data.wordHoldAction : CrossPointSettings::WORD_HOLD_USE_GLOBAL)) &&
+      (!hasAutoFitOverride || writeU8(file, normalizedReaderSettings.epubAutoFitLineSpacing != 0));
   const bool synced = ok && file.sync();
   const bool closed = file.close();
   if (!synced || !closed || !OwnedFileSwap::publish(path, staged)) {
@@ -2990,6 +3005,7 @@ void EpubReaderActivity::openReaderMenu() {
   uint32_t stablePageCount = 0;
   bool isBookCompleted;
   bool previewActive = false;
+  uint16_t fittedSpacing = 0;
   // Only the button menu has a book header to show it in.
   const bool showChapterTitle = !mappedInput.hasTouchHardware();
   std::string chapterTitle;
@@ -2998,6 +3014,10 @@ void EpubReaderActivity::openReaderMenu() {
     // Serialize EPUB metadata/file access with the render task.
     RenderLock lock(*this);
     previewActive = activeFootnotePreview;
+    if (!previewActive && section && lastPresentedSpine == currentSpineIndex &&
+        lastPresentedPage == section->currentPage) {
+      fittedSpacing = lastPresentedFittedSpacing;
+    }
     totalPages = section ? section->estimatedTotalPages() : 0;
     chapterPageCount = totalPages;
     chapterPage = section ? section->currentPage + 1 : 0;
@@ -3071,6 +3091,7 @@ void EpubReaderActivity::openReaderMenu() {
     data.wordHoldAction = action;
     return saveBookReaderSettingsFile(cachePath, data);
   });
+  menuActivity->setFittedSpacing(fittedSpacing);
   menuActivity->setChapterTitle(std::move(chapterTitle));
   menuActivity->setTimeLeft(timeLeft);
 #if CROSSINK_SCALABLE_FONTS
@@ -7120,6 +7141,7 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
 void EpubReaderActivity::render(RenderLock&& lock) {
   suspendNextChapterBuild();
   lastPresentedPage = -1;
+  lastPresentedFittedSpacing = 0;
 #if CROSSINK_APP_CAP_TOUCH
   ++footnoteTouchFrame;
 #endif
@@ -8047,6 +8069,8 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     if (statsTrackingActive && !activeFootnotePreview && readingSpeedHasWordBoundaries(epub->getLanguage())) {
       readingSpeedPageWords = countReadingSpeedWords(*p, readingSpeedContinuation);
     }
+    lastPresentedFittedSpacing = 0;
+    const uint16_t fittedSpacing = p->fittedLineSpacingTenths;
     if (!renderContents(std::move(p), renderFontId, layout.marginTop, layout.marginRight, layout.marginBottom,
                         layout.marginLeft, /*updatePanel=*/true)) {
       currentPageFootnotes.clear();
@@ -8069,6 +8093,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
     lastPresentedSpine = currentSpineIndex;
     lastPresentedPage = section->currentPage;
+    lastPresentedFittedSpacing = fittedSpacing;
 #if CROSSINK_SCALABLE_FONTS
     if (!activeFootnotePreview) {
       idleTtfSection = section.get();
@@ -9716,6 +9741,7 @@ void EpubReaderActivity::refreshChapterGroupEstimate(const uint16_t viewportWidt
   mix(SETTINGS.imageRendering);
   mix(SETTINGS.focusReadingEnabled);
   if (SETTINGS.ruledLines) mix(4);
+  if (SETTINGS.epubAutoFitLineSpacing) mix(0x41554C31u);
   mix(SETTINGS.guideReadingEnabled);
   mix(SETTINGS.wordSpacing);
   mix(SETTINGS.characterSpacing);

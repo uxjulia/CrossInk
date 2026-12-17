@@ -657,9 +657,15 @@ if (parsedSize != fileSize) {
 }
 ```
 
+## TXT `auto_fit_line_spacing.bin`
+
+A TXT cache directory can contain one byte: 0 inherits the global setting,
+1 turns auto-fit off, and 2 turns it on. Invalid or missing records inherit.
+The setting changes text and rule positions only; saved page offsets are unchanged.
+
 ## `reader_settings.bin`
 
-### Version 17
+### Version 18
 
 Each EPUB cache directory may contain `reader_settings.bin`. Missing files mean
 the book uses global Reader settings and the default auto-page-turn interval.
@@ -684,6 +690,12 @@ Version 11 appends the image-grayscale toggle after the mask and moves the SD-fo
 mask bit from 18 to 19. Older records retain their existing overrides and inherit
 the global image-grayscale setting. This drawing-only setting does not invalidate
 EPUB layout or image caches.
+Version 18 appends `u8 autoFitLineSpacing` (0 off, 1 on), with override bit 25.
+Version 18 always includes the preceding `wordHoldAction` byte (3 means inherit).
+Books without the new override keep using v16 or v17. Existing records and
+books with no override inherit the global auto-fit setting. Changing its
+effective value selects a separate EPUB layout cache.
+
 Version 17 appends `u8 wordHoldAction` when the book overrides the global
 Long-press Text setting. Books that use the global setting are still saved as
 version 16. Versions 1–16 inherit the global action. This setting does not
@@ -743,7 +755,8 @@ struct ReaderSettingsBin {
     u8 textDarkness; // 0 Normal, 1 Dark, 2 Darker; override bit 22
     u8 twoToneTextAA; // 0 off, 1 on; override bit 23
     u8 ruledLines; // 0 Off, 1 Light, 2 Medium, 3 Dark; override bit 24
-    u8 wordHoldAction; // version 17 only: 0 Look Up, 1 Clip, 2 Ask
+    u8 wordHoldAction; // v17+: 0 Look Up, 1 Clip, 2 Ask, 3 inherit (v18)
+    u8 autoFitLineSpacing; // v18+: 0 off, 1 on; override bit 25
 };
 ```
 
@@ -1318,7 +1331,15 @@ A missing or mismatched record falls back to individual chapter cache checks.
 
 ## `section.bin`
 
-### Version 137 (current development)
+### Version 138 (current development)
+
+Each page appends a two-byte effective Auto-fit Line Spacing readout (tenths
+of a percent; zero if not fitted). The in-memory page holds the same 16-bit
+value with no separate allocation. The user’s base setting stays separate.
+Complete sections use 138; suspended sections use `0xA4`. Both older caches
+rebuild without changing saved reading positions.
+
+### Version 137
 
 Arabic AE (U+06D5) uses its connected form when joined to the preceding letter.
 Complete sections use version 137 and suspended sections use `0xA3`. Both
@@ -1957,6 +1978,7 @@ struct Page {
 
     u8 publisherPageMarkerCount;
     PublisherPageMarker publisherPageMarkers[publisherPageMarkerCount];
+    u16 fittedLineSpacingTenths; // v138+: zero if not fitted
 };
 
 struct AnchorEntry {

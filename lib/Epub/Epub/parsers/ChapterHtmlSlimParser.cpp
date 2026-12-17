@@ -1056,12 +1056,14 @@ void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
   const int baseHeight = std::max(1, static_cast<int>(renderer.getLineHeight(fontId) * lineCompression + 0.5f));
   int bottom = 0;
   int gapLimit = baseHeight;
+  int baseAdvance = 0;
   for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
     const auto& element = **it;
     if (element.getTag() != TAG_PageLine) return;
     const auto& block = *static_cast<const PageLine&>(element).getBlock();
     const auto& style = block.getBlockStyle();
     const int rowHeight = style.lineHeight ? style.lineHeight : baseHeight;
+    if (it != elements.rbegin()) baseAdvance += rowHeight;
     const int rowBottom = element.yPos - style.ruledTextOffset + rowHeight;
     bottom = std::max(bottom, rowBottom);
     if (ruled) {
@@ -1081,6 +1083,9 @@ void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
   // Leave space on short pages or before unusually tall content on the next page.
   if (gap <= 0 || gap >= gapLimit) return;
 
+  const int baseTenths = static_cast<int>(lineCompression * 1000.0f + 0.5f);
+  currentPage->fittedLineSpacingTenths = static_cast<uint16_t>(std::min<int64_t>(
+      UINT16_MAX, (static_cast<int64_t>(baseTenths) * (baseAdvance + gap) + baseAdvance / 2) / baseAdvance));
   const int intervals = static_cast<int>(elements.size()) - 1;
   int offset = 0;
   for (int i = 0; i <= intervals; ++i) {

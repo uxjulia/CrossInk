@@ -3736,6 +3736,12 @@ TEST_F(ChapterHtmlSlimParserTest, AutoFitLineSpacingPreservesPageBreaksAndFillsT
     ASSERT_EQ(fitted.size(), baseline.size());
     ASSERT_EQ(baseline.front()->elements.size(), 4u);
     const int gap = scenario.gap;
+    const int baseAdvance = 3 * scenario.rowHeight;
+    const int baseTenths = static_cast<int>(scenario.compression * 1000.0f + 0.5f);
+    EXPECT_EQ(fitted.front()->fittedLineSpacingTenths,
+              (baseTenths * (baseAdvance + gap) + baseAdvance / 2) / baseAdvance);
+    EXPECT_EQ(fitted.back()->fittedLineSpacingTenths, 0);
+    EXPECT_EQ(baseline.front()->fittedLineSpacingTenths, 0);
     const std::array<int, 5> offsets{0, gap / 3, 2 * gap / 3, gap, gap};
     for (size_t page = 0; page < baseline.size(); ++page) {
       const auto& before = baseline[page]->elements;

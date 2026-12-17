@@ -1002,7 +1002,7 @@ bool Page::serialize(Print& file) const {
     }
   }
 
-  return true;
+  return serialization::tryWritePod(file, fittedLineSpacingTenths);
 }
 
 std::unique_ptr<Page> Page::deserialize(FsFile& file) {
@@ -1024,8 +1024,8 @@ std::unique_ptr<Page> Page::deserialize(FsFile& file) {
     return nullptr;
   }
   constexpr size_t MIN_PAGE_ELEMENT_BYTES = sizeof(uint8_t) + 2 * sizeof(int16_t) + sizeof(uint16_t) + sizeof(uint8_t);
-  if (!reserveForDeserialize(page->elements, count, file, MIN_PAGE_ELEMENT_BYTES, sizeof(uint16_t) + sizeof(uint8_t),
-                             "PGE", "page elements", heapBudget)) {
+  if (!reserveForDeserialize(page->elements, count, file, MIN_PAGE_ELEMENT_BYTES,
+                             2 * sizeof(uint16_t) + sizeof(uint8_t), "PGE", "page elements", heapBudget)) {
     return nullptr;
   }
 
@@ -1086,8 +1086,8 @@ std::unique_ptr<Page> Page::deserialize(FsFile& file) {
   }
   constexpr size_t FOOTNOTE_BYTES =
       sizeof(((FootnoteEntry*)nullptr)->number) + sizeof(((FootnoteEntry*)nullptr)->href) + sizeof(uint8_t);
-  if (!resizeForDeserialize(page->footnotes, fnCount, file, FOOTNOTE_BYTES, sizeof(uint8_t), "PGE", "footnotes",
-                            heapBudget)) {
+  if (!resizeForDeserialize(page->footnotes, fnCount, file, FOOTNOTE_BYTES, sizeof(uint8_t) + sizeof(uint16_t), "PGE",
+                            "footnotes", heapBudget)) {
     return nullptr;
   }
   for (uint16_t i = 0; i < fnCount; i++) {
@@ -1112,7 +1112,7 @@ std::unique_ptr<Page> Page::deserialize(FsFile& file) {
     return nullptr;
   }
   constexpr size_t MARKER_BYTES = sizeof(int16_t) + sizeof(((Page::PublisherPageMarker*)nullptr)->label);
-  if (!reserveForDeserialize(page->publisherPageMarkers, markerCount, file, MARKER_BYTES, 0, "PGE",
+  if (!reserveForDeserialize(page->publisherPageMarkers, markerCount, file, MARKER_BYTES, sizeof(uint16_t), "PGE",
                              "publisher page markers", heapBudget)) {
     return nullptr;
   }
@@ -1127,6 +1127,7 @@ std::unique_ptr<Page> Page::deserialize(FsFile& file) {
     page->publisherPageMarkers.push_back(marker);
   }
 
+  if (!serialization::tryReadPod(file, page->fittedLineSpacingTenths)) return nullptr;
   return page;
 }
 

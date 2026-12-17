@@ -1198,6 +1198,7 @@ TEST(EpubTextGrayscaleTest, CachedLinkedOrnamentUsesFullImageBounds) {
   fakeheap::reset(false);
   Page page;
   page.addFootnote("Notes", "#notes", 7);
+  page.fittedLineSpacingTenths = 1083;
   page.elements.push_back(
       std::make_unique<PageImage>(std::make_unique<ImageBlock>("mark.pxc", "mark.png", 18, 32), 5, 23, true, 7));
   HalFile file(std::make_shared<HostFileData>());
@@ -1205,6 +1206,7 @@ TEST(EpubTextGrayscaleTest, CachedLinkedOrnamentUsesFullImageBounds) {
   ASSERT_TRUE(file.seek(0));
   const auto loaded = Page::deserialize(file);
   ASSERT_TRUE(loaded);
+  EXPECT_EQ(loaded->fittedLineSpacingTenths, 1083);
   HalDisplay display;
   GfxRenderer renderer(display);
   const auto target = buildFootnoteLinkTargets(*loaded, loaded->footnotes, renderer, 0, 3, 4)[0];
@@ -1382,14 +1384,11 @@ TEST(EpubTextGrayscaleTest, SmallCapsKeepsLightCoverageAndMonochromeFootprint) {
   };
   draw(GfxRenderer::BW, 0xff);
   for (int y = 15; y < 18; ++y)
-    for (int x = 10; x < 13; ++x)
-      EXPECT_EQ(renderer.isPixelBlack(x, y), x < 12 && y < 17) << x << ',' << y;
+    for (int x = 10; x < 13; ++x) EXPECT_EQ(renderer.isPixelBlack(x, y), x < 12 && y < 17) << x << ',' << y;
   draw(GfxRenderer::GRAYSCALE_LSB, 0x00);
   for (int y = 15; y < 18; ++y)
-    for (int x = 10; x < 13; ++x)
-      EXPECT_TRUE(renderer.isPixelBlack(x, y)) << x << ',' << y;  // No dark-gray coverage.
+    for (int x = 10; x < 13; ++x) EXPECT_TRUE(renderer.isPixelBlack(x, y)) << x << ',' << y;  // No dark-gray coverage.
   draw(GfxRenderer::GRAYSCALE_MSB, 0x00);
   for (int y = 15; y < 18; ++y)
-    for (int x = 10; x < 13; ++x)
-      EXPECT_EQ(renderer.isPixelBlack(x, y), x >= 12 || y >= 17) << x << ',' << y;
+    for (int x = 10; x < 13; ++x) EXPECT_EQ(renderer.isPixelBlack(x, y), x >= 12 || y >= 17) << x << ',' << y;
 }

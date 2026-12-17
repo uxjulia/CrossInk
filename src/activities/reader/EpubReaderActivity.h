@@ -94,6 +94,7 @@ class EpubReaderActivity final : public Activity {
     uint8_t textAntiAliasing = 1;
     uint8_t textDarkness = 0;
     uint8_t ruledLines = 0;
+    uint8_t epubAutoFitLineSpacing = 0;
     uint8_t twoToneTextAA = 0;
     uint8_t imageRendering = 0;
     uint8_t imageGrayscale = 1;
@@ -493,6 +494,7 @@ class EpubReaderActivity final : public Activity {
   void refreshChapterCountStatusBars();
   int lastPresentedSpine = -1;
   int lastPresentedPage = -1;
+  uint16_t lastPresentedFittedSpacing = 0;
   bool presentedPageUsesGrayscale = false;
   bool chapterCountRefreshPending = false;
   void renderIdle() override;
