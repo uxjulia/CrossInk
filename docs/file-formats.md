@@ -1318,7 +1318,13 @@ A missing or mismatched record falls back to individual chapter cache checks.
 
 ## `section.bin`
 
-### Version 136 (current development)
+### Version 137 (current development)
+
+Arabic AE (U+06D5) uses its connected form when joined to the preceding letter.
+Complete sections use version 137 and suspended sections use `0xA3`. Both
+rebuild automatically; the binary payload and saved reading position are unchanged.
+
+### Version 136
 
 Chapter layouts apply only the stylesheets linked from their XHTML, in link
 order. Complete and suspended layouts rebuild (136 and `0xA2` respectively);
