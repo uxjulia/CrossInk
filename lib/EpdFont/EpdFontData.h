@@ -144,13 +144,36 @@ typedef struct {
 } EpdGlyph;
 
 // Firmware-generated faces only. SD fonts and scalable callbacks retain EpdGlyph.
-struct EpdBuiltinGlyph {
-  uint8_t width, height;
-  uint16_t advanceX;
-  int8_t left, top;
-  uint16_t dataOffset;
+// Reader offsets are relative to a compressed group. One-bit UI faces
+// address the whole bitmap and need wider offsets and advances.
+template <bool Reader>
+struct __attribute__((packed)) PackedBuiltinGlyph {
+  unsigned width : 6;
+  unsigned height : 6;
+  unsigned advanceX : (Reader ? 10 : 11);
+  int left : (Reader ? 5 : 6);
+  unsigned biasedTop : 6;
+  unsigned dataOffset : (Reader ? 15 : 17);
+
+  constexpr PackedBuiltinGlyph(unsigned w, unsigned h, unsigned advance, int x, int y, unsigned offset)
+      : width(w), height(h), advanceX(advance), left(x), biasedTop(y + 8), dataOffset(offset) {}
+
+  EpdGlyph decode() const {
+    constexpr unsigned perByte = Reader ? 4 : 8;
+    const auto length = static_cast<uint16_t>((width * height + perByte - 1) / perByte);
+    return {static_cast<uint8_t>(width),
+            static_cast<uint8_t>(height),
+            static_cast<uint16_t>(advanceX),
+            static_cast<int16_t>(left),
+            static_cast<int16_t>(int(biasedTop) - 8),
+            length,
+            dataOffset};
+  }
 };
-static_assert(sizeof(EpdBuiltinGlyph) == 8);
+using EpdBuiltinGlyph = PackedBuiltinGlyph<true>;
+using EpdUiGlyph = PackedBuiltinGlyph<false>;
+static_assert(sizeof(EpdBuiltinGlyph) == 6);
+static_assert(sizeof(EpdUiGlyph) == 7);
 
 /// Compressed font group: a DEFLATE-compressed block of glyph bitmaps
 typedef struct {
@@ -260,20 +283,28 @@ typedef struct EpdFontData {
   /// zero-init this).
   bool (*shapeHandler)(void* ctx, const char* utf8, std::string* out) = nullptr;
   const EpdBuiltinGlyph* builtinGlyphs = nullptr;
+  const EpdUiGlyph* uiGlyphs = nullptr;
 
   // SD caches identify resident glyphs by their original addresses.
   const EpdGlyph& glyphAt(uint32_t index, EpdGlyph& decoded) const {
-    if (!builtinGlyphs) return glyph[index];
-    const auto& g = builtinGlyphs[index];
-    const unsigned pixels = unsigned(g.width) * g.height;
-    const auto length = static_cast<uint16_t>(is2Bit ? (pixels + 3) / 4 : (pixels + 7) / 8);
-    decoded = {g.width, g.height, g.advanceX, g.left, g.top, length, g.dataOffset};
+    if (builtinGlyphs) {
+      decoded = builtinGlyphs[index].decode();
+    } else if (uiGlyphs) {
+      decoded = uiGlyphs[index].decode();
+    } else {
+      return glyph[index];
+    }
     return decoded;
   }
 } EpdFontData;
 
 constexpr EpdFontData withBuiltinGlyphs(EpdFontData font, const EpdBuiltinGlyph* glyphs) {
   font.builtinGlyphs = glyphs;
+  return font;
+}
+
+constexpr EpdFontData withBuiltinGlyphs(EpdFontData font, const EpdUiGlyph* glyphs) {
+  font.uiGlyphs = glyphs;
   return font;
 }
 

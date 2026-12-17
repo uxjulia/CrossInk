@@ -38,19 +38,48 @@ def compact_glyphs(name, face):
     if len(fields) < 8 or fields[1] != glyphs[1] or fields[7] not in ("true", "false"):
         raise ValueError(f"{name}: unrecognized built-in font descriptor")
     per_byte = 4 if fields[7] == "true" else 8
+    reader = per_byte == 4
+    record = "EpdBuiltinGlyph" if reader else "EpdUiGlyph"
+    advance_limit, left_limit, offset_limit = (1024, 16, 32768) if reader else (2048, 32, 131072)
+    # Only raw, one-bit UI faces can share individual glyph bitmaps.
+    bitmap = BITMAP.search(face) if not reader and not GROUPS.search(face) else None
+    if bitmap:
+        data = bytes.fromhex(bitmap[3].replace("0x", "").replace(",", " "))
+        if len(data) != int(bitmap[2]):
+            raise ValueError(f"{name}: invalid bitmap length")
+        pool = bytearray()
+        offsets = {}
     rows = []
     for line in glyphs[2].splitlines():
         match = GLYPH_ROW.fullmatch(line)
         if not match:
             raise ValueError(f"{name}: invalid glyph record: {line}")
         w, h, advance, left, top, length, offset = map(int, match[1].split(","))
-        if not (0 <= w <= 255 and 0 <= h <= 255 and 0 <= advance <= 65535
-                and -128 <= left <= 127 and -128 <= top <= 127 and 0 <= offset <= 65535
+        if not (0 <= w < 64 and 0 <= h < 64 and 0 <= advance < advance_limit
+                and -left_limit <= left < left_limit and -8 <= top < 56 and 0 <= offset < offset_limit
                 and length == (w * h + per_byte - 1) // per_byte):
             # Future larger faces can still use the original full-width representation.
             return face
+        if bitmap:
+            if offset + length > len(data):
+                return face
+            block = data[offset:offset + length]
+            if block not in offsets:
+                offsets[block] = len(pool)
+                pool.extend(block)
+            offset = offsets[block]
+            if offset >= offset_limit:
+                return face
         rows.append(f"    {{ {w}, {h}, {advance}, {left}, {top}, {offset} }},")
-    compact = f"static const EpdBuiltinGlyph {glyphs[1]}[] = {{\n" + "\n".join(rows) + "\n};"
+    if bitmap and 0 < len(pool) < len(data):
+        lines = (", ".join(f"0x{b:02X}" for b in pool[i:i+16]) for i in range(0, len(pool), 16))
+        face = face.replace(bitmap[0], f"static const uint8_t {bitmap[1]}[{len(pool)}] = {{\n"
+                            + ",\n".join(lines) + "\n};")
+    elif bitmap:
+        # Keep the original byte order when pooling would save nothing.
+        if pool != data:
+            return face
+    compact = f"static const {record} {glyphs[1]}[] = {{\n" + "\n".join(rows) + "\n};"
     fields_text = descriptor[2].replace(glyphs[1] + ",", "nullptr,", 1)
     wrapped = f"{descriptor[1]}withBuiltinGlyphs({{\n{fields_text}}}, {glyphs[1]});"
     return face.replace(glyphs[0], compact).replace(descriptor[0], wrapped)
@@ -183,7 +212,7 @@ except NameError:
         print(f"Shared {generate(args.source, args.output)} built-in font tables")
 else:
     if (env.GetProjectOption("custom_firmware_device_type", "") == "x3-x4"
-            or env.GetProjectOption("board_build.mcu", "") == "esp32s3"):
+            or env.GetProjectOption("board_build.mcu", "") in ("esp32s3", "esp32s31")):
         source = Path(env.subst("$PROJECT_DIR")) / "lib/EpdFont/builtinFonts"
         output = Path(env.subst("$BUILD_DIR")) / "crossink_builtin_fonts"
         count = generate(source, output)

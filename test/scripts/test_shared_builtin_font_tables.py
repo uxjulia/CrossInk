@@ -69,7 +69,7 @@ class BuiltinFontTablesTest(unittest.TestCase):
                 # Decode every compact record independently and restore the source
                 # declaration before checking the rest of the header byte-for-byte.
                 before_glyphs = share.GLYPHS.search(original)
-                packed = re.search(r"static const EpdBuiltinGlyph (\w+)\[\] = \{\n(.*?)^\};", generated, re.M | re.S)
+                packed = re.search(r"static const (?:EpdBuiltinGlyph|EpdUiGlyph) (\w+)\[\] = \{\n(.*?)^\};", generated, re.M | re.S)
                 self.assertIsNotNone(packed, filename)
                 self.assertEqual(packed[1], before_glyphs[1])
                 def records(body):
@@ -79,7 +79,25 @@ class BuiltinFontTablesTest(unittest.TestCase):
                 per_byte = 4 if "    true,\n" in share.DESCRIPTOR.search(original)[2] else 8
                 expanded = [(w, h, adv, left, top, (w*h + per_byte - 1)//per_byte, off)
                             for w, h, adv, left, top, off in records(packed[2])]
-                self.assertEqual(expanded, raw, filename)
+                if per_byte == 8:
+                    self.assertIn("static const EpdUiGlyph ", packed[0])
+                    old, new = share.BITMAP.search(original), share.BITMAP.search(generated)
+                    def bitmap_bytes(match):
+                        return bytes.fromhex(match[3].replace("0x", "").replace(",", " "))
+                    data, pooled = bitmap_bytes(old), bitmap_bytes(new)
+                    self.assertEqual(len(raw), len(expanded))
+                    unique = set()
+                    for before, after in zip(raw, expanded):
+                        self.assertEqual(before[:-1], after[:-1])
+                        size, offset = before[-2:]
+                        block = data[offset:offset + size]
+                        unique.add(block)
+                        self.assertEqual(block, pooled[after[-1]:after[-1] + size])
+                    self.assertEqual(len(pooled), sum(map(len, unique)))
+                    generated = generated.replace(new[0], old[0])
+                else:
+                    self.assertIn("static const EpdBuiltinGlyph ", packed[0])
+                    self.assertEqual(expanded, raw, filename)
                 descriptor = share.DESCRIPTOR.search(original)
                 expected = (descriptor[1] + "withBuiltinGlyphs({\n" +
                             descriptor[2].replace(packed[1] + ",", "nullptr,", 1) + "}, " + packed[1] + ");")

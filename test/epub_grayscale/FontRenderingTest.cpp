@@ -156,6 +156,28 @@ TEST(FontScratch, ReusesOneAllocationAndReleasesItBeforeReturning) {
   }
 }
 
+TEST(FontScratch, PackedGlyphsPreserveSignedMetricsAndWideUiOffsets) {
+  constexpr EpdUiGlyph ui[] = {{61, 52, 1076, -30, -5, 97763}};
+  constexpr EpdBuiltinGlyph reader[] = {{50, 39, 785, 10, 39, 31874}};
+  EpdGlyph decoded;
+  const auto uiFont = withBuiltinGlyphs({}, ui);
+  uiFont.glyphAt(0, decoded);
+  EXPECT_EQ(decoded.width, 61);
+  EXPECT_EQ(decoded.height, 52);
+  EXPECT_EQ(decoded.advanceX, 1076);
+  EXPECT_EQ(decoded.left, -30);
+  EXPECT_EQ(decoded.top, -5);
+  EXPECT_EQ(decoded.dataLength, 397);
+  EXPECT_EQ(decoded.dataOffset, 97763u);
+
+  const auto readerFont = withBuiltinGlyphs({}, reader);
+  readerFont.glyphAt(0, decoded);
+  EXPECT_EQ(decoded.left, 10);
+  EXPECT_EQ(decoded.top, 39);
+  EXPECT_EQ(decoded.dataLength, 488);
+  EXPECT_EQ(decoded.dataOffset, 31874u);
+}
+
 TEST(FontScratch, CompactRecordsKeepTheOwningIndexThroughFallbackAndPrewarm) {
   fakeheap::reset(false);
   for (bool frequency : {false, true}) {
