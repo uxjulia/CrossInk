@@ -45,6 +45,7 @@ class GfxRenderer {
   };
   int textAdvancePerChar = 0;
   int spaceAdvance = 0;
+  int inkBottom = 0;
   uint8_t scalableBaseSize = 0;
   uint8_t getFontPointSize(int id) const { return scalableBaseSize ? (id ? id : scalableBaseSize) : 0; }
   int getFontIdForSize(int id, uint8_t size) const { return scalableBaseSize && size ? size : id; }
@@ -59,7 +60,7 @@ class GfxRenderer {
   }
   template <class... Args>
   TextVerticalBounds getTextVerticalBounds(int font, const char*, Args...) const {
-    return {0, getFontAscenderSize(font)};
+    return {0, inkBottom ? inkBottom : getFontAscenderSize(font)};
   }
   int getFontAscenderSize(int id) const { return scalableBaseSize ? getFontPointSize(id) : 12; }
   bool getCodepointMetrics(int id, uint32_t, EpdFontFamily::Style, int32_t& advance, int& top) const {

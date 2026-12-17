@@ -3698,6 +3698,73 @@ TEST_F(ChapterHtmlSlimParserTest, FullPrewarmReopensInputWhenItsRewindSeekFails)
   parser.abortParse();
 }
 
+TEST_F(ChapterHtmlSlimParserTest, AutoFitLineSpacingPreservesPageBreaksAndFillsTextAndRuledRows) {
+  using Pages = std::vector<std::unique_ptr<Page>>;
+  const std::string opening = "<html><body><p>one</p><p>two</p><p>three</p><p>four</p>";
+
+  const auto parse = [&](const bool autoFit, const bool ruled, const float lineCompression, const uint16_t height) {
+    Pages pages;
+    ChapterHtmlSlimParser reader(
+        epub, filepath, renderer, 0, lineCompression, false, false, 0, 480, height, false, false, false, 0,
+        [&](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t, uint32_t) { pages.push_back(std::move(page)); },
+        false, "", "");
+    reader.setRuled(ruled);
+    reader.setAutoFitLineSpacing(autoFit);
+    EXPECT_TRUE(reader.parseAndBuildPages());
+    return pages;
+  };
+
+  struct Scenario {
+    bool ruled;
+    float compression;
+    int rowHeight;
+    int viewportHeight;
+    int gap;
+    int inkBottom = 0;
+  };
+  for (const Scenario scenario : {Scenario{false, 1.3f, 21, 89, 5},
+                                  {true, 1.3f, 21, 89, 5},
+                                  {true, 1.0f, 17, 73, 5},
+                                  {false, 0.7f, 11, 48, 3},
+                                  {false, 1.0f, 16, 68, 3, 17}}) {
+    const uint16_t height = scenario.viewportHeight;
+    renderer.inkBottom = scenario.inkBottom;
+    Storage.files[filepath] = opening + "<p>five</p></body></html>";
+    const auto baseline = parse(false, scenario.ruled, scenario.compression, height);
+    const auto fitted = parse(true, scenario.ruled, scenario.compression, height);
+    ASSERT_EQ(baseline.size(), 2u);
+    ASSERT_EQ(fitted.size(), baseline.size());
+    ASSERT_EQ(baseline.front()->elements.size(), 4u);
+    const int gap = scenario.gap;
+    const std::array<int, 5> offsets{0, gap / 3, 2 * gap / 3, gap, gap};
+    for (size_t page = 0; page < baseline.size(); ++page) {
+      const auto& before = baseline[page]->elements;
+      const auto& after = fitted[page]->elements;
+      ASSERT_EQ(after.size(), before.size());
+      for (size_t i = 0; i < before.size(); ++i) {
+        ASSERT_EQ(before[i]->getTag(), TAG_PageLine);
+        ASSERT_EQ(after[i]->getTag(), TAG_PageLine);
+        const auto& baselineLine = static_cast<const PageLine&>(*before[i]);
+        const auto& fittedLine = static_cast<const PageLine&>(*after[i]);
+        EXPECT_STREQ(fittedLine.getBlock()->visibleWordText(0), baselineLine.getBlock()->visibleWordText(0));
+        const int centering = scenario.ruled ? (offsets[i + 1] - offsets[i]) / 2 : 0;
+        EXPECT_EQ(fittedLine.yPos, baselineLine.yPos + (page == 0 ? offsets[i] + centering : 0));
+        if (scenario.ruled && page == 0) {
+          const auto& style = fittedLine.getBlock()->getBlockStyle();
+          const int ruleBottom = fittedLine.yPos - style.ruledTextOffset + style.lineHeight;
+          EXPECT_EQ(ruleBottom, static_cast<int>(i + 1) * scenario.rowHeight + offsets[i + 1]);
+        }
+      }
+    }
+    // A final page with four lines fits the same way as one followed by a fifth line.
+    Storage.files[filepath] = opening + "</body></html>";
+    const auto fullLastPage = parse(true, scenario.ruled, scenario.compression, height);
+    ASSERT_EQ(fullLastPage.size(), 1u);
+    ASSERT_EQ(fullLastPage.front()->elements.size(), 4u);
+    EXPECT_EQ(fullLastPage.front()->elements.back()->yPos, fitted.front()->elements.back()->yPos);
+  }
+}
+
 TEST_F(ChapterHtmlSlimParserTest, OneParseStepBoundsWorkBeforeTheFirstPage) {
   Storage.files[filepath] = "<html><body><!--" + std::string(128 * 1024, 'x') + "--><p>after</p></body></html>";
   ASSERT_TRUE(parser.beginParse());

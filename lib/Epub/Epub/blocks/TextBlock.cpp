@@ -358,9 +358,14 @@ void TextBlock::render(const GfxRenderer& renderer, int fontId, const int x, con
   renderOrMeasure(renderer, fontId, x, y, foregroundBlack, nullptr);
 }
 
-RuledLineLayout TextBlock::ruledLayout(const GfxRenderer& renderer, int fontId, int requested) const {
+RuledLineLayout::Ink TextBlock::measureInk(const GfxRenderer& renderer, int fontId) const {
   RuledLineLayout::Ink ink;
   renderOrMeasure(renderer, fontId, 0, 0, true, &ink);
+  return ink;
+}
+
+RuledLineLayout TextBlock::ruledLayout(const GfxRenderer& renderer, int fontId, int requested) const {
+  const auto ink = measureInk(renderer, fontId);
   const int baseFont = resolvedFontId(renderer, fontId);
   int referenceFont = baseFont;
   if (numWords && (wordSizesPresent || wordFamilies)) {

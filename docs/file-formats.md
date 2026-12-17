@@ -1323,6 +1323,8 @@ A missing or mismatched record falls back to individual chapter cache checks.
 Arabic AE (U+06D5) uses its connected form when joined to the preceding letter.
 Complete sections use version 137 and suspended sections use `0xA3`. Both
 rebuild automatically; the binary payload and saved reading position are unchanged.
+Auto-fit Line Spacing uses a distinct layout identity within these versions.
+Toggling it rebuilds complete and suspended layouts with the same page breaks.
 
 ### Version 136
 

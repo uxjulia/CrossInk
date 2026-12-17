@@ -623,6 +623,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t sdFontSizeRange = SD_FONT_RANGE_TINY;
   uint8_t lineSpacing = NORMAL;  // migration only; new saves use lineHeightPercent
   uint8_t lineHeightPercent = 100;
+  uint8_t epubAutoFitLineSpacing = 0;
   uint8_t wordSpacing = 0;
   uint8_t characterSpacing = 5;  // 0..10 represents -5..+5; each step is half a pixel.
   uint8_t paragraphAlignment = BOOK_STYLE;

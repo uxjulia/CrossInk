@@ -148,6 +148,7 @@ class TextBlock final : public Block {
   int maxLineHeight(const GfxRenderer& renderer, int fontId) const;
   int resolvedFontId(const GfxRenderer& renderer, int fontId) const;
   void render(const GfxRenderer& renderer, int fontId, int x, int y, bool foregroundBlack = true) const;
+  RuledLineLayout::Ink measureInk(const GfxRenderer& renderer, int fontId) const;
   RuledLineLayout ruledLayout(const GfxRenderer& renderer, int fontId, int requested) const;
 
  private:

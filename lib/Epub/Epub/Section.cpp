@@ -44,6 +44,8 @@ uint32_t wordLayoutIdentity(const ReaderRenderSpec& spec, const std::string& lan
   // Older cached pages added paragraph spacing at explicit HTML line breaks.
   // Complete and suspended layouts without that setting are unchanged.
   if (spec.extraParagraphSpacing) identity ^= 0x42525331u;
+  // The cache stores final line coordinates in both complete and suspended sections.
+  if (spec.autoFitLineSpacing) identity ^= 0x41554C31u;
   // Rebuild both complete and suspended pages that can use revised justification.
   const auto alignment = static_cast<CssTextAlign>(spec.paragraphAlignment);
   if (spec.embeddedStyle || alignment == CssTextAlign::Justify || alignment == CssTextAlign::None)
@@ -1091,6 +1093,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
       cancelled = true;
     } else {
       visitor.setRuled(spec.ruled);
+      visitor.setAutoFitLineSpacing(spec.autoFitLineSpacing);
       visitor.setPublisherFonts(spec.publisherFonts);
       success = visitor.beginParse();
     }
@@ -1590,6 +1593,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   if (auto* cache = renderer.getFontCacheManager()) cache->beginSdLayoutKerning(fontId);
   buildSetupTransferred = true;
   build_->parser->setRuled(spec.ruled);
+  build_->parser->setAutoFitLineSpacing(spec.autoFitLineSpacing);
   build_->parser->setPublisherFonts(spec.publisherFonts);
   build_->parser->setTrackMalformedInputCrc(previousCacheCandidate);
   build_->parser->setDeferAdvancePrewarm(buildOptions.deferAdvancePrewarm);

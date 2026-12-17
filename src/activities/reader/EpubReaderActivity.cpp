@@ -5919,14 +5919,15 @@ void EpubReaderActivity::resetPageReadingPace() {
 }
 
 void EpubReaderActivity::syncPageReadingPaceLayout(const uint16_t viewportWidth, const uint16_t viewportHeight) {
-  const auto spec =
-      SETTINGS.readerRenderSpec(viewportWidth, viewportHeight, normalizeRenderMode(SETTINGS.epubRenderMode));
+  auto spec = SETTINGS.readerRenderSpec(viewportWidth, viewportHeight, normalizeRenderMode(SETTINGS.epubRenderMode));
   if (paceImageRendering != spec.imageRendering) {
     // Reading or looking at images changes dwell time even for a text-based pace.
     stableReadingPace = {};
     pendingStableReadSeconds = 0;
     paceImageRendering = spec.imageRendering;
   }
+  // Auto-fit moves lines within the page without changing the sampled page breaks.
+  spec.autoFitLineSpacing = false;
   const uint32_t signature = readerRenderSpecSignature(spec);
   if (stats.paceLayoutSignature == signature) return;
 

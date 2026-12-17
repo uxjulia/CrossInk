@@ -8,6 +8,7 @@
 - Choose a separator for the top or bottom reader status bar without centering its items ([Discussion #1023](https://github.com/uxjulia/CrossInk/discussions/1023)).
 - Assign a Double-Press shortcut to the power button or either side button. Existing assignments and wake behavior stay unchanged until you opt in.
 - Choose which directions mean Previous and Next when rotating on the X3 and X4 family. Find **Page Turn Directions** below **Orientation Aware** in Front Buttons or Side Buttons.
+- Turn on **Auto-fit Line Spacing (EPUB)** under **Settings > Reader > Font Options** to fill the small gap at the bottom of text pages while keeping the same lines on each page.
 
 ### Changed
 

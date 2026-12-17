@@ -1049,13 +1049,69 @@ bool ChapterHtmlSlimParser::layoutText(const bool includeLastLine) {
   return currentTextBlock->layoutAndExtractLines(renderer, layoutFont, width, emitLine, includeLastLine);
 }
 
-void ChapterHtmlSlimParser::completeCurrentPage() {
+void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
+  const auto& elements = currentPage->elements;
+  if (elements.size() < 2 || !currentPage->publisherPageMarkers.empty()) return;
+
+  const int baseHeight = std::max(1, static_cast<int>(renderer.getLineHeight(fontId) * lineCompression + 0.5f));
+  int bottom = 0;
+  int gapLimit = baseHeight;
+  for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
+    const auto& element = **it;
+    if (element.getTag() != TAG_PageLine) return;
+    const auto& block = *static_cast<const PageLine&>(element).getBlock();
+    const auto& style = block.getBlockStyle();
+    const int rowHeight = style.lineHeight ? style.lineHeight : baseHeight;
+    const int rowBottom = element.yPos - style.ruledTextOffset + rowHeight;
+    bottom = std::max(bottom, rowBottom);
+    if (ruled) {
+      // Ruled layout already measures the ink and reserves clearance in each row.
+      if (it == elements.rbegin()) gapLimit = rowHeight;
+    } else {
+      const int nominalHeight =
+          block.maxLineHeight(renderer, fontId) + block.getRubyShift(block.maxAscender(renderer, fontId));
+      // Measure the last line even when its nominal advance fits: glyphs can
+      // extend past that advance. Earlier lines only need a check near the bottom.
+      if (it == elements.rbegin() || element.yPos + nominalHeight >= bottom) {
+        bottom = std::max(bottom, element.yPos + block.measureInk(renderer, fontId).bottom);
+      }
+    }
+  }
+  const int gap = viewportHeight - bottom;
+  // Leave space on short pages or before unusually tall content on the next page.
+  if (gap <= 0 || gap >= gapLimit) return;
+
+  const int intervals = static_cast<int>(elements.size()) - 1;
+  int offset = 0;
+  for (int i = 0; i <= intervals; ++i) {
+    auto& line = static_cast<PageLine&>(*elements[i]);
+    line.yPos += offset;
+    if (i == intervals) break;
+    const int nextOffset = (i + 1) * gap / intervals;
+    const int extraHeight = nextOffset - offset;
+    if (extraHeight > 0) {
+      auto style = line.getBlock()->getBlockStyle();
+      // Use the expanded row height for rule drawing, selection and previews.
+      style.lineHeight = (style.lineHeight ? style.lineHeight : baseHeight) + extraHeight;
+      if (ruled) {
+        const int centering = extraHeight / 2;
+        style.ruledTextOffset += centering;
+        line.yPos += centering;
+      }
+      line.getBlock()->setBlockStyle(style);
+    }
+    offset = nextOffset;
+  }
+}
+
+void ChapterHtmlSlimParser::completeCurrentPage(const bool allowAutoFit) {
   for (size_t i = 0; i < boxScopeCount; ++i) {
     auto& box = boxScopes[i];
     emitBoxSegment(box, false);
     if (box.top >= 0) box.continued = true;
     box.top = box.bottom = -1;
   }
+  if (allowAutoFit && autoFitLineSpacing) fitCurrentPageLineSpacing();
   completePageFn(std::move(currentPage), currentPageParagraphIndex, currentPageListItemIndex, currentPageVisibleOffset,
                  currentPageReferenceOffset);
   compactTablePageLineCount = 0;
@@ -5536,7 +5592,7 @@ bool ChapterHtmlSlimParser::finishParse() {
   }
   if (!previewStopRequested && currentPage && !currentPage->elements.empty()) {
     attachPendingPublisherPageMarkers(currentPageNextY);
-    completeCurrentPage();
+    completeCurrentPage(/*allowAutoFit=*/!malformedMarkupTruncated);
     completedPageCount++;
     stopPreviewIfPageLimitReached();
   }
@@ -5639,7 +5695,7 @@ void ChapterHtmlSlimParser::addLineToPage(std::shared_ptr<TextBlock> line, const
     // A first-line top inset can use only the space left after fitting its contents.
     currentPageNextY = std::min<int>(currentPageNextY, std::max(0, viewportHeight - contentHeight));
   } else if (currentPageNextY + contentHeight > viewportHeight) {
-    completeCurrentPage();
+    completeCurrentPage(/*allowAutoFit=*/tallestImage == 0);
     completedPageCount++;
     stopPreviewIfPageLimitReached();
     if (previewStopRequested) {

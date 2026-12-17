@@ -70,7 +70,7 @@ std::optional<size_t> findSerializedPageMarker(const std::vector<uint8_t>& bytes
 }  // namespace
 
 namespace {
-constexpr uint8_t kFullVersion = 136;
+constexpr uint8_t kFullVersion = 137;
 constexpr uint8_t kPreDashPunctuationFullVersion = 128;
 constexpr uint8_t kPreDashPunctuationPartialVersion = 0x83;
 constexpr uint8_t kPreCaseFixFullVersion = 129;
@@ -86,7 +86,7 @@ constexpr uint8_t kPreImageAlignmentPartialVersion = 0xCF;
 constexpr uint8_t kPreFieldsetFullVersion = 93;
 constexpr uint8_t kPreFieldsetPartialVersion = 0xCE;
 constexpr uint8_t kS3BitmapFullVersion = 90;
-constexpr uint8_t kPartialVersion = 0xA2;
+constexpr uint8_t kPartialVersion = 0xA3;
 constexpr uint8_t kS3BitmapPartialVersion = 0xCB;
 constexpr uint8_t kC3BitmapFullVersion = 89;
 constexpr uint8_t kC3BitmapPartialVersion = 0xCA;
@@ -1133,6 +1133,29 @@ TEST_F(SectionPersistenceTest, RuledLayoutInvalidatesCompleteAndSuspendedSection
     harness.spec.ruled = false;
     Section changed(harness.epub, 0, harness.renderer);
     EXPECT_FALSE(changed.loadSectionFile(harness.spec));
+  }
+}
+
+TEST_F(SectionPersistenceTest, AutoFitLineSpacingDistinguishesCompleteAndSuspendedLayouts) {
+  for (const auto version : {kFullVersion, kPartialVersion}) {
+    for (const bool autoFit : {false, true}) {
+      Storage.reset();
+      SectionHarness harness;
+      harness.spec.autoFitLineSpacing = autoFit;
+      harness.begin();
+      harness.appendPages(1);
+      ASSERT_TRUE(harness.commit(version, version == kPartialVersion ? 100 : 0, 200));
+      harness.finishSuccessfulCommit();
+
+      Section reopened(harness.epub, 0, harness.renderer);
+      auto changed = harness.spec;
+      changed.autoFitLineSpacing = !autoFit;
+      bool layoutMismatch = false;
+      EXPECT_FALSE(reopened.loadSectionFile(changed, &layoutMismatch));
+      EXPECT_TRUE(layoutMismatch);
+      EXPECT_TRUE(reopened.loadSectionFile(harness.spec));
+      EXPECT_EQ(reopened.pageCount, 1);
+    }
   }
 }
 
