@@ -289,9 +289,45 @@ struct OpdsCatalogSmokeTest {
         require(editor->editServer.downloadFolder.empty(), "reset to default failed");
         render();
         capture("folder-inherited");
-        editor->finish();
+        if (!std::getenv("CROSSINK_SIMULATOR_SMOKE_OPDS_HEADERS")) {
+          editor->finish();
+          phase = 16;
+          break;
+        }
+        editor->selectedIndex = 7;
+        editor->handleSelection();
         break;
       case 11:
+        finishWith(KeyboardResult{"CF-Access-Client-Id: fixture-id"});
+        break;
+      case 12:
+        require(OPDS_STORE.getServer(editor->serverIndex)->customHeaders[0].value == "fixture-id",
+                "first OPDS header not saved");
+        editor->selectedIndex = 8;
+        editor->handleSelection();
+        break;
+      case 13:
+        finishWith(KeyboardResult{"CF-Access-Client-Secret: fixture-secret"});
+        break;
+      case 14:
+        editor->onEnter();
+        require(editor->editServer.customHeaders[1].value == "fixture-secret", "second OPDS header not restored");
+        editor->selectedIndex = 1;
+        editor->handleSelection();
+        break;
+      case 15:
+        finishWith(KeyboardResult{"https://different.example/opds"});
+        break;
+      case 16:
+        require(OPDS_STORE.getServer(editor->serverIndex)->activeCustomHeaders().empty(),
+                "OPDS headers followed a change to a different origin");
+        editor->finish();
+        break;
+      case 17:
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_OPDS_HEADERS")) {
+          LOG_INF("SMOKE", "Simulator smoke test passed: OPDS custom header settings");
+          std::_Exit(0);
+        }
         LOG_INF("SMOKE", "OPDS folder settings: paths, default/root/custom, cancellation and button scrolling passed");
         return false;
       default:

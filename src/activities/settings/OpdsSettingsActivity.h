@@ -42,6 +42,7 @@ class OpdsSettingsActivity final : public Activity {
   bool isNewServer = false;
   bool showSaveError = false;
   bool showFolderError = false;
+  bool showHeaderError = false;
   std::string downloadFolderLabel;  // Built on edit, reused by render().
 
   freeink::ui::GfxRendererTarget uiTarget;  // must precede `app`: the app holds a reference to it

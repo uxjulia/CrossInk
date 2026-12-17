@@ -9,7 +9,9 @@
 #include <utility>
 
 #include "CrossPointSettings.h"
+#include "network/HttpRedirectPolicy.h"
 #include "util/OpdsDownloadFolder.h"
+#include "util/UrlUtils.h"
 
 namespace {
 constexpr char FILENAME_FORMAT_AUTHOR_TITLE[] = "author_title";
@@ -55,6 +57,46 @@ bool applyOpdsDownloadFolder(JsonVariantConst object, std::string& folder) {
   return OpdsDownloadFolder::normalize(std::string_view(input.c_str(), input.size()), folder);
 }
 
+namespace {
+bool allowedOpdsHeader(std::string_view name, std::string_view value) {
+  if (name.empty()) return value.empty();
+  if (!isValidHttpHeader(name, value)) return false;
+  for (const char* systemHeader : {"range", "if-range", "user-agent", "accept-encoding", "proxy-authorization"}) {
+    if (HttpRedirectPolicy::equalsIgnoreCase(name, systemHeader)) return false;
+  }
+  return true;
+}
+}  // namespace
+
+bool parseOpdsCustomHeader(std::string_view line, HttpHeader& header) {
+  HttpHeader parsed;
+  if (!parseHttpHeaderLine(line, parsed) || !allowedOpdsHeader(parsed.name, parsed.value)) return false;
+  header = std::move(parsed);
+  return true;
+}
+
+bool sameOpdsServerOrigin(const std::string& first, const std::string& second) {
+  HttpRedirectPolicy::Url a, b;
+  return HttpRedirectPolicy::parseUrl(UrlUtils::ensureProtocol(first), a) &&
+         HttpRedirectPolicy::parseUrl(UrlUtils::ensureProtocol(second), b) && HttpRedirectPolicy::sameOrigin(a, b);
+}
+
+bool OpdsServer::setCustomHeader(size_t slot, HttpHeader header) {
+  if (slot >= customHeaders.size() || !allowedOpdsHeader(header.name, header.value)) return false;
+  if (!header.name.empty() && HttpRedirectPolicy::equalsIgnoreCase(header.name, customHeaders[1 - slot].name))
+    return false;
+  customHeaders[slot] = std::move(header);
+  return true;
+}
+
+std::vector<std::pair<std::string, std::string>> OpdsServer::activeCustomHeaders() const {
+  std::vector<std::pair<std::string, std::string>> result;
+  for (const auto& header : customHeaders) {
+    if (!header.name.empty()) result.emplace_back(header.name, header.value);
+  }
+  return result;
+}
+
 void OpdsServerStore::toJson(JsonDocument& doc) const {
   JsonArray arr = doc["servers"].to<JsonArray>();
   for (const auto& server : servers) {
@@ -66,6 +108,16 @@ void OpdsServerStore::toJson(JsonDocument& doc) const {
     obj["filenameFormat"] = opdsFilenameFormatToJson(server.filenameFormat);
     obj["useServerFilename"] = server.useServerFilename;
     obj["downloadFolder"] = server.downloadFolder;
+    if (!server.customHeaders[0].name.empty() || !server.customHeaders[1].name.empty()) {
+      auto headers = obj["headers"].to<JsonArray>();
+      for (const auto& header : server.customHeaders) {
+        auto slot = headers.add<JsonObject>();
+        if (!header.name.empty()) {
+          slot["name"] = header.name;
+          slot["value_obf"] = obfuscation::obfuscateToBase64(header.value);
+        }
+      }
+    }
   }
 }
 
@@ -105,6 +157,26 @@ bool OpdsServerStore::fromJson(JsonVariantConst doc) {
     }
     if (status == obfuscation::DecodeStatus::INVALID && server.password.empty()) {
       LOG_ERR("OPS", "Ignoring unreadable password for OPDS server: %s", server.name.c_str());
+    }
+    size_t i = 0;
+    for (JsonObjectConst slot : obj["headers"].as<JsonArrayConst>()) {
+      if (i == server.customHeaders.size()) break;
+      HttpHeader header;
+      const auto name = slot["name"].as<JsonString>();
+      if (name.size() > 160) {
+        ++i;
+        continue;
+      }
+      if (!name.isNull()) header.name.assign(name.c_str(), name.size());
+      obfuscation::DecodeStatus headerStatus = obfuscation::DecodeStatus::INVALID;
+      header.value =
+          obfuscation::deobfuscateFromBase64(slot["value_obf"] | "", 160 - header.name.size(), &headerStatus);
+      if ((headerStatus == obfuscation::DecodeStatus::VALIDATED || headerStatus == obfuscation::DecodeStatus::LEGACY ||
+           headerStatus == obfuscation::DecodeStatus::EMPTY) &&
+          server.setCustomHeader(i, std::move(header))) {
+        if (headerStatus == obfuscation::DecodeStatus::LEGACY) needsResave = true;
+      }
+      ++i;
     }
     servers.push_back(std::move(server));
   }

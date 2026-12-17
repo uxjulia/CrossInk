@@ -1,7 +1,9 @@
 #pragma once
 #include <ArduinoJson.h>
+#include <HttpHeader.h>
 #include <PersistableStore.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -24,7 +26,13 @@ struct OpdsServer {
   OpdsFilenameFormat filenameFormat = OpdsFilenameFormat::AUTHOR_TITLE;
   std::string downloadFolder;  // Empty: shared default; '/': SD root
   bool useServerFilename = false;
+  std::array<HttpHeader, 2> customHeaders;
+  bool setCustomHeader(size_t slot, HttpHeader header);
+  std::vector<std::pair<std::string, std::string>> activeCustomHeaders() const;
 };
+
+bool parseOpdsCustomHeader(std::string_view line, HttpHeader& header);
+bool sameOpdsServerOrigin(const std::string& first, const std::string& second);
 
 // Missing fields preserve current values; legacy server_filename enables the toggle.
 bool applyOpdsFilenameSettings(JsonVariantConst object, OpdsServer& server);

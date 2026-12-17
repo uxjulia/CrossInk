@@ -1414,3 +1414,27 @@ TEST_P(HttpDownloaderTest, ScopedSessionNeverRetainsChunkedFraming) {
   ASSERT_EQ(secureIds.size(), 2u);
   EXPECT_NE(secureIds[0], secureIds[1]);
 }
+
+TEST_P(HttpDownloaderTest, OpdsCustomHeadersFollowOnlyTheSavedCatalogOrigin) {
+  const std::vector<HttpDownloader::Header> headers{{"CF-Access-Client-Id", "fixture-id"},
+                                                    {"CF-Access-Client-Secret", "fixture-secret"}};
+  HttpDownloader::DownloadOptions options;
+  options.authorizationOrigin = "https://example.com/opds";
+  options.transport = GetParam();
+  options.headers = &headers;
+  replies = {{302, "", 0, "", true, "https://example.com/next"},
+             {302, "", 0, "", true, "https://other.example/feed"},
+             {200, "abc", 3},
+             {200, "other", 5}};
+  OpdsCatalogClient client;
+  const auto sink = [](const uint8_t*, size_t) { return true; };
+  EXPECT_EQ(client.get("https://example.com/opds", sink, "", "", options), HttpDownloader::OK);
+  EXPECT_EQ(client.get("https://other.example/search", sink, "", "", options), HttpDownloader::OK);
+  ASSERT_EQ(requests.size(), 4u);
+  for (const auto& [name, value] : headers) {
+    EXPECT_EQ(requests[0].at(name), value);
+    EXPECT_EQ(requests[1].at(name), value);
+    EXPECT_EQ(requests[2].count(name), 0u);
+    EXPECT_EQ(requests[3].count(name), 0u);
+  }
+}

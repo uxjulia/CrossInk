@@ -713,6 +713,8 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     HttpDownloader::DownloadOptions downloadOptions;
     downloadOptions.transport = HttpDownloader::Transport::WOLFSSL;
     downloadOptions.authorizationOrigin = authorizationOrigin;
+    const auto customHeaders = server.activeCustomHeaders();
+    downloadOptions.headers = customHeaders.empty() ? nullptr : &customHeaders;
     downloadOptions.session = &requestSession;
     downloadOptions.finalUrl = &finalFeedUrl;
     downloadOptions.reserveFullRecord = deferEntries;
@@ -884,6 +886,8 @@ bool OpdsBookBrowserActivity::loadPublication(OpdsEntry& book, const std::string
   options.transport = HttpDownloader::Transport::WOLFSSL;
   const std::string authorizationOrigin = UrlUtils::ensureProtocol(server.url);
   options.authorizationOrigin = authorizationOrigin;
+  const auto customHeaders = server.activeCustomHeaders();
+  options.headers = customHeaders.empty() ? nullptr : &customHeaders;
   size_t received = 0;
   const auto result = catalogClient.get(
       url,
@@ -1099,6 +1103,8 @@ void OpdsBookBrowserActivity::downloadBook(DownloadRequest request, const std::s
   downloadOptions.reserveFullRecord = true;
   downloadOptions.transport = HttpDownloader::Transport::WOLFSSL;
   downloadOptions.authorizationOrigin = authorizationOrigin;
+  const auto customHeaders = server.activeCustomHeaders();
+  downloadOptions.headers = customHeaders.empty() ? nullptr : &customHeaders;
   downloadOptions.stageAsPart = true;
   std::string resolvedPath;
   downloadOptions.useServerFilename = server.useServerFilename;
@@ -1212,6 +1218,8 @@ bool OpdsBookBrowserActivity::ensureSearchTemplate() {
   HttpDownloader::DownloadOptions options;
   options.transport = HttpDownloader::Transport::WOLFSSL;
   options.authorizationOrigin = authorizationOrigin;
+  const auto customHeaders = server.activeCustomHeaders();
+  options.headers = customHeaders.empty() ? nullptr : &customHeaders;
   options.maxBytes = 16 * 1024;
   std::string finalDescriptionUrl;
   options.finalUrl = &finalDescriptionUrl;

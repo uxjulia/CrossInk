@@ -653,6 +653,17 @@ let allSettings = [];
     } catch (error) { showMessage('Error: ' + error.message, true); }
   }
 
+  function renderOpdsCustomHeader(srv, id, slot) {
+    const prefix = 'opds-header-' + slot + '-' + id;
+    const name = (srv.customHeaderNames || [])[slot - 1];
+    return '<div class="setting-row">' +
+      '<label class="setting-name" for="' + prefix + '">Custom Header ' + slot + '</label>' +
+      '<span class="setting-control"><input type="password" autocomplete="off" maxlength="162" id="' + prefix +
+        '" placeholder="' + escapeHtml(name ? name + ': (unchanged)' : 'Header-Name: value') + '">' +
+      (name ? ' <label><input type="checkbox" id="' + prefix + '-clear"> Clear</label>' : '') +
+      '</span></div>';
+  }
+
   function renderOpdsServer(srv, idx) {
     const isNew = idx === -1;
     const id = isNew ? 'new' : idx;
@@ -673,6 +684,8 @@ let allSettings = [];
         '<span class="setting-name">Password</span>' +
         '<span class="setting-control"><input type="password" id="opds-pass-' + id + '" placeholder="' + (srv.hasPassword ? '(unchanged)' : '') + '"></span>' +
       '</div>' +
+      renderOpdsCustomHeader(srv, id, 1) +
+      renderOpdsCustomHeader(srv, id, 2) +
       '<div class="setting-row">' +
         '<span class="setting-name">Filename</span>' +
         '<span class="setting-control"><select id="opds-filename-' + id + '">' +
@@ -770,6 +783,14 @@ let allSettings = [];
     // omitting it tells the server to keep the existing password.
     const pass = document.getElementById('opds-pass-' + id).value;
     if (pass) data.password = pass;
+    for (let slot = 1; slot <= 2; ++slot) {
+      const prefix = 'opds-header-' + slot + '-' + id;
+      const line = document.getElementById(prefix).value;
+      const clear = document.getElementById(prefix + '-clear');
+      if (clear && clear.checked) data['customHeader' + slot] = '';
+      else if (line) data['customHeader' + slot] = line;
+    }
+
     if (idx >= 0) data.index = idx;
 
     try {
