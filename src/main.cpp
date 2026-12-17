@@ -1236,7 +1236,8 @@ struct SleepChargeOverlay {
     // a plugged-in battery from one that is actively charging.
     BaseTheme::drawBatteryOutline(renderer, x, iconY, metrics.batteryWidth, metrics.batteryHeight);
     if (charging) {
-      BaseTheme::drawBatteryLightningBolt(renderer, x + 4, iconY + 2, true);
+      BaseTheme::drawBatteryLightningBolt(
+          renderer, Rect{x + 2, iconY + 2, metrics.batteryWidth - 5, metrics.batteryHeight - 4}, true);
     } else {
       renderer.fillRect(x + 2, iconY + 2, (metrics.batteryWidth - 5) * percent / 100, metrics.batteryHeight - 4, true);
     }

@@ -53,17 +53,30 @@ void BaseTheme::drawBatteryOutline(const GfxRenderer& renderer, int x, int y, in
   renderer.drawLine(x + battWidth - 1, y + 4, x + battWidth - 1, y + rectHeight - 5, foregroundBlack);
 }
 
-void BaseTheme::drawBatteryLightningBolt(const GfxRenderer& renderer, int boltX, int boltY,
-                                         const bool foregroundBlack) {
-  // Draw lightning bolt (white/inverted on black fill for visibility)
-  renderer.drawLine(boltX + 4, boltY + 0, boltX + 5, boltY + 0, foregroundBlack);
-  renderer.drawLine(boltX + 3, boltY + 1, boltX + 4, boltY + 1, foregroundBlack);
-  renderer.drawLine(boltX + 2, boltY + 2, boltX + 5, boltY + 2, foregroundBlack);
-  renderer.drawLine(boltX + 3, boltY + 3, boltX + 4, boltY + 3, foregroundBlack);
-  renderer.drawLine(boltX + 2, boltY + 4, boltX + 3, boltY + 4, foregroundBlack);
-  renderer.drawLine(boltX + 1, boltY + 5, boltX + 4, boltY + 5, foregroundBlack);
-  renderer.drawLine(boltX + 2, boltY + 6, boltX + 3, boltY + 6, foregroundBlack);
-  renderer.drawLine(boltX + 1, boltY + 7, boltX + 2, boltY + 7, foregroundBlack);
+void BaseTheme::drawBatteryLightningBolt(const GfxRenderer& renderer, Rect fill, const bool foregroundBlack) {
+  struct BoltRow {
+    uint8_t left;
+    uint8_t right;  // Inclusive.
+  };
+  constexpr int smallWidth = 7;
+  constexpr int smallHeight = 8;
+  constexpr int largeWidth = 8;
+  constexpr int largeHeight = 12;
+  // One angular shoulder and pointed ends read clearly at 1x.
+  static constexpr BoltRow smallBolt[smallHeight]{{5, 5}, {4, 5}, {3, 4}, {1, 4}, {0, 6}, {2, 5}, {1, 3}, {1, 1}};
+  if (fill.width < smallWidth || fill.height < smallHeight) return;
+  // Hand-drawn at native size to keep the diagonal edges and pointed tips.
+  static constexpr BoltRow largeBolt[largeHeight]{{6, 6}, {5, 6}, {4, 6}, {3, 5}, {2, 5}, {1, 7},
+                                                  {0, 6}, {2, 5}, {2, 4}, {1, 3}, {1, 2}, {1, 1}};
+  const bool useLargeBolt = fill.width >= largeWidth && fill.height >= largeHeight;
+  const auto* rows = useLargeBolt ? largeBolt : smallBolt;
+  const int width = useLargeBolt ? largeWidth : smallWidth;
+  const int height = useLargeBolt ? largeHeight : smallHeight;
+  const int x = fill.x + (fill.width - width + 1) / 2;
+  const int y = fill.y + (fill.height - height) / 2;
+  for (int row = 0; row < height; ++row) {
+    renderer.drawLine(x + rows[row].left, y + row, x + rows[row].right, y + row, foregroundBlack);
+  }
 }
 
 void BaseTheme::fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t percentage,
@@ -72,8 +85,9 @@ void BaseTheme::fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t
 
   if (charging) {
     // Solid fill when charging so lightning bolt is visible.
-    renderer.fillRect(rect.x + 2, rect.y + 2, rect.width - 5, rect.height - 4, foregroundBlack);
-    drawBatteryLightningBolt(renderer, rect.x + 4, rect.y + 2, !foregroundBlack);
+    const Rect fill{rect.x + 2, rect.y + 2, rect.width - 5, rect.height - 4};
+    renderer.fillRect(fill.x, fill.y, fill.width, fill.height, foregroundBlack);
+    drawBatteryLightningBolt(renderer, fill, !foregroundBlack);
   } else {
     if (percentage > 10) {
       renderer.fillRect(rect.x + 2, rect.y + 2, 3, rect.height - 4, foregroundBlack);

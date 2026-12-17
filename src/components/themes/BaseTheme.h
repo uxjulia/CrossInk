@@ -352,5 +352,5 @@ class BaseTheme {
   static Rect buttonMenuTouchTarget(Rect rowRect, Rect menuRect, bool isLastItem, int rowSpacing);
   static void drawBatteryOutline(const GfxRenderer& renderer, int x, int y, int battWidth, int rectHeight,
                                  bool foregroundBlack = true);
-  static void drawBatteryLightningBolt(const GfxRenderer& renderer, int boltX, int boltY, bool foregroundBlack = false);
+  static void drawBatteryLightningBolt(const GfxRenderer& renderer, Rect fill, bool foregroundBlack = false);
 };

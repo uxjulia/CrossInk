@@ -46,6 +46,7 @@
 - Show 100% EPUB progress only on the confirmed final page, without changing saved progress or finished-book sync. (adapted from CrossPoint #4552).
 - Render the Arabic letter AE correctly when it joins the preceding letter in EPUBs. (adapted from CrossPoint #3333).
 - Center the title, covers, and progress together between the status bar and menu in Lyra Carousel.
+- Make the charging bolt easier to recognize in small battery icons.
 
 ## [v2.1.0] - 2026-12-14
 
