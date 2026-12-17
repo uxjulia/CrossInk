@@ -21,6 +21,8 @@
 
 ### Fixed
 
+- Smooth the edges of small caps in EPUBs when text anti-aliasing is on.
+
 - Open the correct OPDS catalog section when it also includes a search link (Free-Ink SDK #275).
 - Keep the Frontlight drawer closed after using **Sync Book** from Home or the reader.
 - On touch devices, tap the back arrow or the Footnotes heading to return to the page you were reading.
