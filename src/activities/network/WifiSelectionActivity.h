@@ -114,6 +114,13 @@ class WifiSelectionActivity final : public Activity {
   unsigned long lastConnectionStatusLogTime = 0;
   int lastLoggedWifiStatus = -1;
 
+  static constexpr uint8_t SCAN_RETRIES = 3;
+  static constexpr unsigned long SCAN_RETRY_DELAY_MS = 500;
+  static constexpr unsigned long SCAN_REFUSED_WITHIN_MS = 5000;
+  uint8_t scanRetriesLeft = 0;
+  unsigned long scanRequestedAt = 0;
+  bool scanRetryPending = false;
+
   // FreeInkApp hosts the network list (themed rows, touch routing); every
   // other state keeps its legacy centered-text rendering.
   using UiApp = freeink::ui::FreeInkApp<20, 4>;
@@ -139,6 +146,8 @@ class WifiSelectionActivity final : public Activity {
   void renderForgetPrompt(const Rect* screen, const ThemeMetrics* metrics) const;
 
   void startWifiScan(bool autoScan = false);
+  void requestWifiScan();
+  void handleWifiScanFailure();
   void releaseWifiForNetworkList();
   void showWifiScanFailure();
   void processWifiScanResults();

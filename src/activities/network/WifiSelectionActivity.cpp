@@ -361,16 +361,41 @@ void WifiSelectionActivity::startWifiScan(const bool autoScan) {
   WiFi.disconnect();
   delay(100);
 
-  // Start async scan
-  const int scanStartResult = WiFi.scanNetworks(true);  // true = async scan
+  scanRetriesLeft = SCAN_RETRIES;
+  requestWifiScan();
+}
+
+void WifiSelectionActivity::requestWifiScan() {
+  scanRetryPending = false;
+  scanRequestedAt = millis();
+  const int scanStartResult = WiFi.scanNetworks(true);
   LOG_INF("WIFI", "WiFi scan requested (result=%d)", scanStartResult);
   if (scanStartResult != WIFI_SCAN_RUNNING) {
-    LOG_ERR("WIFI", "WiFi scan did not start (result=%d)", scanStartResult);
-    showWifiScanFailure();
+    LOG_DBG("WIFI", "WiFi scan did not start (result=%d)", scanStartResult);
+    handleWifiScanFailure();
   }
 }
 
+void WifiSelectionActivity::handleWifiScanFailure() {
+  // A failed join can leave the radio temporarily unable to start a scan.
+  // Give early failures another chance, but do not repeat normal scan timeouts.
+  if (scanRetriesLeft > 0 && millis() - scanRequestedAt < SCAN_REFUSED_WITHIN_MS) {
+    scanRetryPending = true;
+    return;
+  }
+  showWifiScanFailure();
+}
+
 void WifiSelectionActivity::processWifiScanResults() {
+  if (scanRetryPending) {
+    if (millis() - scanRequestedAt >= SCAN_RETRY_DELAY_MS) {
+      --scanRetriesLeft;
+      LOG_DBG("WIFI", "Retrying WiFi scan (%u retries left)", static_cast<unsigned>(scanRetriesLeft));
+      requestWifiScan();
+    }
+    return;
+  }
+
   const int16_t scanResult = WiFi.scanComplete();
 
   if (scanResult == WIFI_SCAN_RUNNING) {
@@ -380,7 +405,7 @@ void WifiSelectionActivity::processWifiScanResults() {
 
   if (scanResult == WIFI_SCAN_FAILED) {
     LOG_INF("WIFI", "WiFi scan failed");
-    showWifiScanFailure();
+    handleWifiScanFailure();
     return;
   }
 

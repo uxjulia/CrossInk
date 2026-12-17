@@ -38,6 +38,7 @@
 - Keep sleep covers and custom images at their normal brightness while indexing books on the charger.
 - On X3, X4, X4 Classic, and X4 Pro, keep orientation-aware page-turn buttons consistent in both landscape directions (#1016).
 - Keep reader long-press shortcuts on the same physical buttons in landscape and use the same directional controls for dictionary and clipping selection. Back no longer moves the clipping cursor (#1016).
+- Retry briefly when a Wi-Fi scan fails to start instead of immediately showing an empty network list. (adapted from CrossPoint #4752).
 
 ## [v2.1.0] - 2026-12-14
 
