@@ -474,7 +474,22 @@ GfxRenderer::BitmapTextSize GfxRenderer::bitmapTextSize(const int fontId) const 
 }
 #endif
 
+void GfxRenderer::prepareFilenameText(const int fontId, const char* text, const EpdFontFamily::Style style,
+                                      const uint32_t cp) const {
+#if CROSSINK_SCALABLE_FONTS
+  if (filenameFontPrepare_) filenameFontPrepare_(*filenameFontOwner_, fontId, text, cp, style);
+#else
+  (void)fontId;
+  (void)text;
+  (void)style;
+  (void)cp;
+#endif
+}
+
 int GfxRenderer::filenameFontId(const int primaryFontId) const {
+#if CROSSINK_SCALABLE_FONTS
+  ScalableFontAccess access;
+#endif
   const auto it = filenameFontMap_.find(primaryFontId);
   return it == filenameFontMap_.end() ? primaryFontId : it->second;
 }
@@ -1314,6 +1329,7 @@ int GfxRenderer::getTextWidth(const int fontId, const char* text, const EpdFontF
     return 0;
   }
 
+  prepareFilenameText(fontId, text, style);
   const auto size = bitmapTextSize(fontId);
   const int resolvedFontId = size.sourceId;
   const auto sdIt = sdCardFonts_.find(resolvedFontId);
@@ -1412,6 +1428,7 @@ GfxRenderer::TextVerticalBounds GfxRenderer::getTextVerticalBounds(const int fon
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
+  prepareFilenameText(fontId, text, style);
   const auto sd = sdCardFonts_.find(bitmapTextSize(fontId).sourceId);
   SdCardFont::MetricsScope metrics(sd == sdCardFonts_.end() ? nullptr : sd->second);
   if (style == EpdFontFamily::REGULAR) {
@@ -1460,6 +1477,7 @@ void GfxRenderer::drawOrMeasureText(const int fontId, const int x, const int y, 
     return;
   }
 
+  prepareFilenameText(fontId, text, style);
   const auto size = bitmapTextSize(fontId);
   const int resolvedFontId = size.sourceId;
   const int yPos = y + getFontAscenderSize(resolvedFontId);
@@ -3304,6 +3322,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
+  prepareFilenameText(fontId, text, style);
   const auto size = bitmapTextSize(fontId);
   const int resolvedFontId = size.sourceId;
   const auto sdIt = sdCardFonts_.find(resolvedFontId);
@@ -3531,6 +3550,7 @@ bool GfxRenderer::resolveForDisplay(int fontId, const char* text, EpdFontFamily:
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
+  prepareFilenameText(fontId, text, style);
   const int sourceId = bitmapTextSize(fontId).sourceId;
   const auto form = resolveVisualText(text, out, dir, fontMap, sourceId, style);
   if (form.text == text) {
@@ -3548,6 +3568,7 @@ bool GfxRenderer::getCodepointMetrics(const int fontId, const uint32_t cp, const
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
+  prepareFilenameText(fontId, nullptr, style, cp);
   const auto size = bitmapTextSize(fontId);
   const auto fontIt = fontMap.find(size.sourceId);
   if (fontIt == fontMap.end()) return false;
@@ -3581,6 +3602,7 @@ int GfxRenderer::drawScaledCodepoint(int fontId, const uint32_t cp, const EpdFon
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
+  prepareFilenameText(fontId, nullptr, style, cp);
   const auto fontIt = fontMap.find(fontId);
   if (fontIt == fontMap.end()) return 0;
   const EpdFontFamily& font = fontIt->second;
@@ -3685,6 +3707,7 @@ void GfxRenderer::drawTextRotated90CW(const int fontId, const int x, const int y
     return;
   }
 
+  prepareFilenameText(fontId, text, style);
   const int resolvedFontId = fontId;
   const auto fontIt = fontMap.find(resolvedFontId);
   if (fontIt == fontMap.end()) {

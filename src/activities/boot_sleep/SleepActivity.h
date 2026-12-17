@@ -40,8 +40,11 @@ class SleepActivity final : public Activity {
 #ifdef SIMULATOR
   friend struct UpstreamFeatureSmokeTest;
 #endif
-  mutable std::string preparationArtwork;          // Reuse a shuffled image for the final full-tone sleep frame.
+  mutable std::string preparationArtwork;          // Reuse a shuffled image for the final sleep frame.
   ChargingBookPreparation* preparation = nullptr;  // Borrowed only while goToSleep waits.
+  void drawIndexingLabel() const;
+  void displayMonochromeSleepScreen() const;
+  void copySleepGrayPlane() const;
   void renderDefaultSleepScreen() const;
   void renderCustomSleepScreen() const;
   bool renderCustomSleepBmp(const std::string& path) const;

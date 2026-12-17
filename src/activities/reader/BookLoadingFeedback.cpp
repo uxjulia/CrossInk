@@ -8,6 +8,7 @@
 
 void BookLoadingFeedback::start(const ReaderOpeningNotice mode) {
   notice = mode;
+  epubOpeningPath = EpubOpeningPath::Undecided;
   openingIndexingShown = false;
   startedAt = millis();
 }
@@ -24,9 +25,26 @@ bool BookLoadingFeedback::showIfPending(GfxRenderer& renderer) {
   return true;
 }
 
+bool BookLoadingFeedback::showCachedEpubLoading(GfxRenderer& renderer) {
+  if (epubOpeningPath != EpubOpeningPath::Undecided ||
+      (notice != ReaderOpeningNotice::IndexingOnly && notice != ReaderOpeningNotice::DelayedIndexing)) {
+    return false;
+  }
+  const auto epubNotice = notice;
+  notice = ReaderOpeningNotice::Delayed;
+  const bool shown = showIfPending(renderer);
+  notice = epubNotice;
+  if (shown) epubOpeningPath = EpubOpeningPath::CachedLoading;
+  return shown;
+}
+
 bool BookLoadingFeedback::showIndexing(GfxRenderer& renderer) {
   const bool delayed = defersFirstOpenWork();
   const bool openingEpub = notice == ReaderOpeningNotice::IndexingOnly || delayed;
+  if (openingEpub) {
+    if (epubOpeningPath == EpubOpeningPath::CachedLoading) return false;
+    epubOpeningPath = EpubOpeningPath::Indexing;
+  }
   if (!openingEpub) finish();
   if (!renderer.hasFrameBuffer() || (openingEpub && openingIndexingShown)) return false;
   constexpr uint32_t INDEXING_DELAY_MS = 450;

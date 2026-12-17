@@ -258,6 +258,12 @@ class MappedInputManager {
   Button menuButton(Button direction) const;
   // Upper increases on vertical layouts; right increases on horizontal layouts.
   Button sliderIncreaseButton() const;
+  // Resolve the upper of the two assigned front adjustment keys in landscape.
+  // Portrait keeps its existing left/right slider assignments.
+  Button frontSliderIncreaseButton() const;
+  Button frontSliderDecreaseButton() const {
+    return frontSliderIncreaseButton() == Button::Left ? Button::Right : Button::Left;
+  }
   Button sliderDecreaseButton() const { return sliderIncreaseButton() == Button::Up ? Button::Down : Button::Up; }
   // Non-consuming: queued edges, held keys/fingers, or input in this frame.
   bool hasPendingActivity() const;

@@ -377,6 +377,9 @@ class EpubReaderActivity final : public Activity {
   ReaderPinchGesture pinchFontGesture;
   std::atomic<int> topStatusBarTapHeight{0};
   std::atomic<int> bottomStatusBarTapHeight{0};
+  portMUX_TYPE footnoteBackTargetMux = portMUX_INITIALIZER_UNLOCKED;
+  Rect footnoteBackTarget;
+  int footnoteBackTargetDepth = 0;
   FootnoteLinkTargets currentPageFootnoteTouchTargets{};
   uint16_t footnoteTouchFrame = 0;
   struct DeferredFootnoteTap {
@@ -485,7 +488,7 @@ class EpubReaderActivity final : public Activity {
   std::string footnotePreviewCacheSuffix(EpubRenderMode renderMode, const std::string& anchor) const;
   void clearFootnotePreviewState();
   void silentIndexNextChapterIfNeeded(uint16_t viewportWidth, uint16_t viewportHeight);
-  void advanceNextChapterBuild();
+  bool advanceNextChapterBuild();
   void suspendNextChapterBuild();
   void cancelSilentPrefetchForInput();
   bool restoreCurrentPageBufferAfterSilentIndex();
@@ -516,6 +519,7 @@ class EpubReaderActivity final : public Activity {
   // background indexing, so this guard prevents it from drawing over an already-visible page.
   bool buildPopupPending = false;
   void showBuildPopup();
+  bool showPendingCachedLoading();
   // Remap the cached reading position once the saved paragraph and prior readable watermark are rebuilt
   // (used after a settings change re-paginates a chapter). Returns true if currentPage moved.
   bool isRelayoutCatchUpComplete() const;
@@ -592,6 +596,8 @@ class EpubReaderActivity final : public Activity {
   bool handlePinchFontResize();
   void resetPinchFontGesture();
   void buildFootnoteTouchTargets(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft);
+  void setFootnoteBackTarget(const Rect& target, int depth);
+  bool handleFootnoteBackTap(int touchX, int touchY);
   bool handleTouchFootnoteLink(int touchX, int touchY);
   bool replayDeferredFootnoteTap();
   bool openFootnoteAt(int touchX, int touchY);
@@ -691,7 +697,7 @@ class EpubReaderActivity final : public Activity {
              (!hasIndexingPsram || section->currentPage + PARTIAL_REBUILD_START_MARGIN >= section->pageCount)));
   }
   void advanceBackgroundSectionBuild();
-  void runBackgroundSectionBuildStep();
+  bool runBackgroundSectionBuildStep();
   bool backgroundSectionBuildHasHeap();
   void idlePrewarmNextPage();
   bool skipLoopDelay() override {

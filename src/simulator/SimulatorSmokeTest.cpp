@@ -5011,6 +5011,41 @@ class SimulatorSmokeTest {
         interval.onExit();
         // Touch percent selection uses a keypad, and touch reader sliders route their own UI events.
         if (input.hasTouchHardware()) continue;
+        const auto checkCharacterFrontKeys = [&](auto& picker) {
+          const bool cw = orientation == GfxRenderer::LandscapeClockwise;
+          const bool ccw = orientation == GfxRenderer::LandscapeCounterClockwise;
+          const auto assignedLeft = SETTINGS.frontButtonLeft;
+          const auto assignedRight = SETTINGS.frontButtonRight;
+          const bool plusIsAssignedLeft = (cw && assignedLeft < assignedRight) ||
+                                          (ccw && assignedLeft > assignedRight) ||
+                                          orientation == GfxRenderer::PortraitInverted;
+          const auto plus = plusIsAssignedLeft ? assignedLeft : assignedRight;
+          const auto minus = plusIsAssignedLeft ? assignedRight : assignedLeft;
+          const int before = SliderOrientationSmokeTest::value(picker);
+          tap(picker, plus);
+          if (SliderOrientationSmokeTest::value(picker) != before + 1) {
+            fail("Upper character spacing front key did not increase by one (orientation=%d)", orientation);
+          }
+          tap(picker, minus);
+          if (SliderOrientationSmokeTest::value(picker) != before) {
+            fail("Lower character spacing front key did not decrease by one (orientation=%d)", orientation);
+          }
+          checks += 2;
+        };
+        IntervalSelectionActivity characterSpacing(renderer, input, "CharacterSpacingOrientation",
+                                                   StrId::STR_CHARACTER_SPACING, 5, 0, 10, 1, 1);
+        characterSpacing.onEnter();
+        checkCharacterFrontKeys(characterSpacing);
+        if (orientation == GfxRenderer::LandscapeClockwise || orientation == GfxRenderer::LandscapeCounterClockwise) {
+          std::swap(SETTINGS.frontButtonLeft, SETTINGS.frontButtonRight);
+          checkCharacterFrontKeys(characterSpacing);
+          std::swap(SETTINGS.frontButtonLeft, SETTINGS.frontButtonRight);
+        }
+        if (!aware) {
+          characterSpacing.render(std::move(lock));
+          captureStatusBarScreen(("slider-character-settings-" + std::to_string(orientation)).c_str());
+        }
+        characterSpacing.onExit();
         input.setReaderMode(true);
         EpubReaderPercentSelectionActivity percentSlider(renderer, input, 50.0f);
         percentSlider.onEnter();
@@ -5068,6 +5103,13 @@ class SimulatorSmokeTest {
             if (pane != ReaderDrawerPane::Percent && pane != ReaderDrawerPane::AutoPageTurn)
               tap(drawer, SETTINGS.frontButtonConfirm);  // Enter value editing through the real loop.
             checkDirections(drawer, pane == ReaderDrawerPane::Spacing && focus == 0);
+            if (pane == ReaderDrawerPane::CharacterSpacing) {
+              checkCharacterFrontKeys(drawer);
+              if (!aware) {
+                drawer.render(std::move(lock));
+                captureStatusBarScreen(("slider-character-reader-" + std::to_string(orientation)).c_str());
+              }
+            }
             if (!aware && pane == ReaderDrawerPane::Spacing && focus == 0) {
               drawer.render(std::move(lock));
               captureStatusBarScreen(("slider-reader-line-height-" + std::to_string(orientation)).c_str());
@@ -5340,6 +5382,17 @@ class SimulatorSmokeTest {
     }
     const std::string priority = "/priority.epub";
     std::filesystem::copy_file("fs_" + path, "fs_" + priority);
+    const std::string olderRecent = "/older-recent.epub";
+    const std::string newerRecent = "/newer-recent.epub";
+    for (const auto& recent : {olderRecent, newerRecent}) std::filesystem::copy_file("fs_" + path, "fs_" + recent);
+    // The active book is not the newest entry. One recent is also inside Books
+    // and must not be prepared again when the folder walker finds it.
+    RECENT_BOOKS.addOrUpdateBook(priority, "Current", "", "");
+    RECENT_BOOKS.addOrUpdateBook(olderRecent, "Older", "", "");
+    RECENT_BOOKS.addOrUpdateBook(sibling, "In folder", "", "");
+    RECENT_BOOKS.addOrUpdateBook(newerRecent, "Newer", "", "");
+    const std::string missingRecent = "/missing-recent.epub";
+    RECENT_BOOKS.addOrUpdateBook(missingRecent, "Missing", "", "");
     APP_STATE.openEpubPath = priority;
     const auto [cablePainted, cableWoke] = chargeWhileAsleep(SleepTrigger::CableBoot);
     if (cablePainted || cableWoke) fail("Charging cable boot replaced its retained sleep screen");
@@ -5347,6 +5400,21 @@ class SimulatorSmokeTest {
     const auto priorityChapter = priorityBook.getCachePath() + "/layout/0/0.bin";
     if (!Storage.exists(priorityChapter.c_str())) fail("Charging session skipped the open EPUB outside the folder");
     const auto priorityStamp = std::filesystem::last_write_time("fs_" + priorityChapter);
+    const auto firstChapterStamp = [&](const std::string& recent) {
+      const auto chapter = Epub::cachePathForFilePath(recent, "/.crosspoint") + "/layout/0/0.bin";
+      if (!Storage.exists(chapter.c_str())) fail("Charging did not prepare %s", recent.c_str());
+      return std::filesystem::last_write_time("fs_" + chapter);
+    };
+    const auto newerStamp = firstChapterStamp(newerRecent);
+    const auto inFolderStamp = firstChapterStamp(sibling);
+    const auto olderStamp = firstChapterStamp(olderRecent);
+    if (!(priorityStamp < newerStamp && newerStamp < inFolderStamp && inFolderStamp < olderStamp &&
+          olderStamp < firstChapterStamp(expectedBooks.back())))
+      fail("Charging did not prepare current, recents newest first, then the selected folder");
+    if (Storage.exists(Epub::cachePathForFilePath(missingRecent, "/.crosspoint").c_str()))
+      fail("Charging created a cache for a missing recent EPUB");
+    for (const auto& recent : {priority, olderRecent, newerRecent, sibling, missingRecent})
+      RECENT_BOOKS.removeByPath(recent);
     if (APP_STATE.openEpubPath != priority) fail("Charging session changed the current book");
 
     // An open book and a book found by the folder walker can both have a
@@ -8443,6 +8511,9 @@ class SimulatorSmokeTest {
     const char* contextMenu = std::getenv("CROSSINK_SIMULATOR_SMOKE_CONTEXT_MENU_SYNC_RETURN");
     const bool fromLibrary = contextMenu && std::string_view(contextMenu) == "library";
     const bool fromHome = contextMenu && std::string_view(contextMenu) == "home";
+    const bool fromHomeDrawer = contextMenu && std::string_view(contextMenu) == "home-drawer";
+    const bool fromReaderDrawer = contextMenu && std::string_view(contextMenu) == "reader-drawer";
+    const bool fromFrontlightDrawer = fromHomeDrawer || fromReaderDrawer;
     const char* phase = std::getenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE");
     if (!phase) {
       const char* bookPath = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
@@ -8463,12 +8534,32 @@ class SimulatorSmokeTest {
         }
         if (!RECENT_BOOKS.saveToFile()) fail("Cannot save Library sync fixture");
         activityManager.goToLibrary();
-      } else if (fromHome) {
+      } else if (fromHome || fromFrontlightDrawer) {
         RECENT_BOOKS.addOrUpdateBook(bookPath, "Sync EPUB", "", "", RecentBook::CoverState::Missing);
-        activityManager.goHome();
+        if (fromFrontlightDrawer)
+          activityManager.goToReader(bookPath, true);
+        else
+          activityManager.goHome();
+      } else if (!contextMenu) {
+        // The Frontlight shortcut syncs the last opened book, so it needs the
+        // same saved EPUB metadata that a previously opened book would have.
+        activityManager.goToReader(bookPath, true);
       } else {
         activityManager.goToFileBrowser(bookPath);
       }
+      setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE",
+             fromHomeDrawer || !contextMenu ? "warm-drawer-book" : "launch", 1);
+      settleFrames = 4;
+      return;
+    }
+    if (std::string_view(phase) == "warm-drawer-book") {
+      if (!activityManager.isCurrentActivityNamed("EpubReader") ||
+          activityManager.requestUpdateAndWait() != RequestUpdateResult::Rendered)
+        fail("Could not prepare the previously opened EPUB for Frontlight sync");
+      if (fromHomeDrawer)
+        activityManager.goHome();
+      else
+        activityManager.goToFileBrowser(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"));
       setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "launch", 1);
       settleFrames = 4;
       return;
@@ -8529,6 +8620,22 @@ class SimulatorSmokeTest {
       return;
     }
     if (std::string_view(phase) == "launch") {
+      if (fromFrontlightDrawer) {
+        if (!activityManager.isCurrentActivityNamed(fromReaderDrawer ? "EpubReader" : "Home"))
+          fail("Expected the book or Home before opening the Frontlight drawer");
+        const int width = renderer.getScreenWidth();
+        const int height = renderer.getScreenHeight();
+        setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "drawer", 1);
+        inputScript = {touchDown(width / 2, 8),
+                       touchMove(width / 2, height / 4),
+                       touchRelease(width / 2, height / 4),
+                       render("Frontlight drawer opened", 4),
+                       {ScriptActionType::OpenFrontlightSync, MappedInputManager::Button::Back, nullptr, 0, 0, 0},
+                       render("Frontlight sync choices opened", 4),
+                       press(MappedInputManager::Button::Confirm)};
+        scriptIndex = 0;
+        return;
+      }
       auto* browser = dynamic_cast<FileBrowserActivity*>(activityManager.simulatorCurrentActivity());
       if (!browser || browser->simulatorFolderPath() != "/books" || browser->simulatorSelectedIndex() == 0)
         fail("Expected a selected book inside its folder before sync");
@@ -8571,10 +8678,11 @@ class SimulatorSmokeTest {
       const auto expectedOrigin = fromHome      ? PendingOverlayOrigin::Home
                                   : fromLibrary ? PendingOverlayOrigin::Library
                                                 : PendingOverlayOrigin::FileBrowser;
-      if (APP_STATE.pendingOverlayResume.origin != expectedOrigin ||
-          (fromHome && !APP_STATE.pendingOverlayResume.returnsToHomeAfterBookSync()) ||
-          (!fromHome && !fromLibrary && APP_STATE.pendingOverlayResume.fileBrowserPath != "/books") ||
-          (fromLibrary && APP_STATE.pendingOverlayResume.libraryQuery != "Sync"))
+      if (!fromFrontlightDrawer &&
+          (APP_STATE.pendingOverlayResume.origin != expectedOrigin ||
+           (fromHome && !APP_STATE.pendingOverlayResume.returnsToHomeAfterBookSync()) ||
+           (!fromHome && !fromLibrary && APP_STATE.pendingOverlayResume.fileBrowserPath != "/books") ||
+           (fromLibrary && APP_STATE.pendingOverlayResume.libraryQuery != "Sync")))
         fail("Book list return route was lost across network reboot");
       setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "returned", 1);
       inputScript = {press(MappedInputManager::Button::Back), release(MappedInputManager::Button::Back)};
@@ -8584,8 +8692,27 @@ class SimulatorSmokeTest {
     // The Back input exits Wi-Fi selection and sync, then performs the cleanup
     // reboot. Until that happens, keep feeding the real activity input loop.
     if (!inputScript.empty()) {
-      if (scriptIndex < inputScript.size()) runReaderInputScript();
-      return;
+      if (scriptIndex < inputScript.size()) {
+        runReaderInputScript();
+        return;
+      }
+      if (std::string_view(phase) != "frontlight-closed-book") return;
+    }
+    if (fromFrontlightDrawer) {
+      if (std::string_view(phase) == "returned") {
+        if (!activityManager.isCurrentActivityNamed("EpubReader") ||
+            activityManager.getCurrentBookPath() != std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"))
+          fail("Frontlight sync did not resume directly in the book");
+        setenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_PHASE", "frontlight-closed-book", 1);
+        inputScript = {press(MappedInputManager::Button::Back), release(MappedInputManager::Button::Back),
+                       render("Closed the book after Frontlight sync", 4)};
+        scriptIndex = 0;
+        return;
+      }
+      if (!activityManager.isCurrentActivityNamed("Home") || APP_STATE.pendingOverlayResume.valid())
+        fail("Frontlight drawer reopened after closing the synced book");
+      LOG_INF("SMOKE", "Simulator smoke test passed: Frontlight Book Sync keeps the drawer closed");
+      std::_Exit(0);
     }
     if (fromHome) {
       if (!activityManager.isCurrentActivityNamed("Home") ||
@@ -8645,6 +8772,17 @@ class SimulatorSmokeTest {
         UITheme::getInstance().reload();
         filenameFontSystem.invalidate();
         if (!filenameFontSystem.ensureLoaded(renderer)) fail("None filename font failed");
+        std::strncpy(SETTINGS.filenameFallbackFont, family, sizeof(SETTINGS.filenameFallbackFont) - 1);
+        filenameFontSystem.invalidate();
+        filenameFontSystem.refreshIfLoaded(renderer);
+        renderer.getTextWidth(UI_10_FONT_ID, "English title");
+        if (filenameFontSystem.fingerprint()) fail("Built-in Latin text loaded the SD fallback");
+        renderer.getTextWidth(UI_10_FONT_ID, "\xE4\xB8\x80");
+        if (!filenameFontSystem.fingerprint() || !renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
+          fail("Measuring a missing character did not load the SD fallback");
+        SETTINGS.filenameFallbackFont[0] = '\0';
+        filenameFontSystem.invalidate();
+        if (!filenameFontSystem.ensureLoaded(renderer)) fail("Cannot restore no fallback before picker test");
         const auto device = buildSystemDeviceSettingsList(getSettingsList());
         if (std::none_of(device.begin(), device.end(), [](const SettingInfo& setting) {
               return setting.action == SettingAction::FilenameFallbackFont;
@@ -8960,6 +9098,7 @@ class SimulatorSmokeTest {
         // Settings must load the shared UI font even without a Home/Library
         // visit. --language-file can add missing characters to these labels.
         std::strncpy(SETTINGS.filenameFallbackFont, family, sizeof(SETTINGS.filenameFallbackFont) - 1);
+        filenameFontSystem.invalidate();
         SETTINGS.uiScale = CrossPointSettings::UI_SCALE_SMALL;
         UITheme::getInstance().reload();
         activityManager.replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInputManager));
@@ -10794,8 +10933,65 @@ class SimulatorSmokeTest {
     std::_Exit(0);
   }
 
+  void runBookLoadingFeedbackSmoke() {
+    RenderLock lock;
+    BookLoadingFeedback feedback;
+    feedback.start();
+    if (feedback.showIfPending(renderer)) fail("Book loading refreshed before the delay");
+    delay(310);
+    if (!feedback.showIfPending(renderer)) fail("Slow book open omitted loading feedback");
+    captureStatusBarScreen("book-loading-delayed");
+    if (feedback.showIfPending(renderer)) fail("Book loading feedback refreshed twice");
+    const auto frameHash = []() {
+      uint32_t hash = 2166136261U;
+      for (int y = 0; y < renderer.getScreenHeight(); ++y) {
+        for (int x = 0; x < renderer.getScreenWidth(); ++x) {
+          hash = (hash ^ static_cast<uint32_t>(renderer.isPixelBlack(x, y))) * 16777619U;
+        }
+      }
+      return hash;
+    };
+    for (const auto mode : {ReaderOpeningNotice::IndexingOnly, ReaderOpeningNotice::DelayedIndexing}) {
+      feedback.start(mode);
+      if (feedback.showCachedEpubLoading(renderer)) fail("Fast cached EPUB showed Loading");
+      delay(310);
+      if (!feedback.showCachedEpubLoading(renderer)) fail("Slow cached EPUB omitted Loading");
+      const auto loadingFrame = frameHash();
+      if (feedback.showCachedEpubLoading(renderer) || feedback.showIndexing(renderer) || frameHash() != loadingFrame)
+        fail("Cached EPUB opening notice refreshed twice");
+    }
+    feedback.start(ReaderOpeningNotice::DelayedIndexing);
+    feedback.showIndexing(renderer);  // May be deferred, but Indexing still owns feedback.
+    delay(460);
+    if (feedback.showCachedEpubLoading(renderer) || !feedback.showIndexing(renderer))
+      fail("EPUB indexing did not own the opening notice");
+    const auto originalOrientation = renderer.getOrientation();
+    for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise,
+                                   GfxRenderer::PortraitInverted, GfxRenderer::LandscapeCounterClockwise}) {
+      // EPUBs can wait for their layout check without painting Loading over Home.
+      renderer.setOrientation(orientation);
+      feedback.start(ReaderOpeningNotice::IndexingOnly);
+      delay(310);
+      const uint32_t beforeIndexing = frameHash();
+      if (feedback.showIfPending(renderer) || frameHash() != beforeIndexing) fail("EPUB cache lookup painted Loading");
+      feedback.showIndexing(renderer);
+      char capture[48];
+      snprintf(capture, sizeof(capture), "book-indexing-orientation-%d", static_cast<int>(orientation));
+      captureStatusBarScreen(capture);
+      const uint32_t actualFrame = frameHash();
+      renderer.clearScreen();
+      GUI.drawPopup(renderer, tr(STR_INDEXING));
+      if (actualFrame != frameHash()) fail("Indexing retained pixels from the previous screen");
+      if (feedback.showIfPending(renderer)) fail("Loading replaced Indexing");
+    }
+    renderer.setOrientation(originalOrientation);
+    LOG_INF("SMOKE", "Simulator smoke test passed: delayed book loading and EPUB indexing");
+    std::_Exit(0);
+  }
+
   void tickImpl() {
     mappedInputManager.simulatorClearInputFrame();
+    if (std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK_LOADING")) runBookLoadingFeedbackSmoke();
     if (std::getenv("CROSSINK_SIMULATOR_SMOKE_SLEEP_SCREEN_COLORS")) {
       tickSleepScreenColors();
       return;
@@ -11914,47 +12110,6 @@ class SimulatorSmokeTest {
         break;
 
       case SmokeStep::Home:
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK_LOADING")) {
-          RenderLock lock;
-          BookLoadingFeedback feedback;
-          feedback.start();
-          if (feedback.showIfPending(renderer)) fail("Book loading refreshed before the delay");
-          delay(310);
-          if (!feedback.showIfPending(renderer)) fail("Slow book open omitted loading feedback");
-          captureStatusBarScreen("book-loading-delayed");
-          if (feedback.showIfPending(renderer)) fail("Book loading feedback refreshed twice");
-          const auto frameHash = []() {
-            uint32_t hash = 2166136261U;
-            for (int y = 0; y < renderer.getScreenHeight(); ++y) {
-              for (int x = 0; x < renderer.getScreenWidth(); ++x) {
-                hash = (hash ^ static_cast<uint32_t>(renderer.isPixelBlack(x, y))) * 16777619U;
-              }
-            }
-            return hash;
-          };
-          const auto originalOrientation = renderer.getOrientation();
-          for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise,
-                                         GfxRenderer::PortraitInverted, GfxRenderer::LandscapeCounterClockwise}) {
-            // EPUBs can wait for their layout check without painting Loading over Home.
-            renderer.setOrientation(orientation);
-            feedback.start(ReaderOpeningNotice::IndexingOnly);
-            delay(310);
-            const uint32_t beforeIndexing = frameHash();
-            if (feedback.showIfPending(renderer) || frameHash() != beforeIndexing)
-              fail("EPUB cache lookup painted Loading");
-            feedback.showIndexing(renderer);
-            char capture[48];
-            snprintf(capture, sizeof(capture), "book-indexing-orientation-%d", static_cast<int>(orientation));
-            captureStatusBarScreen(capture);
-            const uint32_t actualFrame = frameHash();
-            renderer.clearScreen();
-            GUI.drawPopup(renderer, tr(STR_INDEXING));
-            if (actualFrame != frameHash()) fail("Indexing retained pixels from the previous screen");
-            if (feedback.showIfPending(renderer)) fail("Loading replaced Indexing");
-          }
-          renderer.setOrientation(originalOrientation);
-          LOG_INF("SMOKE", "Delayed book loading and EPUB indexing feedback passed");
-        }
         activityManager.goToFileBrowser("/books");
         queueStep("File Browser", SmokeStep::FileBrowser);
         break;

@@ -89,7 +89,7 @@ int main() {
 
   feedback.start(ReaderOpeningNotice::DelayedIndexing);
   assert(feedback.defersFirstOpenWork());
-  assert(!feedback.hasDrawnOpeningIndexing());
+  assert(!feedback.hasDrawnOpeningNotice());
   assert(!feedback.showIndexing(renderer));
   testMillis += 449;
   assert(!feedback.showIndexing(renderer));
@@ -101,9 +101,21 @@ int main() {
   assert(feedback.showIndexing(renderer));
   assert(!feedback.showIndexing(renderer));
   assert(GUI.draws == 9);
-  assert(feedback.hasDrawnOpeningIndexing());
+  assert(feedback.hasDrawnOpeningNotice());
   const auto afterIndexing = feedback;
-  assert(afterIndexing.hasDrawnOpeningIndexing());
-  assert(!fastOpen.hasDrawnOpeningIndexing());
+  assert(afterIndexing.hasDrawnOpeningNotice());
+  assert(!fastOpen.hasDrawnOpeningNotice());
   assert(!feedback.showIfPending(renderer));
+  assert(!feedback.showCachedEpubLoading(renderer));
+
+  feedback.start(ReaderOpeningNotice::DelayedIndexing);
+  assert(!feedback.hasDrawnOpeningNotice());
+  assert(!feedback.showCachedEpubLoading(renderer));
+  testMillis += 300;
+  assert(feedback.showCachedEpubLoading(renderer));
+  assert(feedback.hasDrawnOpeningNotice());
+  auto cachedHandoff = feedback;
+  assert(!cachedHandoff.showCachedEpubLoading(renderer));
+  assert(!cachedHandoff.showIndexing(renderer));
+  assert(GUI.draws == 10);
 }

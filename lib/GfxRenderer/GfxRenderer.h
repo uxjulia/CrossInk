@@ -186,6 +186,11 @@ class GfxRenderer {
 
   // Explicit filename-only font ids, with built-in glyphs as the primary face.
   std::map<int, int> filenameFontMap_;
+#if CROSSINK_SCALABLE_FONTS
+  void (*filenameFontPrepare_)(GfxRenderer&, int, const char*, uint32_t, EpdFontFamily::Style) = nullptr;
+  GfxRenderer* filenameFontOwner_ = nullptr;
+#endif
+  void prepareFilenameText(int fontId, const char* text, EpdFontFamily::Style style, uint32_t cp = 0) const;
 
   void renderChar(const EpdFontFamily& fontFamily, uint32_t cp, int* x, int* y, bool pixelState,
                   EpdFontFamily::Style style) const;
@@ -266,6 +271,12 @@ class GfxRenderer {
   int filenameFontId(int primaryFontId) const;
   bool setFilenameFallback(int primaryFontId, int compositeFontId, const EpdFont* regular, const EpdFont* bold);
   void clearFilenameFallbacks();
+#if CROSSINK_SCALABLE_FONTS
+  void setFilenameFallbackPreparation(void (*prepare)(GfxRenderer&, int, const char*, uint32_t, EpdFontFamily::Style)) {
+    filenameFontOwner_ = this;
+    filenameFontPrepare_ = prepare;
+  }
+#endif
   // Ensure SD card font glyph data is loaded for the given text. Called from layout code
   // (which holds a const GfxRenderer&) before measuring word widths. Safe to call on non-SD fonts (no-op).
   // styleMask: bitmask of styles to prepare (bit 0=regular, 1=bold, 2=italic, 3=bold-italic).

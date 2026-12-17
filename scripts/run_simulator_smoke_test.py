@@ -363,6 +363,7 @@ def run_smoke(args: argparse.Namespace) -> int:
             pixels = b"".join(bytes([0 if x < size // 2 else 255]) * 3 for x in range(size)) * size
             header = struct.pack("<2sIHHIIIIHHIIIIII", b"BM", 54 + len(pixels), 0, 0, 54, 40,
                                  size, size, 1, 24, 0, len(pixels), 0, 0, 0, 0)
+            (temp_root / "fs_" / "sleep-gray.bmp").write_bytes(header + bytes([128]) * len(pixels))
             (temp_root / "fs_" / "sleep-test.bmp").write_bytes(header + pixels)
             (temp_root / "fs_" / "sleep-replacement.bmp").write_bytes(header + bytes(255 - b for b in pixels))
         if args.font_dir:
@@ -912,7 +913,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--timeout", type=int, help="Seconds before the simulator run is treated as hung (default: 120; 180 for about, support export or filename fonts; 300 for frontlight layout or asset downloads)")
     parser.add_argument("--page-turns", type=int, default=2, help="Number of EPUB page-forward taps to run")
     parser.add_argument("--theme", choices=sorted(THEMES), help="UI theme to use during the smoke test")
-    parser.add_argument("--context-menu-sync-return", choices=["file-browser", "library", "home"], help="Check context-menu sync return across network reboots")
+    parser.add_argument("--context-menu-sync-return", choices=["file-browser", "library", "home", "home-drawer", "reader-drawer"], help="Check book sync return across network reboots")
     parser.add_argument("--file-browser-sync-return", action="store_true", help="Check browser sync return across network reboots")
     parser.add_argument("--reader-top-drawer", action="store_true", help="Check capability-based reader top drawer, details/light controls, dismissal, bottom menu and Home action")
     parser.add_argument("--frontlight-sync", action="store_true", help="Check frontlight sync outside the reader with stats enabled and disabled (X4 Pro)")

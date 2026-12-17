@@ -523,7 +523,7 @@ void EpubReaderDrawerActivity::onEnter() {
   // Only the full-screen button drawer displays the book/chapter summary.
   if (!mappedInput.hasTouchHardware()) {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
   if (mappedInput.hasTouchHardware()) mappedInput.setReaderTouchscreenOverride(true);
 
@@ -3044,8 +3044,12 @@ void EpubReaderDrawerActivity::loop() {
       });
       if (mappedInput.wasReleased(button)) requestUpdate();
     };
-    handleDirection(MappedInputManager::Button::Left, ReaderButtonSliderInput::Previous, -1);
-    handleDirection(MappedInputManager::Button::Right, ReaderButtonSliderInput::Next, 1);
+    const bool characterSpacing = state.pane == ReaderDrawerPane::CharacterSpacing && buttonSliderState.editing;
+    const auto decrease = characterSpacing ? mappedInput.frontSliderDecreaseButton() : MappedInputManager::Button::Left;
+    const auto increase =
+        characterSpacing ? mappedInput.frontSliderIncreaseButton() : MappedInputManager::Button::Right;
+    handleDirection(decrease, ReaderButtonSliderInput::Previous, -1);
+    handleDirection(increase, ReaderButtonSliderInput::Next, 1);
     // Outside edit mode the side keys select a row; while editing they adjust its value.
     const auto previous =
         buttonSliderState.editing ? mappedInput.sliderDecreaseButton() : MappedInputManager::Button::Up;
@@ -3173,14 +3177,24 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
       previousLabel = tr(STR_DIR_LEFT);
       nextLabel = tr(STR_DIR_RIGHT);
     } else if (fineAdjustment) {
-      previousLabel = "-1";
-      nextLabel = "+1";
+      const bool increaseOnLeft = state.pane == ReaderDrawerPane::CharacterSpacing &&
+                                  mappedInput.frontSliderIncreaseButton() == MappedInputManager::Button::Left;
+      previousLabel = increaseOnLeft ? "+1" : "-1";
+      nextLabel = increaseOnLeft ? "-1" : "+1";
     }
     const auto labels =
         mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, previousLabel, nextLabel);
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   }
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  {
+#if FREEINK_DEVICE_X4PRO
+    // Keep the visible book in reader mode even after a child screen restores
+    // the backdrop. Restore UI mode before any preview passes.
+    const bool overlay = !buttonDevice && drawerEdge > 0;
+    const ReaderUtils::ReaderRefreshScope refresh(renderer, GfxRenderer::RefreshContent::Text, overlay);
+#endif
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  }
   // Button menus repaint the sample on every navigation step. A grayscale pass
   // here would add a second panel refresh and flash the preview each time.
   if (!CROSSINK_APP_READER_SAMPLE_PREVIEW &&

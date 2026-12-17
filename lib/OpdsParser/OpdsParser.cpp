@@ -253,7 +253,8 @@ void XMLCALL OpdsParser::startElement(void* userData, const XML_Char* name, cons
       const char* rel = findAttribute(atts, "rel");
       const char* type = findAttribute(atts, "type");
 
-      if (rel && strcmp(rel, "search") == 0 && !self->inEntry) {
+      const bool isSearch = rel && strcmp(rel, "search") == 0;
+      if (isSearch && !self->inEntry) {
         if (strstr(href, "{searchTerms}") != nullptr) {
           assignBounded(self->searchTemplate, href, MAX_SEARCH_TEMPLATE_CHARS);
         } else if (type && std::strcmp(type, "application/opensearchdescription+xml") == 0 &&
@@ -266,7 +267,7 @@ void XMLCALL OpdsParser::startElement(void* userData, const XML_Char* name, cons
         assignBounded(self->prevPageUrl, href, MAX_PAGE_URL_CHARS);
       }
 
-      if (self->inEntry) {
+      if (self->inEntry && !isSearch) {
         if (rel && type && strstr(rel, "opds-spec.org/acquisition") != nullptr &&
             strcmp(type, "application/epub+zip") == 0) {
           // Prefer plain EPUB links over derived formats when multiple

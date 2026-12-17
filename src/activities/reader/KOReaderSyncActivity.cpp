@@ -155,7 +155,7 @@ void KOReaderSyncActivity::saveProgressAndReturn(const CrossPointPosition& posit
       RenderLock lock(*this);
       state = SYNC_FAILED;
       progressFailed = true;
-      statusMessage = tr(STR_SAVE_PROGRESS_FAILED);
+      statusMessage = tr(STR_SYNC_SD_ERROR);
     }
     requestUpdate(true);
     return;
@@ -460,7 +460,7 @@ void KOReaderSyncActivity::performSync() {
       RenderLock lock(*this);
       state = SYNC_FAILED;
       progressFailed = true;
-      statusMessage = tr(STR_SYNC_FAILED_MSG);
+      statusMessage = tr(STR_SYNC_COULD_NOT_START);
     }
     requestUpdate(true);
     return;
@@ -564,9 +564,15 @@ void KOReaderSyncActivity::finishComparison(const KOReaderSyncClient::Error resu
       RenderLock lock(*this);
       state = SYNC_FAILED;
       progressFailed = true;
-      statusMessage = result != KOReaderSyncClient::OK && result != KOReaderSyncClient::NOT_FOUND
-                          ? KOReaderSyncClient::errorString(result)
-                          : tr(STR_SYNC_FAILED_MSG);
+      if (result != KOReaderSyncClient::OK && result != KOReaderSyncClient::NOT_FOUND) {
+        statusMessage = KOReaderSyncClient::errorString(result);
+      } else if (localProgress.needsReoptimization) {
+        statusMessage = tr(STR_SYNC_REOPTIMIZE_REQUIRED);
+      } else if (!localProgress.valid) {
+        statusMessage = tr(STR_SYNC_LOCAL_POSITION_UNAVAILABLE);
+      } else {
+        statusMessage = tr(STR_SYNC_REMOTE_POSITION_UNAVAILABLE);
+      }
     }
     requestUpdate(true);
     return;
@@ -618,7 +624,7 @@ void KOReaderSyncActivity::performUpload() {
     RenderLock lock(*this);
     state = SYNC_FAILED;
     progressFailed = true;
-    statusMessage = tr(STR_SYNC_FAILED_MSG);
+    statusMessage = tr(STR_SYNC_LOCAL_POSITION_UNAVAILABLE);
     requestUpdate(true);
     return;
   }
@@ -638,7 +644,7 @@ void KOReaderSyncActivity::performUpload() {
       RenderLock lock(*this);
       state = SYNC_FAILED;
       progressFailed = true;
-      statusMessage = tr(STR_SYNC_FAILED_MSG);
+      statusMessage = tr(STR_SYNC_COULD_NOT_START);
     }
     requestUpdate(true);
     return;
@@ -856,7 +862,7 @@ void KOReaderSyncActivity::onEnter() {
       RenderLock lock(*this);
       state = SYNC_FAILED;
       progressFailed = true;
-      statusMessage = tr(STR_SYNC_FAILED_MSG);
+      statusMessage = tr(STR_SYNC_SD_ERROR);
       requestUpdate(true);
     }
     return;
@@ -920,7 +926,7 @@ void KOReaderSyncActivity::onEnter() {
         RenderLock lock(*this);
         state = SYNC_FAILED;
         progressFailed = true;
-        statusMessage = tr(STR_SYNC_FAILED_MSG);
+        statusMessage = tr(STR_SYNC_COULD_NOT_START);
       }
       requestUpdate(true);
       return;
@@ -934,7 +940,8 @@ void KOReaderSyncActivity::onEnter() {
         RenderLock lock(*this);
         state = SYNC_FAILED;
         progressFailed = true;
-        statusMessage = localProgress.needsReoptimization ? tr(STR_SYNC_REOPTIMIZE_REQUIRED) : tr(STR_SYNC_FAILED_MSG);
+        statusMessage = localProgress.needsReoptimization ? tr(STR_SYNC_REOPTIMIZE_REQUIRED)
+                                                          : tr(STR_SYNC_LOCAL_POSITION_UNAVAILABLE);
       }
       requestUpdate(true);
       return;
@@ -1120,8 +1127,9 @@ void KOReaderSyncActivity::render(RenderLock&&) {
     top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, book.c_str(), 2, true,
                                             EpdFontFamily::REGULAR, 4) +
            16;
-    // The reason, e.g. "Sync server returned HTTP 500".
-    if (!statusMessage.empty() && !extrasAttempted) {
+    // A progress error still matters if stats or clippings were synced separately.
+    const bool showReason = !statusMessage.empty() && (progressFailed || !extrasAttempted);
+    if (showReason) {
       top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, statusMessage.c_str(), 3, true,
                                               EpdFontFamily::REGULAR, 4) +
              16;
@@ -1129,7 +1137,7 @@ void KOReaderSyncActivity::render(RenderLock&&) {
     top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, SyncLog::PATH, 1, true,
                                             EpdFontFamily::REGULAR, 4) +
            8;
-    drawExtrasResults(textArea, top, !progressSucceeded);
+    if (extrasAttempted) drawExtrasResults(textArea, top, !progressSucceeded && !showReason);
     if (folderSync && mappedInput.hasTouchHardware()) {
       const auto actions = bottomActionLayout(screen, metrics, 1);
       const char* labels[] = {tr(STR_SKIP_BOOK)};

@@ -30,10 +30,15 @@ parser.add_argument("--mono-cutoff", type=int, choices=range(1, 16), default=2,
                     help="Coverage cutoff out of 15 for 1-bit bitmaps (default: 2).")
 parser.add_argument("--mono-primary", action="store_true",
                     help="Render the primary face in FreeType's 1-bit monochrome mode; keep the usual cutoff for fallbacks.")
+parser.add_argument("--inter-small-eight", action="store_true",
+                    help="Use the pixel-aligned numeral 8 in the 8 pt Inter Regular UI face.")
 parser.add_argument("--no-default-intervals", action="store_true", help="Export only explicitly requested intervals, without default characters or controls.")
 args = parser.parse_args()
 if args.mono_primary and args.is2Bit:
     parser.error("--mono-primary requires 1-bit output")
+
+if args.inter_small_eight and (args.size != 8 or not args.mono_primary):
+    parser.error("--inter-small-eight requires 8 pt monochrome primary rendering")
 
 import freetype
 from fontTools.ttLib import TTFont
@@ -466,6 +471,29 @@ for i_start, i_end in intervals:
             #         line += '#' if (byte >> bit_index) & 1 else '.'
             #     print(line)
             # print('')
+
+        if args.inter_small_eight and code_point == ord('8'):
+            # The monochrome auto-hinter shifts the small upper loop to the right.
+            # Align its center with the lower loop without moving the glyph or
+            # changing its advance, baseline, or byte count.
+            if (bitmap.width, bitmap.rows, face.glyph.bitmap_left, face.glyph.bitmap_top) != (9, 12, 1, 12):
+                raise ValueError("Unexpected dimensions for the Inter Small numeral 8")
+            rows = (
+                "..#####..",
+                ".#######.",
+                ".##...##.",
+                ".##...##.",
+                ".##...##.",
+                "..#####..",
+                ".#######.",
+                "###...###",
+                "##.....##",
+                "###...###",
+                ".#######.",
+                "..#####..",
+            )
+            bits = "".join(rows).replace("#", "1").replace(".", "0")
+            pixels = int(bits.ljust((len(bits) + 7) // 8 * 8, "0"), 2).to_bytes((len(bits) + 7) // 8, "big")
 
         # Build output data
         packed = bytes(pixels)

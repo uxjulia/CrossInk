@@ -1499,8 +1499,8 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   if (!loadReaderResources) {
     LOG_DBG("MAIN", "Deferring SD reader fonts for minimal network boot");
   }
-  // Startup notices and minimal-network screens use translated UI text too.
-  filenameFontSystem.ensureLoaded(renderer);
+  // Set up lazy UI fallback; the first missing character loads it before shaping/drawing.
+  filenameFontSystem.enableOnDemand(renderer);
 }
 
 static bool isolatedBoot = false;
@@ -1817,12 +1817,18 @@ void setup() {
   // Normal boot store deferral adapted from Sichroteph/YACP commit
   // 20af8aee8d3e1d560456753b08d1f52e5488621f (MIT). Accessors load these
   // stores when Home, reader bookkeeping, or sync actually need them.
-  if (!isNetworkResume) {
+  if (isNetworkResume) {
+    if (snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::KOREADER_SYNC) ||
+        snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::KOREADER_AUTH) ||
+        snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::FILE_TRANSFER)) {
+      KOREADER_STORE.loadFromFile();
+    }
+  } else if (isSleepWake && (rawResetReason == ESP_RST_DEEPSLEEP || usbSleepWake)) {
+    // The power-button route can also be used on cold boot. Only defer after
+    // actual sleep; dictionary lookups and the selector still validate files.
+    LOG_INF("BOOT", "Deferring dictionary validation on wake");
+  } else {
     Dictionary::isValidDictionary();
-  } else if (snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::KOREADER_SYNC) ||
-             snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::KOREADER_AUTH) ||
-             snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::FILE_TRANSFER)) {
-    KOREADER_STORE.loadFromFile();
   }
   UITheme::getInstance().reload();
   ButtonNavigator::setMappedInputManager(mappedInputManager);

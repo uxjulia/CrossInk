@@ -237,6 +237,9 @@ generate_inter_ui() {
   case "$size" in
     8|10) rendering+=(--mono-primary) ;;
   esac
+  if [[ "$style:$size" == "Regular:8" ]]; then
+    rendering+=(--inter-small-eight)
+  fi
   font_name="inter_${size}_$(echo "$style" | tr '[:upper:]' '[:lower:]')"
   python fontconvert.py "$font_name" "$size" \
     "../builtinFonts/source/Inter/Inter-UI-${weight}.ttf" \

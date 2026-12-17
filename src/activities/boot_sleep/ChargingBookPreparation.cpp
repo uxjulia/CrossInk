@@ -4,9 +4,11 @@
 #include <FsHelpers.h>
 #include <HalGPIO.h>
 #include <HalStorage.h>
-#include <I18n.h>
 #include <Logging.h>
 #include <MemoryBudget.h>
+
+#include <algorithm>
+#include <array>
 
 #ifndef SIMULATOR
 #include <InputWake.h>
@@ -18,8 +20,6 @@
 #include "SleepActivity.h"
 #include "activities/home/BookActions.h"
 #include "activities/reader/EpubReaderActivity.h"
-#include "components/UITheme.h"
-#include "fontIds.h"
 #include "util/FolderBookIterator.h"
 
 namespace {
@@ -125,17 +125,6 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
       }
       if (cancel.load()) return false;
       sleep->paintSleepScreen();
-      if (cancel.load()) return false;
-      const auto safe = UITheme::getInstance().getScreenSafeArea(renderer);
-      const char* label = tr(STR_INDEXING);
-      const int width = std::min(safe.width, renderer.getTextWidth(SMALL_FONT_ID, label) + 16);
-      const int height = renderer.getLineHeight(SMALL_FONT_ID) + 8;
-      const int x = safe.x + (safe.width - width) / 2;
-      const int y = safe.y + safe.height - height;
-      renderer.fillRect(x, y, width, height, false);
-      renderer.drawRect(x, y, width, height);
-      renderer.drawText(SMALL_FONT_ID, x + 8, y + 4, label);
-      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
       indicatorShown = true;
     }
     return true;
@@ -157,23 +146,28 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
     return FsHelpers::hasEpubExtension(path) && Storage.exists(path.c_str()) &&
            !BookActions::isBookCompletedForList(path);
   };
-  const std::string* priority = nullptr;
-  if (!cancel.load()) {
-    if (isEligiblePriority(APP_STATE.openEpubPath)) {
-      priority = &APP_STATE.openEpubPath;
-    } else {
-      for (const auto& recent : RECENT_BOOKS.getBooks()) {
-        if (cancel.load()) break;
-        if (isEligiblePriority(recent.path)) {
-          priority = &recent.path;
-          break;
-        }
-      }
-    }
+  // Borrow paths from the current book and the bounded recent list. No path
+  // copies or directory walker are needed until the priority pass is done.
+  std::array<const std::string*, RecentBooksStore::MAX_RECENT_BOOKS + 1> attempted{};
+  size_t attemptedCount = 0;
+  const auto alreadyAttempted = [&](const std::string& path) {
+    return std::any_of(attempted.begin(), attempted.begin() + attemptedCount,
+                       [&](const std::string* prior) { return *prior == path; });
+  };
+  const auto preparePriority = [&](const std::string& path) {
+    if (cancel.load() || stopScan) return false;
+    if (alreadyAttempted(path) || !isEligiblePriority(path)) return true;
+    attempted[attemptedCount++] = &path;
+    return prepare(path);
+  };
+  bool continueScan = preparePriority(APP_STATE.openEpubPath);
+  if (continueScan) {
+    const auto& recentBooks = RECENT_BOOKS.getBooks();
+    continueScan = std::all_of(recentBooks.begin(), recentBooks.end(),
+                               [&](const auto& recent) { return preparePriority(recent.path); });
   }
 
-  // Do not allocate traversal state until the priority book has been prepared.
-  if (!cancel.load() && (!priority || prepare(*priority))) {
+  if (continueScan && !cancel.load()) {
     auto books = makeUniqueNoThrow<FolderBookIterator>(APP_STATE.chargePreparationFolder,
                                                        FolderBookIterator::TraversalLimit::Skip);
     if (!books) {
@@ -194,7 +188,7 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
           break;
         }
         if (result != FolderBookIterator::Result::Book || !FsHelpers::hasEpubExtension(bookPath) ||
-            (priority && bookPath == *priority) || BookActions::isBookCompletedForList(bookPath))
+            alreadyAttempted(bookPath) || BookActions::isBookCompletedForList(bookPath))
           continue;
         if (!prepare(bookPath)) break;
       }
