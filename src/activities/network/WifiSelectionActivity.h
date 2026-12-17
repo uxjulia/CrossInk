@@ -111,6 +111,8 @@ class WifiSelectionActivity final : public Activity {
   static constexpr unsigned long CONNECTION_STATUS_LOG_INTERVAL_MS = 2000;
   static constexpr unsigned long AUTO_CONNECTION_TIMEOUT_MS = 7000;
   unsigned long connectionStartTime = 0;
+  unsigned long connectionTimeoutMs = CONNECTION_TIMEOUT_MS;
+  bool usedFirstAutoConnectionTimeout = false;
   unsigned long lastConnectionStatusLogTime = 0;
   int lastLoggedWifiStatus = -1;
 
@@ -155,6 +157,7 @@ class WifiSelectionActivity final : public Activity {
   void selectNetwork(int index);
   void promptHiddenSsid();
   void promptPasswordEntry();
+  unsigned long selectConnectionTimeout();
   void attemptConnection();
   void checkConnectionStatus();
   bool tryAutoConnectCredential(const WifiCredential& cred);

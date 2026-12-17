@@ -244,6 +244,7 @@ void WifiSelectionActivity::onEnter() {
   lastConnectionStatusLogTime = 0;
   lastLoggedWifiStatus = -1;
   manualNetworkListRequested = false;
+  usedFirstAutoConnectionTimeout = false;
   autoAttemptedSsids.clear();
   LOG_INF("WIFI", "loading credentials free=%u maxAlloc=%u", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   const size_t savedCredentialCount = WIFI_STORE.getCredentialCount();
@@ -676,9 +677,18 @@ void WifiSelectionActivity::showNetworkListFromAutoConnect() {
   requestUpdate();
 }
 
+unsigned long WifiSelectionActivity::selectConnectionTimeout() {
+  if (!autoConnecting) return CONNECTION_TIMEOUT_MS;
+  if (usedFirstAutoConnectionTimeout) return AUTO_CONNECTION_TIMEOUT_MS;
+  // This budget is once per flow, even if the pre-scan failure clears the attempted SSIDs.
+  usedFirstAutoConnectionTimeout = true;
+  return CONNECTION_TIMEOUT_MS;
+}
+
 void WifiSelectionActivity::attemptConnection() {
   state = autoConnecting ? WifiSelectionState::AUTO_CONNECTING : WifiSelectionState::CONNECTING;
   connectionStartTime = millis();
+  connectionTimeoutMs = selectConnectionTimeout();
   connectedIP.clear();
   connectionError.clear();
   lastConnectionStatusLogTime = 0;
@@ -852,8 +862,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   // Check for timeout
-  const unsigned long timeoutMs = autoConnecting ? AUTO_CONNECTION_TIMEOUT_MS : CONNECTION_TIMEOUT_MS;
-  if (millis() - connectionStartTime > timeoutMs) {
+  if (millis() - connectionStartTime > connectionTimeoutMs) {
     WiFi.disconnect();
     connectionError = tr(STR_ERROR_CONNECTION_TIMEOUT);
     LOG_INF("WIFI", "Connection timed out: ssid=%s elapsed=%lums lastStatus=%d/%s", selectedSSID.c_str(),
