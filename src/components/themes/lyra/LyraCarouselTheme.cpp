@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "LyraCarouselVerticalLayout.h"
 #include "RecentBooksStore.h"
 #include "activities/reader/BookReadingStats.h"
 #include "components/TouchRegistry.h"
@@ -27,14 +28,11 @@ namespace {
 // Cover layout — keep Lyra Carousel's general geometry, but render the books
 // with the same visual treatment as Lyra Flow.
 constexpr int kCenterCoverMaxW = LyraCarouselTheme::kCenterCoverW;
-constexpr int kCenterCoverMaxH = LyraCarouselTheme::kCenterCoverH;
 constexpr int kCenterThumbW = LyraCarouselTheme::kCenterThumbW;
 constexpr int kCenterThumbH = LyraCarouselTheme::kCenterThumbH;
 constexpr int kSideCoverMaxW = LyraCarouselTheme::kSideCoverW;
 constexpr int kSideCoverMaxH = LyraCarouselTheme::kSideCoverH;
-constexpr int kCoverTopPad = 18;
 constexpr int kCenterCoverVisualInset = LyraCarouselTheme::kCenterCoverVisualInset;
-constexpr int kCarouselVerticalLift = 24;
 constexpr int kBaseDisplayCenterW = LyraCarouselTheme::kBaseDisplayCenterW;
 constexpr int kBaseDisplayCenterH = LyraCarouselTheme::kBaseDisplayCenterH;
 constexpr int kDisplayCenterW = LyraCarouselTheme::kDisplayCenterW;
@@ -47,18 +45,12 @@ constexpr int kFarSideInnerH = (kBaseDisplayCenterH * 84) / 100;
 constexpr int kFarSideOuterH = (kBaseDisplayCenterH * 74) / 100;
 constexpr int kSideOutlineW = 2;
 constexpr int kSideCornerRadius = 5;
-constexpr int kCoverStackLift = 15;
-constexpr int kCenterCoverTopInset = (((kCenterCoverMaxH - kDisplayCenterH) / 2) > kCoverStackLift)
-                                         ? ((kCenterCoverMaxH - kDisplayCenterH) / 2) - kCoverStackLift
-                                         : 0;
-
 constexpr int kTitleFontId = UI_12_FONT_ID;
 constexpr int kMenuLabelFontId = SMALL_FONT_ID;
 constexpr int kDotSize = 8;  // px square dot
-constexpr int kDotGap = 6;   // px between dots
-constexpr int kTitleTopClearance = 4;
+constexpr int kCoverToDotsGap = 8;
+constexpr int kDotGap = 6;  // px between dots
 constexpr int kTitleDrawOffset = 5;
-constexpr int kTitleBottomGap = 8;
 constexpr int kMenuLabelTopGap = 3;
 constexpr int kMenuLabelBottomGap = 4;
 constexpr int kMenuRowDrop = 31;
@@ -67,6 +59,7 @@ constexpr int kFooterTopGap = 10;
 constexpr int kFooterLabelToBarGap = 3;
 constexpr int kFooterProgressBarHeight = 5;
 constexpr int kFooterPercentTopGap = 2;
+constexpr int kExtraTitleGap = 16;
 
 constexpr int kCornerRadius = 6;
 constexpr int kThinOutlineW = 1;    // always-visible outline around centre cover
@@ -165,22 +158,73 @@ void fitMenuLabel(const GfxRenderer& renderer, const char* label, int maxWidth, 
   }
 }
 
-Rect computeCenterCoverSlotRect(const GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks) {
-  if (recentBooks.empty()) {
-    const int screenW = renderer.getScreenWidth();
-    const int fallbackX = (screenW - kDisplayCenterW) / 2;
-    const int fallbackY = rect.y + kCoverTopPad + kCenterCoverTopInset - kCarouselVerticalLift;
-    return Rect{fallbackX, fallbackY, kDisplayCenterW, kDisplayCenterH};
-  }
+struct CarouselBookLayout {
+  Rect cover;
+  int titleY;
+};
 
-  const int screenW = renderer.getScreenWidth();
-  const int titleLineHeight = renderer.getLineHeight(kTitleFontId);
-  const int reservedTitleBlockHeight = titleLineHeight * 2;
-  const int titleY = rect.y + kTitleTopClearance;
-  const int centerTileY = std::max(rect.y + kCoverTopPad, titleY + reservedTitleBlockHeight + kTitleBottomGap);
-  const int centerDrawY = centerTileY + kCenterCoverTopInset - kCarouselVerticalLift;
-  const int centerX = (screenW - kDisplayCenterW) / 2;
-  return Rect{centerX, centerDrawY, kDisplayCenterW, kDisplayCenterH};
+CarouselBookLayout computeBookLayout(const GfxRenderer& renderer, Rect rect) {
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const auto menu = computeMenuLayout(renderer, 1);
+  const auto status = SETTINGS.displayStatusBar.asReaderConfig();
+  const int statusBottom = status.hidden ? UITheme::getTopStatusBarY(renderer)
+                                         : UITheme::getTopStatusBarY(renderer) +
+                                               UITheme::getDisplayStatusBarTextHeight(renderer) +
+                                               ReaderStatusBarConfig::TOP_TEXT_INSET;
+  const int contentTop = std::max(rect.y, statusBottom);
+  const int titleHeight = renderer.getLineHeight(renderer.filenameFontId(kTitleFontId)) * 2;
+  const int beforeCover = kTitleDrawOffset + titleHeight + kExtraTitleGap - kCenterCoverVisualInset;
+  // Reserve both text lines whether or not reading time is available. Only the
+  // live footer changes when stats appear; cached art and touch targets stay put.
+  const int afterCover = kCoverToDotsGap + kDotSize + kFooterTopGap + 2 * renderer.getLineHeight(UI_10_FONT_ID) +
+                         kFooterLabelToBarGap + kFooterProgressBarHeight + kFooterPercentTopGap;
+  constexpr int menuLabelClearance = 4;
+  const auto layout =
+      lyra_carousel_layout::place(contentTop, menu.rowY + kMenuIconPad, menu.labelY - menuLabelClearance, beforeCover,
+                                  afterCover, kDisplayCenterW, kDisplayCenterH, safe.width - 32);
+  return {Rect{safe.x + (safe.width - layout.coverW) / 2, layout.top + beforeCover, layout.coverW, layout.coverH},
+          layout.top};
+}
+
+struct CoverStackLayout {
+  int sideY;
+  int leftNearX;
+  int rightNearX;
+  int leftFarX;
+  int rightFarX;
+  int nearWidth;
+  int farWidth;
+  int nearInnerH;
+  int nearOuterH;
+  int farInnerH;
+  int farOuterH;
+};
+
+CoverStackLayout computeStackLayout(Rect cover, Rect safe) {
+  const auto scale = [height = cover.height](int value) { return value * height / kDisplayCenterH; };
+  const int nearW = scale(kNearSideW);
+  const int farW = scale(kFarSideW);
+  const int nearInnerH = scale(kNearSideInnerH);
+  const int nearOuterH = scale(kNearSideOuterH);
+  const int overlap = scale(4);
+  const int inset = scale(10);
+  const int left = cover.x - nearW + overlap;
+  const int right = cover.x + cover.width - overlap;
+  return {cover.y + (cover.height - std::max(nearInnerH, nearOuterH)) / 2,
+          std::max(safe.x, left + inset),
+          std::min(safe.x + safe.width - nearW, right - inset),
+          std::max(safe.x, left - farW + scale(2)),
+          std::min(safe.x + safe.width - farW, right + nearW - scale(2)),
+          nearW,
+          farW,
+          nearInnerH,
+          nearOuterH,
+          scale(kFarSideInnerH),
+          scale(kFarSideOuterH)};
+}
+
+bool canDrawCover(Rect cover) {
+  return cover.width >= 2 * kCenterCoverVisualInset + 16 && cover.height >= 2 * kCenterCoverVisualInset + 16;
 }
 
 void registerCoverTarget(const GfxRenderer& renderer, int bookIdx, Rect rect, int bookCount, int* registeredIds,
@@ -207,20 +251,10 @@ void registerCarouselCoverTouchTargets(const GfxRenderer& renderer, Rect rect,
   const int bookCount = static_cast<int>(recentBooks.size());
   if (bookCount <= 0 || centerIdx < 0 || centerIdx >= bookCount) return;
 
-  const int screenW = renderer.getScreenWidth();
-  const Rect centerCoverSlotRect = computeCenterCoverSlotRect(renderer, rect, recentBooks);
-  const int centerX = centerCoverSlotRect.x;
-  const int sideMaxHeight = std::max(kNearSideInnerH, kNearSideOuterH);
-  const int sideTileY = centerCoverSlotRect.y + (kDisplayCenterH - sideMaxHeight) / 2;
-  const int nearOverlap = 4;
-  const int farOverlap = 2;
-  constexpr int nearCoverInset = 10;
-  const int baseLeftNearX = centerX - kNearSideW + nearOverlap;
-  const int baseRightNearX = centerX + kDisplayCenterW - nearOverlap;
-  const int leftNearX = baseLeftNearX + nearCoverInset;
-  const int rightNearX = baseRightNearX - nearCoverInset;
-  const int leftFarX = std::max(0, baseLeftNearX - kFarSideW + farOverlap);
-  const int rightFarX = std::min(screenW - kFarSideW, baseRightNearX + kNearSideW - farOverlap);
+  const Rect centerCoverSlotRect = computeBookLayout(renderer, rect).cover;
+  if (!canDrawCover(centerCoverSlotRect)) return;
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const auto stack = computeStackLayout(centerCoverSlotRect, safe);
   int registeredIds[LyraCarouselMetrics::values.homeRecentBooksCount] = {-1, -1, -1};
   int registeredCount = 0;
 
@@ -231,23 +265,25 @@ void registerCarouselCoverTouchTargets(const GfxRenderer& renderer, Rect rect,
 
   if (bookCount >= 5) {
     registerCoverTarget(renderer, leftFarIdx,
-                        Rect{leftFarX, sideTileY, kFarSideW, std::max(kFarSideInnerH, kFarSideOuterH)}, bookCount,
-                        registeredIds, registeredCount);
+                        Rect{stack.leftFarX, stack.sideY, stack.farWidth, std::max(stack.farInnerH, stack.farOuterH)},
+                        bookCount, registeredIds, registeredCount);
   }
   if (bookCount >= 4) {
     registerCoverTarget(renderer, rightFarIdx,
-                        Rect{rightFarX, sideTileY, kFarSideW, std::max(kFarSideOuterH, kFarSideInnerH)}, bookCount,
-                        registeredIds, registeredCount);
+                        Rect{stack.rightFarX, stack.sideY, stack.farWidth, std::max(stack.farOuterH, stack.farInnerH)},
+                        bookCount, registeredIds, registeredCount);
   }
   if (bookCount >= 2) {
-    registerCoverTarget(renderer, leftNearIdx,
-                        Rect{leftNearX, sideTileY, kNearSideW, std::max(kNearSideInnerH, kNearSideOuterH)}, bookCount,
-                        registeredIds, registeredCount);
+    registerCoverTarget(
+        renderer, leftNearIdx,
+        Rect{stack.leftNearX, stack.sideY, stack.nearWidth, std::max(stack.nearInnerH, stack.nearOuterH)}, bookCount,
+        registeredIds, registeredCount);
   }
   if (bookCount >= 3) {
-    registerCoverTarget(renderer, rightNearIdx,
-                        Rect{rightNearX, sideTileY, kNearSideW, std::max(kNearSideOuterH, kNearSideInnerH)}, bookCount,
-                        registeredIds, registeredCount);
+    registerCoverTarget(
+        renderer, rightNearIdx,
+        Rect{stack.rightNearX, stack.sideY, stack.nearWidth, std::max(stack.nearOuterH, stack.nearInnerH)}, bookCount,
+        registeredIds, registeredCount);
   }
   registerCoverTarget(renderer, centerIdx, shrinkCenterCoverRect(centerCoverSlotRect), bookCount, registeredIds,
                       registeredCount);
@@ -296,7 +332,9 @@ void LyraCarouselTheme::drawCarouselBorder(GfxRenderer& renderer, Rect coverRect
                                            bool inCarouselRow) const {
   registerCarouselCoverTouchTargets(renderer, coverRect, recentBooks, centerIdx);
   if (!inCarouselRow) return;
-  Rect borderRect = shrinkCenterCoverRect(computeCenterCoverSlotRect(renderer, coverRect, recentBooks));
+  const auto cover = computeBookLayout(renderer, coverRect).cover;
+  if (!canDrawCover(cover)) return;
+  Rect borderRect = shrinkCenterCoverRect(cover);
   renderer.drawRoundedRect(borderRect.x, borderRect.y, borderRect.width, borderRect.height, kSelectionLineW,
                            kCornerRadius, true);
 }
@@ -349,22 +387,12 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
   const int titleLineHeight = renderer.getLineHeight(renderer.filenameFontId(kTitleFontId));
   const int titleBlockHeight = titleLineHeight * static_cast<int>(titleLines.size());
   const int reservedTitleBlockHeight = titleLineHeight * 2;
-  const int titleY = rect.y + kTitleTopClearance;
-  const int sideMaxHeight = std::max(kNearSideInnerH, kNearSideOuterH);
-  const Rect centerCoverSlotRect = computeCenterCoverSlotRect(renderer, rect, recentBooks);
-  const int centerDrawY = centerCoverSlotRect.y;
-  const int sideTileY = centerDrawY + (kDisplayCenterH - sideMaxHeight) / 2;
-
-  const int centerX = centerCoverSlotRect.x;
-  const int nearOverlap = 4;
-  const int farOverlap = 2;
-  constexpr int nearCoverInset = 10;
-  const int baseLeftNearX = centerX - kNearSideW + nearOverlap;
-  const int baseRightNearX = centerX + kDisplayCenterW - nearOverlap;
-  const int leftNearX = baseLeftNearX + nearCoverInset;
-  const int rightNearX = baseRightNearX - nearCoverInset;
-  const int leftFarX = std::max(0, baseLeftNearX - kFarSideW + farOverlap);
-  const int rightFarX = std::min(screenW - kFarSideW, baseRightNearX + kNearSideW - farOverlap);
+  const auto layout = computeBookLayout(renderer, rect);
+  const int titleY = layout.titleY;
+  const Rect centerCoverSlotRect = layout.cover;
+  if (!canDrawCover(centerCoverSlotRect)) return;
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const auto stack = computeStackLayout(centerCoverSlotRect, safe);
 
   auto drawCenterCover = [&](int bookIdx, Rect& outRect) -> bool {
     if (bookIdx < 0 || bookIdx >= bookCount) return false;
@@ -447,19 +475,19 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
         Bitmap bitmap(file);
         if (bitmap.parseHeaders() == BmpReaderError::Ok) {
           const int sideHeight = std::max(leftHeight, rightHeight);
-          renderer.fillRect(x, sideTileY, width, sideHeight, false);
-          renderer.drawPerspectiveBitmap(bitmap, x, sideTileY, width, leftHeight, rightHeight);
-          renderer.maskRoundedRectOutsideCorners(x, sideTileY, width, sideHeight, kSideCornerRadius, Color::White);
+          renderer.fillRect(x, stack.sideY, width, sideHeight, false);
+          renderer.drawPerspectiveBitmap(bitmap, x, stack.sideY, width, leftHeight, rightHeight);
+          renderer.maskRoundedRectOutsideCorners(x, stack.sideY, width, sideHeight, kSideCornerRadius, Color::White);
           file.close();
-          drawPerspectiveOutline(renderer, x, sideTileY, width, leftHeight, rightHeight);
+          drawPerspectiveOutline(renderer, x, stack.sideY, width, leftHeight, rightHeight);
           return true;
         }
         file.close();
       }
     }
 
-    fillPerspectiveSilhouette(renderer, x, sideTileY, width, leftHeight, rightHeight);
-    renderer.maskRoundedRectOutsideCorners(x, sideTileY, width, std::max(leftHeight, rightHeight), kSideCornerRadius,
+    fillPerspectiveSilhouette(renderer, x, stack.sideY, width, leftHeight, rightHeight);
+    renderer.maskRoundedRectOutsideCorners(x, stack.sideY, width, std::max(leftHeight, rightHeight), kSideCornerRadius,
                                            Color::White);
     return false;
   };
@@ -477,10 +505,12 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
     const int rightNearIdx = (centerIdx + 1) % bookCount;
     const int rightFarIdx = (centerIdx + 2) % bookCount;
 
-    if (bookCount >= 5) drawSideCover(leftFarIdx, leftFarX, kFarSideW, kFarSideInnerH, kFarSideOuterH);
-    if (bookCount >= 4) drawSideCover(rightFarIdx, rightFarX, kFarSideW, kFarSideOuterH, kFarSideInnerH);
-    if (bookCount >= 2) drawSideCover(leftNearIdx, leftNearX, kNearSideW, kNearSideInnerH, kNearSideOuterH);
-    if (bookCount >= 3) drawSideCover(rightNearIdx, rightNearX, kNearSideW, kNearSideOuterH, kNearSideInnerH);
+    if (bookCount >= 5) drawSideCover(leftFarIdx, stack.leftFarX, stack.farWidth, stack.farInnerH, stack.farOuterH);
+    if (bookCount >= 4) drawSideCover(rightFarIdx, stack.rightFarX, stack.farWidth, stack.farOuterH, stack.farInnerH);
+    if (bookCount >= 2)
+      drawSideCover(leftNearIdx, stack.leftNearX, stack.nearWidth, stack.nearInnerH, stack.nearOuterH);
+    if (bookCount >= 3)
+      drawSideCover(rightNearIdx, stack.rightNearX, stack.nearWidth, stack.nearOuterH, stack.nearInnerH);
 
     Rect centerCoverRect{};
     drawCenterCover(centerIdx, centerCoverRect);
@@ -502,7 +532,7 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
     }
 
     // Dots — centred under the displayed centre cover, count = actual book count
-    const int dotsY = centerCoverSlotRect.y + centerCoverSlotRect.height + 8;
+    const int dotsY = centerCoverSlotRect.y + centerCoverSlotRect.height + kCoverToDotsGap;
     const int totalDotsW = bookCount * kDotSize + (bookCount - 1) * kDotGap;
     int dotX = centerCoverSlotRect.x + (centerCoverSlotRect.width - totalDotsW) / 2;
     for (int i = 0; i < bookCount; ++i) {
@@ -529,14 +559,20 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
                            lastCenterCoverRect.height, outlineW, kCornerRadius, true);
 }
 
+int LyraCarouselTheme::artworkBottom(const GfxRenderer& renderer, Rect rect) {
+  const auto cover = computeBookLayout(renderer, rect).cover;
+  return canDrawCover(cover) ? cover.y + cover.height + kCoverToDotsGap + kDotSize : rect.y;
+}
+
 void LyraCarouselTheme::drawReadingProgress(const GfxRenderer& renderer, Rect rect,
                                             const std::vector<RecentBook>& recentBooks, const BookReadingStats* stats,
                                             float progressPercent) const {
   if (recentBooks.empty()) return;
   const int screenW = renderer.getScreenWidth();
-  const Rect centerCoverSlotRect = computeCenterCoverSlotRect(renderer, rect, recentBooks);
+  const Rect centerCoverSlotRect = computeBookLayout(renderer, rect).cover;
+  if (!canDrawCover(centerCoverSlotRect)) return;
   const Rect centerCoverRect = shrinkCenterCoverRect(centerCoverSlotRect);
-  const int dotsY = centerCoverSlotRect.y + centerCoverSlotRect.height + 8;
+  const int dotsY = centerCoverSlotRect.y + centerCoverSlotRect.height + kCoverToDotsGap;
   // Minimal-style reading progress footer below the cover.
   constexpr int footerLabelFontId = UI_10_FONT_ID;
   const int footerLabelLineHeight = renderer.getLineHeight(footerLabelFontId);
@@ -549,27 +585,16 @@ void LyraCarouselTheme::drawReadingProgress(const GfxRenderer& renderer, Rect re
 
   char progressLabel[16] = {};
   int progressLabelW = 0;
-  int progressBarY = infoY + (hasStats ? footerLabelLineHeight + kFooterLabelToBarGap : 0);
-  int progressLabelY = progressBarY + kFooterProgressBarHeight + kFooterPercentTopGap;
+  const int progressBarY = infoY + (hasStats ? footerLabelLineHeight + kFooterLabelToBarGap : 0);
+  const int progressLabelY = progressBarY + kFooterProgressBarHeight + kFooterPercentTopGap;
   const float clampedProgress = std::clamp(progressPercent, 0.0f, 100.0f);
   if (hasProgress) {
     snprintf(progressLabel, sizeof(progressLabel), "%.0f%%", clampedProgress);
     progressLabelW = renderer.getTextWidth(footerLabelFontId, progressLabel, EpdFontFamily::REGULAR);
   }
 
-  // The menu clears its label strip after this footer is drawn. On short
-  // layouts (such as A4), share the line above the bar rather than drawing
-  // part of the percentage in the strip. The strip's Y is independent of
-  // the icon count.
-  const int menuLabelY = computeMenuLayout(renderer, 1).labelY;
-  const bool shareLabelRow = hasProgress && progressLabelY + footerLabelLineHeight > menuLabelY;
-  if (shareLabelRow) {
-    progressLabelY = infoY;
-    progressBarY = infoY + footerLabelLineHeight + kFooterLabelToBarGap;
-  }
-
   if (hasStats) {
-    const int timeWidth = footerWidth - (shareLabelRow ? progressLabelW + kDotGap : 0);
+    const int timeWidth = footerWidth;
     if (timeWidth > 0) {
       char buf[48];
       BookReadingStats::formatDuration(stats->totalReadingSeconds, buf, sizeof(buf));

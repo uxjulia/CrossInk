@@ -1,0 +1,3 @@
+add_executable(lyra_carousel_layout_test LyraCarouselLayoutTest.cpp)
+target_link_libraries(lyra_carousel_layout_test PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(lyra_carousel_layout_test)
