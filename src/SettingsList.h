@@ -1206,7 +1206,11 @@ inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<
 
 inline std::vector<SettingInfo> buildSystemAdvancedSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(3 + (FREEINK_DEVICE_EEGO_A4 ? 1 : 0));
+#if FREEINK_DEVICE_EEGO_A4
+  settings.reserve(4);
+#else
+  settings.reserve(3);
+#endif
   addSettingByKey(settings, allSettings, "wifiTransmitPower");
   addSettingByKey(settings, allSettings, "batteryLogging");
 #if FREEINK_DEVICE_EEGO_A4

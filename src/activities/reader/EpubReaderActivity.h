@@ -187,6 +187,7 @@ class EpubReaderActivity final : public Activity {
   bool recentBookUpdatePending = false;
   std::atomic<bool> firstOpenPagePresented{false};
   void flushFirstOpenRecents();
+  bool removeRecentBookEntry();
   int cachedSpineIndex = 0;
   int cachedChapterPageNumber = 0;
   int cachedTocIndex = -1;  // resolved against the old layout before a settings-driven reset
