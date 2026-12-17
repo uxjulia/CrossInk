@@ -223,44 +223,38 @@ bool RecentBooksStore::loadFromBinaryFile() {
     return false;
   }
 
-  uint8_t version;
-  serialization::readPod(inputFile, version);
+  uint8_t version, count;
+  if (!serialization::tryReadPod(inputFile, version) || !serialization::tryReadPod(inputFile, count)) return false;
+  if (version != 1 && version != 2 && version != RECENT_BOOKS_FILE_VERSION) {
+    LOG_ERR("RBS", "Deserialization failed: Unknown version %u", version);
+    return false;
+  }
+
+  recentBooks.clear();
+  recentBooks.reserve(std::min<int>(count, MAX_RECENT_BOOKS));
   if (version == 1 || version == 2) {
-    // Old version, just read paths
-    uint8_t count;
-    serialization::readPod(inputFile, count);
-    recentBooks.clear();
-    recentBooks.reserve(count);
-    for (uint8_t i = 0; i < count; i++) {
+    for (uint8_t i = 0; i < count && recentBooks.size() < MAX_RECENT_BOOKS; i++) {
       std::string path;
-      serialization::readString(inputFile, path);
+      if (!serialization::tryReadString(inputFile, path)) return false;
 
       // load book to get missing data
       RecentBook book = getDataFromBook(path);
-      if (book.title.empty() && book.author.empty() && version == 2) {
-        // Fall back to loading what we can from the store
+      if (version == 2) {
+        // Always consume both fields so the next record starts at its path.
         std::string title, author;
-        serialization::readString(inputFile, title);
-        serialization::readString(inputFile, author);
-        recentBooks.push_back({path, title, author, ""});
-      } else {
-        recentBooks.push_back(book);
+        if (!serialization::tryReadString(inputFile, title) || !serialization::tryReadString(inputFile, author))
+          return false;
+        if (book.title.empty() && book.author.empty()) book = {path, title, author, ""};
       }
+      recentBooks.push_back(std::move(book));
     }
-  } else if (version == RECENT_BOOKS_FILE_VERSION) {
-    uint8_t count;
-    serialization::readPod(inputFile, count);
-
-    recentBooks.clear();
-    recentBooks.reserve(count);
+  } else {
     uint8_t omitted = 0;
-
-    for (uint8_t i = 0; i < count; i++) {
+    for (uint8_t i = 0; i < count && recentBooks.size() < MAX_RECENT_BOOKS; i++) {
       std::string path, title, author, coverBmpPath;
-      serialization::readString(inputFile, path);
-      serialization::readString(inputFile, title);
-      serialization::readString(inputFile, author);
-      serialization::readString(inputFile, coverBmpPath);
+      if (!serialization::tryReadString(inputFile, path) || !serialization::tryReadString(inputFile, title) ||
+          !serialization::tryReadString(inputFile, author) || !serialization::tryReadString(inputFile, coverBmpPath))
+        return false;
 
       // Omit books with missing title (e.g. saved before metadata was available)
       if (title.empty()) {
@@ -275,11 +269,7 @@ bool RecentBooksStore::loadFromBinaryFile() {
 
     if (omitted > 0) {
       LOG_DBG("RBS", "Omitted %u recent book(s) with missing title", omitted);
-      return true;
     }
-  } else {
-    LOG_ERR("RBS", "Deserialization failed: Unknown version %u", version);
-    return false;
   }
 
   return true;

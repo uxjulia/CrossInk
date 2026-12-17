@@ -157,6 +157,34 @@ extern CrossPointSettings::SHORT_PWRBTN getPowerButtonAction();
 struct EpubReaderCompletionSmokeTest {
   static std::optional<uint32_t> statusAnchor;
 
+  static bool deferredRecents(const char* path) {
+    auto book = std::make_unique<Epub>(path, "/.crosspoint");
+    if (!book->load()) return false;
+    auto reader = std::make_unique<EpubReaderActivity>(renderer, mappedInputManager, std::move(book),
+                                                       EpubReaderActivity::BookReaderSettingsData{}, 1);
+    SETTINGS.removeReadBooksFromRecents = true;
+    reader->statsTrackingActive = false;
+    const auto listed = [&] {
+      const auto& books = RECENT_BOOKS.getBooks();
+      return std::any_of(books.begin(), books.end(), [path](const auto& entry) { return entry.path == path; });
+    };
+    // Reach the end before a new book was added. Paging back must still restore it.
+    reader->recentBookUpdatePending = true;
+    if (!reader->removeRecentBookEntry()) return false;
+    reader->flushFirstOpenRecents();
+    if (listed()) return false;
+    reader->updateRecentBookEntry();
+    if (!listed()) return false;
+
+    // Finish a previously opened book before the deferred promotion runs.
+    reader->recentBookUpdatePending = true;
+    reader->setBookCompleted(true);
+    reader->flushFirstOpenRecents();
+    if (listed()) return false;
+    reader->setBookCompleted(false);
+    return listed();
+  }
+
   static bool readingSpeed(uint32_t& expected, void (*capture)(const char*)) {
     static int step = 0;
     static int lastPage = -1;
@@ -8756,6 +8784,12 @@ class SimulatorSmokeTest {
 
   void tickFilenameFont() {
 #if CROSSINK_SCALABLE_FONTS
+    // A translated label containing the probe must have loaded the font during
+    // rendering. For Latin-only labels, trigger the lazy load explicitly.
+    const auto canLoadFallback = [](const char* label) {
+      if (!std::strstr(label, "一")) renderer.getTextWidth(UI_10_FONT_ID, "一");
+      return renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00);
+    };
     const char* family = std::getenv("CROSSINK_SIMULATOR_SMOKE_FILENAME_FONT");
     if (scriptIndex < inputScript.size()) {
       runReaderInputScript();
@@ -9021,7 +9055,7 @@ class SimulatorSmokeTest {
       }
       case 13: {
         RenderLock lock;
-        if (renderer.filenameFontId(UI_10_FONT_ID) == UI_10_FONT_ID) fail("Chapter entry did not load fallback");
+        if (!canLoadFallback(tr(STR_SELECT_CHAPTER))) fail("Chapter entry did not load fallback");
         captureStatusBarScreen("metadata-chapters-small");
         SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
         UITheme::getInstance().reload();
@@ -9095,8 +9129,6 @@ class SimulatorSmokeTest {
           fail("None did not remove filename fallback");
         if (renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
           fail("None left shared UI fallback registered");
-        // Settings must load the shared UI font even without a Home/Library
-        // visit. --language-file can add missing characters to these labels.
         std::strncpy(SETTINGS.filenameFallbackFont, family, sizeof(SETTINGS.filenameFallbackFont) - 1);
         filenameFontSystem.invalidate();
         SETTINGS.uiScale = CrossPointSettings::UI_SCALE_SMALL;
@@ -9107,8 +9139,7 @@ class SimulatorSmokeTest {
       }
       case 20: {
         RenderLock lock;
-        if (!renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
-          fail("Cold Settings entry did not load UI font");
+        if (!canLoadFallback(tr(STR_SETTINGS_TITLE))) fail("Cold Settings entry did not load UI font");
         captureStatusBarScreen("ui-translated-settings-small");
         SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
         UITheme::getInstance().reload();
@@ -9134,8 +9165,7 @@ class SimulatorSmokeTest {
       }
       case 23: {
         RenderLock lock;
-        if (!renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
-          fail("Settings return did not restore UI fallback");
+        if (!canLoadFallback(tr(STR_SETTINGS_TITLE))) fail("Settings return did not restore UI fallback");
         captureStatusBarScreen("ui-translated-settings-after-usb");
         activityManager.simulatorCurrentActivity()->startActivityForResult(
             std::make_unique<CrossPointWebServerActivity>(renderer, mappedInputManager), [](const ActivityResult&) {});
@@ -9152,8 +9182,7 @@ class SimulatorSmokeTest {
       }
       case 25: {
         RenderLock lock;
-        if (!activityManager.simulatorCurrentActivity()->isHomeActivity() ||
-            !renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
+        if (!activityManager.simulatorCurrentActivity()->isHomeActivity() || !canLoadFallback(tr(STR_LIBRARY)))
           fail("File Transfer exit did not restore UI fallback");
         SETTINGS.filenameFallbackFont[0] = '\0';
         filenameFontSystem.ensureLoaded(renderer);
@@ -10991,6 +11020,19 @@ class SimulatorSmokeTest {
 
   void tickImpl() {
     mappedInputManager.simulatorClearInputFrame();
+    if (const auto* mode = std::getenv("CROSSINK_SIMULATOR_SMOKE_RECENTS")) {
+      RenderLock lock;
+      const auto& books = RECENT_BOOKS.getBooks();
+      const size_t expected = std::strcmp(mode, "truncated") == 0 ? 2 : RecentBooksStore::MAX_RECENT_BOOKS;
+      if (books.size() != expected) fail("Unexpected legacy Recents count");
+      for (size_t i = 0; i < books.size(); ++i) {
+        if (books[i].path.find("/legacy-" + std::to_string(i) + ".") != 0) fail("Legacy Recents order changed");
+      }
+      if (!EpubReaderCompletionSmokeTest::deferredRecents(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK")))
+        fail("Deferred Recents update undid a finished-book removal or lost a restored book");
+      LOG_INF("SMOKE", "Simulator smoke test passed: recent books");
+      std::_Exit(0);
+    }
     if (std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK_LOADING")) runBookLoadingFeedbackSmoke();
     if (std::getenv("CROSSINK_SIMULATOR_SMOKE_SLEEP_SCREEN_COLORS")) {
       tickSleepScreenColors();

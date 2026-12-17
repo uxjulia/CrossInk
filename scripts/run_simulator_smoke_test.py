@@ -587,6 +587,26 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.font_recovery:
             env["CROSSINK_SIMULATOR_SMOKE_FONT_RECOVERY"] = "1"
         env["CROSSINK_SIMULATOR_SMOKE_TEST"] = "1"
+        if args.recent_books:
+            env["CROSSINK_SIMULATOR_SMOKE_RECENTS"] = "truncated" if args.truncate_recents else "full"
+            root = temp_root / "fs_"
+            (root / ".crosspoint").mkdir(exist_ok=True)
+            with (root / ".crosspoint" / "recent.bin").open("wb") as recent:
+                recent.write(bytes((args.recent_books, 24)))
+                for index in range(24):
+                    # Exercise both discovered and stored metadata in v2.
+                    name = f"legacy-{index}." + ("dat" if args.recent_books == 2 and index % 2 else "txt")
+                    (root / name).touch()
+                    fields = ["/" + name]
+                    if args.recent_books >= 2:
+                        fields.extend([name, "Author"])
+                    if args.recent_books == 3:
+                        fields.append("")
+                    for field in fields:
+                        recent.write(struct.pack("<I", len(field)) + field.encode())
+                    if args.truncate_recents and index == 2:
+                        recent.truncate(recent.tell() - 1)
+                        break
         if args.charge_preparation or args.charge_preparation_small_stack:
             env["CROSSINK_SIMULATOR_SMOKE_CHARGE_PREPARATION"] = "1"
         if args.charge_preparation_small_stack:
@@ -746,6 +766,10 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator smoke test did not print its success marker", file=sys.stderr)
         return 2
 
+    if args.recent_books and "Simulator smoke test passed: recent books" not in proc.stdout:
+        print("Simulator did not complete Recents checks", file=sys.stderr)
+        return 2
+
     if args.reading_speed and "Simulator smoke test passed: cumulative EPUB reading speed after sleep" not in proc.stdout:
         print("Simulator did not complete reading speed checks", file=sys.stderr)
         return 2
@@ -847,6 +871,10 @@ def parse_args() -> argparse.Namespace:
                         help="Use the reported 80 KiB factory partition; verify it remains unchanged (S3 profiles)")
     parser.add_argument("--book", default=str(DEFAULT_BOOK), help="EPUB fixture to copy into the isolated simulator fs_")
     parser.add_argument("--reading-speed", action="store_true", help="Check EPUB session and book WPM across menu pauses, reopening and sleep")
+    parser.add_argument("--truncate-recents", action="store_true",
+                        help="Interrupt the third --recent-books record to check partial reads")
+    parser.add_argument("--recent-books", type=int, choices=(1, 2, 3),
+                        help="Check oversized recent.bin migration and deferred finished-book removal")
     parser.add_argument("--next-chapter-prefetch", action="store_true",
                         help="Verify PSRAM chapter prefetch yields to input and reuses its saved pages on a turn")
     parser.add_argument("--publisher-fonts", action="store_true",
@@ -937,6 +965,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--window", dest="headless", action="store_false", help="Show the SDL window instead of using dummy video")
     parser.set_defaults(build=True, headless=True)
     args = parser.parse_args()
+    if args.truncate_recents and not args.recent_books:
+        parser.error("--truncate-recents requires --recent-books")
     if args.next_chapter_prefetch and args.book == str(DEFAULT_BOOK):
         args.book = str(ROOT / "test" / "epubs" / "font-prewarm-benchmark.epub")
     if args.touch_availability and args.env not in ("sticky-simulator", "x4-pro-simulator"):

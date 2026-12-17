@@ -156,7 +156,7 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
   };
   const auto preparePriority = [&](const std::string& path) {
     if (cancel.load() || stopScan) return false;
-    if (alreadyAttempted(path) || !isEligiblePriority(path)) return true;
+    if (attemptedCount >= attempted.size() || alreadyAttempted(path) || !isEligiblePriority(path)) return true;
     attempted[attemptedCount++] = &path;
     return prepare(path);
   };

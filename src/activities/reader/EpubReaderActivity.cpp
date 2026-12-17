@@ -2863,6 +2863,13 @@ void EpubReaderActivity::flushFirstOpenRecents() {
   LOG_INF("OPEN", "Flushed deferred EPUB recents");
 }
 
+bool EpubReaderActivity::removeRecentBookEntry() {
+  // A pending first open also counts as an entry to restore if the reader pages back.
+  const bool pending = recentBookUpdatePending;
+  recentBookUpdatePending = false;
+  return RECENT_BOOKS.removeByPath(epub->getPath()) || pending;
+}
+
 void EpubReaderActivity::updateRecentBookEntry() const {
   const RecentBook::CoverState coverState =
       epub->hasCoverImage() ? RecentBook::CoverState::Unknown : RecentBook::CoverState::Missing;
@@ -3959,7 +3966,7 @@ void EpubReaderActivity::loop() {
   // screen. Acts only on the transition (guarded by recentsEntryRemoved), no per-frame writes.
   if (SETTINGS.removeReadBooksFromRecents) {
     if (atEndOfBook && !recentsEntryRemoved) {
-      recentsEntryRemoved = RECENT_BOOKS.removeByPath(epub->getPath());
+      recentsEntryRemoved = removeRecentBookEntry();
     } else if (!atEndOfBook && recentsEntryRemoved) {
       updateRecentBookEntry();
       recentsEntryRemoved = false;
@@ -6631,7 +6638,7 @@ void EpubReaderActivity::setBookCompleted(bool isCompleted) {
   if (isCompleted) {
     completionPromptShown = true;
     if (SETTINGS.removeReadBooksFromRecents) {
-      RECENT_BOOKS.removeByPath(epub->getPath());
+      removeRecentBookEntry();
     }
     if (SETTINGS.moveFinishedToReadFolder && !isInReadFolder(epub->getPath())) {
       pendingReadFolderMove = true;
