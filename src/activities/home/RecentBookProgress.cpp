@@ -17,11 +17,12 @@
 
 #include "RecentBooksStore.h"
 #include "activities/reader/EpubReaderUtils.h"
+#include "util/EpubDisplayProgress.h"
 #include "util/FileContentEquals.h"
 
 namespace {
 constexpr uint32_t EPUB_PERCENT_CACHE_MAGIC = 0x45505250;  // "EPRP"
-constexpr uint8_t EPUB_PERCENT_CACHE_VERSION = 1;
+constexpr uint8_t EPUB_PERCENT_CACHE_VERSION = 2;
 constexpr char EPUB_PERCENT_CACHE_FILE[] = "/progress_percent.bin";
 constexpr uint32_t TXT_CACHE_MAGIC = 0x54585449;  // "TXTI"
 constexpr uint8_t TXT_CACHE_VERSION = 9;
@@ -46,19 +47,23 @@ float loadCachedEpubPercentFromCachePath(const std::string& cachePath) {
   const bool readOk = serialization::tryReadPod(file, magic) && serialization::tryReadPod(file, version) &&
                       serialization::tryReadPod(file, basisPoints);
   file.close();
-  if (!readOk || magic != EPUB_PERCENT_CACHE_MAGIC || version != EPUB_PERCENT_CACHE_VERSION || basisPoints > 10000) {
+  if (!readOk || magic != EPUB_PERCENT_CACHE_MAGIC || (version != 1 && version != EPUB_PERCENT_CACHE_VERSION) ||
+      basisPoints > 10000) {
     return -1.0f;
   }
 
-  return static_cast<float>(basisPoints) / 100.0f;
+  // A legacy scalar can round up to 100 without ever visiting the final page.
+  return EpubDisplayProgress::percent(static_cast<float>(basisPoints) / 100.0f,
+                                      version == EPUB_PERCENT_CACHE_VERSION && basisPoints == 10000, 0);
 }
 
-void saveCachedEpubPercentToCachePath(const std::string& cachePath, const float progress) {
+void saveCachedEpubPercentToCachePath(const std::string& cachePath, const float progress,
+                                      const bool confirmedFinal = false) {
   if (cachePath.empty() || progress < 0.0f) {
     return;
   }
 
-  const float clamped = clampProgressPercent(progress);
+  const float clamped = EpubDisplayProgress::percent(progress, confirmedFinal, 2);
   const uint16_t basisPoints = static_cast<uint16_t>((clamped * 100.0f) + 0.5f);
 
   // Keep the existing packed seven-byte format, without struct padding.
@@ -110,14 +115,13 @@ float loadEpubSizeProgressPercentFromCachePath(const std::string& cachePath) {
     const size_t prevChapterSize =
         progress.spineIndex >= 1 ? metadata.getSpineCumulativeSize(progress.spineIndex - 1) : 0;
     const size_t currentChapterSize = metadata.getSpineCumulativeSize(progress.spineIndex) - prevChapterSize;
-    const float chapterProgress =
-        std::clamp(static_cast<float>(progress.pageNumber + 1) / static_cast<float>(progress.pageCount), 0.0f, 1.0f);
+    const float chapterProgress = EpubDisplayProgress::pageEndFraction(progress.pageNumber, progress.pageCount);
     const float totalProgress =
         static_cast<float>(prevChapterSize) + (static_cast<float>(currentChapterSize) * chapterProgress);
     progressPercent = clampProgressPercent((totalProgress / static_cast<float>(bookSize)) * 100.0f);
   }
   // Browsing computes a missing percentage in memory; the reader persists it on save.
-  return progressPercent;
+  return EpubDisplayProgress::percent(progressPercent, false, 0);
 }
 
 float loadEpubProgressPercent(const RecentBook& book) {
@@ -135,11 +139,15 @@ float loadEpubProgressPercent(const RecentBook& book) {
     return 0.0f;
   }
 
-  const float chapterProgress = static_cast<float>(progress.pageNumber + 1) / static_cast<float>(progress.pageCount);
+  const float chapterProgress = EpubDisplayProgress::pageEndFraction(progress.pageNumber, progress.pageCount);
   const float progressPercent =
       clampProgressPercent(epub.calculateProgress(progress.spineIndex, chapterProgress) * 100.0f);
   // Leave percentage-cache writes to the reader.
-  return progressPercent;
+  // Without a current reader observation, a saved page count may be estimated.
+  const bool confirmedFinal = progress.spineIndex == epub.getSpineItemsCount() - 1 &&
+                              progress.pageNumber == progress.pageCount - 1 && progressPercent >= 99.5f &&
+                              loadCachedEpubPercentFromCachePath(epub.getCachePath()) == 100.0f;
+  return EpubDisplayProgress::percent(progressPercent, confirmedFinal, 0);
 }
 
 float loadXtcProgressPercent(const RecentBook& book) {
@@ -265,14 +273,14 @@ void RecentBookProgress::saveCachedEpubPercent(const std::string& cachePath, con
 }
 
 void RecentBookProgress::saveCachedEpubPercent(const Epub& epub, const int spineIndex, const int currentPage,
-                                               const int pageCount) {
+                                               const int pageCount, const bool confirmedFinal) {
   if (pageCount <= 0) {
     return;
   }
 
-  const float chapterProgress = static_cast<float>(currentPage + 1) / static_cast<float>(pageCount);
+  const float chapterProgress = EpubDisplayProgress::pageEndFraction(currentPage, pageCount);
   const float progressPercent = clampProgressPercent(epub.calculateProgress(spineIndex, chapterProgress) * 100.0f);
-  saveCachedEpubPercentToCachePath(epub.getCachePath(), progressPercent);
+  saveCachedEpubPercentToCachePath(epub.getCachePath(), progressPercent, confirmedFinal);
 }
 
 bool RecentBookProgress::hasPercent(const float progress) { return progress >= 0.0f; }

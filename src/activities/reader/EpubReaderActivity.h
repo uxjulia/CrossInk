@@ -640,6 +640,9 @@ class EpubReaderActivity final : public Activity {
   void cancelSilentNextChapterPrefetchForForwardTurn();
   bool isAtBookStart() const;
   void pageTurn(RenderLock& lock, bool isForwardTurn, const char* source);
+  bool cachedFinalDisplayPage = false;
+  bool isFinalDisplayPage() const;
+  float getDisplayBookProgressPercent() const;
   float getCurrentBookProgressPercent(float unavailable = 0.0f) const;
   // Caller holds RenderLock. Matches the status bar's chapter-group title.
   std::string currentChapterTitle(std::string* parentTitle = nullptr) const;

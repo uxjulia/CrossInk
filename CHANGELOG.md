@@ -40,6 +40,7 @@
 - Keep reader long-press shortcuts on the same physical buttons in landscape and use the same directional controls for dictionary and clipping selection. Back no longer moves the clipping cursor (#1016).
 - Retry briefly when a Wi-Fi scan fails to start instead of immediately showing an empty network list. (adapted from CrossPoint #4752).
 - Give the first saved Wi-Fi network more time to connect automatically without slowing down later attempts. (adapted from CrossPoint #4740).
+- Show 100% EPUB progress only on the confirmed final page, without changing saved progress or finished-book sync. (adapted from CrossPoint #4552).
 
 ## [v2.1.0] - 2026-12-14
 

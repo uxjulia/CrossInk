@@ -1025,6 +1025,14 @@ book is renamed or moved outside CrossInk, the path hash changes, so the old
 clipping file may no longer be associated with the book until the file is moved
 back or the clipping store is migrated.
 
+## EPUB Home progress display cache
+
+`progress_percent.bin` holds a packed four-byte magic, one-byte version, and
+two-byte percentage in basis points. Version 2 reserves 10000 for a final page
+confirmed by the reader's completed layout. Version 1 remains readable, but its
+rounded number cannot prove that the reader reached the final page. This cache
+does not determine saved reading position or finished-book sync.
+
 ## EPUB `progress.bin` and alternating save slots
 
 EPUB progress uses `progress.bin` and `progress.bin.bak` as alternating slots.

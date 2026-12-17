@@ -35,6 +35,7 @@ struct ReaderStatusBarContent {
   int batteryPercentage = -1;
   bool outsideReader = false;
   float bookProgress = 0;
+  bool capEpubBookProgress = false;
   float chapterProgress = -1;
   int chapterPage = 0;
   int chapterPageCount = 0;

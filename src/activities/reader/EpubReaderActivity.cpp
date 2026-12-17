@@ -108,6 +108,7 @@
 #include "util/BookCacheUtils.h"
 #include "util/BookMoveUtils.h"
 #include "util/Dictionary.h"
+#include "util/EpubDisplayProgress.h"
 #include "util/ScreenshotUtil.h"
 
 namespace {
@@ -1774,6 +1775,20 @@ bool EpubReaderActivity::resetBookReaderSettings(const std::string& filePath) {
   return true;
 }
 
+bool EpubReaderActivity::isFinalDisplayPage() const {
+  return epub && section && !activeFootnotePreview && pendingFootnotePreviewAnchor.empty() &&
+         !pendingRelayoutReposition && section->getSpineIndex() == currentSpineIndex &&
+         EpubDisplayProgress::isFinalPage(currentSpineIndex, epub->getSpineItemsCount(), section->currentPage,
+                                          section->pageCount, !section->isBuilding() && !section->isPartial());
+}
+
+float EpubReaderActivity::getDisplayBookProgressPercent() const {
+  if (!epub || !section || activeFootnotePreview) return 0.0f;
+  if (isFinalDisplayPage()) return 100.0f;
+  const float fraction = EpubDisplayProgress::pageEndFraction(section->currentPage, section->estimatedTotalPages());
+  return epub->calculateProgress(currentSpineIndex, fraction) * 100.0f;
+}
+
 float EpubReaderActivity::getCurrentBookProgressPercent(float unavailable) const {
   const int totalPages = section ? section->estimatedTotalPages() : 0;
   if (activeFootnotePreview || !epub || !section || totalPages == 0 || epub->getBookSize() == 0) {
@@ -2996,7 +3011,7 @@ void EpubReaderActivity::openReaderMenu() {
       epub->resolveReferencePage(currentSpineIndex, sectionProgress, stableCurrentPage, resolvedPageCount);
     }
     isBookCompleted = stats.isCompleted;
-    bookProgress = getCurrentBookProgressPercent();
+    bookProgress = EpubDisplayProgress::percent(getDisplayBookProgressPercent(), isFinalDisplayPage(), 0);
     if (showChapterTitle && !previewActive) chapterTitle = currentChapterTitle();
     timeLeft = getSummaryTimeLeft();
   }
@@ -5332,7 +5347,8 @@ bool EpubReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetail
   // A footnote preview moves the spine to the notes file; don't title it as a chapter.
   details.chapterParent.clear();
   details.chapter = activeFootnotePreview ? std::string{} : currentChapterTitle(&details.chapterParent);
-  details.progressPercent = clampPercent(static_cast<int>(getCurrentBookProgressPercent() + 0.5f));
+  details.progressPercent = clampPercent(
+      static_cast<int>(EpubDisplayProgress::percent(getDisplayBookProgressPercent(), isFinalDisplayPage(), 0) + 0.5f));
   int chapterPage = section ? section->currentPage + 1 : 0;
   int chapterPageCount = section ? section->estimatedTotalPages() : 0;
   bool chapterPageCountEstimated = section && (section->isBuilding() || section->isPartial());
@@ -8073,6 +8089,9 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     const int totalPages = section->estimatedTotalPages();
     // render() also runs on menu/bookmark/screenshot re-renders. Avoid repeating
     // the same progress.bin write unless the rendered position or estimated total changed.
+    const bool newlyConfirmedFinal = !cachedFinalDisplayPage && isFinalDisplayPage() &&
+                                     lastPresentedSpine == currentSpineIndex &&
+                                     lastPresentedPage == section->currentPage;
     if (progressSaveRequiredAfterRelayout || currentSpineIndex != lastSavedSpineIndex ||
         section->currentPage != lastSavedPage || totalPages != lastSavedPageCount) {
       if (!queueProgressSave(currentSpineIndex, section->currentPage, totalPages, progressSaveRequiredAfterRelayout)) {
@@ -8080,6 +8099,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       } else if (progressSaveRequiredAfterRelayout) {
         progressSaveRequiredAfterRelayout = false;
       }
+    } else if (newlyConfirmedFinal) {
+      // The same saved position can outlive a partial layout or a legacy display cache.
+      RecentBookProgress::saveCachedEpubPercent(*epub, currentSpineIndex, section->currentPage, totalPages, true);
+      cachedFinalDisplayPage = true;
     }
     silentIndexNextChapterIfNeeded(viewportWidth, viewportHeight);
     queueCompletionPromptIfNeeded();
@@ -8445,7 +8468,10 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
     lastSavedPageCount = pageCount;
     // Home reads this lightweight value instead of opening the EPUB, so keep it
     // in sync with the position file written above.
-    RecentBookProgress::saveCachedEpubPercent(*epub, spineIndex, currentPage, pageCount);
+    const bool confirmedFinal = isFinalDisplayPage() && spineIndex == currentSpineIndex &&
+                                currentPage == section->currentPage && pageCount == section->pageCount;
+    cachedFinalDisplayPage = confirmedFinal && lastPresentedSpine == spineIndex && lastPresentedPage == currentPage;
+    RecentBookProgress::saveCachedEpubPercent(*epub, spineIndex, currentPage, pageCount, cachedFinalDisplayPage);
     const uint32_t positionKey = (static_cast<uint32_t>(spineIndex) << 16) | static_cast<uint16_t>(currentPage);
     progressSaveDebouncer.markPersisted(positionKey, static_cast<uint32_t>(pageCount));
     pendingSyncDue.store(true, std::memory_order_relaxed);
@@ -9520,7 +9546,7 @@ void EpubReaderActivity::renderStatusBar(const bool onlyChapterCountBars) const 
   const int estimatedPageCount = section->estimatedTotalPages();
   int currentPage = section->currentPage + 1;
   int pageCount = estimatedPageCount;
-  const float bookProgress = activeFootnotePreview ? 0.0f : getCurrentBookProgressPercent();
+  const float bookProgress = getDisplayBookProgressPercent();
   const float sectionProgress = (estimatedPageCount > 0)
                                     ? static_cast<float>(section->currentPage) / static_cast<float>(estimatedPageCount)
                                     : 0.0f;
@@ -9594,6 +9620,7 @@ void EpubReaderActivity::renderStatusBar(const bool onlyChapterCountBars) const 
   ReaderStatusBarContent content;
   if (uses(ReaderStatusBarItem::Battery)) content.batteryPercentage = powerManager.getBatteryPercentage();
   content.bookProgress = bookProgress;
+  content.capEpubBookProgress = !isFinalDisplayPage();
   content.chapterProgress = chapterProgress * 100.0f;
   content.chapterPage = currentPage;
   content.chapterPageCount = pageCount;

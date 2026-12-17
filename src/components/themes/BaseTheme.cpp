@@ -29,6 +29,7 @@
 #include "components/UIThemeTokens.h"
 #include "fontIds.h"
 #include "util/BatteryDiagnosticLog.h"
+#include "util/EpubDisplayProgress.h"
 
 // Internal constants
 namespace {
@@ -949,7 +950,10 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
         return scratch;
       case ReaderStatusBarItem::BookProgressPercentage:
         if (!content.showProgress) return nullptr;
-        snprintf(scratch, len, "%.*f%%", static_cast<int>(config.percentageFormat), content.bookProgress);
+        snprintf(scratch, len, "%.*f%%", static_cast<int>(config.percentageFormat),
+                 content.capEpubBookProgress
+                     ? EpubDisplayProgress::percent(content.bookProgress, false, config.percentageFormat)
+                     : content.bookProgress);
         return scratch;
       case ReaderStatusBarItem::ChapterProgressPercentage:
         if (!content.showProgress || (content.chapterProgress < 0 && content.chapterPageCount <= 0)) return nullptr;

@@ -1,0 +1,4 @@
+add_executable(EpubDisplayProgressTest EpubDisplayProgressTest.cpp)
+target_include_directories(EpubDisplayProgressTest PRIVATE ${REPO_ROOT}/src)
+target_link_libraries(EpubDisplayProgressTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(EpubDisplayProgressTest)

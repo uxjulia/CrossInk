@@ -150,6 +150,7 @@ class Section {
   std::unique_ptr<Page> loadPageDuringBuild(int page);
 
  public:
+  int getSpineIndex() const { return spineIndex; }
   uint32_t layoutSignature() const {
     return publisherFontFaces_ ? (baseLayoutSignature_ ^ publisherFaceSignature_) * 16777619U : baseLayoutSignature_;
   }
