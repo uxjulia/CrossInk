@@ -75,6 +75,14 @@ Controls screen. Missing or invalid values retain the current value, which is
 Directional on startup. The setting uses the existing JSON export/import and
 support-preference paths; no binary cache change or cache reset is required.
 
+## Settings: page turn directions
+
+`pageTurnLeft`, `pageTurnRight`, `pageTurnUp`, and `pageTurnDown` are global
+settings JSON values: `1` means Previous Page and `2` means Next Page.
+Missing or invalid values default to Left/Up = Previous and Right/Down = Next.
+These values guide the existing Orientation Aware settings; they do not
+replace button assignments or affect the book cache.
+
 ## Settings: status bar visibility and text size
 
 `statusBarTextSize` in the settings JSON selects Small (`0`, Inter 8), Medium

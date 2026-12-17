@@ -2464,11 +2464,13 @@ void loop() {
             mappedInputManager.buttonSampleTime(), mappedInputManager.isPressed(MappedInputManager::Button::Up),
             mappedInputManager.wasPressed(MappedInputManager::Button::Up),
             mappedInputManager.wasReleased(MappedInputManager::Button::Up),
-            SETTINGS.sideButtonUpLong != CrossPointSettings::IGNORE,
+            mappedInputManager.readerNavigationLongAction(MappedInputManager::Button::Up) != CrossPointSettings::IGNORE,
             mappedInputManager.isPressed(MappedInputManager::Button::Down),
             mappedInputManager.wasPressed(MappedInputManager::Button::Down),
             mappedInputManager.wasReleased(MappedInputManager::Button::Down),
-            SETTINGS.sideButtonDownLong != CrossPointSettings::IGNORE, ReaderUtils::SKIP_HOLD_MS)) {
+            mappedInputManager.readerNavigationLongAction(MappedInputManager::Button::Down) !=
+                CrossPointSettings::IGNORE,
+            ReaderUtils::SKIP_HOLD_MS)) {
       notifyQuickLockChanged();
       lastActivityTime = millis();
       return;

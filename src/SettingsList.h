@@ -633,7 +633,7 @@ inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 1;
 inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 0;
 #endif
 
-inline size_t getBaseSettingsCapacity() { return BASE_SETTINGS_CAPACITY + 7 + SLIDE_SWITCH_SETTINGS_COUNT; }
+inline size_t getBaseSettingsCapacity() { return BASE_SETTINGS_CAPACITY + 11 + SLIDE_SWITCH_SETTINGS_COUNT; }
 
 using SettingVisitor = void (*)(SettingInfo&&, void*);
 // Inspect or move each descriptor during the callback; borrowed references expire on return.
@@ -653,6 +653,14 @@ std::vector<SettingInfo> getBaseSettingsList();
 inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
                                                 const DictionaryRegistry* dictRegistry = nullptr) {
   std::vector<SettingInfo> v = getBaseSettingsList();
+  if (!deviceSupportsPageTurnDirections(gpio)) {
+    v.erase(std::remove_if(v.begin(), v.end(),
+                           [](const SettingInfo& s) {
+                             return s.nameId == StrId::STR_PAGE_TURN_LEFT || s.nameId == StrId::STR_PAGE_TURN_RIGHT ||
+                                    s.nameId == StrId::STR_PAGE_TURN_UP || s.nameId == StrId::STR_PAGE_TURN_DOWN;
+                           }),
+            v.end());
+  }
   // Availability controls the UI, never whether preferences survive a save.
   if (!QuickActions::supportsTiltPageTurn()) {
     v.erase(std::remove_if(v.begin(), v.end(), isTiltPageTurnSetting), v.end());
@@ -1037,13 +1045,21 @@ inline std::vector<SettingInfo> buildControlsPowerSettingsList(const std::vector
   return settings;
 }
 
+inline void addPageTurnDirectionsSubmenu(std::vector<SettingInfo>& settings, const bool show) {
+  if (show)
+    settings.push_back(
+        SettingInfo::Submenu(StrId::STR_PAGE_TURN_DIRECTIONS, SettingAction::ControlsPageTurnDirections));
+}
+
 inline std::vector<SettingInfo> buildControlsFrontButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(7);
+  const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.frontButtonOrientationAware;
+  settings.reserve(7 + (showDirections ? 1u : 0u));
   settings.push_back(SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
   settings.push_back(
       SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS_READER, SettingAction::RemapFrontButtonsReader));
   addSettingByKey(settings, allSettings, "frontButtonOrientationAware");
+  addPageTurnDirectionsSubmenu(settings, showDirections);
   addSettingByKey(settings, allSettings, "frontButtonLeftLong");
   addSettingByKey(settings, allSettings, "frontButtonRightLong");
   addSettingByName(settings, allSettings, StrId::STR_LONG_PRESS_BACK_ACTION);
@@ -1051,11 +1067,28 @@ inline std::vector<SettingInfo> buildControlsFrontButtonSettingsList(const std::
   return settings;
 }
 
+inline std::vector<SettingInfo> buildPageTurnDirectionsSettingsList(const std::vector<SettingInfo>& allSettings) {
+  std::vector<SettingInfo> settings;
+  settings.reserve(4);
+  const auto addDirection = [&](const char* key, const StrId label) {
+    const auto count = settings.size();
+    addSettingByKey(settings, allSettings, key);
+    if (settings.size() > count) settings.back().nameId = label;
+  };
+  addDirection("pageTurnLeft", StrId::STR_DIR_LEFT);
+  addDirection("pageTurnRight", StrId::STR_DIR_RIGHT);
+  addDirection("pageTurnUp", StrId::STR_DIR_UP);
+  addDirection("pageTurnDown", StrId::STR_DIR_DOWN);
+  return settings;
+}
+
 inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
   const bool hasChord = hasSideButtonChordSetting(allSettings);
-  settings.reserve(10 + (hasChord ? 1u : 0u));
+  const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.sideButtonOrientationAware;
+  settings.reserve(9 + (hasChord ? 1u : 0u) + (showDirections ? 1u : 0u));
   addSettingByKey(settings, allSettings, "sideButtonOrientationAware");
+  addPageTurnDirectionsSubmenu(settings, showDirections);
   if (hasChord) {
     addSettingByName(settings, allSettings, StrId::STR_SIDE_BUTTON_CHORD);
   }

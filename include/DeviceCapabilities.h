@@ -45,6 +45,10 @@ inline bool deviceUsesHorizontalSideButtonsForMenus(const HalGPIO& gpio) {
 #endif
 }
 
+inline bool deviceSupportsPageTurnDirections(const HalGPIO& gpio) {
+  return gpio.isXteinkDevice() || deviceUsesHorizontalSideButtonsForMenus(gpio);
+}
+
 inline bool deviceUsesSideButtonHintGutters(const HalGPIO& gpio) {
   if (!deviceHasEdgeSideButtons(gpio)) return false;
 #if CROSSINK_APP_CAP_TOUCH

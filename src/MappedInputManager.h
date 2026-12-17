@@ -280,9 +280,11 @@ class MappedInputManager {
   bool wasAnyReleased() const;
   unsigned long getHeldTime() const;
   uint32_t buttonSampleTime() const;
-  // True when the current navigation context swaps the logical front navigation buttons.
-  bool isFrontNavButtonSwapActive() const;
   bool isSideButtonSwapActive() const;
+  // Resolve the long-press action for the physical key behind a reader navigation direction.
+  uint8_t readerNavigationLongAction(Button button) const;
+  // Resolve only short page turns; menu input and long-press shortcuts keep their mappings.
+  uint8_t readerPageTurnAction(Button button, uint8_t originalAction) const;
   Label withBackArrow(const char* text) const;
   Label withPreviousPageArrow(const char* text) const;
   Label withNextPageArrow(const char* text) const;

@@ -208,6 +208,21 @@ XTC books have pages saved as images, so font-size and page-rotation actions do 
 apply. **Orientation Aware** is a separate switch that makes the buttons follow
 the way you hold the device.
 
+On the Xteink X3 and X4 family, enable **Orientation Aware**
+under **Controls > Front Buttons** or **Side Buttons** to show **Page Turn Directions**.
+Both menus share the same preferences. Choose what Left, Right, Up and Down mean
+to you. By default, Left and Up mean **Previous Page**, and Right and Down
+mean **Next Page**. CrossInk uses those preferences to order your existing
+short-press Previous/Next pair when the display rotates and **Orientation Aware**
+is enabled for that pair. It doesn't remap buttons or replace actions. A
+Next/Next pair, custom shortcuts, and your portrait assignments are unchanged.
+In either landscape orientation, a front or side navigation button keeps the
+long-press shortcut assigned to that physical key in portrait. Dictionary and
+clipping selection both use the front navigation buttons to move between words
+and the side buttons to move between lines.
+The front **All Buttons** mode continues to move Back and Confirm in inverted
+portrait.
+
 ## Power, Back, and Menu Button Actions
 
 These settings let you put a shortcut on a button press you would not

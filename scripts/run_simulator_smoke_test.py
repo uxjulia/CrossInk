@@ -713,6 +713,8 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_SETTINGS_BACK"] = "1"
         if args.interval_layout:
             env["CROSSINK_SIMULATOR_SMOKE_INTERVAL_LAYOUT"] = "1"
+        if args.page_turn_directions:
+            env["CROSSINK_SIMULATOR_SMOKE_PAGE_TURN_DIRECTIONS"] = "1"
         if args.menu_orientation:
             env["CROSSINK_SIMULATOR_SMOKE_MENU_ORIENTATION"] = "1"
         if args.home_swipe:
@@ -979,6 +981,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sync-server-captures", help="Directory for Sync Server settings captures (PGM)")
     parser.add_argument("--settings-back", action="store_true", help="Check consistent back headers, tap targets and navigation across screens, themes, orientations and sizes (touch profiles)")
     parser.add_argument("--interval-layout", action="store_true", help="Check interval picker spacing and touch targets in all rotations and UI scales; captures via --about-captures")
+    parser.add_argument("--page-turn-directions", action="store_true", help="Check physical page-turn directions in all rotations and settings persistence")
     parser.add_argument("--menu-orientation", action="store_true", help="Check physical menu labels/actions in all rotations independently of reader preferences; captures via --about-captures")
     parser.add_argument("--home-swipe", action="store_true", help="Check bottom-edge Home swipes, ordinary list swipes, and reader menu gestures on touch devices")
     parser.add_argument("--home-cover-menus", action="store_true", help="Check long-pressing Home covers in all themes (X4 Pro)")

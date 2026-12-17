@@ -7,6 +7,7 @@
 - On EEGO A4, use **Settings > System > Advanced > Calibrate Display Voltage** to help reduce ghosting (adapted from CrossPoint #4813).
 - Choose a separator for the top or bottom reader status bar without centering its items ([Discussion #1023](https://github.com/uxjulia/CrossInk/discussions/1023)).
 - Assign a Double-Press shortcut to the power button or either side button. Existing assignments and wake behavior stay unchanged until you opt in.
+- Choose which directions mean Previous and Next when rotating on the X3 and X4 family. Find **Page Turn Directions** below **Orientation Aware** in Front Buttons or Side Buttons.
 
 ### Changed
 
@@ -35,6 +36,8 @@
 - Keep the numeral 8 upright in the Small UI font.
 - Keep the highlight visible when navigating or wrapping around scrolling option lists with buttons.
 - Keep sleep covers and custom images at their normal brightness while indexing books on the charger.
+- On X3, X4, X4 Classic, and X4 Pro, keep orientation-aware page-turn buttons consistent in both landscape directions (#1016).
+- Keep reader long-press shortcuts on the same physical buttons in landscape and use the same directional controls for dictionary and clipping selection. Back no longer moves the clipping cursor (#1016).
 
 ## [v2.1.0] - 2026-12-14
 

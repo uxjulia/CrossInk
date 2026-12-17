@@ -4622,6 +4622,257 @@ class SimulatorSmokeTest {
     ButtonNavigator::setMappedInputManager(mappedInputManager);
   }
 
+  static void verifyPageTurnDirections() {
+    RenderLock lock;
+    applyRequestedTheme();
+    using B = MappedInputManager::Button;
+    using C = CrossPointSettings;
+    JsonDocument original;
+    SETTINGS.toJson(original);
+    const auto savedOrientation = renderer.getOrientation();
+    MappedInputManager input(gpio, renderer);
+    const auto edge = [&](const uint8_t physical, const bool pressed) {
+      constexpr SDL_Scancode keys[] = {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_RETURN, SDL_SCANCODE_LEFT,
+                                       SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN};
+      gpio.beginFrame();
+      SDL_Event event{};
+      event.type = pressed ? SDL_KEYDOWN : SDL_KEYUP;
+      event.key.keysym.scancode = keys[physical];
+      if (SDL_PushEvent(&event) != 1) fail("Cannot inject physical menu button");
+      input.update();
+    };
+    if (deviceSupportsPageTurnDirections(gpio)) {
+      const auto settings = getSettingsList();
+      const auto directions = buildPageTurnDirectionsSettingsList(settings);
+      const auto findDirections = [](const std::vector<SettingInfo>& rows) {
+        return std::find_if(rows.begin(), rows.end(), [](const SettingInfo& row) {
+          return row.action == SettingAction::ControlsPageTurnDirections;
+        });
+      };
+      const auto root = buildControlsSettingsParentList(settings);
+      if (findDirections(root) != root.end()) fail("Directions should not be a top-level Controls row");
+      const auto checkLink = [&](const std::vector<SettingInfo>& rows, const char* toggle, const bool enabled) {
+        const auto link = findDirections(rows);
+        if ((link != rows.end()) != enabled) fail("Directions link did not follow its own Orientation Aware toggle");
+        if (enabled && (link == rows.begin() || !settingKeyIs(*(link - 1), toggle)))
+          fail("Directions link was not directly below Orientation Aware");
+      };
+      for (const bool frontEnabled : {false, true}) {
+        for (const bool sideEnabled : {false, true}) {
+          SETTINGS.frontButtonOrientationAware =
+              frontEnabled ? C::FRONT_ORIENTATION_AWARE_NAV_BUTTONS : C::FRONT_ORIENTATION_AWARE_OFF;
+          SETTINGS.sideButtonOrientationAware = sideEnabled ? 1 : 0;
+          if (deviceHasFrontButtons())
+            checkLink(buildControlsFrontButtonSettingsList(settings), "frontButtonOrientationAware", frontEnabled);
+          checkLink(buildControlsSideButtonSettingsList(settings), "sideButtonOrientationAware", sideEnabled);
+        }
+      }
+      constexpr StrId labels[] = {StrId::STR_DIR_LEFT, StrId::STR_DIR_RIGHT, StrId::STR_DIR_UP, StrId::STR_DIR_DOWN};
+      if (directions.size() != 4) fail("Page Turn Directions menu is missing rows");
+      for (size_t i = 0; i < directions.size(); ++i) {
+        if (directions[i].nameId != labels[i] || directions[i].enumValues.size() != 2)
+          fail("Page Turn Directions menu choices are incorrect");
+      }
+
+      SETTINGS.readerFrontButtonsEnabled = 0;
+      SETTINGS.frontButtonBack = HalGPIO::BTN_BACK;
+      SETTINGS.frontButtonConfirm = HalGPIO::BTN_CONFIRM;
+      SETTINGS.frontButtonLeft = HalGPIO::BTN_LEFT;
+      SETTINGS.frontButtonRight = HalGPIO::BTN_RIGHT;
+      SETTINGS.frontButtonLeftLong = SETTINGS.frontButtonRightLong = C::IGNORE;
+      SETTINGS.sideButtonUpLong = SETTINGS.sideButtonDownLong = C::IGNORE;
+      SETTINGS.sideButtonUpShort = C::PREVIOUS_PAGE;
+      SETTINGS.sideButtonDownShort = C::PAGE_TURN;
+      SETTINGS.frontButtonOrientationAware = C::FRONT_ORIENTATION_AWARE_NAV_BUTTONS;
+      SETTINGS.sideButtonOrientationAware = 1;
+      input.setReaderMode(true);
+      const auto turn = [&](const uint8_t key, const uint8_t action) {
+        ReaderButtonShortcuts shortcuts;
+        edge(key, true);
+        const auto press = shortcuts.update(input, 100);
+        if (!press.triggered || press.longPress || press.action != action) fail("Physical page direction is incorrect");
+        edge(key, false);
+        if (shortcuts.update(input, 200).triggered) fail("Physical button turned twice");
+        gpio.beginFrame();
+        input.update();
+      };
+
+      JsonDocument olderSettings;
+      olderSettings["frontButtonOrientationAware"] = C::FRONT_ORIENTATION_AWARE_NAV_BUTTONS;
+      olderSettings["sideButtonOrientationAware"] = 1;
+      olderSettings["pageTurnRight"] = 0;  // The first prototype stored Keep Button Assignment as zero.
+      SETTINGS.pageTurnLeft = SETTINGS.pageTurnRight = SETTINGS.pageTurnUp = SETTINGS.pageTurnDown = 0;
+      SETTINGS.fromJson(olderSettings.as<JsonVariantConst>());
+      if (SETTINGS.pageTurnLeft != C::PAGE_DIRECTION_PREVIOUS || SETTINGS.pageTurnRight != C::PAGE_DIRECTION_NEXT ||
+          SETTINGS.pageTurnUp != C::PAGE_DIRECTION_PREVIOUS || SETTINGS.pageTurnDown != C::PAGE_DIRECTION_NEXT)
+        fail("Older settings did not get the default direction preferences");
+      SETTINGS.sideButtonUpShort = C::PREVIOUS_PAGE;
+      SETTINGS.sideButtonDownShort = C::PAGE_TURN;
+      SETTINGS.sideButtonUpLong = SETTINGS.sideButtonDownLong = C::IGNORE;
+      SETTINGS.frontButtonLeftLong = SETTINGS.frontButtonRightLong = C::IGNORE;
+
+      SETTINGS.pageTurnLeft = 2;
+      SETTINGS.pageTurnRight = 1;
+      SETTINGS.pageTurnUp = 1;
+      SETTINGS.pageTurnDown = 2;
+      JsonDocument exported;
+      SETTINGS.toJson(exported);
+      SETTINGS.pageTurnLeft = SETTINGS.pageTurnRight = SETTINGS.pageTurnUp = SETTINGS.pageTurnDown = 0;
+      SETTINGS.fromJson(exported.as<JsonVariantConst>());
+      if (SETTINGS.pageTurnLeft != 2 || SETTINGS.pageTurnRight != 1 || SETTINGS.pageTurnUp != 1 ||
+          SETTINGS.pageTurnDown != 2)
+        fail("Page Turn Directions did not round-trip through settings JSON");
+
+      for (const uint8_t rotation : {C::PORTRAIT, C::LANDSCAPE_CW, C::INVERTED, C::LANDSCAPE_CCW}) {
+        renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
+        SETTINGS.orientation = rotation;
+        input.setMenuMode(false);
+        // Only the horizontal mental model is reversed, so CW and CCW still have Up = Previous.
+        if (deviceHasFrontButtons()) {
+          constexpr uint8_t expectedLeft[] = {C::PREVIOUS_PAGE, C::PREVIOUS_PAGE, C::PREVIOUS_PAGE, C::PAGE_TURN};
+          turn(HalGPIO::BTN_LEFT, expectedLeft[rotation]);
+          turn(HalGPIO::BTN_RIGHT, expectedLeft[rotation] == C::PAGE_TURN ? C::PREVIOUS_PAGE : C::PAGE_TURN);
+        }
+        const bool horizontal = deviceUsesHorizontalSideButtonsForMenus(gpio);
+        constexpr uint8_t oppositeEdgesFirst[] = {C::PREVIOUS_PAGE, C::PREVIOUS_PAGE, C::PREVIOUS_PAGE, C::PAGE_TURN};
+        constexpr uint8_t sameEdgeFirst[] = {C::PREVIOUS_PAGE, C::PREVIOUS_PAGE, C::PAGE_TURN, C::PAGE_TURN};
+        const auto expectUp = (horizontal ? oppositeEdgesFirst : sameEdgeFirst)[rotation];
+        turn(HalGPIO::BTN_UP, expectUp);
+        turn(HalGPIO::BTN_DOWN, expectUp == C::PAGE_TURN ? C::PREVIOUS_PAGE : C::PAGE_TURN);
+      }
+
+      SETTINGS.pageTurnLeft = SETTINGS.pageTurnRight = SETTINGS.pageTurnUp = SETTINGS.pageTurnDown =
+          C::PAGE_DIRECTION_NEXT;
+      // Duplicate preferences cannot create a second Next assignment.
+      turn(HalGPIO::BTN_UP, C::PREVIOUS_PAGE);
+      turn(HalGPIO::BTN_DOWN, C::PAGE_TURN);
+      SETTINGS.sideButtonUpShort = C::PAGE_TURN;
+      SETTINGS.pageTurnUp = C::PAGE_DIRECTION_PREVIOUS;
+      SETTINGS.pageTurnLeft = C::PAGE_DIRECTION_PREVIOUS;
+      // A real Next/Next pair stays Next/Next, even with opposing preferences.
+      turn(HalGPIO::BTN_UP, C::PAGE_TURN);
+      turn(HalGPIO::BTN_DOWN, C::PAGE_TURN);
+      SETTINGS.sideButtonUpShort = C::PREVIOUS_PAGE;
+      SETTINGS.sideButtonOrientationAware = 0;
+      turn(HalGPIO::BTN_UP, C::PREVIOUS_PAGE);
+      SETTINGS.frontButtonOrientationAware = C::FRONT_ORIENTATION_AWARE_OFF;
+      if (deviceHasFrontButtons()) turn(HalGPIO::BTN_LEFT, C::PREVIOUS_PAGE);
+
+      SETTINGS.sideButtonOrientationAware = 1;
+      SETTINGS.sideButtonUpShort = C::LIBRARY;
+      SETTINGS.sideButtonDownShort = C::PREVIOUS_PAGE;
+      if (input.readerPageTurnAction(B::Up, C::LIBRARY) != C::LIBRARY ||
+          input.readerPageTurnAction(B::Down, C::PREVIOUS_PAGE) != C::PREVIOUS_PAGE ||
+          input.readerPageTurnAction(B::Up, C::IGNORE) != C::IGNORE ||
+          input.readerPageTurnAction(B::Back, C::PREVIOUS_PAGE) != C::PREVIOUS_PAGE)
+        fail("Page direction preferences changed a custom, disabled or Back action");
+
+      SETTINGS.sideButtonUpShort = C::PREVIOUS_PAGE;
+      SETTINGS.sideButtonDownShort = C::PAGE_TURN;
+      SETTINGS.frontButtonOrientationAware = C::FRONT_ORIENTATION_AWARE_NAV_BUTTONS;
+      SETTINGS.pageTurnLeft = SETTINGS.pageTurnRight = SETTINGS.pageTurnUp = SETTINGS.pageTurnDown =
+          C::PAGE_DIRECTION_NEXT;
+      turn(HalGPIO::BTN_UP, C::PREVIOUS_PAGE);
+      turn(HalGPIO::BTN_DOWN, C::PAGE_TURN);
+      if (deviceHasFrontButtons()) {
+        turn(HalGPIO::BTN_LEFT, C::PREVIOUS_PAGE);
+        turn(HalGPIO::BTN_RIGHT, C::PAGE_TURN);
+      }
+      if (SETTINGS.frontButtonLeft != HalGPIO::BTN_LEFT || SETTINGS.frontButtonRight != HalGPIO::BTN_RIGHT ||
+          SETTINGS.sideButtonUpShort != C::PREVIOUS_PAGE || SETTINGS.sideButtonDownShort != C::PAGE_TURN)
+        fail("Direction preferences rewrote a physical button assignment");
+
+      const auto hold = [&](const uint8_t physical, const uint8_t action) {
+        ReaderButtonShortcuts shortcuts;
+        edge(physical, true);
+        const std::array<B, 4> buttons{B::Up, B::Down, B::Left, B::Right};
+        const auto logical =
+            std::find_if(buttons.begin(), buttons.end(), [&](B button) { return input.wasPressed(button); });
+        if (logical == buttons.end()) fail("No logical press for physical navigation key");
+        // SDL_PushEvent latches the raw press but doesn't change SDL_GetKeyboardState.
+        input.simulatorInjectPress(*logical);
+        if (shortcuts.update(input, 100).triggered) fail("Assigned long press fired on press");
+        input.simulatorClearInputFrame();
+        gpio.beginFrame();
+        input.update();
+        if (shortcuts.update(input, 699).triggered) fail("Assigned long press fired early");
+        const auto held = shortcuts.update(input, 700);
+        if (!held.triggered || !held.longPress || held.action != action)
+          fail("Rotation moved an assigned long press to a different physical key");
+        input.simulatorInjectRelease(*logical);
+        edge(physical, false);
+        if (shortcuts.update(input, 800).triggered) fail("Long press also dispatched a short action");
+        input.simulatorClearInputFrame();
+        gpio.beginFrame();
+        input.update();
+      };
+      SETTINGS.frontButtonLeftLong = SETTINGS.sideButtonUpLong = C::LIBRARY;
+      SETTINGS.frontButtonRightLong = SETTINGS.sideButtonDownLong = C::FORCE_REFRESH;
+      for (const auto mode : {C::FRONT_ORIENTATION_AWARE_NAV_BUTTONS, C::FRONT_ORIENTATION_AWARE_ALL_BUTTONS}) {
+        SETTINGS.frontButtonOrientationAware = mode;
+        for (const uint8_t rotation : {C::PORTRAIT, C::LANDSCAPE_CW, C::LANDSCAPE_CCW}) {
+          renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
+          SETTINGS.orientation = rotation;
+          input.setMenuMode(false);
+          hold(HalGPIO::BTN_UP, C::LIBRARY);
+          hold(HalGPIO::BTN_DOWN, C::FORCE_REFRESH);
+          if (deviceHasFrontButtons()) {
+            hold(HalGPIO::BTN_LEFT, C::LIBRARY);
+            hold(HalGPIO::BTN_RIGHT, C::FORCE_REFRESH);
+          }
+        }
+      }
+
+      if (deviceHasFrontButtons()) {
+        SETTINGS.frontButtonOrientationAware = C::FRONT_ORIENTATION_AWARE_ALL_BUTTONS;
+        SETTINGS.orientation = C::INVERTED;
+        renderer.setOrientation(GfxRenderer::PortraitInverted);
+        input.setMenuMode(false);
+        // In All Buttons, upside-down portrait also moves Back/Confirm.
+        // Preserve the existing long actions on the two resulting navigation keys.
+        hold(HalGPIO::BTN_CONFIRM, C::LIBRARY);
+        hold(HalGPIO::BTN_BACK, C::FORCE_REFRESH);
+      }
+
+      // Exercise the actual dictionary cursor in both landscape orientations.
+      // A front direction moves one word, not a row; a side direction moves a row.
+      for (const auto rotation : {GfxRenderer::LandscapeClockwise, GfxRenderer::LandscapeCounterClockwise}) {
+        renderer.setOrientation(rotation);
+        SETTINGS.orientation = static_cast<uint8_t>(rotation);
+        input.setMenuMode(false);
+        WordSelectNavigator navigator;
+        WordSelectNavigator::WordInfo words[4]{};
+        WordSelectNavigator::Row rows[] = {{20, 0, 2}, {40, 2, 2}};
+        for (int i = 0; i < 4; ++i) {
+          words[i].row = i / 2;
+          words[i].screenX = 20 + (i % 2) * 30;
+          words[i].screenY = rows[i / 2].yPos;
+          words[i].width = 12;
+          words[i].textOffset = 2 * i;
+          words[i].textLen = 1;
+        }
+        navigator.loadView(words, 4, rows, 2, "a\0b\0c\0d", false);
+        navigator.setTouchSelection(0, 0);
+        navigator.clearTouchSelection();
+        const auto select = [&](const B button, const int expected, const bool changed = true) {
+          input.simulatorInjectRelease(button);
+          if (navigator.handleNavigation(input) != changed || navigator.getCurrentFlatIndex() != expected)
+            fail("Dictionary word/line axes do not match clipping");
+          input.simulatorClearInputFrame();
+        };
+        select(B::Right, 1);
+        select(B::Down, 3);
+        select(B::Left, 2);
+        select(B::Up, 0);
+        select(B::Back, 0, false);
+      }
+
+      SETTINGS.fromJson(original.as<JsonVariantConst>());
+      renderer.setOrientation(savedOrientation);
+      input.setReaderMode(false);
+    }
+  }
+
   static void verifyMenuOrientation() {
     RenderLock lock;
     applyRequestedTheme();
@@ -4643,6 +4894,11 @@ class SimulatorSmokeTest {
       input.update();
     };
     size_t checks = 0;
+#if defined(SIMULATOR_DEVICE_X4_PRO) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
+    const bool xteinkLandscape = true;
+#else
+    const bool xteinkLandscape = gpio.isXteinkDevice();
+#endif
     // Include custom front slots and reader-specific assignments, not just the defaults.
     for (const bool custom : {false, true}) {
       SETTINGS.frontButtonBack = custom ? HalGPIO::BTN_CONFIRM : HalGPIO::BTN_BACK;
@@ -4715,11 +4971,39 @@ class SimulatorSmokeTest {
                 renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
                 input.setMenuMode(false);
                 SETTINGS.orientation = rotation;
-                const bool readerSideSwap = reader && sideAware && rotation != GfxRenderer::Portrait;
+                const bool readerSideSwap =
+                    reader && sideAware && (xteinkLandscape ? sideSwap : rotation != GfxRenderer::Portrait);
                 edge(readerSideSwap ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP, true);
                 if (!input.wasPressed(B::Up)) fail("Reader side-button preference changed");
                 edge(readerSideSwap ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP, false);
                 if (!input.wasReleased(B::Up)) fail("Reader side-button release changed");
+                auto upAction = SETTINGS.sideButtonUpShort;
+                auto downAction = SETTINGS.sideButtonDownShort;
+                for (const bool remapped : {false, true}) {
+                  SETTINGS.sideButtonUpShort = remapped ? C::PAGE_TURN : C::PREVIOUS_PAGE;
+                  SETTINGS.sideButtonDownShort = remapped ? C::PREVIOUS_PAGE : C::PAGE_TURN;
+                  for (const bool previous : {false, true}) {
+                    const auto physical =
+                        ((previous != remapped) != readerSideSwap) ? HalGPIO::BTN_UP : HalGPIO::BTN_DOWN;
+                    edge(physical, true);
+                    if (!input.wasPressed(previous ? B::PageBack : B::PageForward))
+                      fail("Reader side-button page action did not follow its mapped direction");
+                    edge(physical, false);
+                    if (!input.wasReleased(previous ? B::PageBack : B::PageForward))
+                      fail("Reader side-button page release did not follow its mapped direction");
+                    checks += 2;
+                  }
+                }
+                SETTINGS.sideButtonUpShort = SETTINGS.sideButtonDownShort = C::PAGE_TURN;
+                for (const auto physical : {HalGPIO::BTN_UP, HalGPIO::BTN_DOWN}) {
+                  edge(physical, true);
+                  edge(physical, false);
+                  if (!input.wasReleased(B::PageForward) || input.wasReleased(B::PageBack))
+                    fail("Reader changed a Next/Next side-button mapping");
+                  ++checks;
+                }
+                SETTINGS.sideButtonUpShort = upAction;
+                SETTINGS.sideButtonDownShort = downAction;
                 checks += 2;
                 const auto pageLabels = input.mapLabels("Back", "Confirm", "Previous", "Next");
                 const char* pagePhysical[] = {pageLabels.btn1, pageLabels.btn2, pageLabels.btn3, pageLabels.btn4};
@@ -4729,10 +5013,15 @@ class SimulatorSmokeTest {
                   constexpr uint8_t inverted[] = {3, 2, 1, 0};
                   pageLeft = inverted[left];
                 } else if (reader && aware != C::FRONT_ORIENTATION_AWARE_OFF &&
-                           (landscape || rotation == GfxRenderer::PortraitInverted)) {
+                           ((landscape && (!xteinkLandscape || rotation == GfxRenderer::LandscapeCounterClockwise)) ||
+                            rotation == GfxRenderer::PortraitInverted)) {
                   pageLeft = right;
                 }
                 if (std::strcmp(pagePhysical[pageLeft], "Previous") != 0) fail("Reader page-turn preference changed");
+                edge(pageLeft, true);
+                if (!input.wasPressed(B::Left)) fail("Reader front page-back press did not rotate");
+                edge(pageLeft, false);
+                if (!input.wasReleased(B::Left)) fail("Reader front page-back release did not rotate");
                 ++checks;
               }
             }
@@ -6823,7 +7112,8 @@ class SimulatorSmokeTest {
 
     SETTINGS.fromJson(original.as<JsonVariantConst>());
     const auto sideSettings = buildControlsSideButtonSettingsList(getSettingsList());
-    const size_t expected = 9 + (deviceSupportsSideButtonChord(gpio) ? 1u : 0u);
+    const size_t expected = 9 + (deviceSupportsSideButtonChord(gpio) ? 1u : 0u) +
+                            (deviceSupportsPageTurnDirections(gpio) && SETTINGS.sideButtonOrientationAware ? 1u : 0u);
     if (sideSettings.size() != expected) fail("Side-button menu row count mismatch");
     for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonDownShort", "sideButtonDownLong"}) {
       if (std::find_if(sideSettings.begin(), sideSettings.end(),
@@ -11874,6 +12164,11 @@ class SimulatorSmokeTest {
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_INTERVAL_LAYOUT")) {
           verifyIntervalLayout();
           LOG_INF("SMOKE", "Simulator smoke test passed: interval layout");
+          std::_Exit(0);
+        }
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_PAGE_TURN_DIRECTIONS")) {
+          verifyPageTurnDirections();
+          LOG_INF("SMOKE", "Simulator smoke test passed: page turn directions");
           std::_Exit(0);
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_MENU_ORIENTATION")) {

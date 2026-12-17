@@ -23,6 +23,7 @@ class ControlsOptionsActivity final : public Activity {
   std::vector<SettingInfo> homeButtonSettings;
   std::vector<SettingInfo> frontButtonSettings;
   std::vector<SettingInfo> sideButtonSettings;
+  std::vector<SettingInfo> pageTurnDirectionsSettings;
   std::vector<SettingInfo> tapsGesturesSettings;
   std::vector<SettingInfo> twoFingerSwipeSettings;
   std::vector<SettingInfo> edgeGestureSettings;
@@ -41,6 +42,7 @@ class ControlsOptionsActivity final : public Activity {
   int topIndex = 0;
 
   void rebuildSettingsList();
+  void refreshOrientationOptions(uint8_t CrossPointSettings::* field);
   void setCurrentSettings();
   StrId activeSubmenuTitleId() const;
   void openSubmenu(SettingAction action);

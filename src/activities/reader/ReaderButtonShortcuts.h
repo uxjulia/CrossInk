@@ -45,15 +45,18 @@ class ReaderButtonShortcuts {
       sideContext_ = input.doublePressContext();
       sideOrientation_ = SETTINGS.orientation;
     }
-    Result upResult = updateOne(input, MappedInputManager::Button::Up, true, up_, now, SETTINGS.sideButtonUpShort,
-                                SETTINGS.sideButtonUpLong, SETTINGS.sideButtonUpDouble);
+    Result upResult =
+        updateOne(input, MappedInputManager::Button::Up, true, up_, now, SETTINGS.sideButtonUpShort,
+                  input.readerNavigationLongAction(MappedInputManager::Button::Up), SETTINGS.sideButtonUpDouble);
     Result downResult =
         updateOne(input, MappedInputManager::Button::Down, false, down_, now, SETTINGS.sideButtonDownShort,
-                  SETTINGS.sideButtonDownLong, SETTINGS.sideButtonDownDouble);
-    Result leftResult = updateOne(input, MappedInputManager::Button::Left, true, left_, now,
-                                  CrossPointSettings::PREVIOUS_PAGE, SETTINGS.frontButtonLeftLong);
-    Result rightResult = updateOne(input, MappedInputManager::Button::Right, false, right_, now,
-                                   CrossPointSettings::PAGE_TURN, SETTINGS.frontButtonRightLong);
+                  input.readerNavigationLongAction(MappedInputManager::Button::Down), SETTINGS.sideButtonDownDouble);
+    Result leftResult =
+        updateOne(input, MappedInputManager::Button::Left, true, left_, now, CrossPointSettings::PREVIOUS_PAGE,
+                  input.readerNavigationLongAction(MappedInputManager::Button::Left));
+    Result rightResult =
+        updateOne(input, MappedInputManager::Button::Right, false, right_, now, CrossPointSettings::PAGE_TURN,
+                  input.readerNavigationLongAction(MappedInputManager::Button::Right));
     leftResult.front = rightResult.front = true;
     if (leftResult.triggered) return leftResult;
     if (rightResult.triggered) return rightResult;
@@ -83,7 +86,7 @@ class ReaderButtonShortcuts {
   uint8_t sideOrientation_ = 0;
 
   static Result updateOne(MappedInputManager& input, const MappedInputManager::Button button, const bool up,
-                          ButtonState& state, const unsigned long now, const uint8_t shortAction,
+                          ButtonState& state, const unsigned long now, const uint8_t originalShortAction,
                           const uint8_t longAction, const uint8_t doubleAction = CrossPointSettings::IGNORE) {
     Result result;
     result.up = up;
@@ -104,12 +107,13 @@ class ReaderButtonShortcuts {
       if (click != DoublePress::Event::None) {
         result.consumed = result.triggered = true;
         result.doublePress = click == DoublePress::Event::Double;
-        result.action = result.doublePress ? doubleAction : shortAction;
+        result.action = result.doublePress ? doubleAction : input.readerPageTurnAction(button, originalShortAction);
       }
     }
     if (!state.tracking) return result;
 
     result.consumed = true;
+    const auto shortAction = input.readerPageTurnAction(button, originalShortAction);
     const bool immediatePageTurn =
         !doubleEnabled && longAction == CrossPointSettings::IGNORE &&
         (shortAction == CrossPointSettings::PAGE_TURN || shortAction == CrossPointSettings::PREVIOUS_PAGE);

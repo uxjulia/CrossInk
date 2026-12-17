@@ -240,6 +240,18 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                         {StrId::STR_NO, StrId::STR_NAV_BUTTONS, StrId::STR_ALL_BUTTONS}, "frontButtonOrientationAware",
                         StrId::STR_CAT_CONTROLS));
 
+  {
+    const auto addPageTurnDirection = [&](const StrId label, uint8_t CrossPointSettings::* ptr, const char* key) {
+      add(SettingInfo::Enum(label, ptr, {StrId::STR_PREV_PAGE, StrId::STR_NEXT_PAGE}, key, StrId::STR_CAT_CONTROLS)
+              .withEnumRawValues(
+                  {CrossPointSettings::PAGE_DIRECTION_PREVIOUS, CrossPointSettings::PAGE_DIRECTION_NEXT}));
+    };
+    addPageTurnDirection(StrId::STR_PAGE_TURN_LEFT, &CrossPointSettings::pageTurnLeft, "pageTurnLeft");
+    addPageTurnDirection(StrId::STR_PAGE_TURN_RIGHT, &CrossPointSettings::pageTurnRight, "pageTurnRight");
+    addPageTurnDirection(StrId::STR_PAGE_TURN_UP, &CrossPointSettings::pageTurnUp, "pageTurnUp");
+    addPageTurnDirection(StrId::STR_PAGE_TURN_DOWN, &CrossPointSettings::pageTurnDown, "pageTurnDown");
+  }
+
   add(buildShortcutSetting(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::shortPwrBtn, "shortPwrBtn",
                            ShortcutOptionCatalog::PowerButton));
   auto doublePower = buildShortcutSetting(StrId::STR_DOUBLE_PRESS_ACTION, &CrossPointSettings::doublePwrBtn,

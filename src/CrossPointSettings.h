@@ -154,6 +154,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     SIDE_BUTTON_LAYOUT_COUNT
   };
 
+  // Keep these stored values compatible with the original direction editor.
+  enum PAGE_TURN_PREFERENCE : uint8_t { PAGE_DIRECTION_PREVIOUS = 1, PAGE_DIRECTION_NEXT = 2 };
+
   enum FRONT_BUTTON_ORIENTATION_AWARE {
     FRONT_ORIENTATION_AWARE_OFF = 0,
     FRONT_ORIENTATION_AWARE_NAV_BUTTONS = 1,
@@ -582,6 +585,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t frontButtonOrientationAware = FRONT_ORIENTATION_AWARE_OFF;
   uint8_t menuNavigation = MENU_NAV_DIRECTIONAL;
   uint8_t sideButtonOrientationAware = 0;
+  // Used only to order existing page-turn bindings when rotating the display.
+  uint8_t pageTurnLeft = PAGE_DIRECTION_PREVIOUS;
+  uint8_t pageTurnRight = PAGE_DIRECTION_NEXT;
+  uint8_t pageTurnUp = PAGE_DIRECTION_PREVIOUS;
+  uint8_t pageTurnDown = PAGE_DIRECTION_NEXT;
   // Legacy shared side-button long action, retained for migration only.
   uint8_t sideButtonLongPress = SIDE_LONG_CHAPTER_SKIP;
   uint8_t sideButtonUpShort = PREVIOUS_PAGE;

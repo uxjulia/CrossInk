@@ -57,6 +57,7 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "activities/util/OptionSelectionActivity.h"
 #include "components/CompactHeader.h"
+#include "components/SettingsHelpText.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
@@ -102,7 +103,7 @@ constexpr size_t controlsHomeButtonCount = 4;
 constexpr size_t controlsPowerMinCount = 2;
 constexpr size_t controlsPowerMaxCount = 3;
 constexpr size_t controlsFrontButtonCount = 7;
-constexpr size_t controlsSideButtonBaseCount = 7;
+constexpr size_t controlsSideButtonBaseCount = 9;
 
 void formatFrontlightScheduleTime(const uint16_t timeOfDay, char* const buf, const size_t len) {
   const FrontlightSchedule::TimeOfDay time = FrontlightSchedule::timeOfDayFromMinutes(timeOfDay);
@@ -358,6 +359,7 @@ void SettingsActivity::rebuildSettingsLists() {
   controlsHomeButtonSettings.clear();
   controlsFrontButtonSettings.clear();
   controlsSideButtonSettings.clear();
+  pageTurnDirectionsSettings.clear();
   controlsTapsGesturesSettings.clear();
   controlsTwoFingerSwipeSettings.clear();
   controlsEdgeGestureSettings.clear();
@@ -419,8 +421,10 @@ void SettingsActivity::rebuildSettingsLists() {
   controlsTapsGesturesSettings = buildControlsTapsGesturesSettingsList(allSettings);
   controlsTwoFingerSwipeSettings = buildControlsTwoFingerSwipeSettingsList(allSettings);
   controlsEdgeGestureSettings = buildControlsEdgeGestureSettingsList(allSettings);
-  const size_t expectedSideButtonCount =
-      controlsSideButtonBaseCount + (hasSideButtonChordSetting(allSettings) ? 1u : 0u);
+  const bool hasPageTurnDirections = deviceSupportsPageTurnDirections(gpio);
+  const size_t expectedSideButtonCount = controlsSideButtonBaseCount +
+                                         (hasPageTurnDirections && SETTINGS.sideButtonOrientationAware ? 1u : 0u) +
+                                         (hasSideButtonChordSetting(allSettings) ? 1u : 0u);
   const bool hasFrontButtons = deviceHasFrontButtons();
   // Capability is constant for a given target; keep both device paths.
   // cppcheck-suppress knownConditionTrueFalse
@@ -428,6 +432,7 @@ void SettingsActivity::rebuildSettingsLists() {
     controlsFrontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
   }
   controlsSideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
+  if (hasPageTurnDirections) pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
 
   // Front Buttons and Menu Navigation are both absent from touch-device menus.
   const size_t expectedControlsCount = controlsParentBaseCount + SLIDE_SWITCH_SETTINGS_COUNT +
@@ -438,8 +443,9 @@ void SettingsActivity::rebuildSettingsLists() {
                                        (hasSettingByName(allSettings, StrId::STR_TILT_NEXT_PAGE_ONLY) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_TILT_SENSITIVITY) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_NEXT_PAGE) ? 1u : 0u);
+  const size_t frontDirectionCount = hasPageTurnDirections && SETTINGS.frontButtonOrientationAware ? 1u : 0u;
   // cppcheck-suppress knownConditionTrueFalse
-  const size_t expectedFrontButtonCount = hasFrontButtons ? controlsFrontButtonCount : 0u;
+  const size_t expectedFrontButtonCount = hasFrontButtons ? controlsFrontButtonCount + frontDirectionCount : 0u;
   if (controlsSettings.size() != expectedControlsCount ||
       (gpio.hasHomeKey() && controlsHomeButtonSettings.size() != controlsHomeButtonCount) ||
       controlsPowerSettings.size() < controlsPowerMinCount || controlsPowerSettings.size() > controlsPowerMaxCount ||
@@ -502,6 +508,9 @@ void SettingsActivity::setCurrentSettingsForCategory() {
           break;
         case SettingAction::ControlsSideButtons:
           currentSettings = &controlsSideButtonSettings;
+          break;
+        case SettingAction::ControlsPageTurnDirections:
+          currentSettings = &pageTurnDirectionsSettings;
           break;
         case SettingAction::ControlsTapsGestures:
           currentSettings = &controlsTapsGesturesSettings;
@@ -571,6 +580,8 @@ StrId SettingsActivity::activeSubmenuTitleId() const {
       return StrId::STR_FRONT_BUTTONS;
     case SettingAction::ControlsSideButtons:
       return StrId::STR_SIDE_BUTTONS;
+    case SettingAction::ControlsPageTurnDirections:
+      return StrId::STR_PAGE_TURN_DIRECTIONS;
     case SettingAction::ControlsTapsGestures:
       return StrId::STR_TAPS_AND_GESTURES;
     case SettingAction::ControlsTwoFingerSwipe:
@@ -1826,6 +1837,7 @@ void SettingsActivity::toggleCurrentSetting() {
       case SettingAction::ControlsHomeButton:
       case SettingAction::ControlsFrontButtons:
       case SettingAction::ControlsSideButtons:
+      case SettingAction::ControlsPageTurnDirections:
       case SettingAction::ControlsTapsGestures:
       case SettingAction::ControlsTwoFingerSwipe:
       case SettingAction::ControlsEdgeGestures:
@@ -2164,6 +2176,10 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     titleRect.x = static_cast<int16_t>(titleRect.x + sidePadding);
     titleRect.width = static_cast<int16_t>(titleRect.width > sidePadding * 2 ? titleRect.width - sidePadding * 2 : 0);
     screen.target().text(titleRect, I18N.get(submenuTitle), titleStyle);
+  }
+
+  if (activeSubmenu == SettingAction::ControlsPageTurnDirections) {
+    drawSettingsHelpText(screen, static_cast<int16_t>(metrics.contentSidePadding), tr(STR_PAGE_TURN_DIRECTIONS_HELP));
   }
 
   // Settings rows. Values are built per render and owned for the draw only.

@@ -648,7 +648,12 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     const uint8_t importDefault = info.valuePtr == &CrossPointSettings::tiltSensitivity
                                       ? static_cast<uint8_t>(TiltSensitivity::NORMAL)
                                       : fieldDefault;
-    uint8_t value = doc[info.key] | importDefault;
+    uint8_t valueDefault = importDefault;
+    if (info.valuePtr == &CrossPointSettings::pageTurnLeft || info.valuePtr == &CrossPointSettings::pageTurnUp)
+      valueDefault = PAGE_DIRECTION_PREVIOUS;
+    if (info.valuePtr == &CrossPointSettings::pageTurnRight || info.valuePtr == &CrossPointSettings::pageTurnDown)
+      valueDefault = PAGE_DIRECTION_NEXT;
+    uint8_t value = doc[info.key] | valueDefault;
     // CrossPoint stores normal spacing as 100%; CrossInk stores it as level 0.
     // Keep native CrossInk levels intact, including files at the legacy path.
     if (importingCrossPoint && info.valuePtr == &CrossPointSettings::wordSpacing && value == 100) {
@@ -678,7 +683,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
                !(strcmp(info.key, "fontSize") == 0 && doc["sdFontFamilyName"].is<const char*>() &&
                  doc["sdFontFamilyName"].as<const char*>()[0] != '\0' && value >= MIN_READER_FONT_POINT_SIZE) &&
                !isEnumRawValueAllowed(info, value)) {
-      value = defaultEnumRawValue(info, importDefault);
+      value = defaultEnumRawValue(info, valueDefault);
       needsResave = true;
     } else if (info.type == SettingType::TOGGLE) {
       value = clamp(value, 2, fieldDefault);

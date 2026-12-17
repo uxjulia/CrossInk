@@ -113,7 +113,7 @@ class WordSelectNavigator {
   // Process navigation input for the current screen orientation.
   // Returns true if the selection changed (caller should requestUpdate).
   // Does NOT consume Confirm or Back.
-  bool handleNavigation(const MappedInputManager& input, const GfxRenderer& renderer);
+  bool handleNavigation(const MappedInputManager& input);
 
   // Move the cursor to the word under a screen tap. Returns true only when the
   // highlighted word changed.
