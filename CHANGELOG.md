@@ -33,6 +33,7 @@
 - Avoid a screen flash when opening the reader drawer over text on X4 Pro.
 - Keep the numeral 8 upright in the Small UI font.
 - Keep the highlight visible when navigating or wrapping around scrolling option lists with buttons.
+- Keep sleep covers and custom images at their normal brightness while indexing books on the charger.
 
 ## [v2.1.0] - 2026-12-14
 

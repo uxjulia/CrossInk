@@ -14,6 +14,7 @@
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "activities/boot_sleep/SleepActivity.h"
+#include "components/UITheme.h"
 
 extern GfxRenderer renderer;
 extern MappedInputManager mappedInputManager;
@@ -79,6 +80,27 @@ struct UpstreamFeatureSmokeTest {
     require(!renderer.isPixelBlack(w / 4, h / 2) && renderer.isPixelBlack(w * 3 / 4, h / 2),
             "same-metadata replacement reused stale sleep BMP");
     capture("same-metadata-replacement");
+
+    // The simulator leaves the final relative gray mask in the draw buffer.
+    // The label must block the mask only while preparation is active.
+    SETTINGS.sleepScreenCoverFilter = CrossPointSettings::NO_FILTER;
+    ChargingBookPreparation preparation;
+    SleepActivity charging(renderer, mappedInputManager, false);
+    const auto safe = UITheme::getInstance().getScreenSafeArea(renderer);
+    const int x = safe.x + safe.width / 2, y = safe.y + safe.height - 2;
+    // Dithering can leave individual pixels white even on a solid gray image.
+    const auto hasGray = [&](int row) {
+      for (int col = x - 8; col < x + 8; ++col)
+        if (!renderer.isPixelBlack(col, row)) return true;
+      return false;
+    };
+    charging.setChargingPreparation(&preparation);
+    require(charging.renderCustomSleepBmp("/sleep-gray.bmp") && !charging.hasMonochromeFrame(),
+            "indexing skipped grayscale");
+    require(!hasGray(y) && hasGray(h / 2), "indexing gray mask");
+    charging.setChargingPreparation(nullptr);
+    require(charging.renderCustomSleepBmp("/sleep-gray.bmp") && hasGray(y),
+            "indexing label survived final grayscale redraw");
     LOG_INF("PORTTEST", "Simulator smoke test passed: custom sleep Fit/Crop, orientation, edges and cached redraws");
     std::_Exit(0);
   }

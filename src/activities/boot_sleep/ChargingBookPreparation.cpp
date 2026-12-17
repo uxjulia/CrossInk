@@ -4,7 +4,6 @@
 #include <FsHelpers.h>
 #include <HalGPIO.h>
 #include <HalStorage.h>
-#include <I18n.h>
 #include <Logging.h>
 #include <MemoryBudget.h>
 
@@ -21,8 +20,6 @@
 #include "SleepActivity.h"
 #include "activities/home/BookActions.h"
 #include "activities/reader/EpubReaderActivity.h"
-#include "components/UITheme.h"
-#include "fontIds.h"
 #include "util/FolderBookIterator.h"
 
 namespace {
@@ -128,17 +125,6 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
       }
       if (cancel.load()) return false;
       sleep->paintSleepScreen();
-      if (cancel.load()) return false;
-      const auto safe = UITheme::getInstance().getScreenSafeArea(renderer);
-      const char* label = tr(STR_INDEXING);
-      const int width = std::min(safe.width, renderer.getTextWidth(SMALL_FONT_ID, label) + 16);
-      const int height = renderer.getLineHeight(SMALL_FONT_ID) + 8;
-      const int x = safe.x + (safe.width - width) / 2;
-      const int y = safe.y + safe.height - height;
-      renderer.fillRect(x, y, width, height, false);
-      renderer.drawRect(x, y, width, height);
-      renderer.drawText(SMALL_FONT_ID, x + 8, y + 4, label);
-      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
       indicatorShown = true;
     }
     return true;

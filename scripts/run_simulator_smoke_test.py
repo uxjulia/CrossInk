@@ -396,6 +396,7 @@ def run_smoke(args: argparse.Namespace) -> int:
             pixels = b"".join(bytes([0 if x < size // 2 else 255]) * 3 for x in range(size)) * size
             header = struct.pack("<2sIHHIIIIHHIIIIII", b"BM", 54 + len(pixels), 0, 0, 54, 40,
                                  size, size, 1, 24, 0, len(pixels), 0, 0, 0, 0)
+            (temp_root / "fs_" / "sleep-gray.bmp").write_bytes(header + bytes([128]) * len(pixels))
             (temp_root / "fs_" / "sleep-test.bmp").write_bytes(header + pixels)
             (temp_root / "fs_" / "sleep-replacement.bmp").write_bytes(header + bytes(255 - b for b in pixels))
         if args.font_dir:
