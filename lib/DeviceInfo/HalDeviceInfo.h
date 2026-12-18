@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 
 // Read-only hardware boundary. The exportable snapshot excludes identifiers, network state, settings and book data.
 namespace HalDeviceInfo {
@@ -25,6 +26,10 @@ struct Snapshot {
   uint16_t height = 0;
   uint16_t cpuMHz = 0;
   uint16_t chipRevision = 0;
+  uint8_t displayControllerVariant = 0;
+  void formatDisplayVariant(char (&out)[5]) const {
+    snprintf(out, sizeof(out), "0x%02X", static_cast<unsigned>(displayControllerVariant));
+  }
   uint8_t cores = 0;
   uint8_t resetReason = 0;
   bool simulated = false;

@@ -117,6 +117,17 @@ TEST(SupportInfo, IdentifiedPanelIsSeparateFromController) {
   auto d = parse(render(s));
   EXPECT_STREQ(d["about"]["displayController"], "SSD2677");
   EXPECT_STREQ(d["about"]["displayPanel"], "SE0400NQW47");
+  EXPECT_FALSE(d["about"].containsKey("displayControllerVariant"));
+}
+TEST(SupportInfo, ControllerVariantUsesTwoHexDigits) {
+  Snapshot s;
+  s.hardware.displayController = "UC8279";
+  s.hardware.displayControllerVariant = 0x02;
+  auto d = parse(render(s));
+  EXPECT_STREQ(d["about"]["displayController"], "UC8279");
+  EXPECT_STREQ(d["about"]["displayControllerVariant"], "0x02");
+  s.hardware.displayControllerVariant = 0x68;
+  EXPECT_STREQ(parse(render(s))["about"]["displayControllerVariant"].as<const char*>(), "0x68");
 }
 TEST(SupportInfo, RuntimePoolsAndAbsentPsramRemainDistinct) {
   Snapshot s;

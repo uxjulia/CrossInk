@@ -264,7 +264,12 @@ void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) 
       if (!s.simulated) capacity(s.flashBytes);
       break;
     case Display:
-      if (s.displayController && s.displayPanel) {
+      if (s.displayController && s.displayControllerVariant) {
+        char variant[5];
+        s.formatDisplayVariant(variant);
+        snprintf(buf, size, "%s (%s)", s.displayController, variant);
+        item.subtitle = buf;
+      } else if (s.displayController && s.displayPanel) {
         snprintf(buf, size, "%s / %s", s.displayController, s.displayPanel);
         item.subtitle = buf;
       } else if (s.displayController || s.displayPanel) {
