@@ -27,13 +27,21 @@ inline bool matchesFoldedLibraryName(const std::string_view value, const std::st
   return true;
 }
 
+inline bool isClippingsExportName(const std::string_view name) {
+  return matchesFoldedLibraryName(name, "my clippings.txt");
+}
+
 inline bool isGeneratedLibraryFileName(const std::string_view name) {
-  return matchesFoldedLibraryName(name, "my clippings.txt") || matchesFoldedLibraryName(name, "crash_report.txt");
+  return isClippingsExportName(name) || matchesFoldedLibraryName(name, "crash_report.txt");
 }
 
 // Accept both the reader's canonical path and the scan's root aliases without joining strings.
 inline bool isRootGeneratedLibraryFile(const std::string_view path) {
   return isGeneratedLibraryFileName(normalizeLibraryRootAliases(path));
+}
+
+inline bool isRootClippingsExport(const std::string_view path) {
+  return isClippingsExportName(normalizeLibraryRootAliases(path));
 }
 
 // Root-only resource folders stay accessible in File Browser. No allocations.

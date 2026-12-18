@@ -1861,3 +1861,13 @@ TEST_F(LibraryBuilderTest, GeneratedReportPolicyHandlesRootAliasesWithoutMatchin
     EXPECT_FALSE(isRootGeneratedLibraryFile(std::string(prefix) + "crash_report.txt.bak"));
   }
 }
+
+TEST_F(LibraryBuilderTest, CoverGridClippingsFilterMatchesOnlyTheRootExport) {
+  for (const char* prefix : {"/", "", "./", "/./", "//", "././"}) {
+    EXPECT_TRUE(isRootClippingsExport(std::string(prefix) + "My Clippings.TXT"));
+  }
+  EXPECT_FALSE(isRootClippingsExport("/Books/My Clippings.txt"));
+  EXPECT_FALSE(isRootClippingsExport("/My Clippings.txt.bak"));
+  EXPECT_FALSE(isRootClippingsExport("/Notes.txt"));
+  EXPECT_FALSE(isRootClippingsExport("/crash_report.txt"));
+}

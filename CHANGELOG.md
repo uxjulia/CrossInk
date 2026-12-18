@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- Keep the generated `My Clippings.txt` off Cover Grid Home. It can still be opened from Browse Files.
 - Smooth the edges of small caps in EPUBs when text anti-aliasing is on.
 
 - Open the correct OPDS catalog section when it also includes a search link (Free-Ink SDK #275).

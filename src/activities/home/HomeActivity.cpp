@@ -543,6 +543,10 @@ void HomeActivity::loadRecentBooks(int maxBooks) {
       break;
     }
 
+    if (coverGridUi && library::isRootClippingsExport(storedBook.path)) {
+      continue;
+    }
+
     // Keep the first available file as Continue Reading, even when it is an export.
     if (!recentBooks.empty() && (library::isRootGeneratedLibraryFile(storedBook.path) ||
                                  library::isLibraryResourceDirectory(storedBook.path))) {
