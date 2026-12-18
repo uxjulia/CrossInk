@@ -3771,6 +3771,65 @@ TEST_F(ChapterHtmlSlimParserTest, AutoFitLineSpacingPreservesPageBreaksAndFillsT
   }
 }
 
+TEST_F(ChapterHtmlSlimParserTest, AutoFitLineSpacingMovesPublisherMarkersWithTheirContent) {
+  Storage.files[filepath] =
+      R"(<html xmlns:epub="http://www.idpf.org/2007/ops"><body><p>one</p><p>two</p>)"
+      R"(<p><span epub:type="pagebreak" id="page_185" title="185"/>three</p><p>four</p><p>five</p></body></html>)";
+  using Pages = std::vector<std::unique_ptr<Page>>;
+  for (const bool ruled : {false, true}) {
+    const auto parse = [&](const bool fit, auto& anchors) {
+      Pages pages;
+      ChapterHtmlSlimParser reader(
+          epub, filepath, renderer, 0, 1.3f, false, false, 0, 480, 89, false, false, false, 0,
+          [&](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t, uint32_t) { pages.push_back(std::move(page)); },
+          false, "", "");
+      reader.setRuled(ruled);
+      reader.setAutoFitLineSpacing(fit);
+      EXPECT_TRUE(reader.parseAndBuildPages());
+      anchors = reader.getAnchors();
+      return pages;
+    };
+    std::deque<std::pair<std::string, uint16_t>> originalAnchors;
+    std::deque<std::pair<std::string, uint16_t>> fittedAnchors;
+    const auto original = parse(false, originalAnchors);
+    const auto fitted = parse(true, fittedAnchors);
+    ASSERT_EQ(original.size(), 2u);
+    ASSERT_EQ(fitted.size(), original.size());
+    ASSERT_EQ(fitted.front()->elements.size(), 4u);
+    ASSERT_EQ(original.front()->publisherPageMarkers.size(), 1u);
+    ASSERT_EQ(fitted.front()->publisherPageMarkers.size(), 1u);
+    EXPECT_STREQ(fitted.front()->publisherPageMarkers.front().label, "185");
+    EXPECT_EQ(fittedAnchors, originalAnchors);
+    EXPECT_NE(fitted.front()->fittedLineSpacingTenths, 0);
+    const int textShift = fitted.front()->elements[2]->yPos - original.front()->elements[2]->yPos;
+    EXPECT_GT(textShift, 0);
+    EXPECT_EQ(fitted.front()->publisherPageMarkers.front().yPos,
+              original.front()->publisherPageMarkers.front().yPos + textShift);
+  }
+}
+
+TEST_F(ChapterHtmlSlimParserTest, AutoFitLineSpacingMovesHorizontalRulesWithoutResizingThem) {
+  parser.viewportHeight = 69;
+  parser.lineCompression = 1.0f;
+  parser.currentPage = std::make_unique<Page>();
+  for (const int y : {0, 16, 34, 50}) {
+    auto block = std::make_shared<TextBlock>(
+        std::vector<std::string>{"text"}, std::vector<int16_t>{0},
+        std::vector<EpdFontFamily::Style>{EpdFontFamily::REGULAR}, std::vector<uint8_t>{0}, std::vector<uint16_t>{0},
+        std::vector<uint16_t>{0}, std::vector<uint8_t>{0}, std::vector<bool>{false});
+    if (y == 34) {
+      parser.currentPage->elements.push_back(std::make_unique<PageHorizontalRule>(40, 2, 0, 32));
+    }
+    parser.currentPage->elements.push_back(std::make_unique<PageLine>(block, 0, y));
+  }
+  parser.fitCurrentPageLineSpacing();
+  EXPECT_NE(parser.currentPage->fittedLineSpacingTenths, 0);
+  const auto& rule = static_cast<const PageHorizontalRule&>(*parser.currentPage->elements[2]);
+  EXPECT_EQ(rule.getThickness(), 2);
+  EXPECT_EQ(rule.yPos, 34);
+  EXPECT_EQ(parser.currentPage->elements[3]->yPos, rule.yPos + rule.getThickness());
+}
+
 TEST_F(ChapterHtmlSlimParserTest, AutoFitLineSpacingPreservesBlockAndInlineImagePlacement) {
   using Pages = std::vector<std::unique_ptr<Page>>;
   epub.optimizerImageAvailable = true;

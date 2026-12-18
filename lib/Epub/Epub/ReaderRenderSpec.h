@@ -37,7 +37,7 @@ struct ReaderRenderSpec {
   EpubRenderMode renderMode = EpubRenderMode::CrossInkDefault;
 };
 
-inline constexpr uint32_t EPUB_AUTO_FIT_LAYOUT_IDENTITY = 0x41554C32u;
+inline constexpr uint32_t EPUB_AUTO_FIT_LAYOUT_IDENTITY = 0x41554C33u;
 
 inline uint32_t readerRenderSpecSignature(const ReaderRenderSpec& spec) {
   uint32_t signature = 2166136261U;

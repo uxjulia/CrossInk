@@ -83,6 +83,7 @@ class PageHorizontalRule final : public PageElement {
 
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, bool foregroundBlack = true) override;
   bool serialize(Print& file) override;
+  uint8_t getThickness() const { return thickness; }
   PageElementTag getTag() const override { return TAG_PageHorizontalRule; }
   static std::unique_ptr<PageHorizontalRule> deserialize(FsFile& file);
 };

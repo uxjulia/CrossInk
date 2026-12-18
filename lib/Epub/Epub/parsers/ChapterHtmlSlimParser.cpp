@@ -1051,7 +1051,7 @@ bool ChapterHtmlSlimParser::layoutText(const bool includeLastLine) {
 
 void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
   const auto& elements = currentPage->elements;
-  if (elements.size() < 2 || !currentPage->publisherPageMarkers.empty()) return;
+  if (elements.size() < 2) return;
 
   const int baseHeight = std::max(1, static_cast<int>(renderer.getLineHeight(fontId) * lineCompression + 0.5f));
   int bottom = 0;
@@ -1066,6 +1066,11 @@ void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
       bottom = std::max(bottom, image.yPos + image.getImageBlock().getHeight());
       continue;
     }
+    if (tag == TAG_PageHorizontalRule) {
+      bottom = std::max(bottom, element.yPos + static_cast<const PageHorizontalRule&>(element).getThickness());
+      continue;
+    }
+    // Table cells, border boxes, and drop caps have their own linked geometry.
     if (tag != TAG_PageLine) return;
     const bool lastLine = lineCount++ == 0;
     const auto& block = *static_cast<const PageLine&>(element).getBlock();
@@ -1099,6 +1104,17 @@ void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
   int lineIndex = 0;
   int previousRowBottom = -1;
   int previousLineOffset = 0;
+  auto marker = currentPage->publisherPageMarkers.begin();
+  const auto markersEnd = currentPage->publisherPageMarkers.end();
+  // Markers are attached in layout order. Use the original row bounds: a marker
+  // exactly at the end of a row belongs with the following content, not that row.
+  const auto moveMarkersBefore = [&](const int oldBottom, const int delta) {
+    while (marker != markersEnd && marker->yPos < oldBottom) {
+      marker->yPos =
+          static_cast<int16_t>(std::clamp<int>(marker->yPos + delta, 0, std::min<int>(viewportHeight, INT16_MAX)));
+      ++marker;
+    }
+  };
   for (auto& element : elements) {
     if (element->getTag() == TAG_PageImage) {
       auto& image = static_cast<PageImage&>(*element);
@@ -1106,7 +1122,15 @@ void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
       // A standalone illustration moves with the text that follows it.
       const bool sharesRow =
           image.isInlineImage() && image.yPos + image.getImageBlock().getHeight() == previousRowBottom;
-      image.yPos += sharesRow ? previousLineOffset : offset;
+      const int delta = sharesRow ? previousLineOffset : offset;
+      moveMarkersBefore(image.yPos + image.getImageBlock().getHeight(), delta);
+      image.yPos += delta;
+      continue;
+    }
+    if (element->getTag() == TAG_PageHorizontalRule) {
+      auto& rule = static_cast<PageHorizontalRule&>(*element);
+      moveMarkersBefore(rule.yPos + rule.getThickness(), offset);
+      rule.yPos += offset;
       continue;
     }
     auto& line = static_cast<PageLine&>(*element);
@@ -1118,6 +1142,7 @@ void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
     const int extraHeight = nextOffset - offset;
     const int centering = ruled ? extraHeight / 2 : 0;
     previousLineOffset = offset + centering;
+    moveMarkersBefore(previousRowBottom, previousLineOffset);
     line.yPos += previousLineOffset;
     if (extraHeight > 0) {
       // Use the expanded row height for rule drawing, selection and previews.
@@ -1127,6 +1152,8 @@ void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
     }
     offset = nextOffset;
   }
+  // A marker at end-of-content tracks the fitted bottom rather than a text row.
+  moveMarkersBefore(INT_MAX, gap);
 }
 
 void ChapterHtmlSlimParser::completeCurrentPage(const bool allowAutoFit) {
