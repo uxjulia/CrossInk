@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Register quick taps on the EEGO A4 Home button more reliably, and respond without the double-tap delay when Double Tap is set to Ignore.
+
 ## [v2.1.0] - 2026-12-14
 
 ### Added

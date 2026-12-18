@@ -1021,19 +1021,29 @@ bool handleX4ProHomeKeyShortcuts() {
     return false;
   }
 
+  const auto dispatchSingleTap = [] {
+    if (SETTINGS.homeButtonTapAction == CrossPointSettings::HOME_BUTTON_BACK_HOME) {
+      // Keep reader menus and other overlays on their existing local Home route.
+      mappedInputManager.queueDeferredHomeGesture();
+      return false;
+    }
+    executeX4ProHomeButtonAction(SETTINGS.homeButtonTapAction, QuickLockTrigger::HomeTap);
+    return true;
+  };
+
+#if FREEINK_DEVICE_EEGO_A4
+  // Quick Lock's double-tap unlock is handled separately, before this function.
+  const bool doubleTapDisabled = SETTINGS.homeButtonDoubleTapAction == CrossPointSettings::IGNORE;
+  if (doubleTapDisabled) x4ProHomeKeyTapPending = false;
+#endif
+
   const unsigned long now = millis();
   bool completedPendingTap = false;
   if (x4ProHomeKeyTapPending && now - lastX4ProHomeKeyTapAt > X4PRO_HOME_KEY_DOUBLE_TAP_MS) {
     // A single-tap action must wait briefly so the reader does not navigate
     // away before a second capacitive-key tap can be recognized.
     x4ProHomeKeyTapPending = false;
-    if (SETTINGS.homeButtonTapAction == CrossPointSettings::HOME_BUTTON_BACK_HOME) {
-      // Keep reader menus and other overlays on their existing local Home route.
-      mappedInputManager.queueDeferredHomeGesture();
-    } else {
-      executeX4ProHomeButtonAction(SETTINGS.homeButtonTapAction, QuickLockTrigger::HomeTap);
-      completedPendingTap = true;
-    }
+    completedPendingTap = dispatchSingleTap();
   }
 
   if (wasX4ProHomeKeyLongPressed()) {
@@ -1047,6 +1057,10 @@ bool handleX4ProHomeKeyShortcuts() {
   }
 
   if (!wasX4ProHomeKeyTapped()) return completedPendingTap;
+
+#if FREEINK_DEVICE_EEGO_A4
+  if (doubleTapDisabled) return dispatchSingleTap();
+#endif
 
   if (!x4ProHomeKeyTapPending) {
     lastX4ProHomeKeyTapAt = now;
@@ -2582,7 +2596,13 @@ void loop() {
     if (millis() - lastActivityTime >= HalPowerManager::IDLE_POWER_SAVING_MS) {
       // If we've been inactive for a while, increase the delay to save power
       powerManager.setPowerSaving(true);  // Lower CPU frequency after extended inactivity
+#if FREEINK_DEVICE_EEGO_A4
+      // The A4's GSLX680 is polled, not an input-wake source. A short
+      // capacitive Home tap can start and end inside the normal 50 ms wait.
+      waitForInput(16);
+#else
       waitForInput(50);
+#endif
     } else {
       // Short delay to prevent tight loop while still being responsive
       waitForInput(inputPollDelayMs);
