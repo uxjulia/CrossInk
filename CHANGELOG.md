@@ -47,6 +47,7 @@
 - Render the Arabic letter AE correctly when it joins the preceding letter in EPUBs. (adapted from CrossPoint #3333).
 - Center the title, covers, and progress together between the status bar and menu in Lyra Carousel.
 - Make the charging bolt easier to recognize in small battery icons.
+- Register quick taps on the EEGO A4 Home button more reliably, and respond without the double-tap delay when Double Tap is set to Ignore.
 
 ## [v2.1.0] - 2026-12-14
 
