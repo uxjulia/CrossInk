@@ -20,6 +20,7 @@
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "Memory.h"
+#include "ReaderRefreshScope.h"
 #include "SdCardFontSystem.h"
 #include "components/UITheme.h"
 #if CROSSINK_APP_CAP_TOUCH
@@ -1487,7 +1488,7 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
         // Full panel push — matches DictionaryWordSelectActivity. Windowed refresh is not
         // wired up because the SDK's experimental path produces alternating black→white
         // failures on consecutive partial refreshes. Savings come from skipping page->render.
-        renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+        ReaderUtils::displayTextSelection(renderer);
         prevHighlightIdx_ = currIdx;
         return;
       }
@@ -1752,7 +1753,11 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
 
     DictUtils::drawWordSelectButtonHints(renderer, mappedInput, navigator);
     wordSelectHintsVisible_ = true;
-    displayModalBuffer();
+    if (modalCleanRefreshNeeded_) {
+      displayModalBuffer();
+    } else {
+      ReaderUtils::displayTextSelection(renderer);
+    }
 
     prevHighlightIdx_ = currIdx;
     nextRenderMode_ = snapshotPrimed ? RenderMode::Differential : RenderMode::FullPage;
