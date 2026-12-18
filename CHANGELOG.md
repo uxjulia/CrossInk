@@ -19,6 +19,7 @@
 - Prepare your current book and other recently opened unfinished EPUBs before scanning the selected folder while charging.
 - Keep the CPU at normal speed between closely spaced EPUB indexing steps.
 - Show the part name next to nested EPUB chapter titles in the Frontlight drawer.
+- On touch readers, outline the available targets in the EPUB Footnotes picker so it is clear where to tap (adapted from CrossPoint #4842).
 
 ### Fixed
 

@@ -33,7 +33,8 @@ class EpubReaderFootnoteSelectActivity final : public Activity {
   static constexpr unsigned long REPEAT_INTERVAL_MS = 500;
 
   void cancel();
-  void performJump();
+  void performJump(uint8_t index);
+  void drawTouchTargets() const;
   bool drawHighlightWithSnapshot();
   void drawChrome() const;
 
@@ -52,6 +53,8 @@ class EpubReaderFootnoteSelectActivity final : public Activity {
   int16_t snapshotH = 0;
   int snapshotIdx = -1;
   unsigned long lastMoveTime = 0;
+  bool touchTargetsVisible = false;
+  bool cursorVisible = true;
   bool ignoreInitialBackRelease = false;
   bool ignoreInitialConfirmRelease = false;
   bool ignoreInitialPowerRelease = false;

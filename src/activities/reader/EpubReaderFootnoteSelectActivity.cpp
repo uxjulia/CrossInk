@@ -25,6 +25,8 @@ void EpubReaderFootnoteSelectActivity::onEnter() {
   for (size_t i = 0; i < page->footnotes.size() && i < targets.size(); ++i) {
     if (targets[i].width > 0 && targets[i].height > 0) selectable[selectableCount++] = static_cast<uint8_t>(i);
   }
+  touchTargetsVisible = mappedInput.hasTouch();
+  cursorVisible = !touchTargetsVisible;
   snapshot = makeUniqueNoThrow<uint8_t[]>(SNAPSHOT_CAPACITY);
   if (!snapshot) LOG_ERR("FNS", "OOM allocating footnote highlight snapshot; using full repaint");
   requestUpdate();
@@ -37,9 +39,9 @@ void EpubReaderFootnoteSelectActivity::cancel() {
   finish();
 }
 
-void EpubReaderFootnoteSelectActivity::performJump() {
-  if (selected >= selectableCount) return;
-  setResult(FootnoteResult{page->footnotes[selectable[selected]].href});
+void EpubReaderFootnoteSelectActivity::performJump(const uint8_t index) {
+  if (index >= selectableCount) return;
+  setResult(FootnoteResult{page->footnotes[selectable[index]].href});
   finish();
 }
 
@@ -79,15 +81,14 @@ void EpubReaderFootnoteSelectActivity::loop() {
       }
     }
     if (bestIndex >= 0) {
-      selected = static_cast<uint8_t>(bestIndex);
-      performJump();
+      performJump(static_cast<uint8_t>(bestIndex));
       return;
     }
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) ||
       mappedInput.wasReleased(MappedInputManager::Button::Power)) {
-    performJump();
+    performJump(selected);
     return;
   }
   if (selectableCount == 0) return;
@@ -98,14 +99,35 @@ void EpubReaderFootnoteSelectActivity::loop() {
                     (repeat && mappedInput.isPressed(MappedInputManager::Button::Left));
   const bool right = mappedInput.wasPressed(MappedInputManager::Button::Right) ||
                      (repeat && mappedInput.isPressed(MappedInputManager::Button::Right));
-  if ((left || mappedInput.wasPressed(MappedInputManager::Button::Up)) && selected > 0) {
-    --selected;
+  const bool previous = left || mappedInput.wasPressed(MappedInputManager::Button::Up);
+  const bool next = right || mappedInput.wasPressed(MappedInputManager::Button::Down);
+  if (!previous && !next) return;
+  {
+    RenderLock lock(*this);
+    const auto oldSelection = selected;
+    if (previous && selected > 0) {
+      --selected;
+    } else if (next && selected + 1 < selectableCount) {
+      ++selected;
+    }
+    if (cursorVisible && selected == oldSelection) return;
+    cursorVisible = true;
     lastMoveTime = now;
-    requestUpdate();
-  } else if ((right || mappedInput.wasPressed(MappedInputManager::Button::Down)) && selected + 1 < selectableCount) {
-    ++selected;
-    lastMoveTime = now;
-    requestUpdate();
+  }
+  requestUpdate();
+}
+
+void EpubReaderFootnoteSelectActivity::drawTouchTargets() const {
+  const int screenW = renderer.getScreenWidth();
+  const int screenH = renderer.getScreenHeight();
+  const bool foregroundBlack = ReaderUtils::readerForegroundBlack();
+  for (uint8_t i = 0; i < selectableCount; ++i) {
+    const auto& target = targets[selectable[i]];
+    const int x = std::max(0, static_cast<int>(target.x) - 2);
+    const int y = std::max(0, static_cast<int>(target.y) - 2);
+    const int w = std::min(screenW, static_cast<int>(target.x) + target.width + 2) - x;
+    const int h = std::min(screenH, static_cast<int>(target.y) + target.height + 2) - y;
+    if (w > 0 && h > 0) renderer.drawRect(x, y, w, h, foregroundBlack);
   }
 }
 
@@ -143,6 +165,14 @@ void EpubReaderFootnoteSelectActivity::drawChrome() const {
 }
 
 void EpubReaderFootnoteSelectActivity::render(RenderLock&&) {
+  // The global touch shortcut can change input modes while the picker is open.
+  const bool useTouch = mappedInput.hasTouch();
+  if (useTouch != touchTargetsVisible) {
+    touchTargetsVisible = useTouch;
+    cursorVisible = !useTouch;
+    snapshotIdx = -1;
+  }
+
   if (snapshotIdx >= 0 && selected != snapshotIdx) {
     renderer.writeFramebufferRegion(snapshotX, snapshotY, snapshotW, snapshotH, snapshot.get());
     if (drawHighlightWithSnapshot()) {
@@ -188,7 +218,8 @@ void EpubReaderFootnoteSelectActivity::render(RenderLock&&) {
   page->renderText(renderer, fontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
   ReaderRuling::drawSelectionPage(renderer, *page, fontId, marginLeft, marginTop);
   page->renderImages(renderer, fontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
-  drawHighlightWithSnapshot();
+  if (touchTargetsVisible) drawTouchTargets();
+  if (cursorVisible) drawHighlightWithSnapshot();
   drawChrome();
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
