@@ -1,6 +1,7 @@
 #include <Arduino.h>
 
 #include <cassert>
+#include <initializer_list>
 
 #include "BookLoadingFeedback.h"
 #include "components/UITheme.h"
@@ -89,7 +90,7 @@ int main() {
 
   feedback.start(ReaderOpeningNotice::DelayedIndexing);
   assert(feedback.defersFirstOpenWork());
-  assert(!feedback.hasDrawnOpeningIndexing());
+  assert(!feedback.hasDrawnOpeningNotice());
   assert(!feedback.showIndexing(renderer));
   testMillis += 449;
   assert(!feedback.showIndexing(renderer));
@@ -101,9 +102,27 @@ int main() {
   assert(feedback.showIndexing(renderer));
   assert(!feedback.showIndexing(renderer));
   assert(GUI.draws == 9);
-  assert(feedback.hasDrawnOpeningIndexing());
+  assert(feedback.hasDrawnOpeningNotice());
   const auto afterIndexing = feedback;
-  assert(afterIndexing.hasDrawnOpeningIndexing());
-  assert(!fastOpen.hasDrawnOpeningIndexing());
+  assert(afterIndexing.hasDrawnOpeningNotice());
+  assert(!fastOpen.hasDrawnOpeningNotice());
   assert(!feedback.showIfPending(renderer));
+  // The retained page takes precedence over a late cached Loading notice, but
+  // a real rebuild can still report Indexing in either EPUB opening mode.
+  for (const auto mode : {ReaderOpeningNotice::DelayedIndexing, ReaderOpeningNotice::IndexingOnly}) {
+    feedback.start(mode, true);
+    testMillis += 3000;
+    auto restoredReader = feedback;
+    assert(!restoredReader.showCachedEpubLoading(renderer));
+    assert(!restoredReader.hasDrawnOpeningNotice());
+    assert(restoredReader.showIndexing(renderer));
+    assert(!restoredReader.showIndexing(renderer));
+
+    feedback.start(mode);
+    testMillis += 299;
+    assert(!feedback.showCachedEpubLoading(renderer));
+    ++testMillis;
+    assert(feedback.showCachedEpubLoading(renderer));
+    assert(!feedback.showIndexing(renderer));
+  }
 }

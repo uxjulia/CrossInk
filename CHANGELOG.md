@@ -35,7 +35,7 @@
 - Render progressive JPEG illustrations with more detail in EPUBs on readers with PSRAM (#1017).
 - Show why book progress couldn't sync, including unreadable positions, SD card errors, and server errors even when stats or clippings sync separately.
 - In landscape, the upper front adjustment button increases character spacing and the lower button decreases it.
-- Show Loading on slow cached EPUB opens while keeping quick opens popup-free.
+- Show Loading on slow cached EPUB opens without interrupting quick opens or a reading page already visible on Quick Resume.
 - Avoid a screen flash when opening the reader drawer over text on X4 Pro.
 - Keep the numeral 8 upright in the Small UI font.
 - Keep the highlight visible when navigating or wrapping around scrolling option lists with buttons.

@@ -225,7 +225,10 @@ void ReaderActivity::onEnter() {
 #else
     const bool usablePsram = psramHeapAvailable();
 #endif
-    openingFeedback.start(usablePsram ? ReaderOpeningNotice::DelayedIndexing : ReaderOpeningNotice::IndexingOnly);
+    // A cached wake already has a readable Quick Resume frame. Keep real
+    // indexing feedback available if the saved layout cannot be reused.
+    openingFeedback.start(usablePsram ? ReaderOpeningNotice::DelayedIndexing : ReaderOpeningNotice::IndexingOnly,
+                          notice == ReaderOpeningNotice::Disabled);
 #if LOG_LEVEL >= 2
     const auto epubOpenStarted = millis();
 #endif

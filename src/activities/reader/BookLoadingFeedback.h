@@ -14,9 +14,10 @@ class BookLoadingFeedback {
   enum class EpubOpeningPath : uint8_t { Undecided, CachedLoading, Indexing };
   EpubOpeningPath epubOpeningPath = EpubOpeningPath::Undecided;
   bool openingIndexingShown = false;
+  bool restoredPageVisible = false;
 
  public:
-  void start(ReaderOpeningNotice mode = ReaderOpeningNotice::Delayed);
+  void start(ReaderOpeningNotice mode = ReaderOpeningNotice::Delayed, bool restoredPage = false);
   void finish() { notice = ReaderOpeningNotice::Disabled; }
   bool showIfPending(GfxRenderer& renderer);
   bool showCachedEpubLoading(GfxRenderer& renderer);

@@ -6,7 +6,8 @@
 
 #include "components/UITheme.h"
 
-void BookLoadingFeedback::start(const ReaderOpeningNotice mode) {
+void BookLoadingFeedback::start(const ReaderOpeningNotice mode, const bool restoredPage) {
+  restoredPageVisible = restoredPage;
   notice = mode;
   epubOpeningPath = EpubOpeningPath::Undecided;
   openingIndexingShown = false;
@@ -26,7 +27,7 @@ bool BookLoadingFeedback::showIfPending(GfxRenderer& renderer) {
 }
 
 bool BookLoadingFeedback::showCachedEpubLoading(GfxRenderer& renderer) {
-  if (epubOpeningPath != EpubOpeningPath::Undecided ||
+  if (restoredPageVisible || epubOpeningPath != EpubOpeningPath::Undecided ||
       (notice != ReaderOpeningNotice::IndexingOnly && notice != ReaderOpeningNotice::DelayedIndexing)) {
     return false;
   }
