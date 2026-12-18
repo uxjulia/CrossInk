@@ -4,6 +4,17 @@
 
 namespace glyphBitmap {
 
+// Sharpen only enlarged outlines: bilinear sampling otherwise broadens a
+// one-pixel source edge in proportion to the scale.
+constexpr uint8_t scaledCoverageLevel(int32_t coverage, int scale256) {
+  constexpr int32_t half = 3 << 15;
+  if (scale256 > 256) {
+    coverage = half + (coverage - half) * std::min(scale256, 4096) / 256;
+    coverage = std::clamp(coverage, int32_t{0}, int32_t{3 << 16});
+  }
+  return (coverage + (1 << 15)) >> 16;
+}
+
 constexpr int scaledExtent(int source, int scale256) { return (source * scale256 + 255) / 256; }
 
 // Bilinearly sample the original glyph at the centres of the destination
@@ -48,7 +59,7 @@ inline void drawScaled(const uint8_t* bitmap, int width, int height, int scale25
       const int fx = (sx >> 8) & 0xff;
       const int upper = sample(x0, y0) * (256 - fx) + sample(x0 + 1, y0) * fx;
       const int lower = sample(x0, y0 + 1) * (256 - fx) + sample(x0 + 1, y0 + 1) * fx;
-      const uint8_t ink = (upper * (256 - fy) + lower * fy + (1 << 15)) >> 16;
+      const uint8_t ink = scaledCoverageLevel(upper * (256 - fy) + lower * fy, scale256);
       paint(target.buffer, destination, ink, levels, clearLevels);
     }
   }

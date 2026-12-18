@@ -179,34 +179,45 @@ TEST(GlyphBitmap, StrongerTextRetainsGrayEdgesAndSolidCores) {
   }
 }
 
-TEST(ScaledGlyphBitmap, EmitsBothEdgeShadesWithMatchingGrayscaleBaseAndPreservesMonochrome) {
-  // At 2x, one black source pixel to the right of one white source pixel
-  // becomes [white, light, dark, dark] on both destination rows.
+TEST(ScaledGlyphBitmap, OnlyEnlargementSharpensTheCoverageRamp) {
+  constexpr int black = 3 << 16;
+  EXPECT_EQ(glyphBitmap::scaledCoverageLevel(black / 8, 1024), 0);
+  EXPECT_EQ(glyphBitmap::scaledCoverageLevel(black * 3 / 8, 1024), 0);
+  EXPECT_EQ(glyphBitmap::scaledCoverageLevel(black * 5 / 8, 1024), 3);
+  EXPECT_EQ(glyphBitmap::scaledCoverageLevel(black * 7 / 8, 1024), 3);
+  EXPECT_EQ(glyphBitmap::scaledCoverageLevel(black / 2, 1024), 2);
+  for (int coverage = 0; coverage <= black; coverage += 4096) {
+    for (const int scale : {128, 256}) {
+      EXPECT_EQ(glyphBitmap::scaledCoverageLevel(coverage, scale), (coverage + (1 << 15)) >> 16);
+    }
+  }
+}
+
+TEST(ScaledGlyphBitmap, SharpEdgeKeepsGrayscalePlanesAlignedAndPreservesMonochrome) {
+  // At 2x the sharpened horizontal edge is [white, white, dark, dark]
+  // on both rows of this one-pixel-high fixture.
   const uint8_t bitmap[] = {0x30};
-  const auto render = [&](Plane plane, bool antialias, bool twoBit = true, bool absolute = false, bool black = true,
-                          uint8_t darkness = 0) {
+  const auto render = [&](Plane plane, bool antialias, bool twoBit = true, bool absolute = false, bool black = true) {
     const uint8_t background = plane == Plane::BW || absolute ? 0xff : 0x00;
     std::array buffer{background, background};
     const glyphBitmap::Target target{buffer.data(), 8, 1, 0, 2, {0, 0, 1, 0, 0, 1}};
     const uint8_t binaryBitmap[] = {0x40};
     glyphBitmap::drawScaled(twoBit ? bitmap : binaryBitmap, 2, 1, 512, twoBit, plane, black, target, {0, 0, 4, 2},
-                            antialias, absolute, darkness);
+                            antialias, absolute, 0);
     EXPECT_EQ(buffer[0], buffer[1]);
     return buffer[0];
   };
-  EXPECT_EQ(render(Plane::BW, false), 0xcf);      // Old threshold: only the two dark pixels.
-  EXPECT_EQ(render(Plane::BW, true), 0x8f);       // Matching base retains the light edge too.
-  EXPECT_EQ(render(Plane::GrayMSB, true), 0x70);  // Overlay includes both edge shades.
-  EXPECT_EQ(render(Plane::GrayLSB, true), 0x30);  // Dark edge only.
+  EXPECT_EQ(render(Plane::BW, false), 0xcf);
+  EXPECT_EQ(render(Plane::BW, true), 0xcf);
+  EXPECT_EQ(render(Plane::GrayMSB, true), 0x30);
+  EXPECT_EQ(render(Plane::GrayLSB, true), 0x30);
   EXPECT_EQ(render(Plane::GrayMSB, true, false), 0);
   EXPECT_EQ(render(Plane::GrayLSB, true, false), 0);
   EXPECT_EQ(render(Plane::BW, true, false), 0xcf);
   EXPECT_EQ(render(Plane::GrayMSB, true, true, true), 0xcf);
-  EXPECT_EQ(render(Plane::GrayLSB, true, true, true), 0xbf);
-  EXPECT_EQ(render(Plane::GrayMSB, true, true, true, false), 0xbf);
+  EXPECT_EQ(render(Plane::GrayLSB, true, true, true), 0xff);
+  EXPECT_EQ(render(Plane::GrayMSB, true, true, true, false), 0xff);
   EXPECT_EQ(render(Plane::GrayLSB, true, true, true, false), 0xcf);
-  EXPECT_EQ(render(Plane::GrayMSB, true, true, false, true, 2), 0x40);
-  EXPECT_EQ(render(Plane::GrayLSB, true, true, false, true, 2), 0x40);
 }
 
 TEST(ScaledGlyphBitmap, TiledRenderingMatchesWholePlaneAcrossRotationAndClipping) {
