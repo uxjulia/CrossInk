@@ -1210,7 +1210,23 @@ void EpubReaderDrawerActivity::buildRows(UiApp::ScreenType& screen) {
       toggle.checked = rowToggleValue(row);
       toggle.toggleAction = ACTION_ROW;
       toggle.toggleValue = static_cast<int16_t>(top + i);
+      // FreeInkUI overlays the switch on the setting row. Reserve its space
+      // before drawing the label, including on narrow screens and in translations.
+      const int labelWidth =
+          screen.body().width - 2 * props.sidePadding - std::max<int>(18, toggle.toggleWidth) - props.textGap;
+      const bool needsFit =
+          screen.target().measureText(props.labelText.font, props.label, props.labelText).width > labelWidth;
+      const bool useCompactFont = needsFit && renderer.getTextWidth(UI_10_FONT_ID, props.label) <= labelWidth;
+      std::string shortenedLabel;
+      if (useCompactFont) {
+        toggle.row.labelText.font = fui::GfxRendererTarget::FONT_LABEL;
+        uiTarget.setFont(toggle.row.labelText.font, UI_10_FONT_ID);
+      } else if (needsFit) {
+        shortenedLabel = renderer.truncatedText(uiScaleSpec().bodyFontId, props.label, labelWidth);
+        toggle.row.label = shortenedLabel.c_str();
+      }
       screen.toggleRow(toggle, buttonDevice ? rowHeight : 0);
+      if (useCompactFont) ReaderSliderHints::bindFont(uiTarget);
     } else {
       const fui::Rect rowBounds{screen.body().x, screen.body().y, screen.body().width, rowHeight};
       screen.settingRow(props, buttonDevice ? rowHeight : 0);
