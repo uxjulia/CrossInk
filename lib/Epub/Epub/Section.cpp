@@ -45,7 +45,7 @@ uint32_t wordLayoutIdentity(const ReaderRenderSpec& spec, const std::string& lan
   // Complete and suspended layouts without that setting are unchanged.
   if (spec.extraParagraphSpacing) identity ^= 0x42525331u;
   // The cache stores final line coordinates in both complete and suspended sections.
-  if (spec.autoFitLineSpacing) identity ^= 0x41554C31u;
+  if (spec.autoFitLineSpacing) identity ^= EPUB_AUTO_FIT_LAYOUT_IDENTITY;
   // Rebuild both complete and suspended pages that can use revised justification.
   const auto alignment = static_cast<CssTextAlign>(spec.paragraphAlignment);
   if (spec.embeddedStyle || alignment == CssTextAlign::Justify || alignment == CssTextAlign::None)

@@ -3771,6 +3771,73 @@ TEST_F(ChapterHtmlSlimParserTest, AutoFitLineSpacingPreservesPageBreaksAndFillsT
   }
 }
 
+TEST_F(ChapterHtmlSlimParserTest, AutoFitLineSpacingPreservesBlockAndInlineImagePlacement) {
+  using Pages = std::vector<std::unique_ptr<Page>>;
+  epub.optimizerImageAvailable = true;
+  epub.optimizerImageWidth = 24;
+  epub.optimizerImageHeight = 24;
+  const std::string illustration = "<figure><img src=\"art.jpg\" style=\"display:block\"/></figure>";
+  const std::string opening = "<html><body><p>one</p>" + illustration +
+                              "<p>two <img src=\"inline.jpg\" style=\"display:inline\"/> more</p><p>three</p>" +
+                              illustration;
+
+  const auto parse = [&](bool autoFit, bool ruled, uint16_t height) {
+    Pages pages;
+    ChapterHtmlSlimParser reader(
+        epub, filepath, renderer, 0, 1.0f, false, false, 0, 480, height, false, false, false, 0,
+        [&](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t, uint32_t) { pages.push_back(std::move(page)); },
+        true, "", "", 0, {}, nullptr, &cssParser);
+    reader.setRuled(ruled);
+    reader.setAutoFitLineSpacing(autoFit);
+    EXPECT_TRUE(reader.parseAndBuildPages());
+    return pages;
+  };
+  const std::array<PageElementTag, 6> tags{TAG_PageLine,  TAG_PageImage, TAG_PageLine,
+                                           TAG_PageImage, TAG_PageLine,  TAG_PageImage};
+  for (const bool ruled : {false, true}) {
+    Storage.files[filepath] = opening + "</body></html>";
+    const auto measured = parse(false, ruled, 800);
+    ASSERT_EQ(measured.size(), 1u);
+    ASSERT_EQ(measured[0]->elements.size(), tags.size());
+    ASSERT_EQ(measured[0]->elements.back()->getTag(), TAG_PageImage);
+    const auto& lastImage = static_cast<const PageImage&>(*measured[0]->elements.back());
+    const uint16_t height = lastImage.yPos + lastImage.getImageBlock().getHeight() + 5;
+
+    for (const auto& next : {std::string("<p>four</p>"), illustration}) {
+      Storage.files[filepath] = opening + next + "</body></html>";
+      const auto baseline = parse(false, ruled, height);
+      const auto fitted = parse(true, ruled, height);
+      ASSERT_EQ(baseline.size(), 2u);
+      ASSERT_EQ(fitted.size(), baseline.size());
+      ASSERT_EQ(baseline[0]->elements.size(), tags.size());
+      ASSERT_EQ(fitted[0]->elements.size(), tags.size());
+      EXPECT_GT(fitted[0]->fittedLineSpacingTenths, 1000);
+      EXPECT_EQ(fitted[1]->elements.size(), baseline[1]->elements.size());
+      for (size_t i = 0; i < tags.size(); ++i) {
+        const auto& before = *baseline[0]->elements[i];
+        const auto& after = *fitted[0]->elements[i];
+        ASSERT_EQ(before.getTag(), tags[i]);
+        ASSERT_EQ(after.getTag(), tags[i]);
+        const int center = ruled ? 1 : 0;
+        const std::array<int, 6> offset{center, 2, 2 + center, 2 + center, 5, 5};
+        EXPECT_EQ(after.yPos, before.yPos + offset[i]);
+        EXPECT_EQ(after.xPos, before.xPos);
+        if (tags[i] == TAG_PageImage) {
+          const auto& beforeImage = static_cast<const PageImage&>(before);
+          const auto& afterImage = static_cast<const PageImage&>(after);
+          EXPECT_EQ(afterImage.getImageBlock().getWidth(), beforeImage.getImageBlock().getWidth());
+          EXPECT_EQ(afterImage.getImageBlock().getHeight(), beforeImage.getImageBlock().getHeight());
+          EXPECT_EQ(afterImage.isInlineImage(), i == 3);
+        } else {
+          const auto& beforeLine = static_cast<const PageLine&>(before);
+          const auto& afterLine = static_cast<const PageLine&>(after);
+          EXPECT_STREQ(afterLine.getBlock()->visibleWordText(0), beforeLine.getBlock()->visibleWordText(0));
+        }
+      }
+    }
+  }
+}
+
 TEST_F(ChapterHtmlSlimParserTest, OneParseStepBoundsWorkBeforeTheFirstPage) {
   Storage.files[filepath] = "<html><body><!--" + std::string(128 * 1024, 'x') + "--><p>after</p></body></html>";
   ASSERT_TRUE(parser.beginParse());

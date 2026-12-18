@@ -1337,7 +1337,8 @@ Each page appends a two-byte effective Auto-fit Line Spacing readout (tenths
 of a percent; zero if not fitted). The in-memory page holds the same 16-bit
 value with no separate allocation. The user’s base setting stays separate.
 Complete sections use 138; suspended sections use `0xA4`. Both older caches
-rebuild without changing saved reading positions.
+rebuild without changing saved reading positions. The Auto-fit layout identity
+also invalidates cached fitted pages as illustrated pages gain support.
 
 ### Version 137
 
