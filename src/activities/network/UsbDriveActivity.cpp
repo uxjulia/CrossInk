@@ -32,8 +32,23 @@ bool tapped(const MappedInputManager& input, const Rect& rect) {
 
 void drawDisconnectButton(GfxRenderer& renderer, const Rect& rect, const char* label) {
   renderer.drawRect(rect.x, rect.y, rect.width, rect.height);
-  UITheme::drawCenteredWrappedText(renderer, Rect{rect.x + 8, rect.y, rect.width - 16, rect.height}, UI_10_FONT_ID,
-                                   rect.y + 8, label, 2, true, EpdFontFamily::BOLD);
+  constexpr auto style = EpdFontFamily::BOLD;
+  const Rect textArea{rect.x + 8, rect.y, rect.width - 16, rect.height};
+  const auto lines = renderer.wrappedText(UI_10_FONT_ID, label, textArea.width, 2, style);
+  const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+  GfxRenderer::TextVerticalBounds bounds;
+  int offset = 0;
+  for (const auto& line : lines) {
+    const auto ink = renderer.getTextVerticalBounds(UI_10_FONT_ID, line.c_str(), style);
+    bounds.include(offset + ink.top, ink.bottom - ink.top);
+    offset += lineHeight;
+  }
+
+  int y = rect.y + (rect.height - (bounds.bottom - bounds.top)) / 2 - bounds.top;
+  for (const auto& line : lines) {
+    UITheme::drawCenteredText(renderer, textArea, UI_10_FONT_ID, y, line.c_str(), true, style);
+    y += lineHeight;
+  }
 }
 }  // namespace
 
