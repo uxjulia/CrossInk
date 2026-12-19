@@ -382,6 +382,12 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
           while (auto* stale = state.index(id)) state.erase(stale);
           existing = nullptr;
         }
+        // The bookmark write can succeed just before the ledger commit fails.
+        // In that case keep the saved position, as for any other known ID.
+        if (existing && existing->status == EntryStatus::PendingImport &&
+            findLocal(local, existing->local) < local.size()) {
+          existing->status = EntryStatus::Settled;
+        }
         if (existing && existing->status != EntryStatus::PendingImport) {
           // A known ID can carry a revised excerpt. Never recreate a locally
           // deleted row or replace its position with the server's estimate.
@@ -421,7 +427,7 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
         }
         const Key localKey = key(bookmark);
         size_t found = findLocal(local, localKey);
-        if (!existing && found == local.size()) {
+        if (found == local.size()) {
           const auto result = matchLocalAnchor(id, xpath, localKey, found);
           if (result != Result::Ok) return result;
         }
@@ -437,13 +443,15 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
         if (!existing) {
           if (!state.append(id, localKey, EntryStatus::PendingImport) || !commit()) return Result::InvalidResponse;
           existing = state.index(id);
-        } else if (!(existing->local == localKey)) {
-          return Result::InvalidResponse;
+        } else {
+          // No row was saved. The server may have moved the anchor since the
+          // failed write. Journal the new match before retrying the import.
+          existing->local = found < local.size() ? key(local[found]) : localKey;
+          if (!commit()) return Result::InvalidResponse;
         }
         if (found == local.size()) {
           if (!store.applySyncedBookmark(bookmark)) return Result::LowMemory;
         } else if (summary) {
-          // A failed ledger write may have left the earlier import on disk.
           store.updateSyncedSnippet(found, bookmark.snippet);
         }
         if (!store.flushSyncChanges()) return Result::InvalidResponse;

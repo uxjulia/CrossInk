@@ -345,6 +345,19 @@ void syncedLastDeletionKeepsAnExplicitEmptyFile() {
   assert(BOOKMARKS.removeBookmarkAt(0) && BOOKMARKS.flushSyncChanges());
   BOOKMARKS.unload();
   assert(load() && BOOKMARKS.getBookmarks().empty() && BOOKMARKS.hasDurableSyncSnapshot());
+  assert(!BookmarkStore::hasAnyBookmarks());
+  const std::string other = "/.crosspoint/bookmarks/xtc_123.bin";
+  Storage.files[other + ".tmp"] = fixture(MOVED, 1);
+  assert(!BookmarkStore::hasAnyBookmarks());
+  for (int i = 0; i < 201; ++i)
+    Storage.files["/.crosspoint/bookmarks/epub_" + std::to_string(i) + ".bin"] = fixture(BOOK, 0);
+  Storage.files[MOVED] = "book";
+  Storage.files[other] = fixture(MOVED, 1);
+  assert(BookmarkStore::hasAnyBookmarks());
+  std::vector<BookmarkedBookEntry> entries;
+  assert(BookmarkStore::getAllBookmarkedBooks(entries) && entries.size() == 1);
+  Storage.files[other + ".bak"] = fixture(MOVED, 0);
+  assert(!BookmarkStore::hasAnyBookmarks());
   Storage.files.erase(storePath(BOOK));
   BOOKMARKS.unload();
   assert(load() && BOOKMARKS.getBookmarks().empty() && !BOOKMARKS.hasDurableSyncSnapshot());
