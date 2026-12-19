@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <string_view>
 
 namespace {
 constexpr uint8_t LEGACY_VERSION = 2;
@@ -293,48 +294,40 @@ bool readBookmarkHeaderString(FsFile& file, std::string& value) {
   return length == 0 || file.read(value.data(), length) == static_cast<int>(length);
 }
 
-bool readBookmarkFileHeader(const std::string& fullPath, const char* name, BookmarkFileHeader& header) {
-  if (!recoverBookmarkFile(fullPath)) return false;
-  FsFile f;
-  if (!Storage.openFileForRead("BKS", fullPath, f)) {
-    return false;
+// Stream past empty sync snapshots without allocating a filename list or
+// counting them against the Saved Items limit. Home only needs a nonzero count.
+bool nextBookmarkHeader(FsFile& dir, BookmarkFileHeader* header) {
+  for (FsFile file = dir.openNextFile(); file; file = dir.openNextFile()) {
+    char name[BOOKMARK_STORE_PATH_BYTES]{};
+    uint8_t version;
+    uint16_t count;
+    if (file.isDirectory() || !file.getName(name, sizeof(name)) || !serialization::tryReadPod(file, version) ||
+        !readBookmarkCount(file, version, count) || (!header && !count)) {
+      file.close();
+      continue;
+    }
+    const auto path = bookmarkScanPath(name);
+    const bool backup = std::string_view(name).ends_with(".bak");
+    // Atomic recovery prefers the backup over an interrupted replacement.
+    if (path.empty() || (!backup && Storage.exists((path + ".bak").c_str()))) {
+      file.close();
+      continue;
+    }
+    if (!header) {
+      file.close();
+      return true;
+    }
+    const bool valid = readBookmarkHeaderString(file, header->title) &&
+                       readBookmarkHeaderString(file, header->author) && readBookmarkHeaderString(file, header->path);
+    file.close();
+    if (!valid || (backup && !recoverBookmarkFile(path))) continue;
+    header->count = count;
+    const std::string_view filename(name);
+    const auto split = filename.find('_');
+    header->bookType = split == std::string_view::npos ? "epub" : filename.substr(0, split);
+    return true;
   }
-
-  if (f.available() < static_cast<int>(sizeof(uint8_t))) {
-    f.close();
-    return false;
-  }
-  uint8_t version;
-  serialization::readPod(f, version);
-  if (version != LEGACY_VERSION && version != COUNT_U16_VERSION && version != PARAGRAPH_ANCHOR_VERSION &&
-      version != VERSION) {
-    f.close();
-    return false;
-  }
-
-  if (f.available() < static_cast<int>(version == LEGACY_VERSION ? sizeof(uint8_t) : sizeof(uint16_t))) {
-    f.close();
-    return false;
-  }
-  if (!readBookmarkCount(f, version, header.count)) {
-    f.close();
-    return false;
-  }
-
-  if (!readBookmarkHeaderString(f, header.title) || !readBookmarkHeaderString(f, header.author) ||
-      !readBookmarkHeaderString(f, header.path)) {
-    f.close();
-    return false;
-  }
-  f.close();
-
-  header.bookType = "epub";
-  const std::string nameStr = name ? name : "";
-  const size_t underscorePos = nameStr.find('_');
-  if (underscorePos != std::string::npos) {
-    header.bookType = nameStr.substr(0, underscorePos);
-  }
-  return true;
+  return false;
 }
 }  // namespace
 
@@ -361,12 +354,13 @@ bool BookmarkStore::loadForBook(const std::string& filePath, const std::string& 
 
   if (!hasCurrentFile && !hasLegacyFile) {
     if (bookType == "epub" && isInReadFolder(filePath) && Storage.exists(BOOKMARKS_DIR)) {
-      for (const auto& name : Storage.listFiles(BOOKMARKS_DIR)) {
-        BookmarkFileHeader header;
-        const std::string fullPath = bookmarkScanPath(name.c_str());
-        if (fullPath.empty()) continue;
-        if (!readBookmarkFileHeader(fullPath, name.c_str(), header)) continue;
-        if (header.bookType != bookType || header.count == 0 || Storage.exists(header.path.c_str())) continue;
+      FsFile dir = Storage.open(BOOKMARKS_DIR);
+      if (!dir) return false;
+      BookmarkFileHeader header;
+      while (nextBookmarkHeader(dir, &header)) {
+        if (header.bookType != bookType || header.path.empty() || Storage.exists(header.path.c_str())) continue;
+        // An empty synced snapshot can still have a last deletion to send.
+        if (header.count == 0 && !hasBookmarkFile(syncStatePath(header.path))) continue;
         if (!title.empty() && !header.title.empty() && header.title != title) continue;
         if (!author.empty() && !header.author.empty() && header.author != author) continue;
 
@@ -375,9 +369,13 @@ bool BookmarkStore::loadForBook(const std::string& filePath, const std::string& 
           continue;
         }
 
+        dir.close();
         if (!migrateForFilePath(header.path, filePath, title, author, bookType)) return false;
         return loadForBook(filePath, title, author, bookType);
       }
+      const bool failed = dir.allocationFailed() || dir.iterationFailed();
+      dir.close();
+      if (failed) return false;
     }
 
     writable = true;
@@ -1048,21 +1046,20 @@ bool BookmarkStore::rollbackRenameMigration(RenameMigration& migration) {
 }
 
 bool BookmarkStore::hasAnyBookmarks() {
-  if (!Storage.exists(BOOKMARKS_DIR)) return false;
-  // Cheap Home-menu hint; the full header scan filters incomplete temporary files.
-  return !Storage.listFiles(BOOKMARKS_DIR, 1).empty();
+  FsFile dir = Storage.open(BOOKMARKS_DIR);
+  if (!dir) return false;
+  const bool found = nextBookmarkHeader(dir, nullptr);
+  dir.close();
+  return found;
 }
 
 bool BookmarkStore::getAllBookmarkedBooks(std::vector<BookmarkedBookEntry>& out) {
   if (!Storage.exists(BOOKMARKS_DIR)) return true;
-
-  const auto files = Storage.listFiles(BOOKMARKS_DIR);
-  for (const auto& name : files) {
-    const std::string fullPath = bookmarkScanPath(name.c_str());
-    if (fullPath.empty()) continue;
-
-    BookmarkFileHeader header;
-    if (!readBookmarkFileHeader(fullPath, name.c_str(), header)) continue;
+  FsFile dir = Storage.open(BOOKMARKS_DIR);
+  if (!dir) return false;
+  constexpr size_t maxBooks = 200;  // Preserve the previous SD listing budget for actual books.
+  BookmarkFileHeader header;
+  while (out.size() < maxBooks && nextBookmarkHeader(dir, &header)) {
     auto& title = header.title;
     auto& author = header.author;
     auto& path = header.path;
@@ -1096,5 +1093,6 @@ bool BookmarkStore::getAllBookmarkedBooks(std::vector<BookmarkedBookEntry>& out)
     out.push_back({std::move(title), std::move(author), std::move(path), std::move(bookType), count});
   }
 
+  dir.close();
   return true;
 }

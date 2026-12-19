@@ -217,6 +217,52 @@ TEST_F(BookmarkSyncExchange, ReverseOrderFirstPullMapsEachLocalAnchorOnce) {
   EXPECT_EQ(book.getBookmarks().size(), 4U);
 }
 
+TEST_F(BookmarkSyncExchange, RetryUsesRevisedAnchorWhenImportWasNeverSaved) {
+  testCredentials.bookmarks = true;
+  remotePage = pageReply(1, liveRow("ko-1", 1));
+  for (const auto& name : Storage.listFiles("/.crosspoint/bookmarks")) {
+    if (!name.ends_with(".bak")) failBookmarkRenameFrom = "/.crosspoint/bookmarks/" + name + ".tmp";
+  }
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::InvalidResponse);
+  failBookmarkRenameFrom.clear();
+  const auto ledgerPath = BookmarkStore::syncStatePath(BOOK);
+  const auto pending = Storage.files.at(ledgerPath);
+  const auto interrupted = Storage.files;
+  const auto revised =
+      pageReply(2, R"({"id":"ko-1","revision":2,"xpath":"/test/end","percentage":1,"summary":"revised"})");
+  // Also replay a power loss after the bookmark was saved but before its
+  // ledger entry was marked settled. The saved local anchor must win.
+  for (const bool saved : {false, true}) {
+    Storage.files = interrupted;
+    if (saved) {
+      remotePage = pageReply(1, liveRow("ko-1", 1));
+      ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+      Storage.files[ledgerPath] = pending;
+    }
+    remotePage = revised;
+    ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+    ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+    EXPECT_EQ(getCursors.back(), 2U);
+    BookmarkStore book;
+    ASSERT_TRUE(book.loadForBook(BOOK, "Book", "Author", "epub"));
+    ASSERT_EQ(book.getBookmarks().size(), 2U);
+    EXPECT_FLOAT_EQ(book.getBookmarks()[1].progress, saved ? 399.0f / 999 : 1.0f);
+    EXPECT_STREQ(book.getBookmarks()[1].snippet, "revised");
+  }
+}
+
+TEST_F(BookmarkSyncExchange, ReadFolderRecoverySendsLastDeletionOnce) {
+  testCredentials.bookmarks = true;
+  ASSERT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  eraseBookmark();
+  const char* moved = "/Read/book.epub";
+  Storage.files[moved] = "book";
+  ASSERT_EQ(BookmarkSync::run(moved, DOC), Result::Ok);
+  EXPECT_EQ(deletes, 1U);
+  ASSERT_EQ(BookmarkSync::run(moved, DOC), Result::Ok);
+  EXPECT_EQ(deletes, 1U);
+}
+
 TEST_F(BookmarkSyncExchange, ExcerptChangeIsDurableBeforeAcknowledgingRevision) {
   testCredentials.bookmarks = true;
   remotePage = pageReply(1, liveRow("ko-1", 1));
