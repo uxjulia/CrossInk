@@ -717,3 +717,44 @@ TEST(ClipTextBuilder, AmbiguousNormalizedSubwordsCannotMigrateToTheirWholeOuterW
   EXPECT_EQ(result.sourceStart, UINT32_MAX);
   EXPECT_EQ(result.sourceEnd, 0U);
 }
+
+TEST(ClipWordStore, StreamPreservesPageMetadataAndHyphenAcrossThreePages) {
+  ClipTextBuilder::Stream stream(4096);
+  WordRef first, middle, last;
+  first.pageWordIndex = 252;
+  first.endsWithInsertedHyphen = true;
+  first.sourceStart = 123;
+  first.sourceEnd = 125;
+  middle.pageIdx = 1;
+  middle.sourceStart = 125;
+  middle.sourceEnd = 129;
+  last.pageIdx = 2;
+  last.pageWordIndex = 2;
+  last.sourceStart = 130;
+  last.sourceEnd = 134;
+  ASSERT_TRUE(stream.append(first, "re-"));
+  ASSERT_TRUE(stream.append(middle, "flow"));
+  ASSERT_TRUE(stream.append(last, "text"));
+  const auto clip = stream.finish(7, 22);
+  EXPECT_EQ(clip.text, "reflow text");
+  EXPECT_EQ(clip.sectionPage, 7);
+  EXPECT_EQ(clip.endSectionPage, 9);
+  EXPECT_EQ(clip.startPageWordIndex, 252);
+  EXPECT_EQ(clip.endPageWordIndex, 2);
+  EXPECT_EQ(clip.wordCount, 3);
+  EXPECT_EQ(clip.sourceStart, 123U);
+  EXPECT_EQ(clip.sourceEnd, 134U);
+}
+
+TEST(ClipWordStore, StreamRejectsSelectionBeyondUtf8ByteLimit) {
+  const WordRef word;
+  const std::string twoBytes = "\xc3\xa9";
+  std::string full;
+  for (int i = 0; i < 2048; ++i) full += twoBytes;
+  ClipTextBuilder::Stream exact(4096);
+  ASSERT_TRUE(exact.append(word, full));
+  EXPECT_EQ(exact.finish(0, 1).text, full);
+
+  ClipTextBuilder::Stream tooLong(4096);
+  EXPECT_FALSE(tooLong.append(word, full + twoBytes));
+}

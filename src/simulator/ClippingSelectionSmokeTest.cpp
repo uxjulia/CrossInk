@@ -17,6 +17,8 @@
 #include "SdCardFontSystem.h"
 #include "SettingsList.h"
 #include "activities/ActivityManager.h"
+#include "activities/reader/ClipPageWords.h"
+#include "activities/reader/ClipSelectionActivity.h"
 #include "activities/reader/DictionaryDefinitionActivity.h"
 #include "activities/reader/DictionaryWordSelectActivity.h"
 #include "activities/reader/EpubReaderActivity.h"
@@ -208,6 +210,54 @@ void verifyOverlayBounds() {
 }
 }  // namespace
 
+void ClippingSelectionSmokeTest::verifyOnDemandClipping(EpubReaderActivity& reader) {
+  RenderLock lock;
+  auto& section = *reader.section;
+  const int start = section.currentPage;
+  const int font = SETTINGS.getReaderFontId();
+  require(section.pageCount >= start + 3, "Clipping needs three cached pages in the same section");
+  ClipSelectionActivity picker(renderer, mappedInputManager, {}, font, section, start, 0, 0);
+  require(picker.initializeWindow(), "Could not open bounded clipping window");
+  const auto* storage = picker.windowStorage.get();
+  require(picker.windowCapacity == 240, "C3-sized clipping path was not exercised");
+  require(picker.loadWindow(0, 0, true), "Could not select last word on first page");
+  picker.anchor = picker.cursorPosition();
+  require(picker.moveToAdjacentPage(1) && picker.windowPage == 1, "Clipping could not reach second page");
+  require(picker.moveToAdjacentPage(1) && picker.windowPage == 2, "Clipping could not reach third page");
+  const auto end = picker.cursorPosition();
+  ClippingResult clip;
+  require(picker.visitSelection(*picker.anchor, end, UINT16_MAX, clip), "Could not stream three-page selection");
+  require(clip.sectionPage == start && clip.endSectionPage == start + 2 && clip.wordCount > 2 && !clip.text.empty() &&
+              clip.sourceStart < clip.sourceEnd,
+          "Streamed clipping lost an endpoint, intervening text, or source range");
+  require(picker.moveToAdjacentPage(-1) && picker.moveToAdjacentPage(-1) && picker.cursorPosition() == *picker.anchor,
+          "Returning to the start page did not restore the same word");
+  require(picker.windowStorage.get() == storage, "Turning selection pages reallocated the word buffer");
+  require(!picker.loadWindow(section.pageCount - start, 0), "Selection crossed the EPUB spine boundary");
+
+  Page dense;
+  const auto lineHeight = renderer.getLineHeight(font);
+  const std::vector<std::string> words(16, "an");
+  const std::vector<EpdFontFamily::Style> styles(16, EpdFontFamily::REGULAR);
+  std::vector<int16_t> positions;
+  for (int i = 0; i < 16; ++i) positions.push_back(i * 24);
+  for (int i = 0; i < 17; ++i) {
+    auto block =
+        std::make_shared<TextBlock>(words, positions, styles, std::vector<uint8_t>{}, std::vector<uint16_t>{},
+                                    std::vector<uint16_t>{}, std::vector<uint8_t>{}, std::vector<bool>{}, BlockStyle{});
+    dense.elements.push_back(std::make_unique<PageLine>(std::move(block), 12, i * lineHeight));
+  }
+  bool reachedLateWord = false;
+  require(ClipPageWords::visit(dense, renderer, font, 0, 0, 0,
+                               [&](size_t order, const WordRef& word, std::string_view text) {
+                                 if (order == 250) reachedLateWord = word.pageWordIndex == 250 && text == "an";
+                                 return true;
+                               }) &&
+              reachedLateWord,
+          "Dense-page traversal lost a word beyond the old 240-word cap");
+  LOG_INF("SMOKE", "Bounded on-demand clipping verified");
+}
+
 void ClippingSelectionSmokeTest::verifyHighlightAnchoring(EpubReaderActivity& reader) {
   require(!CLIPPINGS.hasClippings(), "Anchoring test requires an empty clipping store");
   require(reader.section && reader.section->pageCount > 1, "Missing anchoring test section");
@@ -391,10 +441,13 @@ void ClippingSelectionSmokeTest::verifySavedHighlightSpacing(EpubReaderActivity&
   const size_t clippingIndex = CLIPPINGS.clippingCount();
   require(reader.section && reader.section->pageCount > 0, "Missing highlight test section");
   const auto currentPage = static_cast<uint16_t>(reader.section->currentPage);
+  // The reader can repaint between assertions. Give this synthetic passage a
+  // source range that can't be migrated to unrelated text in the real EPUB.
+  constexpr uint32_t sourceBase = 4'000'000;
   require(CLIPPINGS.addClipping(reader.currentSpineIndex, currentPage, currentPage, reader.section->pageCount, 4, 10, 7,
                                 "", UINT16_MAX, "Synthetic spacing regression", UINT16_MAX,
-                                clippingWordLayoutSignature(reader.section->layoutSignature())) ==
-              ClippingStore::AddResult::Added,
+                                clippingWordLayoutSignature(reader.section->layoutSignature()), sourceBase + 16,
+                                sourceBase + 44) == ClippingStore::AddResult::Added,
           "Could not save highlight test range");
   for (const uint8_t spacing : {70, 100, 200}) {
     for (const bool explicitHeight : {false, true}) {
@@ -417,9 +470,15 @@ void ClippingSelectionSmokeTest::verifySavedHighlightSpacing(EpubReaderActivity&
           x += renderer.getTextAdvanceX(fontId, word.c_str(), EpdFontFamily::REGULAR) + 12;
         }
         for (int row = 0; row < 4; ++row) {
-          auto block =
-              std::make_shared<TextBlock>(words, positions, styles, std::vector<uint8_t>{}, std::vector<uint16_t>{},
-                                          std::vector<uint16_t>{}, std::vector<uint8_t>{}, std::vector<bool>{}, style);
+          std::vector<TextBlock::SourceRange> ranges;
+          for (uint32_t column = 0; column < words.size(); ++column) {
+            const uint32_t begin = sourceBase + (row * words.size() + column) * 4;
+            ranges.push_back({begin, begin + 4});
+          }
+          auto block = std::make_shared<TextBlock>(
+              words, positions, styles, std::vector<uint8_t>{}, std::vector<uint16_t>{}, std::vector<uint16_t>{},
+              std::vector<uint8_t>{}, std::vector<bool>{}, style, std::vector<std::string>{}, std::vector<uint8_t>{},
+              "", 0, std::vector<uint32_t>{}, ranges);
           page.elements.push_back(std::make_unique<PageLine>(std::move(block), 24, 40 + row * lineHeight));
         }
         renderer.clearScreen();
@@ -457,6 +516,7 @@ bool ClippingSelectionSmokeTest::tick() {
   static int stage = 0;
   static uint32_t lastStep = 0;
   static size_t initialCount = 0;
+  static int directClippingStartPage = 0;
   static bool pageFailureTestDone = false, blankDwellTestDone = false;
   static uint32_t blankDwellStarted = 0;
   static bool dwellJitterInjected = false;
@@ -515,10 +575,55 @@ bool ClippingSelectionSmokeTest::tick() {
       require(reader, "Expected reader");
       initialCount = CLIPPINGS.clippingCount();
       verifyHighlightAnchoring(*reader);
+      verifyOnDemandClipping(*reader);
       verifyStableHighlightAnchoring(*reader);
       verifyTightWordHighlight();
-      reader->openWordSelect(false);
+      directClippingStartPage = reader->section->currentPage;
+      reader->startClipSelection();
+      stage = 110;
       break;
+    case 110: {
+      auto* direct = dynamic_cast<ClipSelectionActivity*>(activityManager.simulatorCurrentActivity());
+      require(direct, "Direct clipping did not open");
+      {
+        RenderLock lock;
+        require(direct->loadWindow(0, 0, true), "Direct clipping could not reach last word of first page");
+      }
+      mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Confirm);
+      break;
+    }
+    case 111:
+    case 112: {
+      auto* direct = dynamic_cast<ClipSelectionActivity*>(activityManager.simulatorCurrentActivity());
+      require(direct && direct->anchor, "Direct clipping did not retain the first button endpoint");
+      RenderLock lock;
+      require(direct->moveToAdjacentPage(1), "Direct clipping could not extend to the next page");
+      break;
+    }
+    case 113:
+      mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Confirm);
+      break;
+    case 114: {
+      if (!reader) {
+        --stage;
+        break;
+      }
+      const auto* clipping = CLIPPINGS.clippingAt(initialCount);
+      require(clipping && clipping->startPage == directClippingStartPage &&
+                  clipping->endPage == directClippingStartPage + 2 && clippingHasSourceRange(*clipping),
+              "Direct clipping did not save the three-page source range");
+      std::string text;
+      require(CLIPPINGS.readClippingText(*clipping, text) && !text.empty(), "Direct clipping saved no text");
+      require(CLIPPINGS.removeClippingAt(initialCount), "Could not remove direct clipping fixture");
+      {
+        RenderLock lock;
+        reader->section->currentPage = directClippingStartPage;
+      }
+      reader->requestUpdateAndWait();
+      reader->openWordSelect(false);
+      stage = 1;
+      break;
+    }
     case 1:
     case 5:
     case 17:

@@ -142,6 +142,77 @@ bool isSelectedTableWord(const WordRef& word, const uint16_t tableSelection) {
 
 }  // namespace
 
+Stream::Stream(const size_t limit) : limit(limit) { result.text.reserve(limit); }
+
+bool Stream::append(const WordRef& word, const std::string_view raw) {
+  auto& text = result.text;
+  auto trimmed = trimWordSpaces(raw);
+  const bool endsWithHyphen = !trimmed.empty() && trimmed.back() == '-';
+  const bool insertedHyphen = word.endsWithInsertedHyphen && endsWithHyphen;
+  if (insertedHyphen) trimmed.remove_suffix(1);
+
+  char separator = 0;
+  if (!trimmed.empty() && result.wordCount && !previousInsertedHyphen) {
+    const bool yGap = word.pageIdx == previous.pageIdx && word.y > previous.y + previous.h;
+    const bool paragraph = raw.starts_with("\xe2\x80\x83") || word.paragraphStart || yGap;
+    const bool layoutSpace = hasLayoutSpaceBetween(previous, word);
+    const auto first = static_cast<unsigned char>(trimmed.front());
+    const bool joinsHyphen = previousEndsWithHyphen && !layoutSpace && !std::isspace(first) && !std::ispunct(first);
+    if (!text.empty() && paragraph) {
+      separator = '\n';
+    } else if (!text.empty() && !joinsHyphen && (layoutSpace || !areWordsVisuallyAttached(previous, word))) {
+      separator = ' ';
+    }
+  }
+
+  // Normalize straight into the capped buffer. Check before writing each UTF-8
+  // byte; callers discard the entire result if any selected text does not fit.
+  if (separator) {
+    if (text.size() == limit) return false;
+    text += separator;
+  }
+  for (size_t i = 0; i < trimmed.size();) {
+    const size_t whitespace = spaceLength(trimmed.substr(i));
+    if (!whitespace || trimmed[i] == ' ' || (!text.empty() && text.back() != ' ')) {
+      if (text.size() == limit) return false;
+      text += whitespace ? ' ' : trimmed[i];
+    }
+    i += whitespace ? whitespace : 1;
+  }
+
+  if (!result.wordCount) {
+    firstPage = word.pageIdx;
+    result.startPageWordIndex = word.pageWordIndex;
+  }
+  if (word.pageIdx == firstPage) result.startPageWordIndex = std::min(result.startPageWordIndex, word.pageWordIndex);
+  if (!result.wordCount || word.pageIdx != previous.pageIdx) result.endPageWordIndex = word.pageWordIndex;
+  result.endPageWordIndex = std::max(result.endPageWordIndex, word.pageWordIndex);
+  if (result.wordCount == UINT16_MAX) return false;
+  ++result.wordCount;
+  if (word.sourceStart > word.sourceEnd || word.sourceEnd == UINT32_MAX) {
+    knownSource = false;
+  } else if (word.sourceStart < word.sourceEnd) {
+    sourceStart = std::min(sourceStart, word.sourceStart);
+    sourceEnd = std::max(sourceEnd, word.sourceEnd);
+  }
+  previous = word;
+  previousEndsWithHyphen = endsWithHyphen;
+  previousInsertedHyphen = insertedHyphen;
+  return true;
+}
+
+ClippingResult Stream::finish(const int startPageInSection, const int sectionPageCount, const uint16_t tableSelection) {
+  result.sectionPage = static_cast<uint16_t>(startPageInSection + firstPage);
+  result.endSectionPage = static_cast<uint16_t>(startPageInSection + previous.pageIdx);
+  result.sectionPageCount = static_cast<uint16_t>(std::max(1, sectionPageCount));
+  result.tableSelection = tableSelection;
+  if (knownSource && sourceStart < sourceEnd) {
+    result.sourceStart = sourceStart;
+    result.sourceEnd = sourceEnd;
+  }
+  return std::move(result);
+}
+
 AllocationBudget allocationBudget(const ClipWordStore& wordStore, const uint16_t* wordOrder, const int fromOrder,
                                   const int toOrder, const uint16_t tableSelection) {
   AllocationBudget budget;

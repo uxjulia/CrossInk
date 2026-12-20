@@ -41,6 +41,7 @@
 - Sharpen enlarged bitmap drop caps in EPUBs so their edges look less blurry with text anti-aliasing on (adapted from CrossPoint #4849).
 - Resume optimized EPUBs near the synced position when Audiobookshelf provides only a percentage.
 - Keep your selected EPUB font and show its preview more reliably on X3 and X4 when memory is low.
+- Start an EPUB clipping anywhere on a dense page and extend it across more pages in the same section (#588).
 
 ## [v2.1.0] - 2026-12-14
 

@@ -54,6 +54,7 @@
 #include "BookFontSystem.h"
 #include "BookStatsActivity.h"
 #include "BookStatsTracking.h"
+#include "ClipAdvanceCollector.h"
 #include "ClipSelectionActivity.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
@@ -183,7 +184,6 @@ constexpr int TOUCH_FOOTNOTE_TARGET_SIZE = 48;
 #endif
 constexpr uint8_t PUBLISHER_PAGE_NUMBER_LEFT_MARGIN_MIN = 15;
 constexpr int PUBLISHER_PAGE_NUMBER_X = 5;
-constexpr uint16_t CLIP_ADVANCE_CODEPOINT_CAPACITY = 256;
 
 int publisherPageNumberX(const GfxRenderer& renderer) {
 #if (defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO) || \
@@ -195,43 +195,6 @@ int publisherPageNumberX(const GfxRenderer& renderer) {
 
   return PUBLISHER_PAGE_NUMBER_X;
 }
-
-struct ClipAdvanceCollector {
-  static constexpr uint8_t STYLE_COUNT = 4;
-  uint32_t codepoints[STYLE_COUNT][CLIP_ADVANCE_CODEPOINT_CAPACITY]{};
-  uint16_t counts[STYLE_COUNT]{};
-  uint8_t truncatedStyles = 0;
-  std::string rtlTokenScratch;
-  std::string rtlVisualScratch;
-
-  void reset() {
-    std::fill(std::begin(counts), std::end(counts), 0);
-    truncatedStyles = 0;
-    rtlTokenScratch.clear();
-    rtlVisualScratch.clear();
-  }
-
-  bool addCodepoint(const uint8_t style, const uint32_t codepoint) {
-    auto& count = counts[style];
-    auto* bucket = codepoints[style];
-    if (std::find(bucket, bucket + count, codepoint) != bucket + count) return false;
-    if (count >= CLIP_ADVANCE_CODEPOINT_CAPACITY) {
-      truncatedStyles |= static_cast<uint8_t>(1U << style);
-      return true;
-    }
-    bucket[count++] = codepoint;
-    return false;
-  }
-
-  bool addLogicalText(const uint8_t style, const char* text) {
-    const auto* p = reinterpret_cast<const unsigned char*>(text);
-    uint32_t codepoint = 0;
-    while ((codepoint = utf8NextCodepoint(&p))) {
-      if (addCodepoint(style, codepoint)) return true;
-    }
-    return false;
-  }
-};
 
 uint32_t pagesCentipages(const float pages) {
   if (pages <= 0.0f) {
@@ -5723,7 +5686,6 @@ void EpubReaderActivity::startClipSelection(const DictionaryClippingRequest* dic
   std::string author;
   std::string chapterTitle;
   std::unique_ptr<ClipAdvanceCollector> advanceCollector;
-  uint8_t clipAdvanceCapLoggedStyles = 0;
   uint32_t clippingLayoutSignature = 0;
 
   MemoryBudget::logHeapShape("clip.before");
@@ -5739,238 +5701,211 @@ void EpubReaderActivity::startClipSelection(const DictionaryClippingRequest* dic
     layout = computeReaderViewportLayout(renderer, automaticPageTurnActive);
     readerFontId = activeSectionFontId > 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
     startPage = section->currentPage;
-    if (renderer.isSdCardFont(readerFontId)) {
-      // Four 256-entry buckets (~4.2 KB plus reusable RTL strings) cannot fit
-      // on the reader task stack. They live only while clipping pages are scanned.
-      advanceCollector = makeUniqueNoThrow<ClipAdvanceCollector>();
-      if (!advanceCollector) {
-        LOG_ERR("CLIP", "OOM: clipping advance collector (%u bytes)",
-                static_cast<unsigned>(sizeof(ClipAdvanceCollector)));
+    if (dictionaryRequest) {
+      if (renderer.isSdCardFont(readerFontId)) {
+        // Four 256-entry buckets (~4.2 KB plus reusable RTL strings) cannot fit
+        // on the reader task stack. They live only while clipping pages are scanned.
+        advanceCollector = makeUniqueNoThrow<ClipAdvanceCollector>();
+        if (!advanceCollector) {
+          LOG_ERR("CLIP", "OOM: clipping advance collector (%u bytes)",
+                  static_cast<unsigned>(sizeof(ClipAdvanceCollector)));
+          section->currentPage = startPage;
+          drawToast(renderer, tr(STR_MEMORY_ERROR));
+          requestUpdate();
+          return;
+        }
+      }
+      const int lineHeight = renderer.getLineHeight(readerFontId);
+      const int pagesToLoad = std::min(3, section->pageCount - startPage);
+      static constexpr size_t MAX_CLIP_SELECTION_WORDS = 240;
+      static constexpr uint32_t CLIP_SELECTION_WORD_RESERVE_HEADROOM = 16U * 1024U;
+      static constexpr size_t CLIP_SELECTION_INITIAL_TEXT_RESERVE = 4U * 1024U;
+      // Page density varies with font size and layout. Keep the fixed memory cap,
+      // but do not mistake the old 80-words-per-page reserve estimate for a limit.
+      const size_t maxSelectableWords = pagesToLoad > 0 ? MAX_CLIP_SELECTION_WORDS : 0;
+      const uint32_t wordReserveBytes = static_cast<uint32_t>(maxSelectableWords * sizeof(WordRef));
+      const auto heapBeforeWords = MemoryBudget::snapshot();
+      if (heapBeforeWords.maxAllocHeap < wordReserveBytes + CLIP_SELECTION_WORD_RESERVE_HEADROOM) {
+        LOG_ERR("CLIP", "Low heap for clipping selection (%u free, %u max alloc, need block %u); skipping",
+                heapBeforeWords.freeHeap, heapBeforeWords.maxAllocHeap,
+                wordReserveBytes + CLIP_SELECTION_WORD_RESERVE_HEADROOM);
         section->currentPage = startPage;
-        drawToast(renderer, tr(STR_MEMORY_ERROR));
         requestUpdate();
         return;
       }
-    }
-    const int lineHeight = renderer.getLineHeight(readerFontId);
-    const int pagesToLoad = std::min(3, section->pageCount - startPage);
-    static constexpr size_t MAX_CLIP_SELECTION_WORDS = 240;
-    static constexpr uint32_t CLIP_SELECTION_WORD_RESERVE_HEADROOM = 16U * 1024U;
-    static constexpr size_t CLIP_SELECTION_INITIAL_TEXT_RESERVE = 4U * 1024U;
-    // Page density varies with font size and layout. Keep the fixed memory cap,
-    // but do not mistake the old 80-words-per-page reserve estimate for a limit.
-    const size_t maxSelectableWords = pagesToLoad > 0 ? MAX_CLIP_SELECTION_WORDS : 0;
-    const uint32_t wordReserveBytes = static_cast<uint32_t>(maxSelectableWords * sizeof(WordRef));
-    const auto heapBeforeWords = MemoryBudget::snapshot();
-    if (heapBeforeWords.maxAllocHeap < wordReserveBytes + CLIP_SELECTION_WORD_RESERVE_HEADROOM) {
-      LOG_ERR("CLIP", "Low heap for clipping selection (%u free, %u max alloc, need block %u); skipping",
-              heapBeforeWords.freeHeap, heapBeforeWords.maxAllocHeap,
-              wordReserveBytes + CLIP_SELECTION_WORD_RESERVE_HEADROOM);
-      section->currentPage = startPage;
-      requestUpdate();
-      return;
-    }
-    wordStore.words.reserve(maxSelectableWords);
-    wordStore.textPool.reserve(CLIP_SELECTION_INITIAL_TEXT_RESERVE);
-    bool wordLimitLogged = false;
-    bool textPoolLimitLogged = false;
-    bool textPoolFull = false;
+      wordStore.words.reserve(maxSelectableWords);
+      wordStore.textPool.reserve(CLIP_SELECTION_INITIAL_TEXT_RESERVE);
+      bool wordLimitLogged = false;
+      bool textPoolLimitLogged = false;
+      bool textPoolFull = false;
 
-    for (int pageIdx = 0; pageIdx < pagesToLoad; ++pageIdx) {
-      if (textPoolFull) break;
-      section->currentPage = startPage + pageIdx;
-      auto page = section->loadPage(section->currentPage);
-      if (!page) break;
+      for (int pageIdx = 0; pageIdx < pagesToLoad; ++pageIdx) {
+        if (textPoolFull) break;
+        section->currentPage = startPage + pageIdx;
+        auto page = section->loadPage(section->currentPage);
+        if (!page) break;
 
-      if (advanceCollector) {
-        advanceCollector->reset();
+        if (advanceCollector) {
+          advanceCollector->prepare(*page, renderer, readerFontId);
+          MemoryBudget::logHeapShape("clip.after_advance_batch");
+        }
+
+        // The pool keeps each word NUL-terminated, so estimate the page once
+        // and grow once before collecting it instead of reallocating per word.
+        // If the current page alone exceeds the selection cap, retain a bounded
+        // window around its middle instead of the leading words. That keeps the
+        // initial cursor aligned with button-driven dictionary selection.
+        size_t pageTextBytes = 0;
+        const size_t remainingWords = maxSelectableWords - wordStore.words.size();
+        size_t pageSelectableWords = 0;
         forEachPageTextLine(*page, [&](const PageTextLine& line) {
           const auto& block = *line.block;
           for (uint16_t i = 0; i < block.wordCount(); ++i) {
-            const uint8_t style = static_cast<uint8_t>(block.wordStyle(i)) & 0x03;
             const char* wordText = block.wordText(i);
-            advanceCollector->addLogicalText(style, wordText);
-            if ((advanceCollector->truncatedStyles & static_cast<uint8_t>(1U << style)) == 0) {
-              if (renderer.collectSdCardFontShapedRtlCodepoints(
-                      wordText, advanceCollector->codepoints[style], advanceCollector->counts[style],
-                      CLIP_ADVANCE_CODEPOINT_CAPACITY, advanceCollector->rtlTokenScratch,
-                      advanceCollector->rtlVisualScratch)) {
-                advanceCollector->truncatedStyles |= static_cast<uint8_t>(1U << style);
-              }
-            }
+            if (!hasVisibleWordText(wordText)) continue;
+            if (pageWordGeometry(renderer, readerFontId, line, block, i).width > 0) ++pageSelectableWords;
           }
           return true;
         });
-        for (uint8_t style = 0; style < ClipAdvanceCollector::STYLE_COUNT; ++style) {
-          if ((advanceCollector->truncatedStyles & static_cast<uint8_t>(1U << style)) &&
-              (clipAdvanceCapLoggedStyles & static_cast<uint8_t>(1U << style)) == 0) {
-            LOG_ERR("CLIP", "SD-font advance bucket cap hit for style %u; using glyph-miss fallback", style);
-            clipAdvanceCapLoggedStyles |= static_cast<uint8_t>(1U << style);
-          }
-          if (advanceCollector->counts[style] > 0) {
-            renderer.ensureSdCardFontReady(readerFontId, advanceCollector->codepoints[style],
-                                           advanceCollector->counts[style], false, false,
-                                           static_cast<uint8_t>(1U << style));
-          }
-        }
-        MemoryBudget::logHeapShape("clip.after_advance_batch");
-      }
-
-      // The pool keeps each word NUL-terminated, so estimate the page once
-      // and grow once before collecting it instead of reallocating per word.
-      // If the current page alone exceeds the selection cap, retain a bounded
-      // window around its middle instead of the leading words. That keeps the
-      // initial cursor aligned with button-driven dictionary selection.
-      size_t pageTextBytes = 0;
-      const size_t remainingWords = maxSelectableWords - wordStore.words.size();
-      size_t pageSelectableWords = 0;
-      forEachPageTextLine(*page, [&](const PageTextLine& line) {
-        const auto& block = *line.block;
-        for (uint16_t i = 0; i < block.wordCount(); ++i) {
-          const char* wordText = block.wordText(i);
-          if (!hasVisibleWordText(wordText)) continue;
-          if (pageWordGeometry(renderer, readerFontId, line, block, i).width > 0) ++pageSelectableWords;
-        }
-        return true;
-      });
-      size_t firstWordToKeep = 0;
-      size_t wordsToKeep = 0;
-      if (dictionaryRequest) {
-        // Dictionary requests name stable page-local word ordinals. Retain the
-        // requested interval instead of the leading page words, so a dense
-        // first page cannot evict a valid endpoint on the following page.
-        const bool pageIsInRequestedRange =
-            pageIdx >= dictionaryRequest->firstPageOffset && pageIdx <= dictionaryRequest->lastPageOffset;
-        if (pageIsInRequestedRange) {
-          firstWordToKeep = pageIdx == dictionaryRequest->firstPageOffset ? dictionaryRequest->firstPageWordOrdinal : 0;
-          const size_t endWordExclusive = pageIdx == dictionaryRequest->lastPageOffset
-                                              ? static_cast<size_t>(dictionaryRequest->lastPageWordOrdinal) + 1U
-                                              : pageSelectableWords;
-          if (firstWordToKeep < pageSelectableWords && firstWordToKeep < endWordExclusive) {
-            const size_t requestedWords = std::min(endWordExclusive, pageSelectableWords) - firstWordToKeep;
-            wordsToKeep = std::min(remainingWords, requestedWords);
-          }
-        }
-      } else {
-        firstWordToKeep =
-            pageIdx == 0 && pageSelectableWords > remainingWords ? (pageSelectableWords - remainingWords) / 2 : 0;
-        wordsToKeep = std::min(remainingWords, pageSelectableWords - firstWordToKeep);
-      }
-      size_t selectableWordIndex = 0;
-      size_t estimatedWords = 0;
-      forEachPageTextLine(*page, [&](const PageTextLine& line) {
-        if (estimatedWords >= wordsToKeep) return false;
-        const auto& block = *line.block;
-        for (uint16_t i = 0; i < block.wordCount() && estimatedWords < wordsToKeep; ++i) {
-          const char* wordText = block.wordText(i);
-          if (!hasVisibleWordText(wordText)) continue;
-          if (pageWordGeometry(renderer, readerFontId, line, block, i).width <= 0) continue;
-          if (selectableWordIndex++ < firstWordToKeep) continue;
-
-          const size_t wordBytes = strlen(wordText) + 1;
-          if (wordBytes > ClipWordStore::MAX_TEXT_POOL_BYTES - pageTextBytes) {
-            pageTextBytes = ClipWordStore::MAX_TEXT_POOL_BYTES;
-            break;
-          }
-          pageTextBytes += wordBytes;
-          estimatedWords++;
-        }
-        return estimatedWords < wordsToKeep;
-      });
-      const size_t remainingTextBytes = ClipWordStore::MAX_TEXT_POOL_BYTES - wordStore.textPool.size();
-      wordStore.textPool.reserve(wordStore.textPool.size() + std::min(pageTextBytes, remainingTextBytes));
-
-      size_t pageWordIndex = 0;
-      forEachPageTextLine(*page, [&](const PageTextLine& line) {
-        if (textPoolFull) return false;
-        const auto& block = *line.block;
-        const uint16_t count = block.wordCount();
-        bool hasSpaceBefore = false;
-        bool hasWordInBlock = false;
-        const auto trackingJoinSlack =
-            static_cast<uint8_t>((std::clamp<int>(block.getCharacterSpacing(), 0, 5) + 1) / 2);
-        for (uint16_t i = 0; i < count; ++i) {
-          const char* wordText = block.wordText(i);
-          // The first word of a wrapped line can still have an authored preceding space.
-          hasSpaceBefore |= block.wordHasSpaceBefore(i);
-          if (!hasVisibleWordText(wordText)) {
-            // Nonbreaking spaces are separate layout tokens, but cannot be selected.
-            hasSpaceBefore |= *wordText != '\0';
-            continue;
-          }
-
-          const auto textStyle = static_cast<EpdFontFamily::Style>(block.wordStyle(i) & ~EpdFontFamily::UNDERLINE);
-          const PageWordGeometry geometry = pageWordGeometry(renderer, readerFontId, line, block, i);
-          if (geometry.width <= 0) continue;
-          const bool wordHasSpaceBefore = std::exchange(hasSpaceBefore, false);
-          const bool followsWordInBlock = std::exchange(hasWordInBlock, true);
-          const size_t wordIndexOnPage = pageWordIndex++;
-          if (wordIndexOnPage < firstWordToKeep) continue;
-          if (wordIndexOnPage >= firstWordToKeep + wordsToKeep) break;
-          if (wordStore.words.size() >= maxSelectableWords) {
-            if (!wordLimitLogged) {
-              LOG_ERR("CLIP", "Selectable word cap hit (%u words); clipping range truncated",
-                      static_cast<unsigned>(maxSelectableWords));
-              wordLimitLogged = true;
+        size_t firstWordToKeep = 0;
+        size_t wordsToKeep = 0;
+        if (dictionaryRequest) {
+          // Dictionary requests name stable page-local word ordinals. Retain the
+          // requested interval instead of the leading page words, so a dense
+          // first page cannot evict a valid endpoint on the following page.
+          const bool pageIsInRequestedRange =
+              pageIdx >= dictionaryRequest->firstPageOffset && pageIdx <= dictionaryRequest->lastPageOffset;
+          if (pageIsInRequestedRange) {
+            firstWordToKeep =
+                pageIdx == dictionaryRequest->firstPageOffset ? dictionaryRequest->firstPageWordOrdinal : 0;
+            const size_t endWordExclusive = pageIdx == dictionaryRequest->lastPageOffset
+                                                ? static_cast<size_t>(dictionaryRequest->lastPageWordOrdinal) + 1U
+                                                : pageSelectableWords;
+            if (firstWordToKeep < pageSelectableWords && firstWordToKeep < endWordExclusive) {
+              const size_t requestedWords = std::min(endWordExclusive, pageSelectableWords) - firstWordToKeep;
+              wordsToKeep = std::min(remainingWords, requestedWords);
             }
-            break;
           }
-
-          WordRef word;
-          word.x = layout.marginLeft + line.xPos + geometry.xOffset;
-          word.y = layout.marginTop + line.yPos;
-          word.w = geometry.width;
-          word.h = line.lineHeight > 0 ? line.lineHeight : lineHeight;
-          word.pageIdx = pageIdx;
-          word.pageWordIndex = static_cast<uint16_t>(wordIndexOnPage);
-          word.tableSelection = line.tableSelection;
-          const auto source = block.wordSourceRange(i);
-          word.sourceStart = source.start;
-          word.sourceEnd = source.end;
-          if (!wordStore.appendText(word, wordText)) {
-            if (!textPoolLimitLogged) {
-              LOG_ERR("CLIP", "Selectable text pool reached its 64 KB limit; clipping range truncated");
-              textPoolLimitLogged = true;
-            }
-            textPoolFull = true;
-            break;
-          }
-          word.style = textStyle;
-          word.endsWithInsertedHyphen = block.wordEndsWithInsertedHyphen(i);
-          word.lineIsRtl = block.getBlockStyle().isRtl;
-          word.hasSpaceBefore = wordHasSpaceBefore;
-          word.followsWordInBlock = followsWordInBlock;
-          word.trackingJoinSlack = trackingJoinSlack;
-          wordStore.words.push_back(word);
+        } else {
+          firstWordToKeep =
+              pageIdx == 0 && pageSelectableWords > remainingWords ? (pageSelectableWords - remainingWords) / 2 : 0;
+          wordsToKeep = std::min(remainingWords, pageSelectableWords - firstWordToKeep);
         }
-        return !textPoolFull && wordStore.words.size() < maxSelectableWords;
-      });
-      MemoryBudget::logHeapShape("clip.after_word_store");
-    }
+        size_t selectableWordIndex = 0;
+        size_t estimatedWords = 0;
+        forEachPageTextLine(*page, [&](const PageTextLine& line) {
+          if (estimatedWords >= wordsToKeep) return false;
+          const auto& block = *line.block;
+          for (uint16_t i = 0; i < block.wordCount() && estimatedWords < wordsToKeep; ++i) {
+            const char* wordText = block.wordText(i);
+            if (!hasVisibleWordText(wordText)) continue;
+            if (pageWordGeometry(renderer, readerFontId, line, block, i).width <= 0) continue;
+            if (selectableWordIndex++ < firstWordToKeep) continue;
 
-    section->currentPage = startPage;
+            const size_t wordBytes = strlen(wordText) + 1;
+            if (wordBytes > ClipWordStore::MAX_TEXT_POOL_BYTES - pageTextBytes) {
+              pageTextBytes = ClipWordStore::MAX_TEXT_POOL_BYTES;
+              break;
+            }
+            pageTextBytes += wordBytes;
+            estimatedWords++;
+          }
+          return estimatedWords < wordsToKeep;
+        });
+        const size_t remainingTextBytes = ClipWordStore::MAX_TEXT_POOL_BYTES - wordStore.textPool.size();
+        wordStore.textPool.reserve(wordStore.textPool.size() + std::min(pageTextBytes, remainingTextBytes));
 
-    auto endsWithHyphen = [&wordStore](const WordRef& word) {
-      const char* text = wordStore.text(word);
-      return word.textLength > 0 && text[word.textLength - 1] == '-';
-    };
-    const int indentThreshold = renderer.getLineHeight(readerFontId) / 2;
-    int previousLineFirstIdx = -1;
-    for (int i = 0; i < static_cast<int>(wordStore.words.size()); ++i) {
-      const bool newLine = i == 0 || wordStore.words[i].pageIdx != wordStore.words[i - 1].pageIdx ||
-                           wordStore.words[i].y != wordStore.words[i - 1].y;
-      if (!newLine) continue;
+        size_t pageWordIndex = 0;
+        forEachPageTextLine(*page, [&](const PageTextLine& line) {
+          if (textPoolFull) return false;
+          const auto& block = *line.block;
+          const uint16_t count = block.wordCount();
+          bool hasSpaceBefore = false;
+          bool hasWordInBlock = false;
+          const auto trackingJoinSlack =
+              static_cast<uint8_t>((std::clamp<int>(block.getCharacterSpacing(), 0, 5) + 1) / 2);
+          for (uint16_t i = 0; i < count; ++i) {
+            const char* wordText = block.wordText(i);
+            // The first word of a wrapped line can still have an authored preceding space.
+            hasSpaceBefore |= block.wordHasSpaceBefore(i);
+            if (!hasVisibleWordText(wordText)) {
+              // Nonbreaking spaces are separate layout tokens, but cannot be selected.
+              hasSpaceBefore |= *wordText != '\0';
+              continue;
+            }
 
-      const bool byEmSpace = hasEmSpacePrefix(wordStore.text(wordStore.words[i]));
-      const bool byIndent = !byEmSpace && previousLineFirstIdx >= 0 &&
-                            wordStore.words[i].x > wordStore.words[previousLineFirstIdx].x + indentThreshold &&
-                            !endsWithHyphen(wordStore.words[i - 1]);
-      if (byEmSpace || byIndent) {
-        wordStore.words[i].paragraphStart = true;
+            const auto textStyle = static_cast<EpdFontFamily::Style>(block.wordStyle(i) & ~EpdFontFamily::UNDERLINE);
+            const PageWordGeometry geometry = pageWordGeometry(renderer, readerFontId, line, block, i);
+            if (geometry.width <= 0) continue;
+            const bool wordHasSpaceBefore = std::exchange(hasSpaceBefore, false);
+            const bool followsWordInBlock = std::exchange(hasWordInBlock, true);
+            const size_t wordIndexOnPage = pageWordIndex++;
+            if (wordIndexOnPage < firstWordToKeep) continue;
+            if (wordIndexOnPage >= firstWordToKeep + wordsToKeep) break;
+            if (wordStore.words.size() >= maxSelectableWords) {
+              if (!wordLimitLogged) {
+                LOG_ERR("CLIP", "Selectable word cap hit (%u words); clipping range truncated",
+                        static_cast<unsigned>(maxSelectableWords));
+                wordLimitLogged = true;
+              }
+              break;
+            }
+
+            WordRef word;
+            word.x = layout.marginLeft + line.xPos + geometry.xOffset;
+            word.y = layout.marginTop + line.yPos;
+            word.w = geometry.width;
+            word.h = line.lineHeight > 0 ? line.lineHeight : lineHeight;
+            word.pageIdx = pageIdx;
+            word.pageWordIndex = static_cast<uint16_t>(wordIndexOnPage);
+            word.tableSelection = line.tableSelection;
+            const auto source = block.wordSourceRange(i);
+            word.sourceStart = source.start;
+            word.sourceEnd = source.end;
+            if (!wordStore.appendText(word, wordText)) {
+              if (!textPoolLimitLogged) {
+                LOG_ERR("CLIP", "Selectable text pool reached its 64 KB limit; clipping range truncated");
+                textPoolLimitLogged = true;
+              }
+              textPoolFull = true;
+              break;
+            }
+            word.style = textStyle;
+            word.endsWithInsertedHyphen = block.wordEndsWithInsertedHyphen(i);
+            word.lineIsRtl = block.getBlockStyle().isRtl;
+            word.hasSpaceBefore = wordHasSpaceBefore;
+            word.followsWordInBlock = followsWordInBlock;
+            word.trackingJoinSlack = trackingJoinSlack;
+            wordStore.words.push_back(word);
+          }
+          return !textPoolFull && wordStore.words.size() < maxSelectableWords;
+        });
+        MemoryBudget::logHeapShape("clip.after_word_store");
       }
-      previousLineFirstIdx = i;
-    }
 
+      section->currentPage = startPage;
+
+      auto endsWithHyphen = [&wordStore](const WordRef& word) {
+        const char* text = wordStore.text(word);
+        return word.textLength > 0 && text[word.textLength - 1] == '-';
+      };
+      const int indentThreshold = renderer.getLineHeight(readerFontId) / 2;
+      int previousLineFirstIdx = -1;
+      for (int i = 0; i < static_cast<int>(wordStore.words.size()); ++i) {
+        const bool newLine = i == 0 || wordStore.words[i].pageIdx != wordStore.words[i - 1].pageIdx ||
+                             wordStore.words[i].y != wordStore.words[i - 1].y;
+        if (!newLine) continue;
+
+        const bool byEmSpace = hasEmSpacePrefix(wordStore.text(wordStore.words[i]));
+        const bool byIndent = !byEmSpace && previousLineFirstIdx >= 0 &&
+                              wordStore.words[i].x > wordStore.words[previousLineFirstIdx].x + indentThreshold &&
+                              !endsWithHyphen(wordStore.words[i - 1]);
+        if (byEmSpace || byIndent) {
+          wordStore.words[i].paragraphStart = true;
+        }
+        previousLineFirstIdx = i;
+      }
+    }
     const int tocIndex = epub->getTocIndexForSpineIndex(currentSpineIndex);
     if (tocIndex >= 0) {
       chapterTitle = epub->getTocItem(tocIndex).title;
@@ -5979,7 +5914,7 @@ void EpubReaderActivity::startClipSelection(const DictionaryClippingRequest* dic
     author = epub->getAuthor();
   }
 
-  if (wordStore.words.empty()) {
+  if (dictionaryRequest && wordStore.words.empty()) {
     LOG_ERR("CLIP", "No selectable words on current EPUB page");
     requestUpdate();
     return;

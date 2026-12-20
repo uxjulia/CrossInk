@@ -799,9 +799,8 @@ void DictionaryWordSelectActivity::finishTouchLookupOnCurrentPage(const std::str
 }
 
 bool DictionaryWordSelectActivity::continueTouchSelectionOnNextPage() {
-  // Clipping preloads three pages, but dictionary lookup intentionally owns
-  // just one page working set. Retain the first endpoint and switch to page
-  // one only after a real drag reaches page zero's final word.
+  // Unlike direct clipping, this lookup flow only carries a phrase across
+  // one page break. Advance after a real drag reaches page zero's final word.
   if (activePageOffset_ != 0 || !hasNextReaderPage_ || !readerPageLoad_) return false;
 
   int firstIdx = -1;

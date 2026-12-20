@@ -409,6 +409,20 @@ def run_smoke(args: argparse.Namespace) -> int:
                     if args.relayout_publisher:
                         destination.write(ROOT / "lib/EpdFont/builtinFonts/source/Bitter/Bitter-Regular.ttf",
                                           "OEBPS/relayout.ttf")
+        elif args.clipping_selection and book == DEFAULT_BOOK:
+            # Keep the original lookup words and add enough same-spine text
+            # to exercise extension beyond two screens.
+            simulator_book = temp_root / book.name
+            paragraph = (
+                b"<p>We followed the path down the hill and read a few lines from the "
+                b"note before the last light faded over the water.</p>"
+            )
+            with zipfile.ZipFile(book) as source, zipfile.ZipFile(simulator_book, "w") as destination:
+                for entry in source.infolist():
+                    data = source.read(entry)
+                    if entry.filename == "OEBPS/chapter1.xhtml":
+                        data = data.replace(b"</body>", paragraph * 26 + b"</body>")
+                    destination.writestr(entry, data)
         elif args.reading_speed and book == DEFAULT_BOOK:
             # The rendering matrix starts with short pages. Give the timer a
             # continuous run of prose for warm-up, interruption and reopen.
@@ -607,6 +621,13 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.status_bar_captures).resolve())
         if args.clipping_selection:
             env["CROSSINK_SIMULATOR_SMOKE_CLIPPING_SELECTION"] = "1"
+            # Freeze page coverage so marker-geometry tests do not race an
+            # incremental section updating the saved range's layout metadata.
+            settings = temp_root / "fs_" / ".crosspoint" / "crossink-settings.json"
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            values = json.loads(settings.read_text()) if settings.exists() else {}
+            values["indexingMethod"] = 1
+            settings.write_text(json.dumps(values))
         if args.dictionary or args.clipping_selection:
             dictionary = temp_root / "fs_" / "dictionary-smoke"
             dictionary.mkdir()
