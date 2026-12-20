@@ -4,7 +4,6 @@
 
 - Set up to two custom HTTP headers per OPDS server for catalogs protected by services like Cloudflare Access (adapted from CrossPoint #3016).
 - Use **Settings > System > Advanced > SD Debug Logging** to collect CrossInk logs on the SD card without USB serial. Recording stops after 30 minutes of awake use or when the log reaches its size limit.
-- On EEGO A4, use **Settings > System > Advanced > Calibrate Display Voltage** to help reduce ghosting (adapted from CrossPoint #4813).
 - Choose a separator for the top or bottom reader status bar without centering its items ([Discussion #1023](https://github.com/uxjulia/CrossInk/discussions/1023)).
 - Assign a Double-Press shortcut to the power button or either side button. Existing assignments and wake behavior stay unchanged until you opt in.
 - Choose which directions mean Previous and Next when rotating on the X3 and X4 family. Find **Page Turn Directions** below **Orientation Aware** in Front Buttons or Side Buttons.
@@ -15,10 +14,8 @@
 
 - Render EPUB and BMP images faster on ESP32-S3 readers, including when decoding images for the first time (adapted from CrossPoint #4575).
 - Use the screen's measured gray levels for unfiltered book covers and custom sleep images where supported (adapted from CrossPoint #4774).
-- Refresh only the changing area on supported screens during downloads and firmware updates, reducing full-screen flicker (adapted from CrossPoint #4799).
+- Reduce screen flicker during font and plugin downloads, Calibre transfers, and firmware updates by refreshing only the changing area on supported displays (adapted from CrossPoint #4799).
 - Prepare the next EPUB text page during screen refresh on supported X4 Pro, X4 Classic, and EEGO A4 panels (adapted from CrossPoint #4518).
-- Prepare your current book and other recently opened unfinished EPUBs before scanning the selected folder while charging.
-- Keep the CPU at normal speed between closely spaced EPUB indexing steps.
 - Show the part name next to nested EPUB chapter titles in the Frontlight drawer.
 - On touch readers, outline the available targets in the EPUB Footnotes picker so it is clear where to tap (adapted from CrossPoint #4842).
 
@@ -26,31 +23,16 @@
 
 - Keep the generated `My Clippings.txt` off Cover Grid Home. It can still be opened from Browse Files.
 - Smooth the edges of small caps in EPUBs when text anti-aliasing is on.
-
-- Open the correct OPDS catalog section when it also includes a search link (Free-Ink SDK #275).
-- Keep the Frontlight drawer closed after using **Sync Book** from Home or the reader.
-- On touch devices, tap the back arrow or the Footnotes heading to return to the page you were reading.
-- Wake without loading the selected UI Fallback Font until a character actually needs it (#1012).
 - Keep EPUB styles from leaking between chapters so **Ignore Body Font** uses your chosen font for body text.
-- Avoid an overly strict memory check when loading more pages in Plugin Hub on X3 and X4 (#1006).
-- On EEGO A4, return Home without replugging if USB Drive stays open after safely ejecting and unplugging (#990).
 - Render progressive JPEG illustrations with more detail in EPUBs on readers with PSRAM (#1017).
-- Show why book progress couldn't sync, including unreadable positions, SD card errors, and server errors even when stats or clippings sync separately.
-- In landscape, the upper front adjustment button increases character spacing and the lower button decreases it.
-- Show Loading on slow cached EPUB opens without interrupting quick opens or a reading page already visible on Quick Resume.
-- Avoid a screen flash when opening the reader drawer over text on X4 Pro.
-- Keep the numeral 8 upright in the Small UI font.
+- Keep the reading page visible during Quick Resume when a cached EPUB is slow to reopen (#995).
 - Keep the highlight visible when navigating or wrapping around scrolling option lists with buttons.
-- Keep sleep covers and custom images at their normal brightness while indexing books on the charger.
 - On X3, X4, X4 Classic, and X4 Pro, keep orientation-aware page-turn buttons consistent in both landscape directions (#1016).
 - Keep reader long-press shortcuts on the same physical buttons in landscape and use the same directional controls for dictionary and clipping selection. Back no longer moves the clipping cursor (#1016).
-- Retry briefly when a Wi-Fi scan fails to start instead of immediately showing an empty network list. (adapted from CrossPoint #4752).
-- Give the first saved Wi-Fi network more time to connect automatically without slowing down later attempts. (adapted from CrossPoint #4740).
 - Show 100% EPUB progress only on the confirmed final page, without changing saved progress or finished-book sync. (adapted from CrossPoint #4552).
 - Render the Arabic letter AE correctly when it joins the preceding letter in EPUBs. (adapted from CrossPoint #3333).
 - Center the title, covers, and progress together between the status bar and menu in Lyra Carousel.
 - Make the charging bolt easier to recognize in small battery icons.
-- Register quick taps on the EEGO A4 Home button more reliably, and respond without the double-tap delay when Double Tap is set to Ignore.
 - Sharpen enlarged bitmap drop caps in EPUBs so their edges look less blurry with text anti-aliasing on (adapted from CrossPoint #4849).
 - Resume optimized EPUBs near the synced position when Audiobookshelf provides only a percentage.
 
