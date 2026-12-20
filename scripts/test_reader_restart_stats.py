@@ -55,13 +55,9 @@ struct Manager {
 } activityManager;
 void armSilentRestartReaderPageBuild(const std::string&,uint16_t,uint16_t,bool){++armed;}
 bool silentRestartToReader(){if(restartFails)return false;++restarts;return true;}
-struct SessionStats : GlobalReadingStats {
-  using GlobalReadingStats::operator=;
-  GlobalReadingStats& get(){return *this;}
-};
 struct Reader {
   Book book; Book* epub=&book; Book* xtc=&book;
-  BookReadingStats stats; SessionStats globalStats;
+  BookReadingStats stats; ReaderGlobalStats globalStats;
   bool statsTrackingActive=true,pendingStatsCommit=false;
   ReadingSessionDates readingSessionDates;
   ReadingStatsDateTime pageStartLocalDateTime;
@@ -111,6 +107,7 @@ struct EpubReaderActivity:Reader {
  void network0();void network1();void network2();
 };
 struct XtcReaderActivity:Reader {
+ void finishOpeningWork(){assert(lockHeld);}
  bool checkpointReadingStatsBeforeRestart();bool saveProgressBeforeRestart();
  bool network0();bool network1();bool network2();bool network3();bool network4();bool network5();
 };
@@ -128,14 +125,14 @@ template<class T> void checkpoints(){
  assert(savedBook.totalReadingSeconds==65 && savedGlobal.totalReadingSeconds==65);
  assert(savedGlobal.totalSessions==1 && savedBook.sessionCount==1);
  assert(savedGlobal.readingHistoryAnchorDay==readingStatsDayIndex({2026,10,23}));
- assert(r.stats.totalReadingSeconds==0 && r.globalStats.totalReadingSeconds==0);
+ assert(r.stats.totalReadingSeconds==0 && r.globalStats.get().totalReadingSeconds==0);
  assert(r.sessionReadingSeconds==65);
  assert(r.saveProgressBeforeRestart());
  assert(savedGlobal.totalReadingSeconds==65 && savedGlobal.totalSessions==1);
  // A cancelled handoff followed by ordinary exit must not count the preview twice.
- commitReadingSession(r.stats,r.globalStats,r.sessionReadingSeconds,&r.readingSessionDates);
- assert(r.globalStats.totalReadingSeconds==65 && r.globalStats.totalSessions==1);
- T resumed;resumed.stats=savedBook;resumed.globalStats=savedGlobal;
+ commitReadingSession(r.stats,r.globalStats.get(),r.sessionReadingSeconds,&r.readingSessionDates);
+ assert(r.globalStats.get().totalReadingSeconds==65 && r.globalStats.get().totalSessions==1);
+ T resumed;resumed.stats=savedBook;resumed.globalStats.get()=savedGlobal;
  resumed.sessionReadingSeconds=10;resumed.currentPageSeconds=5;
  resumed.setReadingInterval({{2026,10,23},12,1,5},10);
  assert(resumed.saveProgressBeforeRestart());
@@ -145,7 +142,7 @@ template<class T> void checkpoints(){
   bookFails=failure==0;globalFails=failure==1;dailyFails=failure==2;journalFails=failure==3;
   retry.progressFails=failure==4;
   assert(!retry.saveProgressBeforeRestart());
-  assert(retry.sessionReadingSeconds==65 && retry.globalStats.totalReadingSeconds==0);
+  assert(retry.sessionReadingSeconds==65 && retry.globalStats.get().totalReadingSeconds==0);
   bookFails=globalFails=dailyFails=journalFails=false;retry.progressFails=false;
   assert(retry.saveProgressBeforeRestart());
   assert(savedGlobal.totalReadingSeconds==65 && savedGlobal.totalSessions==1);
@@ -160,7 +157,7 @@ template<class T> void checkpoints(){
                                          savedGlobal.readingHistoryBits,&today)==2);
  reset();T disabled;disabled.statsTrackingActive=false;disabled.sessionReadingSeconds=0;
  assert(disabled.saveProgressBeforeRestart());assert(bookWrites==0 && globalWrites==0);
- disabled.pendingStatsCommit=true;disabled.stats.totalReadingSeconds=50;disabled.globalStats.totalReadingSeconds=50;
+ disabled.pendingStatsCommit=true;disabled.stats.totalReadingSeconds=50;disabled.globalStats.get().totalReadingSeconds=50;
  assert(disabled.saveProgressBeforeRestart());assert(savedGlobal.totalReadingSeconds==50);
 }
 int main(){
@@ -195,7 +192,7 @@ int main(){
  }
  // An old snapshot with the same counts must not hide a failed global write.
  reset();EpubReaderActivity stale;assert(stale.saveProgressBeforeRestart());
- globalFails=true;stale.globalStats.totalPagesTurned=9;
+ globalFails=true;stale.globalStats.get().totalPagesTurned=9;
  assert(!stale.saveProgressBeforeRestart());
  reset();EpubReaderActivity links;links.linksFail=true;assert(!links.saveProgressBeforeRestart());
  // Checked global saves still attempt the global write when daily persistence fails.

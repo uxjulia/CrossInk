@@ -2,6 +2,7 @@
 #include <Epub/RuledLineLayout.h>
 #include <Txt.h>
 
+#include <atomic>
 #include <optional>
 #include <vector>
 
@@ -42,6 +43,9 @@ class TxtReaderActivity final : public Activity {
   bool longPressBackHandled = false;
   bool longPressMenuHandled = false;
   bool skipRecentBookUpdateOnEntry = false;
+  bool openingWorkPending = true;
+  bool firstPageShown = false;  // guarded by RenderLock
+  void finishOpeningWork();
   ReaderProgressSaveDebouncer progressSaveDebouncer;
 #if CROSSINK_APP_CAP_TOUCH
   ReaderPinchGesture pinchFontGesture;
@@ -89,8 +93,16 @@ class TxtReaderActivity final : public Activity {
   static uint16_t fitPageLineSpacing(std::vector<PageLine>& lines, GfxRenderer& renderer, int fontId,
                                      int viewportHeight, int8_t spacing, bool ruled, bool fullPage);
   bool loadPageAtOffset(size_t offset, std::vector<PageLine>* outLines, size_t& nextOffset, uint8_t* scratch = nullptr);
-  void buildPageIndex();
-  bool loadPageIndexCache();
+  // The last offset is the next unmeasured page while indexing.
+  std::atomic<bool> indexing{false};
+  bool resumeFailed = false;
+  bool pageReadFailed = false;
+  bool idleIndexPaused = false;
+  void appendBoundary(size_t next);
+  void extendIndex(size_t budget);
+  void indexThrough(size_t offset);
+  void updatePageEstimate();
+  bool loadPageIndexCache(const char* suffix);
   void savePageIndexCache() const;
   bool saveProgress(int page);
   bool queueProgressSave();
@@ -140,6 +152,7 @@ class TxtReaderActivity final : public Activity {
   }
   void loop() override;
   void render(RenderLock&&) override;
+  void renderIdle() override;
   bool handleTwoFingerSwipeAction(CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) override;
   bool handleTwoFingerRotation(bool clockwise) override;
 #if CROSSINK_APP_CAP_TOUCH

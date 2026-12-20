@@ -22,6 +22,7 @@
 - On readers with PSRAM, reopen long EPUB chapters and return to your place sooner after changing fonts or spacing. Text stays in place while page counts update, and the status bars show estimates until pagination finishes.
 - On dual-core readers with PSRAM, prepare upcoming EPUB chapters in the background while you read.
 - Reopen EPUBs with less work before the first page, especially in books with many chapters.
+- Start reading TXT files while the remaining pages are counted. TXT and XTC readers prepare sleep covers and update Recents after opening.
 
 ### Fixed
 

@@ -136,7 +136,6 @@ void XtcReaderActivity::onEnter() {
   loadProgress();
 
   stats = BookReadingStats::load(xtc->getCachePath());
-  globalStats = GlobalReadingStats::load();
   bookStatsEnabled = BookStatsTracking::isBookEnabled(xtc->getCachePath());
   statsTrackingActive = SETTINGS.shouldTrackReadingStats() && bookStatsEnabled;
   paceDirty = false;
@@ -149,15 +148,18 @@ void XtcReaderActivity::onEnter() {
   // Save current XTC as last opened book and add to recent books
   APP_STATE.openEpubPath = xtc->getPath();
   APP_STATE.saveToFile();
-  if (!skipRecentBookUpdateOnEntry) {
-    RECENT_BOOKS.addOrUpdateBook(xtc->getPath(), xtc->getTitle(), xtc->getAuthor(), xtc->getThumbBmpPath());
-  }
-  showOpeningFeedback();
-  SleepCoverAssets::prepareXtc(*xtc);
-
   showOpeningFeedback();
   // Trigger first update
   requestUpdate();
+}
+
+void XtcReaderActivity::finishOpeningWork() {
+  if (!openingWorkPending || !xtc) return;
+  openingWorkPending = false;
+  if (!skipRecentBookUpdateOnEntry) {
+    RECENT_BOOKS.addOrUpdateBook(xtc->getPath(), xtc->getTitle(), xtc->getAuthor(), xtc->getThumbBmpPath());
+  }
+  SleepCoverAssets::prepareXtc(*xtc);
 }
 
 void XtcReaderActivity::onExit() {
@@ -170,6 +172,7 @@ void XtcReaderActivity::onExit() {
   if (!flushQueuedProgress()) {
     LOG_ERR("XTR", "Failed to flush debounced reader progress on exit");
   }
+  finishOpeningWork();
   pluginEvents.exit(getCurrentBookPath(), getScreenshotInfo().progressPercent);
 
   APP_STATE.readerActivityLoadCount = 0;
@@ -223,6 +226,10 @@ void XtcReaderActivity::openReaderMenu() {
 }
 
 void XtcReaderActivity::loop() {
+  if (openingWorkPending && !mappedInput.hasPendingActivity()) {
+    RenderLock lock(*this, RenderLock::Mode::Try);
+    if (lock.ownsLock() && firstPageShown) finishOpeningWork();
+  }
   if (mappedInput.hasPendingActivity() || RenderLock::peek()) statsSaveDelay.defer(millis());
   pluginEvents.pollWhenIdle(getCurrentBookPath());
   if (!xtc) {
@@ -719,7 +726,7 @@ void XtcReaderActivity::checkpointReadingStatsWhenIdle() {
     return;
   }
   if (xtc && readingSessionJournal.revision() != statsCheckpointRevision &&
-      saveReadingSessionCheckpoint(stats, globalStats, sessionReadingSeconds, &readingSessionDates,
+      saveReadingSessionCheckpoint(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates,
                                    xtc->getCachePath())) {
     statsCheckpointRevision = readingSessionJournal.revision();
   }
@@ -736,7 +743,7 @@ void XtcReaderActivity::flushDeferredReadingStats(const bool allowCheckpoint) {
     LOG_ERR("SessionStats", "Reading session checkpoint deferred");
   }
   if (allowCheckpoint && xtc && readingSessionJournal.revision() != statsCheckpointRevision &&
-      saveReadingSessionCheckpoint(stats, globalStats, sessionReadingSeconds, &readingSessionDates,
+      saveReadingSessionCheckpoint(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates,
                                    xtc->getCachePath())) {
     statsCheckpointRevision = readingSessionJournal.revision();
   }
@@ -755,7 +762,7 @@ void XtcReaderActivity::recordForwardPageTurn(const uint32_t seconds, const bool
   }
   if (statsTrackingActive) {
     stats.totalPagesTurned++;
-    globalStats.totalPagesTurned++;
+    globalStats.get().totalPagesTurned++;
   }
 }
 
@@ -812,7 +819,7 @@ void XtcReaderActivity::commitReadingStats() {
   if (statsTrackingActive) {
     recordCurrentPageReadingTime("session_commit");
     readingSessionJournal.flush();
-    commitReadingSession(stats, globalStats, sessionReadingSeconds, &readingSessionDates);
+    commitReadingSession(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates);
   }
   sessionReadingSeconds = 0;
   readingSessionDates.reset();
@@ -821,7 +828,7 @@ void XtcReaderActivity::commitReadingStats() {
     pendingSync.mark(xtc->getPath(), SyncPending::STATS_BIT);
     paceDirty = false;
     if (statsTrackingActive || pendingStatsCommit) {
-      if (globalStats.save()) pendingStatsCommit = false;
+      if (globalStats.get().save()) pendingStatsCommit = false;
     }
   }
 }
@@ -836,7 +843,7 @@ void XtcReaderActivity::finalizeReadingStatsOnExit() {
 void XtcReaderActivity::applyBookStatsEditsFromDisk() {
   if (!xtc) return;
   importBookStatsEdits(stats, BookReadingStats::load(xtc->getCachePath()));
-  globalStats.completedBooks = GlobalReadingStats::load().completedBooks;
+  globalStats.get().completedBooks = GlobalReadingStats::load().completedBooks;
 }
 
 void XtcReaderActivity::resetCurrentBookStatsAfterDelete() {
@@ -860,11 +867,11 @@ void XtcReaderActivity::setBookCompleted(const bool isCompleted) {
   if (saved) pendingSync.mark(xtc->getPath(), SyncPending::STATS_BIT);
   if (saved && statsTrackingActive) {
     if (isCompleted) {
-      globalStats.completedBooks++;
-    } else if (globalStats.completedBooks > 0) {
-      globalStats.completedBooks--;
+      globalStats.get().completedBooks++;
+    } else if (globalStats.get().completedBooks > 0) {
+      globalStats.get().completedBooks--;
     }
-    globalStats.save();
+    globalStats.get().save();
   }
 }
 
@@ -908,13 +915,13 @@ std::unique_ptr<Activity> XtcReaderActivity::createFrontlightReadingStatsActivit
   }
 
   const bool hasSyncedStats = GlobalReadingStats::hasSyncedStats();
-  auto statsActivity =
-      hasSyncedStats
-          ? makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, xtc->getTitle(), xtc->getCachePath(),
-                                                 displayStats, getCurrentBookProgressPercent(), false, 0, globalStats,
-                                                 GlobalReadingStats::loadAggregated(globalStats))
-          : makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, xtc->getTitle(), xtc->getCachePath(),
-                                                 displayStats, getCurrentBookProgressPercent(), false, 0, globalStats);
+  auto statsActivity = hasSyncedStats ? makeUniqueNoThrow<BookStatsActivity>(
+                                            renderer, mappedInput, xtc->getTitle(), xtc->getCachePath(), displayStats,
+                                            getCurrentBookProgressPercent(), false, 0, globalStats.get(),
+                                            GlobalReadingStats::loadAggregated(globalStats.get()))
+                                      : makeUniqueNoThrow<BookStatsActivity>(
+                                            renderer, mappedInput, xtc->getTitle(), xtc->getCachePath(), displayStats,
+                                            getCurrentBookProgressPercent(), false, 0, globalStats.get());
   if (statsActivity) statsActivity->setSyncBookPath(xtc->getPath());
   return statsActivity;
 }
@@ -923,7 +930,7 @@ void XtcReaderActivity::onFrontlightPanelClosed() {
   // Keep live counters: the drawer stats screen may have saved a preview that
   // already includes the pending session.
   if (xtc) importBookStatsEdits(stats, BookReadingStats::load(xtc->getCachePath()));
-  refreshGlobalStatsAfterOverlay(globalStats, globalStatsResetRevisionAtPanelOpen);
+  refreshGlobalStatsAfterOverlay(globalStats.get(), globalStatsResetRevisionAtPanelOpen);
   resumeReadingStatsTimer("frontlight_panel_return");
   requestUpdate();
 }
@@ -1306,6 +1313,7 @@ void XtcReaderActivity::render(RenderLock&&) {
       endOfBookMenuActive.store(endOfBookOptions->menuActive(), std::memory_order_relaxed);
       mappedInput.setMenuMode(endOfBookOptions->menuActive());
       endOfBookOptions->render(renderer, mappedInput);
+      firstPageShown = true;
     }
     openingFeedback.finish();
     renderer.displayBuffer();
@@ -1313,6 +1321,7 @@ void XtcReaderActivity::render(RenderLock&&) {
   }
 
   renderPage(pageToRender);
+  firstPageShown = true;
   openingFeedback.finish();
   pageShownAtMs = millis();
   startDailyReadingInterval();
@@ -1731,7 +1740,7 @@ bool XtcReaderActivity::checkpointReadingStatsBeforeRestart() {
   recordCurrentPageReadingTime("restart_checkpoint");
   bool saved = readingSessionJournal.checkpoint();
   if (xtc && (statsTrackingActive || pendingStatsCommit) &&
-      !saveReadingSessionCheckpoint(stats, globalStats, sessionReadingSeconds, &readingSessionDates,
+      !saveReadingSessionCheckpoint(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates,
                                     xtc->getCachePath())) {
     saved = false;
   }
@@ -1747,5 +1756,6 @@ bool XtcReaderActivity::saveProgressBeforeRestart() {
     LOG_ERR("READER", "Failed to save progress before restart");
     saved = false;
   }
+  finishOpeningWork();
   return saved;
 }

@@ -138,6 +138,8 @@ Version 6 appends two signed 32-bit values after the page count and before page 
 
 Version 5 adds signed `characterSpacing` (-5..5) after the source file size in the index header. A changed spacing value or older version rebuilds pagination around the stored text position. Home reads this same header before displaying reading progress.
 
+When a reader closes before pagination finishes, `index.part` stores the same header and offset format for the measured prefix. The last offset starts the next unmeasured page. Only the TXT reader resumes this file after checking the layout and offsets. Home and Sleep use `index.bin` for complete indexes.
+
 ## TXT `progress.bin`
 
 Each TXT cache stores a six-byte progress record: a little-endian `u16` page

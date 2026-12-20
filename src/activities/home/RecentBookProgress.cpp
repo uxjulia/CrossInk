@@ -186,22 +186,21 @@ float loadTxtProgressPercent(const RecentBook& book) {
     return -1.0f;
   }
 
-  // TXT progress starts with a 16-bit page number; the remaining bytes are a
-  // file offset used only to restore the reader page.
-  // Read the reader's four-byte minimum so an interrupted write is rejected,
-  // then decode only its two-byte page field.
-  uint8_t progressData[4];
+  // A six-byte progress record also carries the byte offset. It is the
+  // only progress available if the reader exited during initial indexing.
+  uint8_t progressData[6]{};
   const int progressBytes = progressFile.read(progressData, sizeof(progressData));
   progressFile.close();
-  if (progressBytes != static_cast<int>(sizeof(progressData))) {
-    return -1.0f;
-  }
+  if (progressBytes < 4) return -1.0f;
 
   const uint16_t currentPage = static_cast<uint16_t>(progressData[0]) | (static_cast<uint16_t>(progressData[1]) << 8);
 
   FsFile indexFile;
   if (!Storage.openFileForRead("RBPR", txt.getCachePath() + "/index.bin", indexFile)) {
-    return -1.0f;
+    const uint32_t offset = uint32_t(progressData[2]) | (uint32_t(progressData[3]) << 8) |
+                            (uint32_t(progressData[4]) << 16) | (uint32_t(progressData[5]) << 24);
+    if (progressBytes != 6 || offset >= txt.getFileSize() || (!offset && currentPage)) return -1.0f;
+    return clampProgressPercent(100.0f * offset / txt.getFileSize());
   }
 
   uint32_t magic = 0;

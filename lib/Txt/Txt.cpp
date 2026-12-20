@@ -198,6 +198,6 @@ bool Txt::readContent(uint8_t* buffer, size_t offset, size_t length) const {
     return false;
   }
 
-  size_t bytesRead = file.read(buffer, length);
-  return bytesRead > 0;
+  const auto bytesRead = file.read(buffer, length);
+  return bytesRead > 0 && static_cast<size_t>(bytesRead) == length;
 }

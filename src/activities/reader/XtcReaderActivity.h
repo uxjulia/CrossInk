@@ -52,7 +52,7 @@ class XtcReaderActivity final : public Activity {
   uint32_t statsCheckpointRevision = 0;
   void startDailyReadingInterval();
   BookReadingStats stats;
-  GlobalReadingStats globalStats;
+  ReaderGlobalStats globalStats;
   bool bookStatsEnabled = true;
   bool statsTrackingActive = true;
   bool paceDirty = false;
@@ -70,6 +70,9 @@ class XtcReaderActivity final : public Activity {
   ReaderButtonShortcuts readerButtonShortcuts;
   bool longPressBackHandled = false;
   bool skipRecentBookUpdateOnEntry = false;
+  bool openingWorkPending = true;
+  bool firstPageShown = false;  // guarded by RenderLock
+  void finishOpeningWork();
   ReaderProgressSaveDebouncer progressSaveDebouncer;
   // Records this book's stats on the sync pending-push list once per session.
   SyncPending::SessionMarker pendingSync;

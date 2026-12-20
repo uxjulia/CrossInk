@@ -58,9 +58,11 @@ struct FsFile {
 struct {
   std::vector<uint8_t> progress = {4, 0, 0, 0, 0, 0};
   std::vector<uint8_t> index;
+  bool missingIndex = false;
   bool openFileForRead(const char*, const std::string& path, FsFile& file) {
     // Match the hardware's single-reader restriction and check explicit closes.
     assert(openFiles == 0);
+    if (path.ends_with("/index.bin") && missingIndex) return false;
     file.bytes = path.ends_with("/index.bin") ? &index : &progress;
     ++openFiles;
     return true;
@@ -100,6 +102,12 @@ int main() {
         for v in (6, 7, 8, 9)
     ) + r'''
     Storage.index = valid;
+    Storage.missingIndex = true;
+    Storage.progress = {4, 0, 0xF4, 1, 0, 0};
+    assert(loadTxtProgressPercent(RecentBook{}) == 50.0f && openFiles == 0);
+    Storage.progress.resize(4);
+    assert(loadTxtProgressPercent(RecentBook{}) < 0 && openFiles == 0);
+    Storage.missingIndex = false;
     Storage.progress.resize(3);
     assert(loadTxtProgressPercent(RecentBook{}) < 0);
     assert(openFiles == 0);
