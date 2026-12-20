@@ -65,6 +65,17 @@ void CrossPointState::pushRecentBoot(uint16_t idx) {
   if (recentBootFill < BOOT_RECENT_COUNT) recentBootFill++;
 }
 
+std::string CrossPointState::takeReaderResumePath() {
+  // The counter guards against boot loops. Keep the path in the same snapshot
+  // so normal reader entry can skip rewriting it. Publish it in RAM only on success.
+  ++readerActivityLoadCount;
+  const bool saved = saveToFile();
+  std::string path;
+  path.swap(openEpubPath);
+  if (!saved) saveToFile();  // Retry the guard with a smaller, empty-path snapshot.
+  return path;
+}
+
 bool CrossPointState::saveToFile() const {
   std::lock_guard<std::mutex> storeLock(storeMutex);
   std::lock_guard<std::mutex> stateLock(_mutex);

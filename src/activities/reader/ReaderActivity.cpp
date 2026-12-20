@@ -241,4 +241,9 @@ void ReaderActivity::onEnter() {
   }
 }
 
-void ReaderActivity::onGoBack() { finish(); }
+void ReaderActivity::onGoBack() {
+  // A failed automatic resume never reaches reader entry. Persist the cleared
+  // path so Home and sleep don't reuse a book that could not be opened.
+  if (APP_STATE.readerActivityLoadCount && APP_STATE.openEpubPath.empty()) APP_STATE.saveToFile();
+  finish();
+}

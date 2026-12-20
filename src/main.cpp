@@ -1879,6 +1879,9 @@ void setup() {
   pluginevents::refreshSubscriptions();
   Storage.installDateTimeCallback(&SETTINGS.clockUtcOffsetQ);
   APP_STATE.loadFromFile();
+  // Cable preparation can open the last book before normal boot dispatch.
+  // Only an intentional restart may reuse a guarded reader path.
+  if (cablePreparation || !isSilentReboot || !isValidSilentTarget) APP_STATE.discardInterruptedResume();
 #ifdef SIMULATOR
   prepareSimulatorSmokeState();
 #endif
@@ -2154,14 +2157,9 @@ void setup() {
                                      : HalDisplay::FAST_REFRESH;
     activityManager.goHome(HomeMenuItem::NONE, homeRefreshMode);
   } else {
-    // Clear app state to avoid getting into a boot loop if the epub doesn't load
-    const auto path = APP_STATE.openEpubPath;
-    APP_STATE.openEpubPath = "";
-    APP_STATE.readerActivityLoadCount++;
-    APP_STATE.saveToFile();
     // Keep a restored Quick Resume page intact; otherwise use the normal loading delay.
     const auto notice = quickResumeFrameVisible ? ReaderOpeningNotice::Disabled : ReaderOpeningNotice::Delayed;
-    activityManager.goToReader(path, false, allowFastInitialReaderRefresh, false, notice);
+    activityManager.goToReader(APP_STATE.takeReaderResumePath(), false, allowFastInitialReaderRefresh, false, notice);
   }
 
   if (resume == BootResume::Silent || resume == BootResume::Network) {

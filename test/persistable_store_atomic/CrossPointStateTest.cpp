@@ -113,3 +113,37 @@ TEST_F(CrossPointStateTest, RestoresCompleteLegacyTemporaryStateOnBoot) {
   EXPECT_TRUE(Storage.exists(STATE_PATH));
   EXPECT_FALSE(Storage.exists((std::string(STATE_PATH) + ".tmp").c_str()));
 }
+
+TEST_F(CrossPointStateTest, ReaderResumeKeepsCrashGuardWithoutRewritingRestoredPath) {
+  APP_STATE.openEpubPath = "/book.epub";
+  APP_STATE.lastSleepFromReader = true;
+  const auto path = APP_STATE.takeReaderResumePath();
+  EXPECT_TRUE(APP_STATE.openEpubPath.empty());
+  APP_STATE.openEpubPath = path;
+  ASSERT_TRUE(APP_STATE.saveToFile());
+  EXPECT_EQ(Storage.writeAttempts, 1U);
+  ASSERT_TRUE(APP_STATE.loadFromFile());
+  EXPECT_EQ(APP_STATE.readerActivityLoadCount, 1);
+  EXPECT_EQ(APP_STATE.openEpubPath, "/book.epub");
+  APP_STATE.discardInterruptedResume();
+  EXPECT_TRUE(APP_STATE.openEpubPath.empty());
+  ASSERT_TRUE(APP_STATE.saveToFile());
+  ASSERT_TRUE(APP_STATE.loadFromFile());
+  EXPECT_TRUE(APP_STATE.openEpubPath.empty());
+  EXPECT_EQ(APP_STATE.readerActivityLoadCount, 1);
+}
+
+TEST_F(CrossPointStateTest, ResumeRetriesGuardAndRestoresPathAfterFailedSave) {
+  APP_STATE.openEpubPath = "/book.epub";
+  APP_STATE.discardInterruptedResume();
+  Storage.failNextWrite();
+  const auto path = APP_STATE.takeReaderResumePath();
+  ASSERT_EQ(path, "/book.epub");
+  ASSERT_TRUE(APP_STATE.loadFromFile());
+  EXPECT_TRUE(APP_STATE.openEpubPath.empty());
+  EXPECT_EQ(APP_STATE.readerActivityLoadCount, 1);
+  APP_STATE.openEpubPath = path;
+  ASSERT_TRUE(APP_STATE.saveToFile());
+  ASSERT_TRUE(APP_STATE.loadFromFile());
+  EXPECT_EQ(APP_STATE.openEpubPath, path);
+}
