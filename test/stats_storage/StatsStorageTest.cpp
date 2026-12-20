@@ -873,3 +873,30 @@ TEST_F(StatsStorageTest, FailedDailyDirectoryScanNeverInventsAnIdentity) {
   faults.failScan = false;
   EXPECT_TRUE(DailyReadingStats::counterId(id));
 }
+
+TEST_F(StatsStorageTest, OpeningWithoutHistorySkipsAbsentNamesAndStillRecoversOlderBackups) {
+  ASSERT_FALSE(StatsStorage::localPath("/.crosspoint/global_stats.bin").empty());
+  writeBytes(std::string(CACHE) + "/progress.bin", {1});
+  faults = {};
+  EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 0u);
+  EXPECT_EQ(faults.directoryOpens, 1u);
+  EXPECT_LE(faults.readOpens, 2u);
+  legacyBook(120);
+  ASSERT_TRUE(Storage.rename(LEGACY_BOOK, (std::string(LEGACY_BOOK) + ".bak").c_str()));
+  EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 120u);
+}
+
+TEST_F(StatsStorageTest, OpeningWithUnreadableDirectoryStillProbesLegacyHistory) {
+  legacyBook(3600);
+  faults.failScan = true;
+  EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 3600u);
+}
+
+TEST_F(StatsStorageTest, OpeningWithCurrentHistoryAvoidsDirectoryScan) {
+  BookReadingStats book;
+  book.totalReadingSeconds = 117;
+  ASSERT_TRUE(book.save(CACHE));
+  faults = {};
+  EXPECT_EQ(BookReadingStats::load(CACHE).totalReadingSeconds, 117u);
+  EXPECT_EQ(faults.directoryOpens, 0u);
+}

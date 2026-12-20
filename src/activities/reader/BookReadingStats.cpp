@@ -167,9 +167,20 @@ int readStatsPayload(FsFile& f, uint8_t (&data)[STATS_FILE_SIZE]) {
   return n;
 }
 
+// Most active books have the current file. Only walk the directory if we
+// need older names. An incomplete walk returns all slots for direct probing.
+uint8_t statsSlots(const std::string& cachePath, uint8_t version, StatsStorage::BookFiles& files) {
+  static_assert(STATS_FILE_VERSION < std::size(StatsStorage::BookFiles{}.slots));
+  if (version == STATS_FILE_VERSION) return StatsStorage::BookFiles::All;
+  if (version == STATS_FILE_VERSION - 1) files = StatsStorage::bookFiles(cachePath);
+  return files.slots[version];
+}
+
 int readBookStats(const std::string& cachePath, uint8_t (&data)[STATS_FILE_SIZE]) {
   FsFile f;
+  StatsStorage::BookFiles files;
   for (uint8_t version = STATS_FILE_VERSION; version >= OLDEST_VERSIONED_STATS_FILE_VERSION; --version) {
+    if (!statsSlots(cachePath, version, files)) continue;
     const std::string name = statsFileNameForVersion(version);
     if (!openRecoverableStatsFile(cachePath + "/" + name, f, version)) continue;
     const int n = readStatsPayload(f, data);
@@ -182,6 +193,7 @@ int readBookStats(const std::string& cachePath, uint8_t (&data)[STATS_FILE_SIZE]
     return n;
   }
 
+  if (!files.slots[0]) return 0;
   const std::string legacy = StatsStorage::localPath(cachePath + "/" + LEGACY_STATS_FILE_NAME);
   if (!legacy.empty() && Storage.openFileForRead("STATS", legacy, f)) {
     LOG_DBG("STATS", "Migrating legacy %s", LEGACY_STATS_FILE_NAME);
@@ -254,13 +266,8 @@ CompletionSlot readCompletionSlot(const std::string& path, const uint8_t version
 
 bool BookReadingStats::peekCompleted(const std::string& cachePath) {
   StatsStorage::BookFiles files;
-  static_assert(STATS_FILE_VERSION < std::size(files.slots));
-  // Try the current format directly. Most actively read books have it, and an
-  // illustrated book may have hundreds of unrelated files in its cache.
   for (uint8_t version = STATS_FILE_VERSION; version >= OLDEST_VERSIONED_STATS_FILE_VERSION; --version) {
-    if (version == STATS_FILE_VERSION - 1) files = StatsStorage::bookFiles(cachePath);
-    const uint8_t slots =
-        version == STATS_FILE_VERSION ? static_cast<uint8_t>(StatsStorage::BookFiles::All) : files.slots[version];
+    const auto slots = statsSlots(cachePath, version, files);
     if (!slots) continue;
     const auto legacyPath = cachePath + "/" + statsFileNameForVersion(version);
     bool splitRecovery;
