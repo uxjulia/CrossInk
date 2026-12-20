@@ -41,27 +41,37 @@ inline bool allocateDeferredGrayscalePlanes(const GfxRenderer& renderer, Deferre
 // The framebuffer stays untouched, so no BW snapshot/restore. renderPlane()
 // draws one plane (clearScreen(0x00) already done, render mode set) and
 // returns false on failure, which drops the gray pass. Returns false, with
-// nothing displayed, on cleanup turns or when the panel/PSRAM cannot use this path:
+// nothing displayed, on ordinary cleanup turns or when the panel/PSRAM cannot use this path:
 // the caller takes its blocking path.
 template <typename PlaneFn>
 bool displayDeferredGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh, DeferredGrayscalePlanes& planes,
                               PlaneFn&& renderPlane, [[maybe_unused]] const bool pairTextPlanes = false,
                               const bool textPlanesPrepared = false, void (*present)(void*) = nullptr,
-                              void* presentContext = nullptr) {
-  if (pagesUntilFullRefresh <= 1) return false;
+                              void* presentContext = nullptr, int entryRefreshFrequency = 0) {
   const bool combined = renderer.combinesGrayscaleBase();
+  // Combined panels can keep their normal entry scrub and use the same paired
+  // text masks as page turns. Separate panels need their own preconditioning.
+  const bool cleanEntry = combined && pagesUntilFullRefresh == 0 && entryRefreshFrequency > 0;
+  if (pagesUntilFullRefresh <= 1 && !cleanEntry) return false;
   if (!combined && !renderer.supportsDeferredGrayscaleBase()) return false;
+  if (cleanEntry) {
+    // The first AA pass can still allocate up to eight driver planes (EEGO
+    // base, two masks, three Gray3 and two light-tone buffers). Leave room
+    // for those plus our pair, even when PSRAM is fragmented.
+    const size_t bytes = static_cast<size_t>(renderer.getDisplayWidthBytes()) * renderer.getDisplayHeight();
+    if (byteHeapSnapshot(MemoryPool::Psram).largest < 10 * bytes + 128 * 1024) return false;
+  }
   if (!allocateDeferredGrayscalePlanes(renderer, planes)) return false;
   auto& lsb = planes.lsb;
   auto& msb = planes.msb;
   if (combined) {
     LOG_DBG("READER", "Combined grayscale: preparing full-page planes");
-    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+    renderer.displayGrayscaleBase(cleanEntry ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   } else {
     LOG_DBG("READER", "Deferred grayscale: preparing planes during base refresh");
     renderer.displayGrayscaleBaseAsync(HalDisplay::FAST_REFRESH);
   }
-  pagesUntilFullRefresh--;
+  pagesUntilFullRefresh = cleanEntry ? entryRefreshFrequency : pagesUntilFullRefresh - 1;
   bool ok = true;
 #if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
   if (pairTextPlanes && !renderer.grayPlanesAreAbsolute()) {

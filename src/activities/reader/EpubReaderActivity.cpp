@@ -9920,7 +9920,10 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
             composeGrayscaleBuffer();
             return true;
           },
-          /*pairTextPlanes=*/!activeFootnotePreview, prerenderHit, presentPrerender, presentContext)) {
+          /*pairTextPlanes=*/!activeFootnotePreview, prerenderHit, presentPrerender, presentContext,
+          !activeFootnotePreview && !cleanImageBasePending && deferredRefreshCountdown == 0
+              ? SETTINGS.getRefreshFrequency()
+              : 0)) {
     if (prerenderHit) LOG_DBG("ERS", "Presented prerendered text for page %d", section->currentPage);
     pagesUntilFullRefresh = deferredRefreshCountdown;
     if (trySinglePassEntry) LOG_DBG("OPEN", "Requested single-pass UC8179 EPUB entry");

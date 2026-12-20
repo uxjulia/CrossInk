@@ -93,7 +93,7 @@ class GfxRenderer {
     if (pairedTarget) memset(pairedTarget, c, bytes);
   }
   bool combinesGrayscaleBase() const { return combinedBase && !inverted; }
-  void displayGrayscaleBase(int) { events.push_back("combined-base"); }
+  void displayGrayscaleBase(int mode) { events.push_back(mode == 1 ? "clean-base" : "combined-base"); }
   bool supportsDeferredGrayscaleBase() const { return deferredSupported && !inverted; }
   void displayGrayscaleBaseAsync(int) { events.push_back("base"); }
   void copyGrayscalePlanes(const uint8_t* low, const uint8_t* high) {

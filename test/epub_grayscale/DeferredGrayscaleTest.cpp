@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 class HalDisplay {
  public:
-  enum { FAST_REFRESH };
+  enum { FAST_REFRESH, HALF_REFRESH };
 };
 #include "DeferredGrayscale.h"
 #include "ReaderGrayscale.h"
@@ -200,4 +200,38 @@ TEST_F(DeferredGrayscaleTest, AbsoluteTargetDeclinesOptionalPairedOverlay) {
   };
   ASSERT_TRUE(ReaderUtils::displayDeferredGrayscale(renderer, cadence, planes, render, /*pairTextPlanes=*/true));
   EXPECT_EQ(traversals, 2);
+}
+
+TEST_F(DeferredGrayscaleTest, CombinedEntryUsesPairedMasksAndKeepsTheCleanupCadence) {
+  GfxRenderer renderer(800, 480);
+  ReaderUtils::DeferredGrayscalePlanes planes;
+  int cadence = 0;
+  int draws = 0;
+  auto enter = [&] {
+    return ReaderUtils::displayDeferredGrayscale(
+        renderer, cadence, planes,
+        [&] {
+          ++draws;
+          return true;
+        },
+        true, false, nullptr, nullptr, 6);
+  };
+  EXPECT_FALSE(enter());
+  renderer.combinedBase = true;
+  const auto bw = renderer.bw;
+  fakeheap::external.largest = 340 * 1024;
+  EXPECT_FALSE(enter());
+  EXPECT_TRUE(renderer.events.empty());
+  EXPECT_EQ(fakeheap::external.attempts, 0);
+  fakeheap::reset();
+  ASSERT_TRUE(enter());
+  EXPECT_EQ(renderer.events.front(), "clean-base");
+  EXPECT_EQ(draws, 1);
+  EXPECT_EQ(cadence, 6);
+  EXPECT_EQ(renderer.bw, bw);
+  for (int countdown : {-1, 1}) {
+    cadence = countdown;
+    EXPECT_FALSE(enter());
+    EXPECT_EQ(cadence, countdown);
+  }
 }
