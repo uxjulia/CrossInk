@@ -44,6 +44,36 @@ void require(bool ok, const char* what) {
 }  // namespace
 
 void verifyStatsUploadContract() {
+  if (std::getenv("CROSSINK_STATS_TEST_DAILY_PROGRESS")) {
+    const char* server = std::getenv("CROSSINK_STATS_TEST_SERVER");
+    const char* user = std::getenv("CROSSINK_STATS_TEST_USER");
+    const char* password = std::getenv("CROSSINK_STATS_TEST_PASSWORD");
+    require(server && user && password, "daily progress test credentials");
+    KOREADER_STORE.setServerUrl(server);
+    KOREADER_STORE.setCredentials(user, password);
+    KOREADER_STORE.setSyncStats(true);
+    KOREADER_STORE.setMatchMethod(DocumentMatchMethod::FILENAME);
+    SETTINGS.trackReadingStats = 1;
+    ReadingSessionJournal::Session session;
+    const ReadingStatsDateTime points[] = {{{2026, 12, 17}, 23, 59, 20},
+                                           {{2026, 12, 17}, 23, 59, 40},
+                                           {{2026, 12, 18}, 0, 0, 0},
+                                           {{2026, 12, 18}, 0, 0, 20},
+                                           {{2026, 12, 18}, 0, 0, 40}};
+    const int16_t positions[] = {100, 200, 200, 350};
+    for (unsigned i = 0; i < 4; ++i) {
+      session.start(points[i], 48, positions[i]);
+      require(session.accept("/Daily Progress Fixture.epub", points[i + 1], 48, 20), "record daily progress");
+    }
+    require(session.flush(), "save daily progress");
+    require(ReadingSyncUpload::sessions(1) == StatsUploadClient::Result::Ok, "upload daily progress");
+    require(ReadingSessionJournal::uploadPending([](void*, const ReadingSessionJournal::Record&) { return false; },
+                                                 nullptr),
+            "daily progress journal acknowledged");
+    LOG_INF("SMOKE", "Daily print progress upload passed");
+    std::_Exit(0);
+  }
+
   if (const char* mode = std::getenv("CROSSINK_STATS_TEST_SLEEP")) {
     const char* server = std::getenv("CROSSINK_STATS_TEST_SERVER");
     const char* user = std::getenv("CROSSINK_STATS_TEST_USER");

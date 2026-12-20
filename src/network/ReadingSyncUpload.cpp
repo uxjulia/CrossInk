@@ -194,7 +194,7 @@ StatsUploadClient::Result uploadSessions(StatsUploadClient& client, char* payloa
             snprintf(c.payload, c.capacity,
                      "{\"device_id\":\"%s\",\"items\":[{\"session_id\":\"%s\",\"document\":\"%s\","
                      "\"started_at\":%llu,\"ended_at\":%llu,\"seconds\":%lu,\"utc_offset_minutes\":%d,"
-                     "\"start_progress_permille\":%s,\"end_progress_permille\":%s}]}",
+                     "\"start_progress_permille\":%s,\"end_progress_permille\":%s",
                      c.deviceId, record.id, record.document, static_cast<unsigned long long>(record.startedAt),
                      static_cast<unsigned long long>(record.endedAt), static_cast<unsigned long>(record.seconds),
                      int(record.utcOffsetMinutes), start, end);
@@ -203,6 +203,40 @@ StatsUploadClient::Result uploadSessions(StatsUploadClient& client, char* payloa
           c.result = Result::InvalidResponse;
           return false;
         }
+        size_t used = n;
+        if (record.dailyProgressCount != 0) {
+          constexpr char prefix[] = ",\"daily_progress\":[";
+          if (c.capacity - used <= sizeof(prefix) - 1) {
+            c.result = Result::InvalidResponse;
+            return false;
+          }
+          memcpy(c.payload + used, prefix, sizeof(prefix) - 1);
+          used += sizeof(prefix) - 1;
+          for (uint8_t i = 0; i < record.dailyProgressCount; ++i) {
+            const auto& point = record.dailyProgress[i];
+            ReadingStatsDate date;
+            if (!readingStatsDateFromDayIndex(point.day, date)) {
+              c.result = Result::InvalidResponse;
+              return false;
+            }
+            const int wrote =
+                snprintf(c.payload + used, c.capacity - used,
+                         "%s{\"date\":\"%04u-%02u-%02u\",\"start_progress_permille\":%d,\"end_progress_permille\":%d}",
+                         i == 0 ? "" : ",", unsigned(date.year), unsigned(date.month), unsigned(date.day),
+                         point.startPermille, point.endPermille);
+            if (wrote < 0 || static_cast<size_t>(wrote) >= c.capacity - used) {
+              c.result = Result::InvalidResponse;
+              return false;
+            }
+            used += wrote;
+          }
+        }
+        const char* suffix = record.dailyProgressCount ? "]}]}" : "}]}";
+        if (strlen(suffix) >= c.capacity - used) {
+          c.result = Result::InvalidResponse;
+          return false;
+        }
+        memcpy(c.payload + used, suffix, strlen(suffix) + 1);
         c.result = c.client.put("/api/v1/stats/sessions", c.payload, 0, 0, record.id);
         if (c.result != Result::Ok) return false;
         --c.remaining;

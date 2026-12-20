@@ -19,7 +19,7 @@
 namespace ReadingSessionJournal {
 namespace {
 constexpr const char* DIRECTORY = "/.crosspoint/reading_sessions";
-constexpr uint8_t VERSION = 2;
+constexpr uint8_t VERSION = 3;
 
 bool hexId(const char* id) {
   if (strlen(id) != 32) return false;
@@ -28,6 +28,15 @@ bool hexId(const char* id) {
   return true;
 }
 bool valid(const Record& r) {
+  if (r.dailyProgressCount > MAX_PROGRESS_DAYS) return false;
+  for (uint8_t i = 0; i < r.dailyProgressCount; ++i) {
+    const auto& point = r.dailyProgress[i];
+    ReadingStatsDate date;
+    if (!readingStatsDateFromDayIndex(point.day, date) || point.startPermille < 0 ||
+        point.endPermille < point.startPermille || point.endPermille > 1000 ||
+        (i > 0 && point.day <= r.dailyProgress[i - 1].day))
+      return false;
+  }
   return r.id[32] == 0 && r.document[32] == 0 && hexId(r.id) && hexId(r.document) && r.startedAt >= 946684800 &&
          r.endedAt >= r.startedAt && r.seconds >= 10 && r.endedAt - r.startedAt <= 7 * 86400 &&
          r.seconds <= r.endedAt - r.startedAt && r.utcOffsetMinutes >= -720 && r.utcOffsetMinutes <= 840 &&
@@ -62,10 +71,16 @@ bool save(const Record& record) {
   pathFor(path, sizeof(path), directory, record.id);
   SyncFiles::Writer writer(path);
   // Field-by-field serialization avoids ABI-dependent padding in persisted data.
-  return writer.open() && writer.pod(VERSION) && writer.write(record.id, 32) && writer.write(record.document, 32) &&
-         writer.pod(record.startedAt) && writer.pod(record.endedAt) && writer.pod(record.seconds) &&
-         writer.pod(record.utcOffsetMinutes) && writer.pod(record.startProgressPermille) &&
-         writer.pod(record.endProgressPermille) && writer.commit();
+  if (!(writer.open() && writer.pod(VERSION) && writer.write(record.id, 32) && writer.write(record.document, 32) &&
+        writer.pod(record.startedAt) && writer.pod(record.endedAt) && writer.pod(record.seconds) &&
+        writer.pod(record.utcOffsetMinutes) && writer.pod(record.startProgressPermille) &&
+        writer.pod(record.endProgressPermille) && writer.pod(record.dailyProgressCount)))
+    return false;
+  for (uint8_t i = 0; i < record.dailyProgressCount; ++i) {
+    const auto& point = record.dailyProgress[i];
+    if (!writer.pod(point.day) || !writer.pod(point.startPermille) || !writer.pod(point.endPermille)) return false;
+  }
+  return writer.commit();
 }
 
 bool Session::checkpoint() {
@@ -114,6 +129,18 @@ bool Session::accept(const char* bookPath, const ReadingStatsDateTime& end, cons
     pending.startProgressPermille = intervalProgress;
     pending.utcOffsetMinutes = minutes;
   }
+  if (intervalProgress >= 0 && intervalProgress <= 1000) {
+    // Attribute an observed displayed page to its local start day. If that page
+    // stays on screen past midnight it does not establish a new position.
+    const uint32_t day = readingStatsDayIndex(intervalStart.date);
+    const auto count = pending.dailyProgressCount;
+    if (count > 0 && pending.dailyProgress[count - 1].day == day) {
+      auto& last = pending.dailyProgress[count - 1].endPermille;
+      if (intervalProgress > last) last = intervalProgress;
+    } else if (count < MAX_PROGRESS_DAYS) {
+      pending.dailyProgress[pending.dailyProgressCount++] = {day, intervalProgress, intervalProgress};
+    }
+  }
   pending.endProgressPermille = intervalProgress;
   pending.endedAt = utcEnd;
   pending.seconds += seconds;
@@ -153,11 +180,19 @@ bool uploadPending(const Upload upload, void* context) {
       SyncFiles::Reader reader(path);
       uint8_t version = 0;
       loaded = reader.open() != SyncFiles::Reader::Source::None && reader.pod(version) &&
-               (version == 1 || version == VERSION) && reader.read(record.id, 32) && reader.read(record.document, 32) &&
+               (version >= 1 && version <= VERSION) && reader.read(record.id, 32) && reader.read(record.document, 32) &&
                reader.pod(record.startedAt) && reader.pod(record.endedAt) && reader.pod(record.seconds) &&
                reader.pod(record.utcOffsetMinutes) &&
                (version == 1 || (reader.pod(record.startProgressPermille) && reader.pod(record.endProgressPermille))) &&
-               reader.atEnd() && valid(record) && strcmp(record.id, name) == 0;
+               strcmp(record.id, name) == 0;
+      if (loaded && version >= 3) {
+        loaded = reader.pod(record.dailyProgressCount) && record.dailyProgressCount <= MAX_PROGRESS_DAYS;
+        for (uint8_t i = 0; loaded && i < record.dailyProgressCount; ++i) {
+          auto& point = record.dailyProgress[i];
+          loaded = reader.pod(point.day) && reader.pod(point.startPermille) && reader.pod(point.endPermille);
+        }
+      }
+      loaded = loaded && reader.atEnd() && valid(record);
       reader.close();
     }
     if (!loaded) {

@@ -9,6 +9,7 @@
 - Assign a Double-Press shortcut to the power button or either side button. Existing assignments and wake behavior stay unchanged until you opt in.
 - Choose which directions mean Previous and Next when rotating on the X3 and X4 family. Find **Page Turn Directions** below **Orientation Aware** in Front Buttons or Side Buttons.
 - Turn on **Auto-fit Line Spacing** under **Settings > Reader > Font Options** to fill small gaps at the bottom of full EPUB and TXT pages, including illustrated EPUB pages, without changing pagination. Override it for individual books from the EPUB reader’s **Font** menu or the TXT reader’s setting (press Confirm or hold the center of the page).
+- Sync offline EPUB and XTC reading progress by date so compatible CrossPoint Sync servers can estimate print pages for each day ([CrossPoint Sync #89](https://github.com/crosspoint-reader/crosspoint-sync/discussions/89)).
 
 ### Changed
 

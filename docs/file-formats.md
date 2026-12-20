@@ -2454,24 +2454,35 @@ cache cleanup and follows the configured KOReader document identity at capture.
 writes, CRC validation, and `.tmp`/`.bak` recovery. Fields are written separately
 in the firmware's little-endian integer representation, without struct padding:
 
-| Field                                     | Bytes |
-| ----------------------------------------- | ----: |
-| Format version (1 or 2)                   |     1 |
-| Session ID, ASCII hex without terminator  |    32 |
-| Document ID, ASCII hex without terminator |    32 |
-| UTC start timestamp, seconds             |     8 |
-| UTC end timestamp, seconds               |     8 |
-| Cumulative active reading seconds         |     4 |
-| Signed UTC offset, minutes                |     2 |
-| Start progress, signed permille (v2 only) |     2 |
-| End progress, signed permille (v2 only)   |     2 |
-| CRC32 over preceding bytes                |     4 |
+| Field                                                      | Bytes |
+| ---------------------------------------------------------- | ----: |
+| Format version (1, 2, or 3)                                |     1 |
+| Session ID, ASCII hex without terminator                   |    32 |
+| Document ID, ASCII hex without terminator                  |    32 |
+| UTC start timestamp, seconds                               |     8 |
+| UTC end timestamp, seconds                                 |     8 |
+| Cumulative active reading seconds                          |     4 |
+| Signed UTC offset, minutes                                 |     2 |
+| Start progress, signed permille (v2+)                      |     2 |
+| End progress, signed permille (v2+)                        |     2 |
+| Daily progress row count (v3; 0–2)                         |     1 |
+| Per row: local day index, start and furthest progress (v3) |     8 |
+| CRC32 over preceding bytes                                 |     4 |
 
 Version 2 stores the displayed book progress of the first and last accepted reading intervals.
 Values range from 0 to 1000 (100%), or -1 when unavailable. The end may precede the start
 when reading backwards. A jump alone contributes no reading time. Version 1 has no endpoints.
 Session uploads include `start_progress_permille` and `end_progress_permille` as integers or JSON null.
-Older servers may acknowledge the session without storing its positions.
+Version 3 additionally stores the first and furthest observed positions for each reader-local date.
+Each row has a uint32 day index since 2000-01-01 and two int16 permille values.
+The date comes from the accepted page interval's start; a page held past midnight does not
+invent a new position on the second day. Daily ranges only cover observed positions on that date;
+a change between days with no matching observation is not assumed to be reading.
+This does not split the session or change its duration.
+Uploads carry optional `daily_progress` rows with `date` (YYYY-MM-DD),
+`start_progress_permille`, and `end_progress_permille`. Versions 1 and 2 still load.
+Older servers may acknowledge the session without storing its positions. Older firmware cannot
+read pending version 3 records; sync them to a compatible server before downgrading.
 
 Session IDs remain unchanged as checkpoints grow and across upload retries.
 Uploads use the existing stats credentials and privacy switches. Manual stats sync

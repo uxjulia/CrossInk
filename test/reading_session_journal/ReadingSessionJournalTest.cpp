@@ -328,3 +328,48 @@ TEST_F(Journal, LegacyRecordsUploadWithUnknownEndpoints) {
   EXPECT_EQ(rows[0].startProgressPermille, UNKNOWN_PROGRESS);
   EXPECT_EQ(rows[0].endProgressPermille, UNKNOWN_PROGRESS);
 }
+
+TEST_F(Journal, KeepsDailyObservedProgressWithoutSplittingSessionTime) {
+  Session s;
+  s.start(dt(23, 59, 40), 64, 100);
+  ASSERT_TRUE(s.accept("/book.epub", dt(23, 59, 50), 64, 10));
+  s.start(dt(23, 59, 50), 64, 200);
+  ASSERT_TRUE(s.accept("/book.epub", dt(0, 0, 4, 2), 64, 14));
+  s.start(dt(0, 0, 4, 2), 64, 205);
+  ASSERT_TRUE(s.accept("/book.epub", dt(0, 0, 7, 2), 64, 3));
+  s.start(dt(0, 0, 7, 2), 64, 350);
+  ASSERT_TRUE(s.accept("/book.epub", dt(0, 0, 10, 2), 64, 3));
+  s.start(dt(0, 0, 10, 2), 64, 300);
+  ASSERT_TRUE(s.accept("/book.epub", dt(0, 0, 12, 2), 64, 2));
+  ASSERT_TRUE(s.flush());
+  std::vector<Record> rows;
+  ASSERT_TRUE(uploadPending(collect, &rows));
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0].seconds, 32u);
+  EXPECT_EQ(rows[0].endProgressPermille, 300);
+  ASSERT_EQ(rows[0].dailyProgressCount, 2);
+  EXPECT_EQ(rows[0].dailyProgress[0].day, readingStatsDayIndex(dt().date));
+  EXPECT_EQ(rows[0].dailyProgress[0].startPermille, 100);
+  EXPECT_EQ(rows[0].dailyProgress[0].endPermille, 200);
+  EXPECT_EQ(rows[0].dailyProgress[1].day, readingStatsDayIndex(dt(0, 0, 0, 2).date));
+  EXPECT_EQ(rows[0].dailyProgress[1].startPermille, 205);
+  EXPECT_EQ(rows[0].dailyProgress[1].endPermille, 350);
+}
+
+TEST_F(Journal, VersionTwoEndpointsSurviveWithoutInventedDailyProgress) {
+  auto row = savedRecord(7);
+  const std::string dir = "/.crosspoint/reading_sessions";
+  ASSERT_TRUE(Storage.mkdir(dir.c_str()));
+  const std::string path = dir + "/" + row.id + ".bin";
+  SyncFiles::Writer writer(path.c_str());
+  ASSERT_TRUE(writer.open() && writer.pod(uint8_t{2}) && writer.write(row.id, 32) && writer.write(row.document, 32) &&
+              writer.pod(row.startedAt) && writer.pod(row.endedAt) && writer.pod(row.seconds) &&
+              writer.pod(row.utcOffsetMinutes) && writer.pod(int16_t{140}) && writer.pod(int16_t{280}) &&
+              writer.commit());
+  std::vector<Record> rows;
+  ASSERT_TRUE(uploadPending(collect, &rows));
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0].startProgressPermille, 140);
+  EXPECT_EQ(rows[0].endProgressPermille, 280);
+  EXPECT_EQ(rows[0].dailyProgressCount, 0);
+}

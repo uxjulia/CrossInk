@@ -7,6 +7,12 @@
 // identity across retries; only explicit acknowledgment permits removal.
 namespace ReadingSessionJournal {
 constexpr int16_t UNKNOWN_PROGRESS = -1;
+struct DayProgress {
+  uint32_t day = 0;  // Days since 2000-01-01.
+  int16_t startPermille = UNKNOWN_PROGRESS;
+  int16_t endPermille = UNKNOWN_PROGRESS;
+};
+constexpr uint8_t MAX_PROGRESS_DAYS = 2;
 struct Record {
   char id[33]{};
   char document[33]{};
@@ -16,6 +22,8 @@ struct Record {
   int16_t utcOffsetMinutes = 0;
   int16_t startProgressPermille = UNKNOWN_PROGRESS;
   int16_t endProgressPermille = UNKNOWN_PROGRESS;
+  uint8_t dailyProgressCount = 0;
+  DayProgress dailyProgress[MAX_PROGRESS_DAYS]{};
 };
 using Upload = bool (*)(void*, const Record&);
 bool uploadPending(Upload upload, void* context);
