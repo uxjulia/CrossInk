@@ -1075,6 +1075,15 @@ override a surviving versioned slot on re-upgrade. Export or back up both slots
 before switching firmware. This change does not invalidate EPUB layout caches.
 TXT and XTC progress formats are unchanged.
 
+When a reader exits before EPUB reflow finishes, the disposable 34-byte
+`layout/reflow-v1.bin` hint records the page last shown. It contains the
+three 32-bit completed-layout identity values, the 32-bit saved text offset,
+16-bit spine, saved page and count, 16-bit starting paragraph and preview
+page, the 32-bit page-start offset and an IEEE CRC-32 over the first 30 bytes.
+All fields are little-endian. The hint is local to the book and applies only
+to matching progress and layout. Missing or damaged hints fall back to normal
+text-position resume. Neither progress slot depends on this file.
+
 When opening an EPUB with no CrossInk progress slots, CrossInk can also read
 a legacy progress record from CrossPoint's
 `epub_<legacy-path-hash>_<file-size>_<packed-FAT-modification-time>/progress.bin`.
@@ -1336,9 +1345,12 @@ A missing or mismatched record falls back to individual chapter cache checks.
 Each page appends a two-byte effective Auto-fit Line Spacing readout (tenths
 of a percent; zero if not fitted). The in-memory page holds the same 16-bit
 value with no separate allocation. The user’s base setting stays separate.
-Complete sections use 138; suspended sections use `0xA4`. Both older caches
-rebuild without changing saved reading positions. The Auto-fit layout identity
-also invalidates cached fitted pages as illustrated pages gain support.
+Complete sections use 138. Suspended sections use `0xA5` and store a 16-bit
+paragraph number after the two watermark fields. This preserves the preview
+page break when pagination continues. Ordinary builds store zero. Both prior
+`0xA4` formats rebuild without changing saved reading positions.
+The Auto-fit layout identity also invalidates cached fitted pages as illustrated
+pages gain support.
 
 ### Version 137
 

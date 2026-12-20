@@ -1,6 +1,7 @@
 #include "BookFontSystem.h"
 
 #if CROSSINK_SCALABLE_FONTS
+#include <Arduino.h>
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -177,8 +178,17 @@ void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
       this,
       [](void* ctx, uint32_t family, uint8_t points, int fallbackId) {
         auto* system = static_cast<BookFontSystem*>(ctx);
+        const bool preserveMapping =
+            system->previewNeedsExact_ && system->renderer_->getFontMap().count(fontId(family, points));
         const int id = system->resolve(family, points);
-        if (id) system->renderer_->setPublisherGlyphFallback(id, fallbackId);
+        if (id && preserveMapping) {
+          if (!system->renderer_->publisherGlyphFallbackMatches(id, fallbackId)) {
+            *system->previewNeedsExact_ = true;
+            return 0;
+          }
+        } else if (id) {
+          system->renderer_->setPublisherGlyphFallback(id, fallbackId);
+        }
         return id;
       },
       [](void* ctx) { return static_cast<BookFontSystem*>(ctx)->requestedFaces(); },
@@ -189,7 +199,7 @@ void BookFontSystem::open(Epub& epub, GfxRenderer& renderer) {
       });
 }
 
-void BookFontSystem::loadFace(const size_t index) {
+void BookFontSystem::loadFace(const size_t index, const bool cacheOnly) {
   auto& face = faces_[index];
   requestedFaces_ |= 1U << index;
   if (face.attempted) return;
@@ -237,6 +247,7 @@ void BookFontSystem::loadFace(const size_t index) {
     }
   }
 
+  if (cacheOnly) return;
   const std::string extractionPath = publisherFontPath(index, ".tmp");
   const auto removeLegacyExtraction = [&]() {
     const auto legacyPath = publisherFontPath(index, "");
@@ -364,8 +375,55 @@ bool BookFontSystem::registerFamily(const uint32_t family, const uint8_t points)
   return regular != MaxFaces && registerPointSize(family, regular, points);
 }
 
+int BookFontSystem::resolvePreviewFamily(const uint32_t family, const uint8_t points) {
+  // Avoid loading (then dropping) several large faces when a later
+  // sibling has no cache. loadFace still validates identity and contents.
+  for (size_t i = 0; i < faceCount_; ++i) {
+    const auto& face = faces_[i];
+    if (face.family != family || face.attempted) continue;
+    if (!Storage.exists(publisherFontPath(i, ".a.meta").c_str()) &&
+        !Storage.exists(publisherFontPath(i, ".b.meta").c_str())) {
+      *previewNeedsExact_ = true;
+      return 0;
+    }
+  }
+  // A single missing sibling can change the representative or variant. Undo
+  // this family's speculative admissions on a miss so exact layout can retry.
+  const auto previousMask = requestedFaces_;
+  const auto previousBudget = remainingBytes_;
+  uint32_t added = 0;
+  bool available = false;
+  for (size_t i = 0; i < faceCount_; ++i) {
+    const auto& face = faces_[i];
+    if (face.family != family) continue;
+    if (!face.attempted) {
+      added |= 1U << i;
+      const uint32_t started = millis();
+      loadFace(i, true);
+      if (face.font) previewFontLoadMs_ += millis() - started;
+      if (!face.font) {
+        for (size_t j = 0; j <= i; ++j) {
+          if (!(added & (1U << j))) continue;
+          faces_[j].font.reset();
+          faces_[j].attempted = false;
+        }
+        requestedFaces_ = previousMask;
+        remainingBytes_ = previousBudget;
+        *previewNeedsExact_ = true;
+        return 0;
+      }
+    }
+    available |= face.font != nullptr;
+  }
+  if (!available) return 0;
+  if (registerFamily(family, points)) return fontId(family, points);
+  *previewNeedsExact_ = true;
+  return 0;
+}
+
 int BookFontSystem::resolve(const uint32_t family, const uint8_t points) {
   if (!renderer_ || !family) return 0;
+  if (previewNeedsExact_) return *previewNeedsExact_ ? 0 : resolvePreviewFamily(family, points);
   loadFamily(family);
   if (!registerFamily(family, points)) return 0;
   const int id = fontId(family, points);

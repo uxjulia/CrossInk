@@ -49,6 +49,7 @@ class EpdFontFamily {
   void getTextDimensions(const char* string, int* w, int* h, Style style = REGULAR, int* inkMinY = nullptr,
                          int* inkMaxY = nullptr) const;
   const EpdFontData* getData(Style style = REGULAR) const;
+  bool publisherGlyphFallbackMatches(const EpdFontFamily* family) const { return publisherGlyphFallback_ == family; }
   void setPublisherGlyphFallback(const EpdFontFamily* family) { publisherGlyphFallback_ = family; }
   void clearPublisherGlyphFallback(const EpdFontFamily* family) {
     if (publisherGlyphFallback_ == family) publisherGlyphFallback_ = nullptr;

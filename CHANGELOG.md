@@ -19,6 +19,8 @@
 - Prepare the next EPUB text page during screen refresh on supported X4 Pro, X4 Classic, and EEGO A4 panels (adapted from CrossPoint #4518).
 - Show the part name next to nested EPUB chapter titles in the Frontlight drawer.
 - On touch readers, outline the available targets in the EPUB Footnotes picker so it is clear where to tap (adapted from CrossPoint #4842).
+- On readers with PSRAM, reopen long EPUB chapters and return to your place sooner after changing fonts or spacing. Text stays in place while page counts update, and the status bars show estimates until pagination finishes.
+- On dual-core readers with PSRAM, prepare upcoming EPUB chapters in the background while you read.
 
 ### Fixed
 
@@ -36,6 +38,7 @@
 - Make the charging bolt easier to recognize in small battery icons.
 - Sharpen enlarged bitmap drop caps in EPUBs so their edges look less blurry with text anti-aliasing on (adapted from CrossPoint #4849).
 - Resume optimized EPUBs near the synced position when Audiobookshelf provides only a percentage.
+- Keep your selected EPUB font and show its preview more reliably on X3 and X4 when memory is low.
 
 ## [v2.1.0] - 2026-12-14
 

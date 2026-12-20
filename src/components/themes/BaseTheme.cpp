@@ -866,10 +866,10 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
   const bool top = position == ReaderStatusBarPosition::Top;
   const bool foregroundBlack = !content.darkMode;
   const bool clockAvailable = halClock.isAvailable() || content.previewClock != nullptr;
-  const bool hasText = config.hasTextItems(clockAvailable) || (!top && content.autoTurnLabel != nullptr);
   const int progressHeight = config.progressBar != CrossPointSettings::HIDE_PROGRESS
                                  ? static_cast<int>((config.progressBarThickness + 1) * 2)
                                  : 0;
+  const bool hasText = config.hasTextItems(clockAvailable) || (!top && content.autoTurnLabel != nullptr);
   const int progressSpace = progressHeight > 0 ? progressHeight + metrics.progressBarMarginTop : 0;
   const int textHeight = hasText ? textLaneHeight : 0;
   const int totalHeight = readerStatusBarTotalHeight(position, hasText, progressSpace, textLaneHeight);

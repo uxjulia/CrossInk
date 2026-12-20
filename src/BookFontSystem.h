@@ -21,9 +21,30 @@ class BookFontSystem {
   bool copyFamilyName(uint32_t family, char* name, size_t capacity);
   uint32_t requestedFaces() const { return requestedFaces_; }
   uint32_t loadedFaces() const;
+  uint32_t previewFontLoadMs() const { return previewFontLoadMs_; }
   uint32_t faceSignature(uint32_t mask) const;
   bool restoreFaces(uint32_t mask, uint32_t loaded, uint32_t signature);
   uint32_t signature() const { return signature_; }
+  // A preview may reopen verified cached families and register new sizes,
+  // but must not extract fonts or change an existing glyph fallback.
+  class RelayoutFontScope {
+   public:
+    explicit RelayoutFontScope(BookFontSystem& system, bool enabled = true)
+        : system_(system), previous_(system.previewNeedsExact_) {
+      if (enabled) system_.previewNeedsExact_ = &needsExact_;
+    }
+    ~RelayoutFontScope() { system_.previewNeedsExact_ = previous_; }
+    RelayoutFontScope(const RelayoutFontScope&) = delete;
+    RelayoutFontScope& operator=(const RelayoutFontScope&) = delete;
+    bool needsExact() const { return needsExact_; }
+
+   private:
+    BookFontSystem& system_;
+    bool* previous_;
+    bool needsExact_ = false;
+  };
+  bool relayoutFontsNeedExact() const { return previewNeedsExact_ && *previewNeedsExact_; }
+  bool usesResidentRelayoutFonts() const { return previewNeedsExact_ != nullptr; }
 
  private:
   static constexpr size_t MaxFaces = 32;
@@ -45,8 +66,11 @@ class BookFontSystem {
   std::string cachePath_;
   size_t remainingBytes_ = 4U * 1024U * 1024U;
   uint32_t requestedFaces_ = 0;
+  uint32_t previewFontLoadMs_ = 0;
+  bool* previewNeedsExact_ = nullptr;
+  int resolvePreviewFamily(uint32_t family, uint8_t points);
   std::string publisherFontPath(size_t index, const char* suffix) const;
-  void loadFace(size_t index);
+  void loadFace(size_t index, bool cacheOnly = false);
   bool registerFamily(uint32_t family, uint8_t points);
   bool registerPointSize(uint32_t family, size_t regular, uint8_t points);
   void loadFamily(uint32_t family);

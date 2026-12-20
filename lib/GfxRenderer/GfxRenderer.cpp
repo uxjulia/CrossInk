@@ -440,6 +440,13 @@ void GfxRenderer::insertFont(const int fontId, EpdFontFamily font) {
 #endif
 }
 
+bool GfxRenderer::publisherGlyphFallbackMatches(const int fontId, const int fallbackId) const {
+  const auto font = fontMap.find(fontId);
+  const auto fallback = fontMap.find(fallbackId);
+  return font != fontMap.end() && font->second.publisherGlyphFallbackMatches(
+                                      fallback != fontMap.end() && fallback != font ? &fallback->second : nullptr);
+}
+
 void GfxRenderer::setPublisherGlyphFallback(const int fontId, const int fallbackId) {
   const auto font = fontMap.find(fontId);
   if (font == fontMap.end()) return;

@@ -368,6 +368,47 @@ def run_smoke(args: argparse.Namespace) -> int:
             simulator_book = prepare_css_scope_fixture(temp_root)
         elif args.css_toggle:
             simulator_book, repaired_css_retry_book, css_retry_member = prepare_css_retry_fixtures(temp_root, book)
+        elif args.relayout_window and book == DEFAULT_BOOK:
+            simulator_book = temp_root / "relayout-window.epub"
+            prose = ("It was a clear morning when the first train pulled out of the station. "
+                     "We watched the quiet mountains rise behind the hills on our journey. "
+                     "The sun moved slowly across the water and the boats left for home. ")
+            with zipfile.ZipFile(book) as source, zipfile.ZipFile(simulator_book, "w") as destination:
+                for entry in source.infolist():
+                    data = source.read(entry)
+                    if args.relayout_publisher and entry.filename == "OEBPS/content.opf":
+                        data = data.replace(b"</manifest>", b'<item id="test-relayout-css" href="relayout.css" media-type="text/css"/>'
+                                            b'<item id="test-relayout-font" href="relayout.ttf" media-type="font/ttf"/></manifest>')
+                    if entry.filename == "OEBPS/chapter1.xhtml":
+                        body = "".join(f"<p>Passage {n}. {prose}</p>" for n in range(1600))
+                        if args.relayout_styled:
+                            css = ("body.test .content p.prose { margin: 0 0 .2em; text-indent: 1em; }"
+                                   "body.test .content p.prose .accent { font-weight: bold; }")
+                            if args.relayout_publisher:
+                                css += ('@font-face { font-family: PreviewFixture; src: url(relayout.ttf); }'
+                                        'body.test .content p.prose .accent { font-family: PreviewFixture; }')
+                            body = "".join(f'<p class="prose"><span class="accent">Passage</span> {n}. '
+                                           f'<em>{prose}</em></p>' for n in range(1600))
+                            intro = ('<table><tr><td>Intro</td></tr></table>' if args.relayout_styled == "fallback"
+                                     else ('<h1 class="title"><span role="doc-pagebreak" title="1" />A chapter</h1>'
+                                           '<hr class="scene" />'))
+                            body = body.replace('</p>', '<span role="doc-pagebreak" title="2" /></p>', 1)
+                            parts = body.split('</p>')
+                            body = ''.join(part + '</p>' + ('<hr class="scene" /><div class="ornament">—</div>' if n % 20 == 19 else '')
+                                           for n, part in enumerate(parts[:-1]))
+                            data = ('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Relayout</title>'
+                                    '<link rel="stylesheet" href="relayout.css" /></head>'
+                                    '<body class="test"><div class="content">' + intro + body
+                                    + '</div></body></html>').encode()
+                        else:
+                            data = ('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Relayout</title></head>'
+                                    + '<body>' + body + '</body></html>').encode()
+                    destination.writestr(entry, data)
+                if args.relayout_styled:
+                    destination.writestr("OEBPS/relayout.css", css)
+                    if args.relayout_publisher:
+                        destination.write(ROOT / "lib/EpdFont/builtinFonts/source/Bitter/Bitter-Regular.ttf",
+                                          "OEBPS/relayout.ttf")
         elif args.reading_speed and book == DEFAULT_BOOK:
             # The rendering matrix starts with short pages. Give the timer a
             # continuous run of prose for warm-up, interruption and reopen.
@@ -694,6 +735,14 @@ def run_smoke(args: argparse.Namespace) -> int:
         env["CROSSINK_SIMULATOR_SMOKE_BOOK"] = simulator_book_path
         if args.reading_speed:
             env["CROSSINK_SIMULATOR_SMOKE_READING_SPEED"] = "1"
+        if args.relayout_window:
+            env["CROSSINK_SIMULATOR_SMOKE_RELAYOUT_WINDOW"] = "1"
+            if args.relayout_styled:
+                env["CROSSINK_SIMULATOR_RELAYOUT_STYLED"] = args.relayout_styled
+            if args.relayout_spine is not None:
+                env["CROSSINK_SIMULATOR_RELAYOUT_SPINE"] = str(args.relayout_spine)
+            if args.relayout_publisher:
+                env["CROSSINK_SIMULATOR_RELAYOUT_PUBLISHER"] = args.relayout_publisher
         if args.next_chapter_prefetch:
             env["CROSSINK_SIMULATOR_SMOKE_NEXT_CHAPTER_PREFETCH"] = "1"
         env["CROSSINK_SIMULATOR_SMOKE_PAGE_TURNS"] = str(args.page_turns)
@@ -819,6 +868,8 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator did not complete reading speed checks", file=sys.stderr)
         return 2
 
+    if args.relayout_window and "Simulator smoke test passed: EPUB relayout window" not in proc.stdout:
+        return 1
     if args.next_chapter_prefetch and "Simulator smoke test passed: next chapter prefetch" not in proc.stdout:
         print("Simulator did not complete next chapter prefetch checks", file=sys.stderr)
         return 2
@@ -920,6 +971,13 @@ def parse_args() -> argparse.Namespace:
                         help="Use the reported 80 KiB factory partition; verify it remains unchanged (S3 profiles)")
     parser.add_argument("--book", default=str(DEFAULT_BOOK), help="EPUB fixture to copy into the isolated simulator fs_")
     parser.add_argument("--reading-speed", action="store_true", help="Check EPUB session and book WPM across menu pauses, reopening and sleep")
+    parser.add_argument("--relayout-window", action="store_true", help="Check provisional EPUB page turns and exact-layout handoff")
+    parser.add_argument("--relayout-styled", choices=("preview", "baseline", "fallback"),
+                        help="Use a linked stylesheet with the relayout window smoke test")
+    parser.add_argument("--relayout-spine", type=int,
+                        help="Use a zero-based spine in the supplied EPUB for a styled landscape relayout")
+    parser.add_argument("--relayout-publisher", choices=("warm", "cold"),
+                        help="Embed a real font in the styled relayout fixture and test font admission")
     parser.add_argument("--truncate-recents", action="store_true",
                         help="Interrupt the third --recent-books record to check partial reads")
     parser.add_argument("--recent-books", type=int, choices=(1, 2, 3),
@@ -1018,6 +1076,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--window", dest="headless", action="store_false", help="Show the SDL window instead of using dummy video")
     parser.set_defaults(build=True, headless=True)
     args = parser.parse_args()
+    if args.relayout_publisher and (not args.relayout_window or args.relayout_styled != "preview" or
+                                    args.env != "x4-pro-simulator" or Path(args.book) != DEFAULT_BOOK):
+        parser.error("--relayout-publisher requires the X4 Pro simulator's generated styled preview fixture")
     if args.truncate_recents and not args.recent_books:
         parser.error("--truncate-recents requires --recent-books")
     if args.next_chapter_prefetch and args.book == str(DEFAULT_BOOK):

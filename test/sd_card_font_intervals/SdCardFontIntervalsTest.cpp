@@ -1431,6 +1431,25 @@ int main() {
     const auto* drawn = body.getEpdFont()->getGlyph(decoded, 'a');
     assert(drawn && body.getOverflowBitmap(drawn)[0] == 'a');
   }
+  contentCacheFixture(path);
+  {
+    SdCardFont font;
+    assert(font.load(path.c_str()));
+    const uint32_t cps[] = {'a', 'b', 'c', 'd'};
+    auto prewarm = [&] {
+      const int before = readCalls;
+      assert(font.buildAdvanceTableForCodepoints(cps, 4, false, false, 1) == 0);
+      return readCalls - before;
+    };
+    assert(prewarm() > 0);
+    font.releaseForLowMemory(/*preserveAdvanceTable=*/true);
+    const int retainedReads = prewarm();
+    font.releaseForLowMemory(/*preserveAdvanceTable=*/false);
+    const int coldReads = prewarm();
+    assert(retainedReads < coldReads);
+    for (const uint32_t cp : cps) assert(font.getAdvance(cp, 0) == advance(cp, 0));
+    std::printf("Spacing relayout width reload: retained=%d cold=%d fake-SD reads\n", retainedReads, coldReads);
+  }
   bodyMetricsCacheSaturationChecks(path);
   bitmapReclamationChecks(path);
   contentCacheCollisionChecks(path);

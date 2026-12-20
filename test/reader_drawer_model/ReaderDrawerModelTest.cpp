@@ -36,43 +36,6 @@ TEST(ReaderDrawerModel, ButtonSliderFocusEditAndBackAreExplicit) {
   EXPECT_EQ(readerButtonSliderInput(state, ReaderButtonSliderInput::Back), ReaderButtonSliderAction::LeavePane);
 }
 
-TEST(ReaderDrawerModel, FailedPreviewRestoresFontWithoutDiscardingOtherEdits) {
-  ReaderSettingsDraft draft;
-  draft.fontFamily = 2;
-  draft.readerFontPointSize = 25;
-  draft.sdFontFamilyName[0] = 'X';
-  draft.orientation = 3;
-  draft.hyphenationEnabled = 1;
-  draft.screenMarginHorizontal = 45;
-  ReaderSettingsDraft lastGood;
-  lastGood.fontFamily = 1;
-  lastGood.readerFontPointSize = 18;
-  lastGood.orientation = 0;
-  lastGood.screenMarginHorizontal = 15;
-
-  restoreReaderDraftFont(draft, lastGood);
-  EXPECT_EQ(draft.fontFamily, 1);
-  EXPECT_EQ(draft.readerFontPointSize, 18);
-  EXPECT_EQ(draft.sdFontFamilyName[0], '\0');
-  EXPECT_EQ(draft.orientation, 3);
-  EXPECT_EQ(draft.hyphenationEnabled, 1);
-  EXPECT_EQ(draft.screenMarginHorizontal, 45);
-}
-
-TEST(ReaderDrawerModel, UnavailableSampleKeepsSizeInSameSdFamily) {
-  ReaderSettingsDraft previous;
-  std::strcpy(previous.sdFontFamilyName.data(), "LexendDeca-CG");
-  previous.readerFontPointSize = 14;
-  auto draft = previous;
-  draft.readerFontPointSize = 15;
-  restoreUnpreviewedSdFamily(draft, previous);
-  EXPECT_EQ(draft.readerFontPointSize, 15);
-  std::strcpy(draft.sdFontFamilyName.data(), "Another family");
-  restoreUnpreviewedSdFamily(draft, previous);
-  EXPECT_STREQ(draft.sdFontFamilyName.data(), "LexendDeca-CG");
-  EXPECT_EQ(draft.readerFontPointSize, 14);
-}
-
 TEST(ReaderDrawerModel, TapSlidersSnapArbitraryValuesToTheNearestFive) {
   EXPECT_EQ(snapSliderTapValue(82, 70, 200, 5), 80);   // Line Spacing
   EXPECT_EQ(snapSliderTapValue(83, 70, 200, 5), 85);   // Line Spacing

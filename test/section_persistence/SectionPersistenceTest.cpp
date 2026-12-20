@@ -86,7 +86,7 @@ constexpr uint8_t kPreImageAlignmentPartialVersion = 0xCF;
 constexpr uint8_t kPreFieldsetFullVersion = 93;
 constexpr uint8_t kPreFieldsetPartialVersion = 0xCE;
 constexpr uint8_t kS3BitmapFullVersion = 90;
-constexpr uint8_t kPartialVersion = 0xA4;
+constexpr uint8_t kPartialVersion = 0xA5;
 constexpr uint8_t kS3BitmapPartialVersion = 0xCB;
 constexpr uint8_t kC3BitmapFullVersion = 89;
 constexpr uint8_t kC3BitmapPartialVersion = 0xCA;
@@ -147,6 +147,14 @@ struct SectionHarness {
       ASSERT_NE(offset, 0U);
       section.build_->pageIndex.appendPrepared({offset, static_cast<uint16_t>(i * 3U), static_cast<uint16_t>(i * 5U),
                                                 static_cast<uint32_t>(i * 17U), static_cast<uint32_t>(i * 13U)});
+    }
+  }
+
+  void appendOffsets(std::initializer_list<uint32_t> starts) {
+    for (const uint32_t start : starts) {
+      ASSERT_EQ(section.build_->pageIndex.prepareAppend(), SectionPageIndex::PrepareResult::Ready);
+      const auto pos = section.onPageComplete(std::make_unique<Page>());
+      section.build_->pageIndex.appendPrepared({pos, 0, 0, start});
     }
   }
 
@@ -636,6 +644,26 @@ TEST_F(SectionPersistenceTest, FullCommitReopensAndResolvesMetadataAcrossAChunkB
   EXPECT_NE(reopened.loadPage(64), nullptr);
 }
 
+TEST_F(SectionPersistenceTest, ResumeParagraphRequiresMatchingPersistedTextPosition) {
+  for (const bool partial : {false, true}) {
+    SectionHarness harness;
+    harness.begin({});
+    harness.appendPages(65);
+    ASSERT_TRUE(harness.commit(partial ? kPartialVersion : kFullVersion, 12345, 67890));
+    harness.finishSuccessfulCommit();
+    Section reopened(harness.epub, 0, harness.renderer);
+    auto changed = harness.spec;
+    ++changed.characterSpacing;
+    bool mismatch = false;
+    ASSERT_FALSE(reopened.loadSectionFile(changed, &mismatch));
+    ASSERT_TRUE(mismatch);
+    EXPECT_EQ(reopened.resumeParagraph(64, 1088), 186);
+    EXPECT_FALSE(reopened.resumeParagraph(64, 1087));
+    EXPECT_FALSE(reopened.resumeParagraph(65, 1105));
+    EXPECT_FALSE(reopened.resumeParagraph(1, 17));
+  }
+}
+
 TEST_F(SectionPersistenceTest, PartialCommitFiltersFutureAnchorsAndFallsBackBeyondTheLivePrefix) {
   SectionHarness harness;
   harness.begin({{"chapter", 0}, {"boundary", 64}, {"future", 65}});
@@ -821,6 +849,124 @@ TEST_F(SectionPersistenceTest, FirstOpenMalformedSourceStillSalvagesInBothBuildM
 
 TEST_F(SectionPersistenceTest, SuspendingIncompatibleBuildKeepsCompleteCacheUntilHealthyRetry) {
   runSuspendedIncompatibleBuildPreservesCompleteCache();
+}
+
+TEST_F(SectionPersistenceTest, ReusesCoveredReflowPagesAcrossSecondSleep) {
+  SectionHarness harness;
+  harness.begin();
+  harness.appendPages(20);
+  ASSERT_TRUE(harness.commit(kFullVersion));
+  harness.finishSuccessfulCommit();
+
+  SectionHarness preview;
+  preview.begin();
+  preview.appendOffsets({85, 102, 119, 136});
+  {
+    Section cached(harness.epub, 0, harness.renderer);
+    ASSERT_TRUE(cached.loadSectionFile(harness.spec));
+    ASSERT_EQ(cached.alignToRelayoutPreview(preview.section), Section::PreviewMatch::Ready);
+    EXPECT_EQ(cached.reflowPage(), 5);
+    EXPECT_FALSE(cached.isBuilding());
+    cached.keepReplacementLayoutOnSuspend();
+  }
+  Section wake(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(wake.loadSectionFile(harness.spec));
+  EXPECT_FALSE(wake.isPartial());
+  EXPECT_EQ(wake.pageCount, 20);
+  EXPECT_EQ(wake.getVisibleTextOffsetForPage(7), 119u);
+  EXPECT_NE(wake.loadPage(19), nullptr);
+  preview.section.abandonBuild();
+}
+
+TEST_F(SectionPersistenceTest, RejectsReflowPreviewWithDifferentPageBoundaries) {
+  SectionHarness harness;
+  harness.begin();
+  harness.appendPages(10);
+  ASSERT_TRUE(harness.commit(kFullVersion));
+  harness.finishSuccessfulCommit();
+  Section cached(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(cached.loadSectionFile(harness.spec));
+  SectionHarness preview;
+  preview.begin();
+  preview.appendOffsets({0, 17, 35});  // First two match, but the third should start at 34.
+  EXPECT_EQ(cached.alignToRelayoutPreview(preview.section), Section::PreviewMatch::Incompatible);
+  EXPECT_EQ(cached.reflowPage(), -1);
+  preview.section.abandonBuild();
+}
+
+TEST_F(SectionPersistenceTest, ReusesPartialOnlyWithMatchingBreakAndUnambiguousPreview) {
+  SectionHarness harness;
+  harness.begin();
+  harness.section.reflowBreakParagraph_ = 42;
+  harness.appendOffsets({0, 10, 20, 20, 20, 30, 40, 50});
+  ASSERT_TRUE(harness.commit(kPartialVersion, 1234, 5678));
+  harness.finishSuccessfulCommit();
+  Section cached(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(cached.loadSectionFile(harness.spec));
+  SectionHarness preview;
+  preview.begin();
+  preview.appendOffsets({20, 20, 20});
+  preview.section.reflowBreakParagraph_ = 42;
+  EXPECT_EQ(cached.alignToRelayoutPreview(preview.section), Section::PreviewMatch::Incompatible);
+  preview.appendOffsets({30});
+  preview.section.reflowBreakParagraph_ = 43;
+  EXPECT_EQ(cached.alignToRelayoutPreview(preview.section), Section::PreviewMatch::Incompatible);
+  preview.section.reflowBreakParagraph_ = 42;
+  ASSERT_EQ(cached.alignToRelayoutPreview(preview.section), Section::PreviewMatch::Ready);
+  EXPECT_EQ(cached.reflowPage(), 2);
+  preview.section.abandonBuild();
+}
+
+TEST_F(SectionPersistenceTest, ShortReplayKeepsPartialEndingInsidePreviewLookahead) {
+  SectionHarness harness;
+  harness.begin();
+  harness.section.reflowBreakParagraph_ = 42;
+  harness.appendPages(33);
+  ASSERT_TRUE(harness.commit(kPartialVersion, 1234, 5678));
+  harness.finishSuccessfulCommit();
+  Section cached(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(cached.loadSectionFile(harness.spec));
+  SectionHarness preview;
+  preview.begin();
+  preview.section.reflowBreakParagraph_ = 42;
+  preview.appendOffsets({476, 493, 511, 527, 544, 561});
+  EXPECT_EQ(cached.alignToRelayoutPreview(preview.section), Section::PreviewMatch::Incompatible);
+  preview.section.abandonBuild();
+  preview.begin();
+  preview.section.reflowBreakParagraph_ = 42;
+  preview.appendOffsets({476, 493, 510, 527, 544, 561});  // Pages 28 through 33.
+  EXPECT_EQ(cached.alignToRelayoutPreview(preview.section), Section::PreviewMatch::Extend);
+  preview.section.abandonBuild();
+  const std::string path = "/cache/content/0/0.html";
+  storeText(path, "<html><body>extension</body></html>");
+  configureParserForOnePage(path);
+  testParserEmitPage = true;
+  testParserStatus = ChapterHtmlSlimParser::ParseStatus::More;
+  ASSERT_TRUE(cached.startBuild(harness.spec));
+  ASSERT_TRUE(cached.buildSomeMore(1, true));
+  cached.keepReplacementLayoutOnSuspend();
+  cached.suspendBuild();
+  Section wake(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(wake.loadSectionFile(harness.spec));
+  EXPECT_EQ(wake.pageCount, 33);
+  EXPECT_EQ(wake.getVisibleTextOffsetForPage(30), 510u);
+}
+
+TEST(SectionPersistence, ReflowHandoffOnlyClaimsOffsetsAvailableAfterSleep) {
+  SectionHarness harness;
+  harness.begin({});
+  EXPECT_FALSE(harness.section.builtPagesCover(0));
+  harness.appendPages(3);
+  EXPECT_TRUE(harness.section.builtPagesCover(33));
+  EXPECT_TRUE(harness.section.builtPagesCover(34));
+  EXPECT_FALSE(harness.section.builtPagesCover(35));
+  harness.section.suspendBuild(true);
+  Section reopened(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(reopened.loadSectionFile(harness.spec));
+  ASSERT_TRUE(reopened.isPartial());
+  EXPECT_EQ(reopened.getPageForVisibleTextOffset(33), 1);
+  EXPECT_EQ(reopened.getPageForVisibleTextOffset(34), 2);
+  EXPECT_FALSE(reopened.getPageForVisibleTextOffset(35));
 }
 
 TEST(SectionPersistence, SuspendedForegroundReplacementIsReusableAfterLayoutMismatch) {
@@ -1190,9 +1336,10 @@ TEST_F(SectionPersistenceTest, RejectsPreviousCompleteAndSuspendedLayoutVersions
     }
     auto bytes = Storage.bytes(harness.section.filePath);
     ASSERT_GT(bytes.size(), sizeof(uint32_t));
-    for (const auto version : {uint8_t{135}, uint8_t{0xA1}, uint8_t{133}, uint8_t{0x86}, uint8_t{0xA0},
-                               partial ? kPreCaseFixPartialVersion : kPreCaseFixFullVersion,
-                               partial ? kPreDashPunctuationPartialVersion : kPreDashPunctuationFullVersion}) {
+    for (const auto version :
+         {uint8_t{137}, uint8_t{0xA4}, uint8_t{136}, uint8_t{0xA3}, uint8_t{0xA2}, uint8_t{135}, uint8_t{0xA1},
+          uint8_t{133}, uint8_t{0x86}, uint8_t{0xA0}, partial ? kPreCaseFixPartialVersion : kPreCaseFixFullVersion,
+          partial ? kPreDashPunctuationPartialVersion : kPreDashPunctuationFullVersion}) {
       bytes[sizeof(uint32_t)] = version;
       Storage.put(harness.section.filePath, bytes);
       Section reopened(harness.epub, 0, harness.renderer);
@@ -1558,6 +1705,7 @@ TEST_F(SectionPersistenceTest, SuspendedLayoutKeepsShapingStampSeparateFromWater
   harness.begin({{"before", 0}});
   harness.appendPages(1);
   harness.section.build_->shapingFailures.record(0x3275, 2, 37000, 17000);
+  harness.section.reflowBreakParagraph_ = 45;
   ASSERT_TRUE(harness.commit(kPartialVersion, 1234, 5678));
   harness.finishSuccessfulCommit();
   Section reopen(harness.epub, 0, harness.renderer);
@@ -1565,8 +1713,17 @@ TEST_F(SectionPersistenceTest, SuspendedLayoutKeepsShapingStampSeparateFromWater
   EXPECT_TRUE(reopen.isPartial());
   EXPECT_EQ(reopen.partialBytesConsumed_, 1234u);
   EXPECT_EQ(reopen.partialTotalBytes_, 5678u);
+  EXPECT_EQ(reopen.reflowBreak(), 45);
   EXPECT_EQ(reopen.cachedShapingFailures_.faces[0].scripts, 4u);
   EXPECT_EQ(reopen.cachedShapingReadiness_.free, 37000u);
+  const std::string path = "/cache/content/0/0.html";
+  storeText(path, "<html><body>extension</body></html>");
+  configureParserForOnePage(path);
+  SectionBuildOptions options{};
+  options.reflowBreakParagraph = 70;
+  ASSERT_TRUE(reopen.startBuild(harness.spec, options));
+  EXPECT_EQ(reopen.build_->parser->reflowBreak(), 45);
+  reopen.abandonBuild();
 }
 
 TEST_F(SectionPersistenceTest, TransientSourceRetriesAtSameHeapOnlyAfterSuccessfulWitness) {

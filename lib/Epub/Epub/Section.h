@@ -23,11 +23,18 @@ class CssParser;
 struct SectionBuildOptions : EpubCancellation {
   const char* previewAnchor = nullptr;
   uint16_t previewMaxPages = 0;
+  uint16_t reflowBreakParagraph = 0;
+  uint16_t relayoutPreviewParagraph = 0;  // Original one-based XHTML paragraph ordinal.
+  uint32_t previewStartOffset = 0;        // Skip earlier paragraphs without laying them out.
+  // Reflow can extend its soft deadline once disposable pages are being written.
+  // Uses the same caller-owned context as shouldCancel.
+  void (*onPreviewPageWritten)(void*) = nullptr;
   bool* cancellationObserved = nullptr;
   // Leave the whole-section font advance prewarm out of the first chunk so the first
   // page lays out sooner; the caller then runs it with prewarmSomeMore().
   bool deferAdvancePrewarm = false;
   bool streamFirstPage = false;
+  bool retainReaderFontMetrics = false;
   const shaping_recovery::Failures* expectedShapingRecovery = nullptr;
   // Stable-page coordinates stay in the manifest's word/character units until
   // the parser knows the spine's source-text length. This avoids treating page
@@ -41,7 +48,9 @@ struct SectionBuildOptions : EpubCancellation {
   // Callers retain responsibility for any render/display lock.
   void (*onBuildCheckpoint)() = nullptr;
 
-  bool isPreview() const { return previewAnchor && previewAnchor[0] != '\0' && previewMaxPages > 0; }
+  bool isPreview() const {
+    return previewMaxPages > 0 && (relayoutPreviewParagraph || (previewAnchor && previewAnchor[0] != '\0'));
+  }
 };
 
 class Section {
@@ -115,6 +124,8 @@ class Section {
   uint32_t partialProtectedImageUnits_ = 0;
   uint32_t partialBytesConsumed_ = 0;
   uint32_t partialTotalBytes_ = 0;
+  uint16_t reflowBreakParagraph_ = 0;
+  int reflowFirstPage_ = -1;
   std::string activeBuildTmpSectionPath_;
 
   // The optional trailer is outside the page/LUT payload, so existing layouts
@@ -150,6 +161,10 @@ class Section {
   std::unique_ptr<Page> loadPageDuringBuild(int page);
 
  public:
+  int reflowPage() const { return reflowFirstPage_; }
+  enum class PreviewMatch { Incompatible, Extend, Ready };
+  PreviewMatch alignToRelayoutPreview(const Section& preview);
+  uint16_t reflowBreak() const { return reflowBreakParagraph_; }
   int getSpineIndex() const { return spineIndex; }
   uint32_t layoutSignature() const {
     return publisherFontFaces_ ? (baseLayoutSignature_ ^ publisherFaceSignature_) * 16777619U : baseLayoutSignature_;
@@ -168,6 +183,8 @@ class Section {
   bool collectPreparedFaces(uint32_t& faces) const;
 
   bool clearCache() const;
+  static constexpr const char* RELAYOUT_PREVIEW_CACHE_SUFFIX = ".relayout-preview";
+  bool discardRelayoutPreview() const;
   // Stamp a bounded retry before rebuilding. If it fails, the original page
   // and position data remain on disk and readable.
   bool claimShapingRecovery(const ReaderRenderSpec& spec, int targetPage = 0);
@@ -190,6 +207,11 @@ class Section {
   bool lastBuildLayoutAbortedForLowMemory() const { return lastLayoutAbortedForLowMemory_; }
   bool isBuilding() const { return static_cast<bool>(build_); }
   bool isBuildComplete() const { return buildComplete_; }
+  // A suspended cache has no unfinished page to bound the last visible offset.
+  bool builtPagesCover(uint32_t offset) const {
+    return build_ && !build_->pageIndex.empty() &&
+           build_->pageIndex[build_->pageIndex.size() - 1].visibleTextOffset >= offset;
+  }
   bool activeBuildHasCaughtReadablePages() const { return !build_ || builtPageCount_ >= pageCount; }
   // Best-known total page count: the exact pageCount once finalized, or a smoothed byte-based
   // estimate (pages so far scaled by totalBytes/bytesConsumed, damped by an EMA) while a giant spine
@@ -221,6 +243,8 @@ class Section {
 
   // True if this spine's unzipped HTML is already cached, so a build won't pay the (multi-second on a
   // giant spine) zip inflation. Lets the reader skip the indexing popup on a fast reopen/rebuild.
+  // An incompatible layout can still supply a source paragraph for a preview.
+  std::optional<uint16_t> resumeParagraph(uint16_t savedPage, uint32_t savedOffset) const;
   bool hasHtmlCache() const;
   void logFirstPageChapterStaging() const;
   bool hasLayoutCache() const;

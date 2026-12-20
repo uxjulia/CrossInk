@@ -115,6 +115,15 @@ inline bool hasHeapForEpubTextLayoutStart(const HeapSnapshot heap) {
   return heap.freeHeap >= EPUB_TEXT_LAYOUT_MIN_FREE;
 }
 
+// The button drawer paints one fixed paragraph, without a chapter parser,
+// images or tables. Keep 24 KiB contiguous for font/UI scratch even on a
+// fragmented C3. A warmed sample may borrow 4 KiB until its single BW pass ends.
+inline bool hasHeapForReaderSample(const HeapSnapshot heap, const bool warmed = false) {
+  constexpr uint32_t sampleBlock = 24U * 1024U;
+  constexpr uint32_t glyphAllowance = 4U * 1024U;
+  return hasHeap(heap, EPUB_TEXT_LAYOUT_MIN_FREE - (warmed ? glyphAllowance : 0U), sampleBlock);
+}
+
 inline bool hasHeapForDictionarySdFont(const HeapSnapshot heap) {
   return hasHeap(heap, DICTIONARY_SD_FONT_MIN_FREE, DICTIONARY_SD_FONT_MIN_MAX_ALLOC);
 }

@@ -32,7 +32,7 @@ class EpubReaderDrawerActivity final : public Activity {
   friend struct ClippingSelectionSmokeTest;
 #endif
   // Returns whether the book has reader overrides after the save.
-  using SaveSettingsCallback = bool (*)(void* ctx);
+  using SaveSettingsCallback = bool (*)(void* ctx, bool closingLayout);
   using SaveGlobalSettingsCallback = void (*)(void* ctx);
   using GlobalSettingsEditCallback = void (*)(void* ctx);
   using DictionaryFontChangedCallback = void (*)(void* ctx, const char* familyName, uint8_t pointSize);
@@ -41,7 +41,7 @@ class EpubReaderDrawerActivity final : public Activity {
       GfxRenderer& renderer, MappedInputManager& mappedInput, std::shared_ptr<Epub> epub,
       const EpubReaderPreviewModel* previewModel, float bookProgressPercent, uint32_t chapterPage,
       uint32_t chapterPageCount, bool chapterPageCountEstimated, bool hasFootnotes, bool hasDictionary,
-      bool hasBookmarks, bool hasClippings, bool isCurrentPageBookmarked, bool isBookCompleted,
+      bool hasBookmarks, bool hasClippings, std::optional<bool> isCurrentPageBookmarked, bool isBookCompleted,
       bool showReadingPaceReset, bool globalStatsEnabled, bool bookStatsEnabled, uint32_t stableCurrentPage,
       uint32_t stablePageCount, uint16_t autoPageTurnIntervalSeconds, bool automaticPageTurnActive,
       SaveSettingsCallback saveReaderSettingsCallback = nullptr, void* saveReaderSettingsContext = nullptr,
@@ -83,6 +83,11 @@ class EpubReaderDrawerActivity final : public Activity {
            state.selectedIndex < activeTopIndex() + visibleRows;
   }
 #endif
+  void setLayoutPreparation(bool (*stage)(void*, int), bool (*advance)(void*)) {
+    stageLayout = stage;
+    advanceLayout = advance;
+  }
+  void renderIdle() override;
   void onEnter() override;
   void onExit() override;
   void loop() override;
@@ -128,7 +133,6 @@ class EpubReaderDrawerActivity final : public Activity {
   // Button devices own their bounded sample paragraph while the menu is open.
   // Touch devices use the reader's current-page preview instead.
   std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel;
-  bool previewUnavailable = false;
   freeink::ui::Rect samplePreviewBounds{};
   // Centipercent (0-10000, hundredths of a percent) so the keypad can type a decimal
   // destination; 1.00% is 100 here.
@@ -171,7 +175,7 @@ class EpubReaderDrawerActivity final : public Activity {
   bool hasClippings = false;
   bool globalStatsEnabled = true;
   bool bookStatsEnabled = true;
-  bool isCurrentPageBookmarked = false;
+  std::optional<bool> isCurrentPageBookmarked = false;
   bool isBookCompleted = false;
   bool showReadingPaceReset = false;
   bool hasBookReaderOverrides = false;
@@ -191,7 +195,6 @@ class EpubReaderDrawerActivity final : public Activity {
   ReaderDrawerState state{};
   ReaderSettingsDraft draft{};
   const ReaderSettingsDraft sourceSettings;
-  ReaderSettingsDraft lastGoodPreviewSettings{};
   ReaderSettingsChangeMask changeMask = ReaderSettingsChangeMask::None;
   std::array<std::vector<RowId>, READER_DRAWER_TAB_COUNT> rootRows;
   std::vector<RowId> paneRows;
@@ -284,7 +287,12 @@ class EpubReaderDrawerActivity final : public Activity {
   void changeTab(ReaderDrawerTab tab);
   void closeAndReturn(bool cancelled, EpubReaderMenuAction action = EpubReaderMenuAction::GO_HOME,
                       bool reopenDrawer = true);
-  void commitSettings();
+  void commitSettings(bool closingLayout = false);
+  bool (*stageLayout)(void*, int) = nullptr;
+  bool (*advanceLayout)(void*) = nullptr;
+  bool canPrepareLayout() const;
+  std::atomic<bool> layoutPending{false};
+  std::atomic<uint32_t> lastEditMs{0};
   void refreshRootRows();
   static ReaderSettingsDraft captureSettings();
   static void applySettings(const ReaderSettingsDraft& settings);

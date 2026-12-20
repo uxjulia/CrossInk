@@ -101,6 +101,7 @@
 #include "activities/reader/EpubReaderFootnotesActivity.h"
 #include "activities/reader/EpubReaderPercentSelectionActivity.h"
 #include "activities/reader/EpubReaderUtils.h"
+#include "activities/reader/EpubRelayoutPreviewBudget.h"
 #include "activities/reader/KOReaderSyncActivity.h"
 #include "activities/reader/QrDisplayActivity.h"
 #include "activities/reader/ReaderButtonShortcuts.h"
@@ -304,6 +305,473 @@ struct EpubReaderCompletionSmokeTest {
   static bool homeReadingStatsMatches(const char* bookPath, uint32_t expected) {
     const auto* stats = static_cast<BookStatsActivity*>(activityManager.simulatorCurrentActivity());
     return bookPath && stats->syncBookPath == bookPath && stats->estimatedReadingSpeed == expected;
+  }
+
+  static constexpr bool reflowBudgetHandlesProgress() {
+    EpubRelayoutPreviewBudget noProgress(0);
+    if (noProgress.shouldCancel(1999) || !noProgress.shouldCancel(2000)) return false;
+    noProgress.notePageWritten(1950);
+    if (!noProgress.shouldCancel(2000)) return false;  // One page is not enough.
+
+    EpubRelayoutPreviewBudget advancing(0);
+    advancing.notePageWritten(800);
+    advancing.notePageWritten(1750);
+    if (advancing.shouldCancel(2023) || advancing.shouldCancel(2749) || !advancing.shouldCancel(2750)) return false;
+    advancing.notePageWritten(2450);
+    advancing.notePageWritten(3300);
+    advancing.notePageWritten(3900);
+    if (advancing.shouldCancel(3999) || !advancing.shouldCancel(4000)) return false;
+
+    EpubRelayoutPreviewBudget fonts(0);
+    fonts.noteFontLoad(3000);
+    if (fonts.shouldCancel(4999) || !fonts.shouldCancel(5000)) return false;
+    fonts.noteFontLoad(3000);
+    if (fonts.shouldCancel(5999) || !fonts.shouldCancel(6000)) return false;
+    EpubRelayoutPreviewBudget rollover(UINT32_MAX - 999);
+    return !rollover.shouldCancel(999) && rollover.shouldCancel(1000);
+  }
+
+  static std::optional<bool> relayoutWindow(EpubReaderActivity& reader) {
+    if (!reflowBudgetHandlesProgress()) return false;
+    RenderLock lock(RenderLock::Mode::Try);
+    if (!lock.ownsLock() || !reader.section || reader.lastPresentedPage < 0) return std::nullopt;
+    const char* styled = std::getenv("CROSSINK_SIMULATOR_RELAYOUT_STYLED");
+    const char* providedSpine = std::getenv("CROSSINK_SIMULATOR_RELAYOUT_SPINE");
+    const int spine = providedSpine ? std::atoi(providedSpine) : 0;
+    if (spine < 0 || spine >= reader.epub->getSpineItemsCount()) return false;
+    const char* publisher = std::getenv("CROSSINK_SIMULATOR_RELAYOUT_PUBLISHER");
+    const bool coldPublisher = publisher && std::strcmp(publisher, "cold") == 0;
+    const bool baseline = styled && std::strcmp(styled, "baseline") == 0;
+    const bool fallback = styled && std::strcmp(styled, "fallback") == 0;
+    SETTINGS.embeddedStyle = (styled || providedSpine) ? 1 : 0;
+    SETTINGS.publisherFonts = SETTINGS.embeddedStyle ? static_cast<uint8_t>(PublisherFonts::Accents) : 0;
+#if CROSSINK_SCALABLE_FONTS
+    if (publisher) {
+      SETTINGS.publisherFonts = static_cast<uint8_t>(PublisherFonts::All);
+      bookFontSystem.ensure(*reader.epub, renderer, true);
+    }
+#endif
+    const char* captureDir = std::getenv("CROSSINK_SIMULATOR_RELAYOUT_CAPTURE_DIR");
+    const auto capture = [&](const char* name) {
+      if (!captureDir) return true;
+      std::filesystem::create_directories(captureDir);
+      const auto path = std::filesystem::path(captureDir) / name;
+      FILE* image = std::fopen(path.c_str(), "wb");
+      if (!image) return false;
+      const int width = renderer.getScreenWidth();
+      const int height = renderer.getScreenHeight();
+      std::fprintf(image, "P5\n%d %d\n255\n", width, height);
+      for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) std::fputc(renderer.isPixelBlack(x, y) ? 0 : 255, image);
+      }
+      return std::fclose(image) == 0;
+    };
+    if (captureDir) {
+      SETTINGS.topReaderStatusBar.hidden = false;
+      SETTINGS.topReaderStatusBar.slots[ReaderStatusBarConfig::LEFT_FIRST] = ReaderStatusBarItem::TitleBook;
+      SETTINGS.topReaderStatusBar.slots[ReaderStatusBarConfig::RIGHT_FIRST] = ReaderStatusBarItem::Battery;
+    }
+    const char* barFixture = std::getenv("CROSSINK_SIMULATOR_RELAYOUT_BARS");
+    const std::string_view bars = barFixture ? barFixture : "";
+    if (!bars.empty()) {
+      auto& top = SETTINGS.topReaderStatusBar;
+      auto& bottom = SETTINGS.bottomReaderStatusBar;
+      top.slots.fill(ReaderStatusBarItem::Empty);
+      bottom.slots.fill(ReaderStatusBarItem::Empty);
+      top.progressBar =
+          bars == "progress-top" ? CrossPointSettings::CHAPTER_PROGRESS : CrossPointSettings::HIDE_PROGRESS;
+      bottom.progressBar = CrossPointSettings::HIDE_PROGRESS;
+      if (bars != "progress-top") top.slots[ReaderStatusBarConfig::CENTER] = ReaderStatusBarItem::ChapterPageCount;
+      bottom.slots[ReaderStatusBarConfig::CENTER] = ReaderStatusBarItem::ChapterPageCount;
+      top.hidden = bars == "bottom" || bars == "none";
+      bottom.hidden = bars == "top" || bars == "none";
+      if (bars == "mixed") {
+        top.slots[ReaderStatusBarConfig::LEFT_FIRST] = ReaderStatusBarItem::Clock;
+        top.slots[ReaderStatusBarConfig::RIGHT_FIRST] = ReaderStatusBarItem::BookProgressPercentage;
+        bottom.slots[ReaderStatusBarConfig::LEFT_FIRST] = ReaderStatusBarItem::TimeLeftChapter;
+        bottom.slots[ReaderStatusBarConfig::RIGHT_FIRST] = ReaderStatusBarItem::ChapterProgressPercentage;
+      }
+      SETTINGS.screenMarginVertical = 0;
+    }
+    SETTINGS.indexingMethod = CrossPointSettings::INDEXING_INCREMENTAL;
+    reader.hasIndexingPsram = true;
+    if (providedSpine) {
+      SETTINGS.orientation = CrossPointSettings::LANDSCAPE_CCW;
+      renderer.setOrientation(GfxRenderer::Orientation::LandscapeCounterClockwise);
+      SETTINGS.screenMarginHorizontal = 13;
+      SETTINGS.readerFontPointSize = 30;
+      reader.currentSpineIndex = spine;
+    }
+    const bool drawer = std::getenv("CROSSINK_SIMULATOR_RELAYOUT_DRAWER");
+    if (drawer) {
+      if (const char* family = std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_FAMILY")) {
+        std::snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", family);
+        SETTINGS.readerFontPointSize = 14;
+        sdFontSystem.ensureLoaded(renderer);
+        if (!renderer.isSdCardFont(SETTINGS.getReaderFontId())) return false;
+      }
+    }
+    const auto width = providedSpine ? renderer.getScreenWidth() - 38 : reader.buildViewportWidth;
+    const auto height = providedSpine ? renderer.getScreenHeight() - 33 : reader.buildViewportHeight;
+    reader.section = makeUniqueNoThrow<Section>(reader.epub, spine, renderer);
+    if (!reader.section) return false;
+    const auto before = SETTINGS.readerRenderSpec(width, height, EpubRenderMode::CrossInkDefault);
+    auto& old = *reader.section;
+    if (drawer) {
+      // Leave the old parser active. Its destruction releases shared SD kerning.
+      if (!old.startBuild(before) || !old.buildSomeMore(208) || !old.isBuilding()) return false;
+      old.releaseBuildFile();
+    } else if (!old.loadSectionFile(before) || old.isPartial()) {
+      if (!old.createSectionFile(before)) return false;
+    }
+    const char* early = std::getenv("CROSSINK_SIMULATOR_RELAYOUT_EARLY");
+    const bool beforeCutoff = early && std::string_view(early) == "before";
+    const uint16_t oldPage = early ? (beforeCutoff ? 3 : 4) : providedSpine ? old.pageCount * 4 / 5 : 191;
+    if ((!early && oldPage < 24) || old.pageCount < oldPage + (providedSpine ? 5 : 12)) return false;
+    LOG_INF("SMOKE", "Relayout fixture spine=%d page=%u/%u viewport=%ux%u", spine, oldPage + 1, old.pageCount, width,
+            height);
+    const auto anchor = old.getVisibleTextOffsetForPage(oldPage);
+    const auto paragraph = old.getParagraphIndexForPage(oldPage < 4 ? 0 : oldPage - 4);
+    if (!anchor || (!beforeCutoff && (!paragraph || !*paragraph))) return false;
+    if (!EpubReaderUtils::saveProgress(*reader.epub, spine, oldPage, old.pageCount, anchor)) return false;
+    const auto loadedPublisherFaces = renderer.bookFontLoaded();
+    const auto requestedPublisherFaces = renderer.bookFontUsage();
+    if (publisher && !loadedPublisherFaces) {
+      LOG_ERR("SMOKE", "Relayout fixture did not load its declared font");
+      return false;
+    }
+#if CROSSINK_SCALABLE_FONTS
+    if (coldPublisher) {
+      bookFontSystem.close();
+      bookFontSystem.ensure(*reader.epub, renderer, true);
+      if (renderer.bookFontLoaded() || renderer.bookFontUsage()) return false;
+    }
+#endif
+    old.currentPage = oldPage;
+    if (!bars.empty()) reader.renderStatusBar();
+    if (bars == "mixed") {
+      // Stand in for a chapter spanning multiple spine items.
+      reader.displayedProgress.chapterPage += 25;
+      reader.displayedProgress.chapterTotal += 30;
+      std::snprintf(reader.displayedProgress.timeLeft.chapter, sizeof(reader.displayedProgress.timeLeft.chapter),
+                    "12m");
+    }
+    reader.lastRelayoutEmbeddedStyle = before.embeddedStyle;
+    if (std::getenv("CROSSINK_SIMULATOR_RELAYOUT_FONT_CHANGE")) {
+      SETTINGS.readerFontPointSize += 1;
+      if (SETTINGS.getReaderFontId() == before.fontId) return false;
+    } else {
+      SETTINGS.characterSpacing =
+          std::min<uint8_t>(SETTINGS.characterSpacing + 1, CrossPointSettings::MAX_CHARACTER_SPACING);
+    }
+    EpubReaderActivity::RelayoutWindow* prepared = nullptr;
+    if (drawer) {
+      const auto prepare = [&]() {
+        if (!reader.stageDrawerLayout(SETTINGS.getReaderFontId())) return false;
+        for (int i = 0; i < 200 && reader.advanceDrawerLayout(); ++i) {
+        }
+        return reader.drawerLayout && reader.drawerLayout->ready && reader.drawerLayout->anchor.offset == anchor &&
+               reader.section.get() == &old && old.currentPage == oldPage;
+      };
+      // A second edit must replace the first layout at the same book position.
+      ++SETTINGS.wordSpacing;
+      if (!prepare()) return false;
+      --SETTINGS.wordSpacing;
+      if (!prepare() || reader.drawerLayout->spec.wordSpacing != SETTINGS.wordSpacing) return false;
+      prepared = reader.drawerLayout->window.get();
+    }
+    reader.prepareCurrentSectionForRelayout(false, drawer ? &reader.drawerLayout->anchor : nullptr);
+    if (static_cast<bool>(reader.relayoutWindowParagraph) == beforeCutoff || reader.cachedVisibleTextOffset != anchor)
+      return false;
+    const bool resume = std::getenv("CROSSINK_SIMULATOR_FAST_RESUME");
+    if (baseline || resume) reader.relayoutWindowParagraph = 0;
+    if (resume) {
+      reader.firstOpenPagePresented.store(false);
+      reader.pendingSavedPositionResume = true;
+      reader.cachedPageParagraphIndex = UINT16_MAX;
+    }
+    reader.section.reset();
+    if (resume && std::getenv("CROSSINK_SIMULATOR_RELAYOUT_CANCEL")) {
+      // A font step arrives with the render lock held, before an uncovered
+      // same-spec partial has ever been displayed.
+      Section partial(reader.epub, spine, renderer);
+      const auto spec = SETTINGS.readerRenderSpec(width, height, EpubRenderMode::CrossInkDefault);
+      if (!partial.startBuild(spec) || !partial.buildSomeMore(2)) return false;
+      partial.suspendBuild(true);
+      if (!partial.isPartial() || partial.getPageForVisibleTextOffset(*anchor)) return false;
+      reader.fontStepPending.store(true);
+      reader.render(std::move(lock));
+      if (reader.fontStepPending.load() || reader.section || reader.relayoutWindow) return false;
+      reader.prepareCurrentSectionForRelayout();
+      if (reader.cachedVisibleTextOffset != anchor) return false;
+      ++SETTINGS.characterSpacing;
+    }
+    const auto started = millis();
+    reader.render(std::move(lock));
+    LOG_INF("SMOKE", "Deep relayout first page: mode=%s elapsed=%lu ms", styled ? styled : "plain", millis() - started);
+    if (coldPublisher && !renderer.bookFontLoaded()) return false;
+    if (baseline || fallback || beforeCutoff) {
+      if (reader.relayoutWindow || !reader.section || reader.pendingRelayoutReposition) return false;
+      const auto actual = reader.section->getVisibleTextOffsetForPage(reader.section->currentPage);
+      const auto following = reader.section->getVisibleTextOffsetForPage(reader.section->currentPage + 1);
+      return actual && *actual <= *anchor && (!following || *following > *anchor);
+    }
+    if (drawer && (reader.drawerLayout || reader.relayoutWindow.get() != prepared)) return false;
+    if (!reader.relayoutWindow || reader.section) {
+      LOG_ERR("SMOKE", "Relayout did not open preview: paragraph=%u anchor=%lu", *paragraph,
+              static_cast<unsigned long>(*anchor));
+      return false;
+    }
+    if (publisher &&
+        (renderer.bookFontLoaded() != loadedPublisherFaces || renderer.bookFontUsage() != requestedPublisherFaces))
+      return false;
+    if (styled && !providedSpine) {
+      const auto page = reader.relayoutWindow->preview->loadPage(reader.relayoutWindow->preview->currentPage);
+      bool sawCssBold = false;
+      bool sawPublisherFont = false;
+      if (!page) return false;
+      for (const auto& element : page->elements) {
+        if (element->getTag() != TAG_PageLine) continue;
+        const auto& text = *static_cast<const PageLine&>(*element).getBlock();
+        for (uint16_t word = 0; word < text.wordCount(); ++word) {
+          if (std::strcmp(text.wordText(word), "Passage") == 0) {
+            sawCssBold |= (text.wordStyle(word) & EpdFontFamily::BOLD) != 0;
+            const int base = reader.relayoutWindow->spec.fontId;
+            sawPublisherFont |= text.wordFontId(renderer, base, word) !=
+                                renderer.getFontIdForSize(text.resolvedFontId(renderer, base), text.wordFontSize(word));
+          }
+        }
+      }
+      if (!sawCssBold || (publisher && !sawPublisherFont)) return false;
+    }
+    if (!bars.empty()) {
+      // Verify the actual estimate, progress strip and configured placement.
+      // A stray badge or missing bar must also change the framebuffer.
+      const auto& last = reader.displayedProgress;
+      if (last.page != oldPage || last.total <= 0) return false;
+      ReaderStatusBarContent expected;
+      expected.chapterPage = last.chapterPage;
+      expected.chapterPageCount = last.chapterTotal;
+      expected.chapterProgress = static_cast<float>(last.chapterPage - 1) / last.chapterTotal * 100.0f;
+      expected.pageCountEstimated = true;
+      if (bars == "mixed") {
+        expected.bookProgress = last.bookPercent;
+        expected.timeLeftChapter = "12m";
+        if (halClock.isAvailable()) {
+          if (!reader.relayoutWindow->clock[0]) return false;
+          expected.previewClock = reader.relayoutWindow->clock;
+        }
+      }
+      const auto matches = [&]() {
+        renderer.clearScreen();
+        for (const auto position : {ReaderStatusBarPosition::Top, ReaderStatusBarPosition::Bottom}) {
+          const auto bar = SETTINGS.readerStatusBar(position);
+          if (!bar.hidden) GUI.drawReaderStatusBar(renderer, position, expected, &bar);
+        }
+        const auto* buffer = renderer.getFrameBuffer();
+        const std::vector<uint8_t> reference(buffer, buffer + renderer.getBufferSize());
+        renderer.clearScreen();
+        reader.renderStatusBar();
+        if (std::memcmp(reference.data(), renderer.getFrameBuffer(), reference.size()) != 0) {
+          LOG_ERR("SMOKE", "Reflow changed the configured status bars: %s", barFixture);
+          return false;
+        }
+        return true;
+      };
+      if (!matches()) return false;
+      if (bars == "mixed") {
+        auto& window = *reader.relayoutWindow;
+        const int page = window.preview->currentPage;
+        const auto original = window.visibleOffset;
+        if (page < 1) return false;
+        reader.selectRelayoutPreviewPage(page - 1);
+        --expected.chapterPage;
+        expected.chapterProgress = static_cast<float>(expected.chapterPage - 1) / last.chapterTotal * 100.0f;
+        expected.bookProgress =
+            reader.epub->calculateProgress(spine, static_cast<float>(oldPage) / last.total) * 100.0f;
+        if (!matches()) return false;
+        if (std::getenv("CROSSINK_SIMULATOR_RELAYOUT_REEDIT")) {
+          if (!reader.renderRelayoutWindow()) return false;
+          const auto spec = window.spec;
+          reader.pauseRelayoutForReaderMenu();
+          if (!reader.finishRelayoutReaderMenu(true, false) || !reader.tryRelayoutWindow(spec)) return false;
+          if (!reader.renderRelayoutWindow()) return false;
+          if (halClock.isAvailable()) expected.previewClock = reader.relayoutWindow->clock;
+          return matches();
+        }
+        reader.selectRelayoutPreviewPage(page);
+        window.visibleOffset = original;
+      }
+      if (!reader.renderRelayoutWindow()) return false;
+    }
+    if (!capture("reflow-in-progress.pgm")) return false;
+    const int here = reader.relayoutWindow->preview->currentPage;
+    const auto beforePace = reader.stats.readingSpeed;
+    const auto beforePages = reader.stats.totalPagesTurned;
+    const auto statsUnchanged = [&] {
+      const auto& now = reader.stats.readingSpeed;
+      return reader.stats.totalPagesTurned == beforePages && now.words == beforePace.words &&
+             now.seconds == beforePace.seconds && now.samples == beforePace.samples;
+    };
+    // The first paint must not wait for the two forward pages. Feed one
+    // next-page input (plus a duplicate while pending), then finish the
+    // lookahead without starting the exact parser or changing persisted pace.
+    // The controlled fixture publishes at least one page early. Arbitrary
+    // chapters can emit several pages in one indivisible XHTML parse slice.
+    if (!reader.relayoutWindow->presented || (!providedSpine && (!reader.relayoutWindow->preview->isBuilding() ||
+                                                                 reader.relayoutWindow->preview->pageCount > here + 2)))
+      return false;
+    // Model the reader drawer callback while the temporary page is visible.
+    // A scheduled slice must not advance either parser behind the drawer.
+    auto* const pausedWindow = reader.relayoutWindow.get();
+    const auto pausedAnchor = pausedWindow->visibleOffset;
+    const auto pausedPageCount = pausedWindow->preview->pageCount;
+    reader.pauseRelayoutForReaderMenu();
+    reader.idleChapterWork.store(EpubReaderActivity::IdleChapterWork::Relayout, std::memory_order_relaxed);
+    reader.renderIdle();
+    if (reader.relayoutWindow.get() != pausedWindow || !pausedWindow->readerMenuPaused || pausedWindow->exact ||
+        pausedWindow->preview->pageCount != pausedPageCount || pausedWindow->visibleOffset != pausedAnchor ||
+        reader.finishIdleRelayoutWindow(millis() + 5000))
+      return false;
+    if (!reader.finishRelayoutReaderMenu(false, false) || reader.relayoutWindow.get() != pausedWindow ||
+        pausedWindow->readerMenuPaused || pausedWindow->visibleOffset != pausedAnchor)
+      return false;
+    LOG_INF("SMOKE", "Reader drawer paused and resumed the same EPUB reflow window");
+    const int alreadyReady = reader.relayoutWindow->preview->pageCount - (here + 1);
+    if (alreadyReady == 1) reader.turnRelayoutWindow(true);
+    const int beforeQueued = reader.relayoutWindow->preview->currentPage;
+    const bool nextNeedsLayout = reader.relayoutWindow->preview->pageCount <= beforeQueued + 1;
+    if (nextNeedsLayout) {
+      reader.turnRelayoutWindow(true);
+      reader.turnRelayoutWindow(true);
+      if (reader.relayoutWindow->pendingPage != beforeQueued + 1 ||
+          reader.relayoutWindow->preview->currentPage != beforeQueued)
+        return false;
+    }
+    int previewSlices = 0;
+    while (reader.relayoutWindow && reader.relayoutWindow->preview->isBuilding() && previewSlices++ < 200) {
+      if (!reader.advanceRelayoutPreview()) return false;
+    }
+    if (!reader.relayoutWindow || reader.relayoutWindow->preview->isBuilding() ||
+        reader.relayoutWindow->preview->pageCount <= here + 3 || reader.relayoutWindow->exact ||
+        reader.relayoutWindow->pendingPage >= 0 || !statsUnchanged()) {
+      LOG_ERR("SMOKE", "Relayout preview did not prepare neighboring pages before exact layout");
+      return false;
+    }
+    if (nextNeedsLayout) {
+      if (reader.relayoutWindow->preview->currentPage != beforeQueued + 1) return false;
+      while (reader.relayoutWindow->preview->currentPage > here) reader.turnRelayoutWindow(false);
+      // Reestablish the original anchor for the handoff/save checks below.
+      reader.relayoutWindow->visibleOffset = *anchor;
+    }
+    LOG_INF("SMOKE", "Current page painted before neighbors; queued next=%d", nextNeedsLayout);
+    if (std::getenv("CROSSINK_SIMULATOR_RELAYOUT_CHECKPOINT")) {
+      const auto displayed = reader.relayoutWindow->preview->getVisibleTextOffsetForPage(here);
+      const auto destination = reader.relayoutWindow->preview->getVisibleTextOffsetForPage(here + 1);
+      if (!destination || *destination <= *anchor || reader.relayoutWindow->exact) return false;
+      reader.turnRelayoutWindow(true);
+      if (!reader.relayoutWindow || reader.relayoutWindow->visibleOffset != *destination) return false;
+      reader.onInputLockChanged(true);
+      if (reader.pageShownAtMs) return false;
+      reader.onInputLockChanged(false);
+      if (!reader.pageShownAtMs) return false;
+      // A queued turn must not be saved until the new passage is painted.
+      reader.prepareForSleep();
+      EpubReaderUtils::Progress after;
+      if (!reader.relayoutWindow || reader.relayoutWindow->exact || reader.section ||
+          !EpubReaderUtils::loadProgress(*reader.epub, after) || !after.hasVisibleTextOffset ||
+          after.visibleTextOffset != *anchor || !reader.firstOpenPagePresented.load())
+        return false;
+      const auto spec = reader.relayoutWindow->spec;
+      const auto origin = reader.relayoutWindow->preview->reflowBreak();
+      const auto reopen = [&](const int page, const std::optional<uint32_t> start, const bool covered) {
+        reader.discardRelayoutWindow(false);
+        reader.firstOpenPagePresented.store(false);
+        reader.pendingSavedPositionResume = true;
+        reader.cachedVisibleTextOffset = after.visibleTextOffset;
+        reader.relayoutWindowParagraph = 0;
+        if (!reader.tryRelayoutWindow(spec, covered)) return false;
+        const auto& preview = *reader.relayoutWindow->preview;
+        return start && preview.currentPage == page && preview.reflowBreak() == origin &&
+               preview.getVisibleTextOffsetForPage(page) == start;
+      };
+      if (!reopen(here, displayed, false)) return false;
+      while (reader.relayoutWindow->preview->pageCount <= here + 1) {
+        if (!reader.relayoutWindow->preview->isBuilding() || !reader.advanceRelayoutPreview()) return false;
+      }
+      reader.selectRelayoutPreviewPage(here + 1);
+      if (!reader.renderRelayoutWindow()) return false;
+      // Sleep again after the background chapter has caught up, but before
+      // the quiet handoff. The preview still owns the displayed page.
+      int slices = 0;
+      while (!reader.relayoutWindow->exact || !reader.relayoutWindow->exact->builtPagesCover(*destination)) {
+        if (++slices > 800) return false;
+        if (reader.relayoutWindow->preview->isBuilding() ? !reader.advanceRelayoutPreview()
+                                                         : !reader.advanceExactRelayout())
+          return false;
+      }
+      reader.prepareForSleep();
+      if (!reader.relayoutWindow || reader.section || !statsUnchanged() ||
+          !EpubReaderUtils::loadProgress(*reader.epub, after) || !after.hasVisibleTextOffset ||
+          after.visibleTextOffset != *destination || after.pageNumber != oldPage || !after.hasPageCount ||
+          !reopen(here + 1, destination, true) || !reader.relayoutWindow->restoredOverCache)
+        return false;
+      // A later normal save can have identical fields. It must still end preview replay.
+      reader.discardRelayoutWindow(false);
+      return reader.saveProgress(after.spineIndex, after.pageNumber, after.pageCount, false, after.visibleTextOffset) &&
+             !reader.tryRelayoutWindow(spec, true);
+    }
+    if (std::getenv("CROSSINK_SIMULATOR_RELAYOUT_IDLE")) {
+      const auto now = reader.relayoutWindow->lastInteractionAt;
+      if (!reader.relayoutWindow->presented || reader.finishIdleRelayoutWindow(now + 1200)) return false;
+      int slices = 0;
+      while (slices++ < 800 &&
+             (!reader.relayoutWindow->exact ||
+              !reader.relayoutWindow->exact->builtPagesCover(
+                  reader.relayoutWindow->preview->getVisibleTextOffsetForPage(here + 1).value_or(*anchor)))) {
+        if (!reader.advanceExactRelayout()) return false;
+      }
+      if (slices >= 800 || !reader.relayoutWindow->exact->isBuilding() || reader.finishIdleRelayoutWindow(now + 1199) ||
+          !reader.finishIdleRelayoutWindow(now + 1200) || reader.relayoutWindow || !reader.section)
+        return false;
+      if (reader.lastPresentedPage != reader.section->currentPage) return false;
+      if (!capture("reflow-complete.pgm")) return false;
+      const auto actual = reader.section->getVisibleTextOffsetForPage(reader.section->currentPage);
+      const auto following = reader.section->getVisibleTextOffsetForPage(reader.section->currentPage + 1);
+      return actual && *actual <= *anchor && (!following || *following > *anchor) &&
+             !reader.pendingRelayoutReposition && statsUnchanged();
+    }
+    reader.turnRelayoutWindow(false);
+    reader.turnRelayoutWindow(false);
+    if (!reader.relayoutWindow || reader.relayoutWindow->preview->currentPage != here - 2) return false;
+    for (int i = 0; i < 4; ++i) reader.turnRelayoutWindow(true);
+    if (!reader.relayoutWindow || reader.relayoutWindow->preview->currentPage != here + 2) return false;
+    EpubReaderUtils::Progress saved;
+    if (!EpubReaderUtils::loadProgress(*reader.epub, saved) || saved.pageNumber != oldPage ||
+        !saved.hasVisibleTextOffset || saved.visibleTextOffset != *anchor)
+      return false;
+    // Stand in for the platform idle renderer: one parse chunk at a time, checking
+    // that the visible preview and the canonical section stay independent.
+    int slices = 0;
+    const auto next = reader.relayoutWindow->preview->getVisibleTextOffsetForPage(here + 3);
+    if (!next) return false;
+    while (slices < 800 && (!reader.relayoutWindow->exact ||
+                            !reader.relayoutWindow->exact->getPageForVisibleTextOffset(*next).has_value())) {
+      if (!reader.advanceExactRelayout()) return false;
+      ++slices;
+    }
+    if (slices == 0 || slices == 800 || reader.section) return false;
+    reader.turnRelayoutWindow(true);
+    if (!reader.relayoutWindow || reader.relayoutWindow->visibleOffset != *next || !reader.renderRelayoutWindow())
+      return false;
+    while (slices++ < 800 && !reader.finishIdleRelayoutWindow(reader.relayoutWindow->lastInteractionAt + 1200)) {
+      if (!reader.advanceExactRelayout()) return false;
+    }
+    if (reader.relayoutWindow || !reader.section) return false;
+    const auto actual = reader.section->getVisibleTextOffsetForPage(reader.section->currentPage);
+    const auto following = reader.section->getVisibleTextOffsetForPage(reader.section->currentPage + 1);
+    return actual && *actual == *next && (!following || *following > *next) && !reader.pendingRelayoutReposition &&
+           statsUnchanged();
   }
 
   static std::optional<bool> nextChapterPrefetch(EpubReaderActivity& reader) {
@@ -7033,15 +7501,22 @@ class SimulatorSmokeTest {
       const auto setting = std::find_if(allSettings.begin(), allSettings.end(),
                                         [key](const SettingInfo& candidate) { return settingKeyIs(candidate, key); });
       if (setting == allSettings.end()) fail("Power shortcut setting is missing: %s", key);
+      // Double presses are recognized only while awake. Neither wake nor
+      // the combined sleep/wake action belongs in that picker.
+      const bool doublePress = settingKeyIs(*setting, "doublePwrBtn");
+      if (doublePress && std::find(setting->enumRawValues.begin(), setting->enumRawValues.end(),
+                                   CrossPointSettings::SLEEP) != setting->enumRawValues.end())
+        fail("Double power press offers Sleep/Wake");
       for (const auto [action, label] : {std::pair{CrossPointSettings::SLEEP_ONLY, StrId::STR_SLEEP},
                                          std::pair{CrossPointSettings::WAKE_ONLY, StrId::STR_WAKE}}) {
         const auto choice = std::find(setting->enumRawValues.begin(), setting->enumRawValues.end(), action);
-        const bool doublePressWake = settingKeyIs(*setting, "doublePwrBtn") && action == CrossPointSettings::WAKE_ONLY;
-        if (doublePressWake) {
-          if (choice != setting->enumRawValues.end()) fail("Double press cannot wake the reader");
-        } else if (choice == setting->enumRawValues.end() ||
-                   sideButtonOptionLabel(*setting, static_cast<uint8_t>(choice - setting->enumRawValues.begin())) !=
-                       I18N.get(label)) {
+        if (doublePress && action == CrossPointSettings::WAKE_ONLY) {
+          if (choice != setting->enumRawValues.end()) fail("Double power press offers Wake");
+          continue;
+        }
+        if (choice == setting->enumRawValues.end() ||
+            sideButtonOptionLabel(*setting, static_cast<uint8_t>(choice - setting->enumRawValues.begin())) !=
+                I18N.get(label)) {
           fail("Power-only shortcut is missing or mislabeled in %s", key);
         }
       }
@@ -11773,6 +12248,16 @@ class SimulatorSmokeTest {
     switch (step) {
       case SmokeStep::Start:
         LOG_INF("SMOKE", "Starting simulator smoke test");
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_RELAYOUT_WINDOW")) {
+          RenderLock lock;
+          const bool publisherFixture = std::getenv("CROSSINK_SIMULATOR_RELAYOUT_PUBLISHER") != nullptr;
+          // The opener discovers the book's font faces when it builds book metadata.
+          SETTINGS.embeddedStyle = publisherFixture;
+          SETTINGS.publisherFonts = publisherFixture ? static_cast<uint8_t>(PublisherFonts::All) : 0;
+          SETTINGS.indexingMethod = CrossPointSettings::INDEXING_FULL_SECTION;
+          step = SmokeStep::Sleep;  // Seed a fully indexed prior layout; skip unrelated smoke scenarios.
+          break;
+        }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_READING_SPEED")) {
           RenderLock lock;
           SETTINGS.trackReadingStats = 1;
@@ -13372,6 +13857,15 @@ class SimulatorSmokeTest {
       }
 
       case SmokeStep::Reader:
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_RELAYOUT_WINDOW")) {
+          if (!activityManager.isCurrentActivityNamed("EpubReader")) fail("Relayout window requires EPUB reader");
+          const auto result = EpubReaderCompletionSmokeTest::relayoutWindow(
+              *static_cast<EpubReaderActivity*>(activityManager.simulatorCurrentActivity()));
+          if (!result) break;
+          if (!*result) fail("Preview navigation or exact-layout handoff failed");
+          LOG_INF("SMOKE", "Simulator smoke test passed: EPUB relayout window");
+          std::_Exit(0);
+        }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_READING_SPEED")) {
           static uint32_t expected = 0;
           enum class SpeedSmoke { Read, OpenStatsFromHome, CheckHomeStats, VerifyPersistence, ReadAgain, CheckSleep };

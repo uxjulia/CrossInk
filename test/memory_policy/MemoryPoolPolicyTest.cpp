@@ -8,6 +8,15 @@ struct MemoryPoolPolicyTest : testing::Test {
   void SetUp() override { fakeheap::reset(); }
   void TearDown() override { EXPECT_TRUE(fakeheap::live.empty()); }
 };
+TEST_F(MemoryPoolPolicyTest, ReaderSampleCanUseFragmentedX3HeapAfterReclaim) {
+  using namespace MemoryBudget;
+  EXPECT_FALSE(hasHeapForReaderSample({38796, 31732}));
+  EXPECT_TRUE(hasHeapForReaderSample({51604, 31732}));
+  EXPECT_TRUE(hasHeapForReaderSample({43032, 32756}, true));
+  EXPECT_FALSE(hasHeapForReaderSample({43032, 32756}));
+  EXPECT_FALSE(hasHeapForReaderSample({40959, 32756}, true));
+  EXPECT_FALSE(hasHeapForReaderSample({51604, 24575}, true));
+}
 TEST_F(MemoryPoolPolicyTest, OverflowAndFragmentationCannotAdmitOperation) {
   using namespace MemoryBudget;
   EXPECT_FALSE(admits({SIZE_MAX, SIZE_MAX, SIZE_MAX}, {SIZE_MAX, 1, 1}));

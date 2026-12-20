@@ -78,6 +78,13 @@ void FontCacheManager::releaseInactiveSdFontCaches(const int activeFontId) {
   }
 }
 
+void FontCacheManager::releaseSdFontCachesKeepingAdvances(const int activeFontId) {
+  releaseInactiveSdFontCaches(activeFontId);
+  if (const auto it = sdCardFonts_.find(activeFontId); it != sdCardFonts_.end() && it->second) {
+    it->second->releaseForLowMemory(/*preserveAdvanceTable=*/true);
+  }
+}
+
 bool FontCacheManager::prewarmCache(int fontId, const char* utf8Text, uint8_t styleMask,
                                     const PreparationPolicy policy) {
 #if CROSSINK_SCALABLE_FONTS

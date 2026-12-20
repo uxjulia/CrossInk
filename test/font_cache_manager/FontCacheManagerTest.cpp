@@ -205,6 +205,26 @@ TEST(FontCacheManagerTest, BackgroundReclaimPreservesActiveSdFontAndAliases) {
   EXPECT_FALSE(inactiveFont.lastPreserveAdvanceTable);
 }
 
+TEST(FontCacheManagerTest, SpacingRelayoutEvictsBitmapsButKeepsOnlyActiveFontAdvances) {
+  SdCardFont activeFont;
+  SdCardFont inactiveFont;
+  FontDecompressor decompressor;
+  const std::map<int, EpdFontFamily> noBuiltinFonts;
+  const std::map<int, SdCardFont*> sdFonts{{-17, &activeFont}, {23, &inactiveFont}, {42, &activeFont}};
+  FontCacheManager manager(noBuiltinFonts, sdFonts);
+  manager.setFontDecompressor(&decompressor);
+
+  manager.releaseSdFontCachesKeepingAdvances(-17);
+  EXPECT_EQ(1, decompressor.clearCacheCallCount);
+  EXPECT_EQ(1, activeFont.releaseForLowMemoryCallCount);
+  EXPECT_TRUE(activeFont.lastPreserveAdvanceTable);
+  EXPECT_EQ(1, inactiveFont.releaseForLowMemoryCallCount);
+  EXPECT_FALSE(inactiveFont.lastPreserveAdvanceTable);
+
+  manager.releaseSdFontCaches();
+  EXPECT_FALSE(activeFont.lastPreserveAdvanceTable);
+}
+
 TEST(FontCacheManagerTest, BackgroundReclaimWithBuiltinFontReleasesInactiveSdFonts) {
   SdCardFont fallbackFont;
   const std::map<int, EpdFontFamily> noBuiltinFonts;

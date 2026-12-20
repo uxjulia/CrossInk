@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "activities/reader/EpubReaderUtils.h"
+#include "activities/reader/EpubReflowCheckpoint.h"
 
 namespace {
 class EpubProgressPersistenceTest : public testing::Test {
@@ -77,5 +78,44 @@ TEST_F(EpubProgressPersistenceTest, SavesDoNotDependOnRenameOrRemove) {
   EpubReaderUtils::Progress progress;
   ASSERT_TRUE(EpubReaderUtils::loadProgress(epub, progress));
   EXPECT_EQ(progress.pageNumber, 4);
+}
+TEST_F(EpubProgressPersistenceTest, ReflowPageIsLocalToItsLayoutAndProgress) {
+  const EpubReflowCheckpoint::Key key{{109, 2, 3}, 1234, 1, 23, 90};
+  const EpubReflowCheckpoint page{87, 0, 1200};
+  EXPECT_FALSE(EpubReflowCheckpoint::load(epub, key));
+  ASSERT_TRUE(page.save(epub, key));
+  const auto loaded = EpubReflowCheckpoint::load(epub, key);
+  ASSERT_TRUE(loaded);
+  EXPECT_EQ(loaded->paragraph, 87);
+  EXPECT_EQ(loaded->page, 0);
+  EXPECT_EQ(loaded->pageStart, 1200U);
+  auto other = key;
+  ++other.layout[1];
+  EXPECT_FALSE(EpubReflowCheckpoint::load(epub, other));
+  other = key;
+  ++other.offset;
+  EXPECT_FALSE(EpubReflowCheckpoint::load(epub, other));
+  other = key;
+  ++other.spine;
+  EXPECT_FALSE(EpubReflowCheckpoint::load(epub, other));
+}
+
+TEST_F(EpubProgressPersistenceTest, DamagedReflowHintNeverReplacesProgress) {
+  const EpubReflowCheckpoint::Key key{{109, 2, 3}, 1234, 1, 23, 90};
+  ASSERT_TRUE(EpubReaderUtils::saveProgress(epub, 1, 23, 90, 1234));
+  const EpubReflowCheckpoint page{87, 3, 1200};
+  ASSERT_TRUE(page.save(epub, key));
+  const char* path = "/cache/layout/reflow-v1.bin";
+  auto bytes = Storage.bytes(path);
+  bytes.back() ^= 1;
+  Storage.put(path, bytes);
+  EXPECT_FALSE(EpubReflowCheckpoint::load(epub, key));
+  Storage.put(path, {1, 2, 3});
+  EXPECT_FALSE(EpubReflowCheckpoint::load(epub, key));
+  Storage.failWrite = true;
+  EXPECT_FALSE(page.save(epub, key));
+  EpubReaderUtils::Progress position;
+  ASSERT_TRUE(EpubReaderUtils::loadProgress(epub, position));
+  EXPECT_EQ(position.visibleTextOffset, 1234U);
 }
 }  // namespace

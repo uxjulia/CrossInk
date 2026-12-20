@@ -18,6 +18,7 @@ class GfxRenderer {
   }
   FontCacheManager* getFontCacheManager() const { return nullptr; }
   bool hasComplexShapingSource(int) const { return false; }
+  int sdCardFontSourceId(int id) const { return id; }
   bool isSdCardFont(int) const { return false; }
   bool releaseSdCardFontBitmapsForLowMemory(int) { return false; }
   bool releaseSdCardFontForLowMemory(int, bool = false) { return false; }

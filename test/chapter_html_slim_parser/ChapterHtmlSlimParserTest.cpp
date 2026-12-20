@@ -3941,6 +3941,218 @@ TEST_F(ChapterHtmlSlimParserTest, SourceOffsetsIncludeHiddenBodyTextAndRestartAt
   EXPECT_EQ(parser.visibleTextOffset, 128U);
 }
 
+TEST_F(ChapterHtmlSlimParserTest, SavedOffsetSkipsLayoutOfEarlierParagraphs) {
+  parser.setRelayoutPreviewParagraph(1, 15999);
+  parser.previewMaxPages = 2;
+  parser.viewportHeight = 32;
+  parser.viewportWidth = 90;
+  renderer.textAdvancePerChar = 4;
+  std::string fixture = "<html><body>";
+  for (int i = 0; i < 1000; ++i) fixture += "<p>Café &amp; tea</p><p>Second</p>";
+  for (int i = 0; i < 30; ++i) fixture += "<p>Target words here</p>";
+  Storage.files[filepath] = fixture + "</body></html>";
+  std::vector<uint32_t> starts;
+  parser.completePageFn = [&](std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t offset, uint32_t) {
+    starts.push_back(offset);
+  };
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  ASSERT_EQ(starts.size(), 2U);
+  EXPECT_EQ(starts.front(), 16000U);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, RelayoutPreviewKeepsAbsoluteOffsetsAndBoundsPages) {
+  parser.setRelayoutPreviewParagraph(3);
+  parser.previewMaxPages = 2;
+  parser.viewportHeight = 32;
+  parser.viewportWidth = 90;
+  renderer.textAdvancePerChar = 4;
+  std::string fixture = "<html><head><title>Ignored</title></head><body><p>Café &amp; tea</p><p>Second</p>";
+  for (int i = 0; i < 30; ++i) fixture += "<p>Target words here</p>";
+  fixture += "</body></html>";
+  Storage.files[filepath] = fixture;
+  std::vector<std::pair<uint16_t, uint32_t>> starts;
+  parser.completePageFn = [&](std::unique_ptr<Page>, uint16_t paragraph, uint16_t, uint32_t offset, uint32_t) {
+    starts.emplace_back(paragraph, offset);
+  };
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  ASSERT_EQ(starts.size(), 2U);
+  EXPECT_EQ(parser.reflowBreak(), 3);
+  EXPECT_GE(starts.front().first, 3U);
+  EXPECT_EQ(starts.front().second, 16U);
+  EXPECT_GT(starts.back().second, starts.front().second);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, ReflowBreakPreservesTextOnBothSides) {
+  parser.setReflowBreak(3);
+  Storage.files[filepath] = "<html><body><p>First</p><p>Next</p><p>Target</p><p>After</p></body></html>";
+  std::vector<uint32_t> starts;
+  parser.completePageFn = [&](std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t offset, uint32_t) {
+    starts.push_back(offset);
+  };
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  EXPECT_EQ(starts, (std::vector<uint32_t>{0, 9}));
+  EXPECT_EQ(parser.reflowPage(), 1);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, ReflowWindowMatchesEveryWordAcrossBothEdges) {
+  std::vector<std::string> expected;
+  std::string fixture = "<html><body>";
+  for (int i = 0; i < 120; ++i) {
+    if (i == 39) fixture += "<blockquote>";
+    if (i == 48) fixture += "</blockquote>";
+    fixture += "<p>";
+    for (int j = 0; j <= i % 9; ++j) {
+      expected.push_back(std::to_string(1000 + expected.size()));
+      fixture += (j == 0 ? "<strong>" + expected.back() + "</strong>" : " " + expected.back());
+    }
+    fixture += "</p>";
+  }
+  Storage.files[filepath] = fixture + "</body></html>";
+  renderer.textAdvancePerChar = 4;
+  using Pages = std::vector<std::vector<std::string>>;
+  Pages preview, exact;
+  auto capture = [](Pages& pages) {
+    return [&pages](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t, uint32_t) {
+      auto& words = pages.emplace_back();
+      for (const auto& element : page->elements) {
+        if (element->getTag() != TAG_PageLine) continue;
+        const auto& line = *static_cast<const PageLine&>(*element).getBlock();
+        for (uint16_t i = 0; i < line.wordCount(); ++i) words.emplace_back(line.wordText(i));
+      }
+    };
+  };
+  parser.viewportWidth = 140;
+  parser.viewportHeight = 96;
+  parser.previewMaxPages = 6;
+  parser.setRelayoutPreviewParagraph(43);
+  parser.completePageFn = capture(preview);
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  ASSERT_EQ(preview.size(), 6u);
+  ChapterHtmlSlimParser full{epub, filepath, renderer, 0,     1.0f,    false,     false,          0,
+                             140,  96,       false,    false, false,   0,         capture(exact), true,
+                             "",   "",       0,        {},    nullptr, &cssParser};
+  full.setReflowBreak(parser.reflowBreak());
+  ASSERT_TRUE(full.parseAndBuildPages());
+  ASSERT_GT(full.reflowPage(), 0);
+  ASSERT_LT(full.reflowPage() + preview.size(), exact.size());
+  for (size_t i = 0; i < preview.size(); ++i) EXPECT_EQ(preview[i], exact[full.reflowPage() + i]);
+  std::vector<std::string> actual;
+  for (const auto& page : exact) actual.insert(actual.end(), page.begin(), page.end());
+  EXPECT_EQ(actual, expected);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, RelayoutPreviewSkipsPriorMarkersButRetainsWindowMarkers) {
+  parser.setRelayoutPreviewParagraph(3);
+  parser.previewMaxPages = 2;
+  parser.viewportHeight = 40;
+  parser.viewportWidth = 90;
+  renderer.textAdvancePerChar = 4;
+  std::string fixture =
+      "<html><body><h2><span role=\"doc-pagebreak\" title=\"1\"><b>not visible</b></span>First</h2>"
+      "<p>Second</p><hr/><div class=\"ornament\">—</div><p>Third</p><p><span role=\"doc-pagebreak\" "
+      "title=\"2\"/>Target words</p>";
+  for (int i = 0; i < 30; ++i) fixture += "<p>More words</p>";
+  fixture += "</body></html>";
+  Storage.files[filepath] = fixture;
+  std::vector<uint32_t> offsets;
+  std::vector<std::string> markers;
+  parser.completePageFn = [&](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t offset, uint32_t) {
+    offsets.push_back(offset);
+    for (const auto& marker : page->publisherPageMarkers) markers.emplace_back(marker.label);
+  };
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  ASSERT_EQ(offsets.size(), 2U);
+  EXPECT_EQ(offsets.front(), 17U);
+  EXPECT_EQ(markers, (std::vector<std::string>{"2"}));
+}
+
+TEST_F(ChapterHtmlSlimParserTest, RelayoutPreviewRejectsRuleWithContentInSkippedPrefix) {
+  parser.setRelayoutPreviewParagraph(2);
+  parser.previewMaxPages = 2;
+  Storage.files[filepath] = "<html><body><p>First</p><hr>unexpected text</hr><p>Target</p></body></html>";
+  EXPECT_FALSE(parser.parseAndBuildPages());
+}
+
+TEST_F(ChapterHtmlSlimParserTest, RelayoutPreviewCountsMixedMarkupLikeFullLayout) {
+  parser.trackReferenceCharacters = true;
+  parser.setRelayoutPreviewParagraph(1, 17);
+  parser.previewMaxPages = 2;
+  Storage.files[filepath] =
+      "<html><body><section hidden=''><p>excluded</p></section><p style='display:none'>Hidden</p>"
+      "<aside><p>Café<ruby>字<rt>ignored</rt></ruby><a href='#n'>1</a></p></aside>"
+      "<ol><li><p>abc</p></li><li>de</li></ol><img src='ornament.png'/>"
+      "<blockquote><p>before</p><p>Target</p></blockquote><p>After</p></body></html>";
+  std::vector<uint32_t> starts;
+  parser.completePageFn = [&](std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t offset, uint32_t) {
+    starts.push_back(offset);
+  };
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  ASSERT_EQ(starts.size(), 1U);
+  EXPECT_EQ(starts.front(), 17U);
+  EXPECT_EQ(parser.getVisibleTextLength(), 28U);
+  // Reference positions also include hidden text and ruby annotations.
+  EXPECT_EQ(parser.getReferenceTextLength(), 49U);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, RelayoutPreviewKeepsOpenQuoteStyleUntilItsEnd) {
+  parser.setRelayoutPreviewParagraph(2);
+  parser.previewMaxPages = 2;
+  cssParser.rulesBySelector_["blockquote"] = CssParser::parseInlineStyle("margin-left: 19px");
+  ChapterHtmlSlimParser::startElement(&parser, "blockquote", nullptr);
+  ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
+  ChapterHtmlSlimParser::characterData(&parser, "Before", 6);
+  ChapterHtmlSlimParser::endElement(&parser, "p");
+  EXPECT_TRUE(parser.currentTextBlock->isEmpty());
+  EXPECT_EQ(parseParagraph("plain").leftInset(), 19);
+  EXPECT_TRUE(parser.previewAnchorFound);
+  ChapterHtmlSlimParser::endElement(&parser, "blockquote");
+  EXPECT_EQ(parseParagraph("plain").leftInset(), 0);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, RelayoutPreviewProbesLabeledImageWithoutLayingItOut) {
+  epub.probeBytes = jpegHeader;
+  parser.setRelayoutPreviewParagraph(2);
+  parser.previewMaxPages = 2;
+  Storage.files[filepath] = "<html><body><p>First<img src='art.jpg' alt='Caption'/></p><p>Target</p></body></html>";
+  std::vector<uint32_t> starts;
+  parser.completePageFn = [&](std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t offset, uint32_t) {
+    starts.push_back(offset);
+  };
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  EXPECT_EQ(starts, (std::vector<uint32_t>{5}));
+  EXPECT_EQ(epub.streamReadCount, 1u);
+  EXPECT_EQ(epub.extractCount, 0u);
+  EXPECT_EQ(renderer.loans, 0u);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, RelayoutPreviewCountsImagePlaceholderLikeFullLayout) {
+  parser.imageRendering = 1;
+  parser.setRelayoutPreviewParagraph(2);
+  parser.previewMaxPages = 2;
+  Storage.files[filepath] = "<html><body><p><img src='art.jpg' alt='Café'/></p><p>Target</p></body></html>";
+  std::vector<uint32_t> starts;
+  parser.completePageFn = [&](std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t offset, uint32_t) {
+    starts.push_back(offset);
+  };
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  EXPECT_EQ(starts, (std::vector<uint32_t>{13}));
+  EXPECT_EQ(epub.streamReadCount, 0u);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, RelayoutPreviewFallsBackForUncertainImageText) {
+  parser.setRelayoutPreviewParagraph(2);
+  parser.previewMaxPages = 2;
+  Storage.files[filepath] = "<html><body><p><img src='missing.jpg' alt='Caption'/></p><p>Target</p></body></html>";
+  EXPECT_FALSE(parser.parseAndBuildPages());
+}
+
+TEST_F(ChapterHtmlSlimParserTest, RelayoutPreviewFallsBackForPrefixTable) {
+  parser.setRelayoutPreviewParagraph(2);
+  parser.previewMaxPages = 2;
+  Storage.files[filepath] = "<html><body><table><tr><td>A</td></tr></table><p>Target</p></body></html>";
+  EXPECT_FALSE(parser.parseAndBuildPages());
+}
+
 TEST_F(ChapterHtmlSlimParserTest, PreviewScanRetainsDocumentSourceCoordinatesAndEntities) {
   parser.previewAnchor = "note";
   parser.previewMaxPages = 1;

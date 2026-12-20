@@ -26,11 +26,13 @@ def method(path, signature):
 
 FIXTURES = r'''
 #include <cassert>
+#include <cstring>
 #include <cstdint>
 #include <string>
 #include <memory>
 #include <optional>
 struct RenderLock {
+  RenderLock() = default;
   template<class T> explicit RenderLock(T&){}
   static bool heldByCurrentTask(){return true;}
 };
@@ -84,11 +86,22 @@ struct DailySession {
 unsigned long now = 10000;
 unsigned long millis() { return now; }
 struct Settings {
+  bool saveToFile() { return true; }
   bool enabled = true;
   uint8_t clockUtcOffsetQ = 48;
   bool shouldTrackReadingStats() const { return enabled; }
   uint32_t getReadingIdleTimeThresholdSeconds() const { return 300; }
 } SETTINGS;
+struct EpubReaderDrawerActivity {
+  ReaderSettingsDraft draft, applied;
+  bool settingsChanged = true, hasBookReaderOverrides = false;
+  bool (*saveReaderSettingsCallback)(void*, bool) = nullptr;
+  void* saveReaderSettingsContext = nullptr;
+  void applySettings(const ReaderSettingsDraft& value) { applied = value; }
+  ReaderSettingsDraft captureSettings() { return applied; }
+  void refreshRootRows() {}
+  void commitSettings(bool closingLayout);
+};
 struct Stats {
   uint32_t totalReadingSeconds = 100, sessionCount = 1, totalSessions = 1;
   uint32_t spanSeconds = 0, savedSeconds = 0, completedBooks = 0, estimatedTimeLeftSeconds = 0;
@@ -211,6 +224,7 @@ struct ReaderState {
   int16_t renderedProgressPermille = -1;
   uint32_t statsCheckpointRevision = 0;
   unsigned long pageShownAtMs = 1000;
+  uint32_t sessionReadingSpeed = 0;
   uint32_t sessionReadingSeconds = 111;
   DailySession dailyReadingSession;
   Stats stats, globalStats;
@@ -531,6 +545,23 @@ int main(int argc, char**) {
       auto result = std::get<TtfRenderOptionsResult>(settings.result.data);
       assert(settings.finished && result.activeFamilyChanged == changed);
     }
+    // A button drawer can close before its first sample, or skip it for
+    // low memory. The book callback must see the whole selection either way.
+    for (bool closing : {false, true}) {
+      EpubReaderDrawerActivity drawer;
+      std::strcpy(drawer.draft.sdFontFamilyName.data(), "New family");
+      drawer.draft.readerFontPointSize = 15;
+      drawer.draft.screenMarginHorizontal = 45;
+      drawer.saveReaderSettingsContext = &drawer;
+      drawer.saveReaderSettingsCallback = [](void* ctx, bool) {
+        const auto& applied = static_cast<EpubReaderDrawerActivity*>(ctx)->applied;
+        assert(std::strcmp(applied.sdFontFamilyName.data(), "New family") == 0);
+        assert(applied.readerFontPointSize == 15 && applied.screenMarginHorizontal == 45);
+        return true;
+      };
+      drawer.commitSettings(closing);
+      assert(drawer.hasBookReaderOverrides && !drawer.settingsChanged);
+    }
     checkTtfOptionsExit();
     checkTtfReloadDetection();
   } else {
@@ -565,6 +596,8 @@ int main(int argc, char**) {
 def main():
     methods = method("src/activities/settings/SettingsActivity.cpp",
                      "void SettingsActivity::finishToParent()")
+    methods += method("src/activities/reader/EpubReaderDrawerActivity.cpp",
+                      "void EpubReaderDrawerActivity::commitSettings(")
     ttf = "src/activities/settings/TtfRenderOptionsActivity.cpp"
     methods += method(ttf, "void TtfRenderOptionsActivity::onExit()")
     methods += method(ttf, "void TtfRenderOptionsActivity::finishWithResult()")

@@ -241,6 +241,7 @@ class GfxRenderer {
   // the underlying SdCardFont and forget the SD-side unregister.
   void removeFont(int fontId);
   void setPublisherGlyphFallback(int fontId, int fallbackId);
+  bool publisherGlyphFallbackMatches(int fontId, int fallbackId) const;
   void setFontCacheManager(FontCacheManager* m) { fontCacheManager_ = m; }
   FontCacheManager* getFontCacheManager() const { return fontCacheManager_; }
   bool isFontCacheScanning() const;
@@ -265,7 +266,12 @@ class GfxRenderer {
     sdCardFonts_.clear();
   }
   const std::map<int, SdCardFont*>& getSdCardFonts() const { return sdCardFonts_; }
-  bool isSdCardFont(int fontId) const { return sdCardFonts_.count(bitmapTextSize(fontId).sourceId) > 0; }
+#if !CROSSINK_SCALABLE_FONTS
+  int sdCardFontSourceId(int fontId) const { return bitmapTextSize(fontId).sourceId; }
+#else
+  static constexpr int sdCardFontSourceId(int fontId) { return fontId; }
+#endif
+  bool isSdCardFont(int fontId) const { return sdCardFonts_.count(sdCardFontSourceId(fontId)) > 0; }
   // Shared UI families fill missing characters; legacy metadata aliases use
   // the same composites. Clear all borrowed pointers before releasing faces.
   int filenameFontId(int primaryFontId) const;

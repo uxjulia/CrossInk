@@ -145,6 +145,12 @@ class ChapterHtmlSlimParser {
   EpubRenderMode renderMode = EpubRenderMode::CrossInkDefault;
   std::string previewAnchor;
   uint16_t previewMaxPages = 0;
+  uint16_t relayoutPreviewParagraph = 0;
+  uint16_t reflowBreakParagraph = 0;
+  int reflowFirstPage = -1;
+  uint32_t previewStartOffset = 0;
+  bool relayoutSkippedRule = false;
+  bool relayoutPreviewInvalid = false;
   bool previewAnchorFound = false;
   bool previewStopRequested = false;
   // Element ordinals (1-based, counting every startElement) used to start a footnote preview at the
@@ -374,8 +380,11 @@ class ChapterHtmlSlimParser {
   void makePages(bool completeBlock = true, bool addParagraphSpacing = true);
   int textRowHeight(TextBlock& line, int rowFont) const;
   int effectiveLineHeight() const;
-  bool isPreviewBuild() const { return !previewAnchor.empty() && previewMaxPages > 0; }
-  bool isScanningForPreviewAnchor() const { return isPreviewBuild() && !previewAnchorFound; }
+  bool isPreviewBuild() const { return previewMaxPages > 0 && (relayoutPreviewParagraph || !previewAnchor.empty()); }
+  bool scanningRelayoutPrefix() const { return relayoutPreviewParagraph && !previewAnchorFound; }
+  bool isScanningForPreviewAnchor() const {
+    return !relayoutPreviewParagraph && isPreviewBuild() && !previewAnchorFound;
+  }
   bool handlePreviewScanStart(const XML_Char** atts);
   void locatePreviewBlockStart();
   void startPreviewAtAnchor();
@@ -497,6 +506,13 @@ class ChapterHtmlSlimParser {
   uint32_t getReferenceTextLength() const { return referenceTextOffset; }
   bool parseAndBuildPages();
   static uint32_t publisherBodyFontFamily(const std::string& path, const CssParser& css);
+  void setReflowBreak(uint16_t paragraph) { reflowBreakParagraph = paragraph; }
+  int reflowPage() const { return reflowFirstPage; }
+  uint16_t reflowBreak() const { return reflowBreakParagraph; }
+  void setRelayoutPreviewParagraph(uint16_t paragraph, uint32_t minimumOffset = 0) {
+    relayoutPreviewParagraph = paragraph;
+    previewStartOffset = minimumOffset;
+  }
   void setRuled(bool enabled) { ruled = enabled; }
   void setAutoFitLineSpacing(bool enabled) { autoFitLineSpacing = enabled; }
   void setPublisherFonts(PublisherFonts mode) { publisherFonts = mode; }
