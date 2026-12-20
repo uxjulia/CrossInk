@@ -793,7 +793,8 @@ int ZipFile::fillUncompressedSizes(const SizeTarget* targets, const size_t targe
 }
 
 int ZipFile::fillEntryIdentities(const EntryTarget* targets, const size_t targetCount, EntryIdentity* identities,
-                                 const size_t identityCount, const size_t exactScanEntryLimit) {
+                                 const size_t identityCount, const size_t exactScanEntryLimit,
+                                 const size_t exactScanByteLimit) {
   if (targets == nullptr || identities == nullptr || targetCount == 0) {
     return 0;
   }
@@ -803,9 +804,10 @@ int ZipFile::fillEntryIdentities(const EntryTarget* targets, const size_t target
 
   if (!loadZipDetails()) return -1;
   const bool rejectAmbiguous = exactScanEntryLimit != 0;
-  if (rejectAmbiguous && (zipDetails.totalEntries > exactScanEntryLimit || zipDetails.centralDirSize > 64 * 1024 ||
-                          zipDetails.eocdOffset < zipDetails.centralDirOffset ||
-                          zipDetails.eocdOffset - zipDetails.centralDirOffset != zipDetails.centralDirSize)) {
+  if (rejectAmbiguous &&
+      (zipDetails.totalEntries > exactScanEntryLimit || zipDetails.centralDirSize > exactScanByteLimit ||
+       zipDetails.eocdOffset < zipDetails.centralDirOffset ||
+       zipDetails.eocdOffset - zipDetails.centralDirOffset != zipDetails.centralDirSize)) {
     return -1;
   }
 

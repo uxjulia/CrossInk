@@ -1830,7 +1830,7 @@ void EpubReaderActivity::commitReadingStatsSession() {
   if (!statsTrackingActive) return;
   recordCurrentPageReadingTime("session_commit");
   readingSessionJournal.flush();
-  commitReadingSession(stats, globalStats, sessionReadingSeconds, &readingSessionDates);
+  commitReadingSession(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates);
   sessionReadingSeconds = 0;
   readingSessionDates.reset();
   statsCheckpointRevision = 0;
@@ -1844,7 +1844,7 @@ void EpubReaderActivity::finalizeReadingStatsOnExit() {
   refreshCachedTimeLeftEstimate();
   if (statsTrackingActive || paceDirty || pendingStatsCommit || stats.estimatedTimeLeftSeconds != previousEstimate) {
     const bool bookSaved = stats.save(epub->getCachePath());
-    const bool globalSaved = !(statsTrackingActive || pendingStatsCommit) || globalStats.save();
+    const bool globalSaved = !(statsTrackingActive || pendingStatsCommit) || globalStats.get().save();
     if (bookSaved && globalSaved) {
       pendingSync.mark(epub->getPath(), SyncPending::STATS_BIT);
     } else {
@@ -1861,7 +1861,7 @@ void EpubReaderActivity::syncStatsTrackingState() {
   if (statsTrackingActive && !enabled && epub) {
     commitReadingStatsSession();
     pendingStatsCommit = true;
-    if (stats.save(epub->getCachePath()) && globalStats.save()) {
+    if (stats.save(epub->getCachePath()) && globalStats.get().save()) {
       pendingStatsCommit = false;
     }
   }
@@ -2051,7 +2051,7 @@ void EpubReaderActivity::checkpointReadingStatsWhenIdle() {
     return;
   }
   if (epub && readingSessionJournal.revision() != statsCheckpointRevision &&
-      saveReadingSessionCheckpoint(stats, globalStats, sessionReadingSeconds, &readingSessionDates,
+      saveReadingSessionCheckpoint(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates,
                                    epub->getCachePath())) {
     statsCheckpointRevision = readingSessionJournal.revision();
   }
@@ -2068,7 +2068,7 @@ void EpubReaderActivity::flushDeferredReadingStats(const bool allowCheckpoint) {
     LOG_ERR("SessionStats", "Reading session checkpoint deferred");
   }
   if (allowCheckpoint && epub && readingSessionJournal.revision() != statsCheckpointRevision &&
-      saveReadingSessionCheckpoint(stats, globalStats, sessionReadingSeconds, &readingSessionDates,
+      saveReadingSessionCheckpoint(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates,
                                    epub->getCachePath())) {
     statsCheckpointRevision = readingSessionJournal.revision();
   }
@@ -2276,7 +2276,7 @@ void EpubReaderActivity::applyBookStatsEditsFromDisk() {
   }
 
   const GlobalReadingStats diskGlobalStats = GlobalReadingStats::load();
-  globalStats.completedBooks = diskGlobalStats.completedBooks;
+  globalStats.get().completedBooks = diskGlobalStats.completedBooks;
 }
 
 void EpubReaderActivity::handleBookStatsReturn(const bool returnToReaderMenu) {
@@ -2746,10 +2746,6 @@ void EpubReaderActivity::onEnter() {
   loadBookReaderSettings();
   ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
   epub->setupCacheDir();
-  {
-    GfxRenderer::FrameBufferLoan loan(renderer);
-    epub->ensureOptimizerImageIndex();
-  }
   sdFontSystem.setSettingsPersistenceCallback(persistReaderSdFontSettingsForBook, this);
   ensureReaderSdFontLoaded(renderer, epub.get());
   ImageBlock::clearSessionRenderFailures();
@@ -2846,17 +2842,6 @@ void EpubReaderActivity::onEnter() {
     }
   }
 
-  // Look up a kept remote position now, before the first page renders: a
-  // binary-matching id may need the book's bytes, and the render task must not
-  // be reading the EPUB meanwhile. Nothing kept costs one failed file open.
-  {
-    KeptPosition::Offer offer;
-    if (KeptPosition::find(epub->getPath(), offer)) {
-      keptOffer = makeUniqueNoThrow<KeptPosition::Offer>(std::move(offer));
-      if (!keptOffer) LOG_ERR("ERS", "OOM: kept position offer");
-    }
-  }
-
   loadLinkStack();
 
   // Load reading stats and record session start time.
@@ -2884,8 +2869,6 @@ void EpubReaderActivity::onEnter() {
   statsCheckpointRevision = 0;
   dailyReadingSession.reset();
   readingSessionDates.reset();
-
-  globalStats = GlobalReadingStats::load();
 
   initializeCompletionPromptTrigger();
 
@@ -3898,10 +3881,29 @@ void EpubReaderActivity::loop() {
     return;
   }
 
-  if (recentBookUpdatePending && firstOpenPagePresented.load(std::memory_order_acquire) &&
-      !mappedInput.hasPendingActivity() && !readerInputWakePending()) {
+  if ((openLookupPending || spineWarmupPending || recentBookUpdatePending) &&
+      firstOpenPagePresented.load(std::memory_order_acquire) && !mappedInput.hasPendingActivity() &&
+      !readerInputWakePending()) {
     RenderLock lock(*this, RenderLock::Mode::Try);
-    if (lock.ownsLock()) flushFirstOpenRecents();
+    // One job per quiet loop. Document matching can read the same EPUB as
+    // the render task, so keep the render lock through the lookup.
+    if (lock.ownsLock()) {
+      if (openLookupPending) {
+        openLookupPending = false;
+        KeptPosition::Offer offer;
+        if (KeptPosition::find(epub->getPath(), offer)) {
+          keptOffer = makeUniqueNoThrow<KeptPosition::Offer>(std::move(offer));
+          if (!keptOffer) LOG_ERR("ERS", "OOM: kept position offer");
+        }
+      } else if (recentBookUpdatePending) {
+        flushFirstOpenRecents();
+      } else if (pageShownAtMs && millis() - pageShownAtMs >= IDLE_CHAPTER_START_MS &&
+                 !pendingManualPageTurns.hasPending()) {
+        // An interrupted scan leaves the normal per-entry reads available.
+        spineWarmupPending = false;
+        epub->finishReaderOpen(readerInputWakePending);
+      }
+    }
   }
   if (mappedInput.hasPendingActivity() || RenderLock::peek()) statsSaveDelay.defer(millis());
   pluginEvents.pollWhenIdle(getCurrentBookPath());
@@ -5128,16 +5130,16 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       displayStats.estimatedTimeLeftSeconds = hasEstimatedTimeLeft ? estimatedTimeLeftSeconds : 0;
       const bool hasSyncedStats = GlobalReadingStats::hasSyncedStats();
       const GlobalReadingStats displayAllDevicesStats =
-          hasSyncedStats ? GlobalReadingStats::loadAggregated(globalStats) : GlobalReadingStats{};
+          hasSyncedStats ? GlobalReadingStats::loadAggregated(globalStats.get()) : GlobalReadingStats{};
       pauseReadingPaceTimer("book_stats");
       auto statsActivity =
           hasSyncedStats
               ? std::make_unique<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
                                                     displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
-                                                    estimatedTimeLeftSeconds, globalStats, displayAllDevicesStats)
+                                                    estimatedTimeLeftSeconds, globalStats.get(), displayAllDevicesStats)
               : std::make_unique<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
                                                     displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
-                                                    estimatedTimeLeftSeconds, globalStats);
+                                                    estimatedTimeLeftSeconds, globalStats.get());
       statsActivity->setSyncBookPath(epub->getPath());
       startActivityForResult(std::move(statsActivity), [this, returnToReaderMenu](const ActivityResult&) {
         handleBookStatsReturn(returnToReaderMenu);
@@ -5451,11 +5453,11 @@ std::unique_ptr<Activity> EpubReaderActivity::createFrontlightReadingStatsActivi
       hasSyncedStats
           ? makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
                                                  displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
-                                                 estimatedTimeLeftSeconds, globalStats,
-                                                 GlobalReadingStats::loadAggregated(globalStats))
+                                                 estimatedTimeLeftSeconds, globalStats.get(),
+                                                 GlobalReadingStats::loadAggregated(globalStats.get()))
           : makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
                                                  displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
-                                                 estimatedTimeLeftSeconds, globalStats);
+                                                 estimatedTimeLeftSeconds, globalStats.get());
   if (statsActivity) {
     statsActivity->setSyncBookPath(epub->getPath());
   }
@@ -5521,7 +5523,7 @@ void EpubReaderActivity::onFrontlightPanelClosed() {
   // Keep live counters: the drawer stats screen may have saved a preview that
   // already includes the pending session.
   if (epub) importBookStatsEdits(stats, BookReadingStats::load(epub->getCachePath()));
-  refreshGlobalStatsAfterOverlay(globalStats, globalStatsResetRevisionAtPanelOpen);
+  refreshGlobalStatsAfterOverlay(globalStats.get(), globalStatsResetRevisionAtPanelOpen);
   // A shortcut can unwind the drawer without its result, so detect TTF reloads
   // directly instead of relying only on FrontlightPanelResult.
   if (sdFontSystem.scalableRenderOptionsGeneration() != ttfRenderGenerationAtPanelOpen) {
@@ -6838,11 +6840,11 @@ void EpubReaderActivity::setBookCompleted(bool isCompleted) {
   BookSyncFile::onFinishedChanged(epub->getPath(), isCompleted);
   if (statsTrackingActive) {
     if (isCompleted) {
-      globalStats.completedBooks++;
-    } else if (globalStats.completedBooks > 0) {
-      globalStats.completedBooks--;
+      globalStats.get().completedBooks++;
+    } else if (globalStats.get().completedBooks > 0) {
+      globalStats.get().completedBooks--;
     }
-    globalStats.save();
+    globalStats.get().save();
   }
 }
 
@@ -7238,7 +7240,7 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
       }
       if (statsTrackingActive) {
         stats.totalPagesTurned++;
-        globalStats.totalPagesTurned++;
+        globalStats.get().totalPagesTurned++;
       }
     }
   } else {
@@ -11240,7 +11242,7 @@ bool EpubReaderActivity::checkpointReadingStatsBeforeRestart() {
   bool saved = readingSessionJournal.checkpoint();
   if (epub) {
     if (statsTrackingActive || pendingStatsCommit) {
-      if (!saveReadingSessionCheckpoint(stats, globalStats, sessionReadingSeconds, &readingSessionDates,
+      if (!saveReadingSessionCheckpoint(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates,
                                         epub->getCachePath())) {
         saved = false;
       }

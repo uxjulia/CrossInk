@@ -319,6 +319,8 @@ class EpubReaderActivity final : public Activity {
   // once the first page is on screen. Allocated only when one is found.
   std::unique_ptr<KeptPosition::Offer> keptOffer;
   bool keptOfferShown = false;
+  bool openLookupPending = true;
+  bool spineWarmupPending = true;
   bool offerKeptPosition();
   void applyKeptPosition(const KeptPosition::Offer& offer);
   unsigned long pageShownAtMs = 0UL;
@@ -381,7 +383,7 @@ class EpubReaderActivity final : public Activity {
   bool bookReaderSettingsSuspendedForGlobalEdit = false;
   ReaderSettingsSnapshot suspendedBookReaderSettings;
   BookReadingStats stats;
-  GlobalReadingStats globalStats;
+  ReaderGlobalStats globalStats;
   bool bookStatsEnabled = true;
   bool statsTrackingActive = true;
   bool paceDirty = false;

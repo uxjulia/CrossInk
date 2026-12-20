@@ -93,7 +93,7 @@ class BookMetadataCache {
   uint16_t cumulativeSizeCount = 0;
 
   bool cacheCumulativeSizes = true;
-  void cacheSpineCumulativeSizes();
+  void cacheSpineCumulativeSizes(bool (*interrupted)() = nullptr);
   SpineEntry getSpineEntry(int index);
   size_t getSpineCumulativeSize(int index);
   TocEntry getTocEntry(int index);
@@ -172,6 +172,9 @@ void checkCumulativeScan(const uint16_t count, const bool withToc) {
   cache.cacheSpineCumulativeSizes();
   assert(!cache.cumulativeSizes && file.absoluteSeeks == 0);
   cache.cacheCumulativeSizes = true;
+  cache.cacheSpineCumulativeSizes([] { return true; });
+  assert(!cache.cumulativeSizes && !cache.cumulativeSizeCount && file.active);
+  file.absoluteSeeks = 0;
   cache.cacheSpineCumulativeSizes();
   if (count == 0 || count > MAX_CACHED_CUMULATIVE_SIZES) {
     assert(!cache.cumulativeSizes && file.absoluteSeeks == 0);

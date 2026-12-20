@@ -99,6 +99,9 @@ class Epub {
   uint16_t optimizerIndexCount = 0;
   bool optimizerIndexReady = false;
   bool optimizerManifestAbsent = false;
+  std::array<uint32_t, 9> pendingManifestHeader{};
+  void writeManifestCache(const std::array<uint32_t, 9>& header, const uint8_t* data) const;
+  bool parseLocations(uint8_t* manifestData, size_t bytesRead);
   bool findOptimizerImage(const std::string& itemHref) const;
   std::unique_ptr<LocationChapterGroupEntry[]> locationChapterGroups;
   size_t locationChapterGroupCount = 0;
@@ -170,6 +173,14 @@ class Epub {
   // Loads optional stable-page and source-spine metadata after a Skip-mode open.
   // Failure leaves normal size-based progress available.
   bool loadXLocations();
+  void loadReaderManifests();
+  void finishReaderOpen(bool (*interrupted)()) {
+    if (pendingManifestHeader[0]) {
+      writeManifestCache(pendingManifestHeader, nullptr);
+      pendingManifestHeader = {};
+    }
+    if (bookMetadataCache) bookMetadataCache->warmSpineSizes(interrupted);
+  }
   OpenFailure getLastLoadFailure() const { return lastLoadFailure; }
   bool clearCache() const;
   void setupCacheDir() const;

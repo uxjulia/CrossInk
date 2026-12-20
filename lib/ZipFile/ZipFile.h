@@ -156,7 +156,7 @@ class ZipFile {
   // exactScanEntryLimit requires a complete bounded scan and rejects duplicate
   // matches or embedded-NUL names.
   int fillEntryIdentities(const EntryTarget* targets, size_t targetCount, EntryIdentity* identities,
-                          size_t identityCount, size_t exactScanEntryLimit = 0);
+                          size_t identityCount, size_t exactScanEntryLimit = 0, size_t exactScanByteLimit = 64 * 1024);
   // Due to the memory required to run each of these, it is recommended to not preopen the zip file for multiple
   // These functions will open and close the zip as needed
   uint8_t* readFileToMemory(const char* filename, size_t* size = nullptr, bool trailingNullByte = false);

@@ -55,9 +55,13 @@ struct Manager {
 } activityManager;
 void armSilentRestartReaderPageBuild(const std::string&,uint16_t,uint16_t,bool){++armed;}
 bool silentRestartToReader(){if(restartFails)return false;++restarts;return true;}
+struct SessionStats : GlobalReadingStats {
+  using GlobalReadingStats::operator=;
+  GlobalReadingStats& get(){return *this;}
+};
 struct Reader {
   Book book; Book* epub=&book; Book* xtc=&book;
-  BookReadingStats stats; GlobalReadingStats globalStats;
+  BookReadingStats stats; SessionStats globalStats;
   bool statsTrackingActive=true,pendingStatsCommit=false;
   ReadingSessionDates readingSessionDates;
   ReadingStatsDateTime pageStartLocalDateTime;
@@ -86,6 +90,7 @@ struct Reader {
     currentPageSeconds=0;
   }
   bool saveReadingProgress(){assert(lockHeld);return !progressFails;}
+  void flushDrawerSave(){assert(lockHeld);}
   bool flushQueuedProgress(){assert(lockHeld);return !progressFails;}
   bool saveProgress(int,int,int){assert(lockHeld);return !progressFails;}
   bool saveLinkStack(){assert(lockHeld);return !linksFail;}

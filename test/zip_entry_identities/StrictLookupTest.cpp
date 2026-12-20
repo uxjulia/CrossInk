@@ -61,7 +61,8 @@ struct ZipFile {
         zipDetails{static_cast<uint32_t>(file.size()), 100, static_cast<uint32_t>(file.size()), 100 + file.size()} {}
   bool loadZipDetails() { return true; }
   static uint64_t fnvHash64(const char*, size_t) { return 0; }  // every name collides deliberately
-  int fillEntryIdentities(const EntryTarget*, size_t, EntryIdentity*, size_t, size_t exactScanEntryLimit = 0);
+  int fillEntryIdentities(const EntryTarget*, size_t, EntryIdentity*, size_t, size_t exactScanEntryLimit = 0,
+                          size_t exactScanByteLimit = 64 * 1024);
 };
 struct ScopedOpenClose {
   explicit ScopedOpenClose(ZipFile&) {}
@@ -84,6 +85,9 @@ int main() {
 
   std::fill_n(identities, 4, Identity{});
   assert(unique.fillEntryIdentities(targets, 4, identities, 4, 3) == -1);
+
+  assert(unique.fillEntryIdentities(targets, 4, identities, 4, 4, 3) == -1);
+  assert(unique.fillEntryIdentities(targets, 4, identities, 4, 4, 4) == 3);
 
   // A duplicate after all the targets are seen must not bypass rejection.
   const Target one{0, 3, 0, "one"};

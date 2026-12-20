@@ -65,3 +65,19 @@ struct GlobalReadingStats {
   // Separate server calendar; never included in loadForUpload() or nearby exports.
   static bool saveServerStreak(const GlobalReadingStats& streak);
 };
+
+// Reader sessions need the device totals only at the first counter change,
+// checkpoint or stats overlay. Never save a default-constructed snapshot.
+class ReaderGlobalStats {
+  GlobalReadingStats value;
+  bool loaded = false;
+
+ public:
+  GlobalReadingStats& get() {
+    if (!loaded) {
+      value = GlobalReadingStats::load();
+      loaded = true;
+    }
+    return value;
+  }
+};

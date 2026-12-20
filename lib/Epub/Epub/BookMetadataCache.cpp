@@ -890,7 +890,7 @@ bool BookMetadataCache::load() {
   return true;
 }
 
-void BookMetadataCache::cacheSpineCumulativeSizes() {
+void BookMetadataCache::cacheSpineCumulativeSizes(bool (*interrupted)()) {
   cumulativeSizes.reset();
   cumulativeSizeCount = 0;
   if (!cacheCumulativeSizes || spineCount == 0 || spineCount > MAX_CACHED_CUMULATIVE_SIZES) {
@@ -920,6 +920,7 @@ void BookMetadataCache::cacheSpineCumulativeSizes() {
     return;
   }
   for (uint16_t i = 0; i < spineCount; ++i) {
+    if (interrupted && interrupted()) return;
     const size_t end = i + 1 < spineCount ? sizes[i + 1] : (tocCount ? firstToc : fileSize);
     if (end <= sizes[i] || end > fileSize) {
       LOG_DBG("BMC", "Invalid spine bounds for cumulative size cache; using SD lookups");

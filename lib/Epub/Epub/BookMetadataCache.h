@@ -103,7 +103,7 @@ class BookMetadataCache {
 
   bool readEntryBounds(bool spineEntry, int index, size_t& start, size_t& end, bool& ioFailure);
   void invalidateReadCache(bool discardCache);
-  void cacheSpineCumulativeSizes();
+  void cacheSpineCumulativeSizes(bool (*interrupted)() = nullptr);
 
  public:
   BookMetadata coreMetadata;
@@ -140,6 +140,11 @@ class BookMetadataCache {
 
   // Reading phase (read mode)
   bool load();
+  void warmSpineSizes(bool (*interrupted)()) {
+    if (!loaded || cumulativeSizes) return;
+    cacheCumulativeSizes = true;
+    cacheSpineCumulativeSizes(interrupted);
+  }
   bool failedForLowMemory() const { return lowMemoryFailure; }
   SpineEntry getSpineEntry(int index);
   size_t getSpineCumulativeSize(int index);

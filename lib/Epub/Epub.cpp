@@ -2484,6 +2484,118 @@ bool Epub::ensureOptimizerImageIndex() {
   return ok;
 }
 
+// Reader-only, on a fresh Skip-mode open. A missing optional ZIP member can
+// otherwise cost a full directory scan on every wake. Never persist decrypted data.
+void Epub::loadReaderManifests() {
+  CssCacheSource::Identity source{};
+  if (decryptor || !CssCacheSource::read(filepath, 1, kXLocationsMaxBytes, source)) {
+    loadXLocations();
+    ensureOptimizerImageIndex();
+    return;
+  }
+  const auto path = cachePath + "/reader-manifests.bin";
+  // Source identity, optimizer presence, location length, checksum over header and payload.
+  using Header = std::array<uint32_t, 9>;
+  Header header{};
+  auto checksum = [&header](const uint8_t* data) {
+    const auto crc = OptimizerFormat::crc(0, reinterpret_cast<const uint8_t*>(header.data()), 8 * sizeof(uint32_t));
+    return data ? OptimizerFormat::crc(crc, data, header[7]) : crc;
+  };
+  FsFile file;
+  if (Storage.openFileForRead("EBP", path, file)) {
+    if (file.read(header.data(), sizeof(header)) == sizeof(header) &&
+        std::equal(source.begin(), source.end(), header.begin()) && header[6] <= 1 &&
+        header[7] <= kXLocationsMaxBytes && file.size() == sizeof(header) + header[7]) {
+      const size_t size = header[7];
+      auto* data = size ? static_cast<uint8_t*>(malloc(size + 1)) : nullptr;
+      const bool valid =
+          (!size || (data && file.read(data, size) == static_cast<int>(size))) && checksum(data) == header[8];
+      file.close();
+      if (valid) {
+        optimizerManifestAbsent = !header[6];
+        if (data) {
+          data[size] = 0;
+          parseLocations(data, size);
+        }
+        ensureOptimizerImageIndex();
+        return;
+      }
+      free(data);
+    } else {
+      file.close();
+    }
+  }
+
+  // Cold opens already have a validated directory in PSRAM on supported
+  // devices. A miss while it stays resident needs no second SD scan.
+  if (zipDirectoryCache.bytes) {
+    ZipFile zip(filepath, &zipDirectoryCache);
+    size_t ignored = 0;
+    const bool absent = zip.open() && !zip.getInflatedFileSize(kOptimizerManifestPath, &ignored) &&
+                        !zip.getInflatedFileSize(kXLocationsPath, &ignored) && zipDirectoryCache.bytes;
+    zip.close();
+    if (absent) {
+      optimizerManifestAbsent = true;
+      header = {};
+      std::copy(source.begin(), source.end(), header.begin());
+      header[8] = checksum(nullptr);
+      pendingManifestHeader = header;
+      return;
+    }
+  }
+
+  // Probe both paths together. Never record an I/O failure as absence.
+  const auto target = [](const char* name, uint16_t index) {
+    const auto n = static_cast<uint16_t>(strlen(name));
+    return ZipFile::EntryTarget{ZipFile::fnvHash64(name, n), n, index, name};
+  };
+  ZipFile::EntryTarget targets[] = {target(kOptimizerManifestPath, 0), target(kXLocationsPath, 1)};
+  if (targets[0].hash > targets[1].hash) std::swap(targets[0], targets[1]);
+  ZipFile::EntryIdentity entries[2]{};
+  const int hits =
+      ZipFile(filepath, &zipDirectoryCache).fillEntryIdentities(targets, 2, entries, 2, UINT16_MAX, UINT32_MAX);
+  if (hits != int(entries[0].found) + int(entries[1].found)) {
+    loadXLocations();
+    ensureOptimizerImageIndex();
+    return;
+  }
+  optimizerManifestAbsent = !entries[0].found;
+  size_t size = 0;
+  uint8_t* data = nullptr;
+  if (entries[1].found) {
+    if (entries[1].uncompressedSize && entries[1].uncompressedSize <= kXLocationsMaxBytes)
+      data = readItemContentsToBytes(kXLocationsPath, &size, true);
+    if (!data || size != entries[1].uncompressedSize || OptimizerFormat::crc(0, data, size) != entries[1].crc32) {
+      free(data);
+      loadXLocations();
+      ensureOptimizerImageIndex();
+      return;
+    }
+  }
+  std::copy(source.begin(), source.end(), header.begin());
+  header[6] = entries[0].found;
+  header[7] = size;
+  header[8] = checksum(data);
+  if (data) {
+    // Save while we own the bytes so the reader doesn't retain a second copy.
+    writeManifestCache(header, data);
+    parseLocations(data, size);
+  } else {
+    pendingManifestHeader = header;
+  }
+  ensureOptimizerImageIndex();
+}
+
+void Epub::writeManifestCache(const std::array<uint32_t, 9>& header, const uint8_t* data) const {
+  const auto path = cachePath + "/reader-manifests.bin";
+  FsFile file;
+  if (!Storage.openFileForWrite("EBP", path, file)) return;
+  const size_t size = header[7];
+  const bool written = file.write(header.data(), sizeof(header)) == sizeof(header) &&
+                       (!size || (data && file.write(data, size) == size));
+  if (!file.close() || !written) Storage.remove(path.c_str());
+}
+
 bool Epub::loadXLocations() {
   locationSpine.reset();
   locationSpineCount = 0;
@@ -2527,6 +2639,11 @@ bool Epub::loadXLocations() {
     return false;
   }
 
+  return parseLocations(manifestData, bytesRead);
+}
+
+bool Epub::parseLocations(uint8_t* manifestData, const size_t bytesRead) {
+  const int spineCount = getSpineItemsCount();
   JsonDocument filter;
   buildXLocationsJsonFilter(filter);
   JsonDocument doc;

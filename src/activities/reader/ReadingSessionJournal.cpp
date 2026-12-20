@@ -100,7 +100,7 @@ bool Session::checkpointIfDue() {
 
 bool Session::flush() {
   if (!checkpoint()) return false;
-  pending = {};
+  pending = Record{};
   checkpointSeconds = 0;
   return true;
 }

@@ -77,9 +77,15 @@ struct RenderLock {
   ~RenderLock(){if(owns)statsLocked=false;}
   static bool heldByCurrentTask(){return statsLocked;}
 };
+struct SessionStats : GlobalReadingStats {
+  using GlobalReadingStats::operator=;
+  GlobalReadingStats& get(){return *this;}
+};
 struct Reader {
+  struct DrawerLayout {void reset(){assert(statsLocked);}} drawerLayout;
+  void flushDrawerSave(){assert(statsLocked);}
   Book book;Book* epub=&book;Book* xtc=&book;
-  BookReadingStats stats;GlobalReadingStats globalStats;
+  BookReadingStats stats;SessionStats globalStats;
   ReadingSessionDates readingSessionDates;
   DeferredReadingStatsInterval deferredReadingStats;
   ReadingStatsSaveDelay statsSaveDelay;

@@ -73,8 +73,8 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
   GfxRenderer::FrameBufferLoan loan(renderer);
   const bool loaded = epub->load(
       true, result.readerSettings.hasSafeModeOverride || result.readerSettings.readerSettings.embeddedStyle == 0,
-      Epub::XLocationLoadMode::Immediate, true);
-  if (loaded) epub->ensureOptimizerImageIndex();
+      Epub::XLocationLoadMode::Skip);
+  if (loaded) epub->loadReaderManifests();
   loan.end();
   // The framebuffer is available again. Don't leave a slow cached metadata
   // open silent while the reader resolves and loads its first layout.

@@ -103,6 +103,7 @@ struct EpubReaderDrawerActivity {
   void commitSettings(bool closingLayout);
 };
 struct Stats {
+  Stats& get() { return *this; }
   uint32_t totalReadingSeconds = 100, sessionCount = 1, totalSessions = 1;
   uint32_t spanSeconds = 0, savedSeconds = 0, completedBooks = 0, estimatedTimeLeftSeconds = 0;
   int saves = 0;
