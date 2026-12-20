@@ -872,6 +872,7 @@ class EpubReaderActivity final : public Activity {
   // Used by SleepActivity to prepare the background for the overlay sleep mode.
   // Returns false if the page cannot be loaded (missing cache / file error).
   static bool drawCurrentPageToBuffer(const std::string& filePath, GfxRenderer& renderer);
+  static bool needsBookCss(const BookReaderSettingsData& settings);
   static BookReaderSettingsData readBookReaderSettings(const Epub& epub);
   enum class BookSettingsReadStatus : uint8_t { Missing, Loaded, Invalid };
   // Read only this cache's settings record; no EPUB parsing, migration or history scan.

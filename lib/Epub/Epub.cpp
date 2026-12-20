@@ -1297,9 +1297,8 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
     // resident pins tens of KB for the whole reading session (more on warm resume into
     // an already-cached chapter, where createSectionFile never runs to clear it).
     cssParser->clear();
-    if (xLocationLoadMode == XLocationLoadMode::Immediate) {
-      loadXLocations();
-    }
+    if (xLocationLoadMode == XLocationLoadMode::Immediate) loadXLocations();
+    if (xLocationLoadMode == XLocationLoadMode::Reader) loadReaderManifests();
 
     lastLoadFailure = OpenFailure::None;
     return true;
@@ -1416,6 +1415,10 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
       LOG_ERR("EBP", "CSS cache build failed; leaving any existing section caches in place");
     }
     releaseCssFileList();
+  } else {
+    // A rebuilt spine can invalidate old chapter layouts even when the
+    // current font does not need a whole-book stylesheet cache.
+    Storage.removeDir((cachePath + "/layout").c_str());
   }
 
   // Reload the cache from disk so it's in the correct state
@@ -1429,9 +1432,8 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
     return false;
   }
 
-  if (xLocationLoadMode == XLocationLoadMode::Immediate) {
-    loadXLocations();
-  }
+  if (xLocationLoadMode == XLocationLoadMode::Immediate) loadXLocations();
+  if (xLocationLoadMode == XLocationLoadMode::Reader) loadReaderManifests();
 
   lastLoadFailure = OpenFailure::None;
   return true;
@@ -2381,7 +2383,12 @@ bool Epub::ensureOptimizerImageIndex() {
     optimizerManifestAbsent = true;
     return false;
   }
-  if (!identity.uncompressedSize || identity.uncompressedSize > kOptimizerManifestMaxBytes) return false;
+  return prepareOptimizerIndex(identity.crc32, identity.uncompressedSize);
+}
+
+bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size) {
+  if (!size || size > kOptimizerManifestMaxBytes) return false;
+  const ZipFile::EntryIdentity identity{crc, 0, size, true};
   const std::string path = cachePath + "/optimizer-images.idx";
   const std::string temp = path + ".tmp";
   const std::string manifest = path + ".manifest.tmp";
@@ -2484,7 +2491,7 @@ bool Epub::ensureOptimizerImageIndex() {
   return ok;
 }
 
-// Reader-only, on a fresh Skip-mode open. A missing optional ZIP member can
+// Reader-only, on a fresh open. A missing optional ZIP member can
 // otherwise cost a full directory scan on every wake. Never persist decrypted data.
 void Epub::loadReaderManifests() {
   CssCacheSource::Identity source{};
@@ -2583,7 +2590,7 @@ void Epub::loadReaderManifests() {
   } else {
     pendingManifestHeader = header;
   }
-  ensureOptimizerImageIndex();
+  if (entries[0].found) prepareOptimizerIndex(entries[0].crc32, entries[0].uncompressedSize);
 }
 
 void Epub::writeManifestCache(const std::array<uint32_t, 9>& header, const uint8_t* data) const {

@@ -402,8 +402,23 @@ ReaderRenderSpec readerRenderSpecForProfile(const int fontId, const uint16_t vie
   return spec;
 }
 
+// Section loads the linked styles for each chapter in document order. Only
+// font selection needs the separate whole-book stylesheet cache.
+bool needsFontCss(bool embedded, EpubRenderMode mode, const char* sdFamily, uint8_t publisherFonts) {
+  if (!embedded || mode == EpubRenderMode::Light) return false;
+#if CROSSINK_SCALABLE_FONTS
+  if (publisherFonts != static_cast<uint8_t>(PublisherFonts::Off)) return true;
+#else
+  (void)publisherFonts;
+#endif
+  return sdFamily[0] != 0;
+}
+
 void ensureReaderSdFontLoaded(GfxRenderer& renderer, Epub* epub) {
-  if (epub && SETTINGS.embeddedStyle && !epub->ensureCssCache()) {
+  if (epub &&
+      needsFontCss(SETTINGS.embeddedStyle, normalizeRenderMode(SETTINGS.epubRenderMode), SETTINGS.sdFontFamilyName,
+                   SETTINGS.publisherFonts) &&
+      !epub->ensureCssCache()) {
     LOG_ERR("READER", "Could not prepare requested embedded styles");
   }
   const auto* css = epub ? epub->getCssParser() : nullptr;
@@ -1750,6 +1765,14 @@ FinishedBookMove moveFinishedBookToReadFolder(const std::string& srcPath, const 
 }
 
 }  // namespace
+
+bool EpubReaderActivity::needsBookCss(const BookReaderSettingsData& settings) {
+  const auto& reader = settings.readerSettings;
+  const auto mode =
+      settings.hasRenderModeOverride ? normalizeRenderMode(settings.renderMode) : EpubRenderMode::CrossInkDefault;
+  return !settings.hasSafeModeOverride &&
+         needsFontCss(reader.embeddedStyle, mode, reader.sdFontFamilyName, reader.publisherFonts);
+}
 
 EpubReaderActivity::BookReaderSettingsData EpubReaderActivity::readBookReaderSettings(const Epub& epub) {
   return loadBookReaderSettingsFile(epub.getCachePath());
@@ -3205,6 +3228,7 @@ void EpubReaderActivity::openReaderMenu() {
     if (changedLayout) {
       // Built-in faces need no second registry pass after the sample.
       if (!drawerLayout || SETTINGS.sdFontFamilyName[0] || SETTINGS.embeddedStyle != beforeMenu.embeddedStyle ||
+          SETTINGS.publisherFonts != beforeMenu.publisherFonts ||
           SETTINGS.epubRenderMode != beforeMenu.epubRenderMode ||
           drawerLayout->spec.fontId != SETTINGS.getReaderFontId())
         ensureReaderSdFontLoaded(renderer, epub.get());
@@ -10884,11 +10908,12 @@ class SleepBookLayout {
                                   ? normalizeRenderModeRaw(readerSettings.renderMode)
                                   : static_cast<uint8_t>(EpubRenderMode::CrossInkDefault);
 
-    // Load CSS when embeddedStyle is enabled, as createSectionFile may need it to rebuild the cache.
+    const bool needFontCss = needsFontCss(SETTINGS.embeddedStyle, normalizeRenderMode(SETTINGS.epubRenderMode),
+                                          SETTINGS.sdFontFamilyName, SETTINGS.publisherFonts);
     if (cachedOnly) {
       // Access checks still run. A missing/partial CSS cache gets the normal repair path.
       if (!epub.load(false, true, Epub::XLocationLoadMode::Skip)) return false;
-      if (SETTINGS.embeddedStyle) {
+      if (needFontCss) {
         const auto status = epub.getCssParser()->inspectCache();
         if (status == CssParser::CacheStatus::RuleLimited) {
           CssCacheSource::Identity identity{};
@@ -10903,7 +10928,7 @@ class SleepBookLayout {
     } else {
       epub.setupCacheDir();
       GfxRenderer::FrameBufferLoan loan(renderer);
-      if (!epub.load(true, SETTINGS.embeddedStyle == 0, Epub::XLocationLoadMode::Skip)) {
+      if (!epub.load(true, !needFontCss, Epub::XLocationLoadMode::Skip)) {
         LOG_DBG("SLP", "EPUB: failed to load %s", epub.getPath().c_str());
         return false;
       }

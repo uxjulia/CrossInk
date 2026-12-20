@@ -71,10 +71,8 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
   // rebuild stale/missing CSS and need miniz's ~43 KB streaming workspace. The
   // panel keeps showing its last image, and the next activity redraws fully.
   GfxRenderer::FrameBufferLoan loan(renderer);
-  const bool loaded = epub->load(
-      true, result.readerSettings.hasSafeModeOverride || result.readerSettings.readerSettings.embeddedStyle == 0,
-      Epub::XLocationLoadMode::Skip);
-  if (loaded) epub->loadReaderManifests();
+  const bool loaded =
+      epub->load(true, !EpubReaderActivity::needsBookCss(result.readerSettings), Epub::XLocationLoadMode::Reader);
   loan.end();
   // The framebuffer is available again. Don't leave a slow cached metadata
   // open silent while the reader resolves and loads its first layout.

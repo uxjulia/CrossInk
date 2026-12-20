@@ -85,6 +85,15 @@ class BookMetadataCache {
   Arena spineHrefIndexArena;
   ArenaVector<SpineHrefIndexEntry> spineHrefIndex;
   TocSpineMemo tocSpineMemo;
+  // For short spines remember only the prefix actually visited by the TOC.
+  // A hash match is always verified against the full path on disk.
+  struct SpineHint {
+    uint32_t hash;
+    uint32_t offset;
+  };
+  std::unique_ptr<SpineHint[]> spineHints;
+  uint16_t hintedSpines = 0;
+  uint32_t nextSpineOffset = 0;
   bool useSpineHrefIndex = false;
   bool lowMemoryFailure = false;
   bool buildIoFailure = false;
@@ -101,6 +110,7 @@ class BookMetadataCache {
     return hash;
   }
 
+  int16_t findShortSpine(const std::string& href);
   bool readEntryBounds(bool spineEntry, int index, size_t& start, size_t& end, bool& ioFailure);
   void invalidateReadCache(bool discardCache);
   void cacheSpineCumulativeSizes(bool (*interrupted)() = nullptr);

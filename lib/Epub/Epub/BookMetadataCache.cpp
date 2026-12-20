@@ -262,11 +262,18 @@ bool BookMetadataCache::beginTocPass() {
     useSpineHrefIndex = false;
   }
 
+  hintedSpines = 0;
+  nextSpineOffset = 0;
+  // Less than 2.4 KiB, released before CSS or layout. Low-memory readers
+  // keep the original exact scan when optional scratch is unavailable.
+  if (!useSpineHrefIndex && spineCount > 1 && byteHeapSnapshot(MemoryPool::Internal).free > 64 * 1024)
+    spineHints = makeUniqueNoThrow<SpineHint[]>(spineCount);
   passOut.emplace(tocFile, BUILD_IO_BUFFER_SIZE);
   return true;
 }
 
 bool BookMetadataCache::endTocPass() {
+  spineHints.reset();
   tocSpineMemo.clear();
   const bool flushed = !passOut || passOut->flush();
   passOut.reset();
@@ -389,30 +396,6 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     return false;
   }
 
-  // Loop through toc entries, writing LUT positions
-  inputOk = tocIn.seek(0);
-  if (!inputOk) buildIoFailure = true;
-  for (int i = 0; i < tocCount; i++) {
-    if (stopIfCancelled()) return false;
-    if (!inputOk) break;
-    const uint32_t pos = tocIn.position();
-    TocEntry entry;
-    if (!readTocEntryChecked(tocIn, entry, tocInputSize)) {
-      inputOk = false;
-      buildIoFailure = true;
-      break;
-    }
-    serialization::writePod(bookOut, pos + lutOffset + lutSize + spineBytes);
-  }
-  if (!inputOk || tocIn.position() != tocInputSize) {
-    LOG_ERR("BMC", "TOC tmp file is truncated or contains trailing data");
-    closeBuildFiles();
-    return false;
-  }
-
-  // LUTs complete
-  // Loop through spines from spine file matching up TOC indexes, calculating cumulative size and writing to book.bin
-
   Arena metadataArena;
   if (!metadataArena.init(METADATA_ARENA_SLAB_BYTES)) {
     LOG_ERR("BMC", "Failed to allocate metadata scratch arena (%u bytes)",
@@ -433,17 +416,21 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   for (size_t i = 0; i < spineToTocIndex.size(); ++i) {
     spineToTocIndex[i] = -1;
   }
+  // Produce both directions of the index as each TOC entry passes. Section
+  // needs chapter anchors for page breaks even before the first display.
   inputOk = tocIn.seek(0);
   if (!inputOk) buildIoFailure = true;
   for (int j = 0; j < tocCount; j++) {
     if (stopIfCancelled()) return false;
     if (!inputOk) break;
+    const uint32_t pos = tocIn.position();
     TocEntry tocEntry;
     if (!readTocEntryChecked(tocIn, tocEntry, tocInputSize)) {
       inputOk = false;
       buildIoFailure = true;
       break;
     }
+    serialization::writePod(bookOut, pos + lutOffset + lutSize + spineBytes);
     if (tocEntry.spineIndex >= 0 && tocEntry.spineIndex < spineCount) {
       if (spineToTocIndex[tocEntry.spineIndex] == -1) {
         spineToTocIndex[tocEntry.spineIndex] = static_cast<int16_t>(j);
@@ -741,6 +728,37 @@ void BookMetadataCache::createSpineEntry(const std::string& href) {
   spineCount++;
 }
 
+int16_t BookMetadataCache::findShortSpine(const std::string& href) {
+  int first = 0;
+  uint32_t offset = 0;
+  if (spineHints) {
+    const auto hash = static_cast<uint32_t>(fnvHash64(href));
+    while (first < hintedSpines && spineHints[first].hash != hash) ++first;
+    offset = first < hintedSpines ? spineHints[first].offset : nextSpineOffset;
+  }
+  if (!spineFile.seek(offset)) {
+    LOG_ERR("BMC", "Could not seek spine tmp file while matching TOC entry");
+    buildIoFailure = true;
+    return -1;
+  }
+  const size_t spineFileSize = spineFile.size();
+  for (int i = first; i < spineCount; i++) {
+    SpineEntry entry;
+    if (!readSpineEntryChecked(spineFile, entry, spineFileSize)) {
+      LOG_ERR("BMC", "Could not read spine tmp entry %d while matching TOC", i);
+      buildIoFailure = true;
+      return -1;
+    }
+    if (spineHints && i == hintedSpines) {
+      spineHints[hintedSpines++] = {static_cast<uint32_t>(fnvHash64(entry.href)), nextSpineOffset};
+      nextSpineOffset = spineFile.position();
+    }
+    if (entry.href == href) return static_cast<int16_t>(i);
+  }
+  if (spineFile.position() != spineFileSize) buildIoFailure = true;
+  return -1;
+}
+
 void BookMetadataCache::createTocEntry(const std::string& title, const std::string& href, const std::string& anchor,
                                        const uint8_t level) {
   if (!buildMode || !tocFile || !spineFile) {
@@ -769,25 +787,7 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
       LOG_DBG("BMC", "createTocEntry: Could not find spine item for TOC href %s", href.c_str());
     }
   } else {
-    spineIndex = tocSpineMemo.lookup(href, [&]() -> int16_t {
-      if (!spineFile.seek(0)) {
-        LOG_ERR("BMC", "Could not seek spine tmp file while matching TOC entry");
-        buildIoFailure = true;
-        return -1;
-      }
-      const size_t spineFileSize = spineFile.size();
-      for (int i = 0; i < spineCount; i++) {
-        SpineEntry entry;
-        if (!readSpineEntryChecked(spineFile, entry, spineFileSize)) {
-          LOG_ERR("BMC", "Could not read spine tmp entry %d while matching TOC", i);
-          buildIoFailure = true;
-          return -1;
-        }
-        if (entry.href == href) return static_cast<int16_t>(i);
-      }
-      if (spineFile.position() != spineFileSize) buildIoFailure = true;
-      return -1;
-    });
+    spineIndex = tocSpineMemo.lookup(href, [&]() { return findShortSpine(href); });
     if (spineIndex == -1) {
       LOG_DBG("BMC", "createTocEntry: Could not find spine item for TOC href %s", href.c_str());
     }

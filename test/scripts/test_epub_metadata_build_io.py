@@ -13,7 +13,9 @@ end = source.index('}  // namespace', start)
 with tempfile.TemporaryDirectory(prefix='crossink-metadata-build-io-') as tmp:
     build = Path(tmp)
     accessors = source.index('void BookMetadataCache::cacheSpineCumulativeSizes(')
-    (build / 'CheckedMetadataReads.inc').write_text(source[start:end] + source[accessors:])
+    lookup = source.index('int16_t BookMetadataCache::findShortSpine(')
+    lookup_end = source.index('void BookMetadataCache::createTocEntry(', lookup)
+    (build / 'CheckedMetadataReads.inc').write_text(source[start:end] + source[lookup:lookup_end] + source[accessors:])
     executable = build / 'test'
     compiler = shlex.split(os.environ.get('CXX', 'c++'))
     sanitizers = ['-fsanitize=address,undefined'] if os.environ.get('CROSSINK_TEST_SANITIZERS') == '1' else []

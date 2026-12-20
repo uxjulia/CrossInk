@@ -99,6 +99,8 @@ class Epub {
   uint16_t optimizerIndexCount = 0;
   bool optimizerIndexReady = false;
   bool optimizerManifestAbsent = false;
+  void loadReaderManifests();
+  bool prepareOptimizerIndex(uint32_t crc, uint32_t size);
   std::array<uint32_t, 9> pendingManifestHeader{};
   void writeManifestCache(const std::array<uint32_t, 9>& header, const uint8_t* data) const;
   bool parseLocations(uint8_t* manifestData, size_t bytesRead);
@@ -141,6 +143,7 @@ class Epub {
  public:
   enum class XLocationLoadMode : uint8_t {
     Immediate,
+    Reader,  // Load both optional reader manifests together.
     Skip,
   };
 
@@ -173,7 +176,6 @@ class Epub {
   // Loads optional stable-page and source-spine metadata after a Skip-mode open.
   // Failure leaves normal size-based progress available.
   bool loadXLocations();
-  void loadReaderManifests();
   void finishReaderOpen(bool (*interrupted)()) {
     if (pendingManifestHeader[0]) {
       writeManifestCache(pendingManifestHeader, nullptr);
