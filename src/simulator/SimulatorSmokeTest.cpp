@@ -5520,7 +5520,8 @@ class SimulatorSmokeTest {
     JsonDocument original;
     SETTINGS.toJson(original);
     SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
-    {
+    for (const auto rotate :
+         {CrossPointSettings::ROTATE_FLIP, CrossPointSettings::ROTATE_CCW, CrossPointSettings::ROTATE_CW}) {
       std::fill(std::begin(SETTINGS.quickActionSlots), std::end(SETTINGS.quickActionSlots), CrossPointSettings::IGNORE);
       RenderLock lock;
       QuickActionsActivity editor(renderer, mappedInputManager);
@@ -5540,13 +5541,13 @@ class SimulatorSmokeTest {
       bool found = false;
       for (const auto action : QuickActions::shortcutActionOrder) {
         if (!QuickActions::isQuickActionSlotActionAvailable(action)) continue;
-        if (action == CrossPointSettings::ROTATE_FLIP) {
+        if (action == rotate) {
           found = true;
           break;
         }
         press(down);
       }
-      if (!found) fail("Rotate Page 180 missing from Quick Action slots");
+      if (!found) fail("Rotation missing from Quick Action slots");
       editor.render(std::move(lock));
       captureStatusBarScreen("rotate-quick-action-picker");
       press(MappedInputManager::Button::Confirm);
@@ -5556,17 +5557,59 @@ class SimulatorSmokeTest {
       for (int i = 0; i < 6; ++i) press(down);
       press(MappedInputManager::Button::Confirm);
       editor.onExit();
-      if (SETTINGS.quickActionSlots[0] != CrossPointSettings::ROTATE_FLIP)
-        fail("Quick Action picker did not save Rotate Page 180");
+      if (SETTINGS.quickActionSlots[0] != rotate) fail("Quick Action picker did not save rotation");
       JsonDocument saved;
       SETTINGS.toJson(saved);
       SETTINGS.quickActionSlots[0] = CrossPointSettings::IGNORE;
       SETTINGS.fromJson(saved.as<JsonVariantConst>());
-      if (SETTINGS.quickActionSlots[0] != CrossPointSettings::ROTATE_FLIP)
-        fail("Rotate Page 180 Quick Action did not survive reload");
+      if (SETTINGS.quickActionSlots[0] != rotate) fail("Rotation Quick Action did not survive reload");
     }
     const auto all = getSettingsList();
     const auto controls = buildControlsSettingsParentList(all);
+    using C = CrossPointSettings;
+    const auto verifyPair = [&](const SettingInfo& setting, uint8_t ccw, uint8_t cw) {
+      for (const auto [raw, label] : {std::pair{ccw, StrId::STR_ROTATE_CCW}, std::pair{cw, StrId::STR_ROTATE_CW}}) {
+        const auto choice = std::find(setting.enumRawValues.begin(), setting.enumRawValues.end(), raw);
+        if (choice == setting.enumRawValues.end() ||
+            std::count(setting.enumRawValues.begin(), setting.enumRawValues.end(), raw) != 1 ||
+            setting.enumValues[static_cast<size_t>(choice - setting.enumRawValues.begin())] != label)
+          fail("Directional rotation missing, duplicated or mislabeled: %s", setting.key);
+        if (!setting.valuePtr) fail("Directional rotation must have a persistent setting: %s", setting.key);
+        SETTINGS.fromJson(original.as<JsonVariantConst>());
+        SETTINGS.*setting.valuePtr = raw;
+        JsonDocument saved;
+        SETTINGS.toJson(saved);
+        SETTINGS.*setting.valuePtr = 255;
+        SETTINGS.fromJson(saved.as<JsonVariantConst>());
+        if (SETTINGS.*setting.valuePtr != raw) fail("Directional rotation did not reload: %s", setting.key);
+      }
+    };
+    const auto unfiltered = getBaseSettingsList();
+    const auto verifySetting = [&](const char* key, uint8_t ccw, uint8_t cw) {
+      const auto setting = std::find_if(unfiltered.begin(), unfiltered.end(),
+                                        [key](const SettingInfo& candidate) { return settingKeyIs(candidate, key); });
+      if (setting == unfiltered.end()) fail("Rotation setting is missing: %s", key);
+      verifyPair(*setting, ccw, cw);
+    };
+    for (const auto* key : {"shortPwrBtn", "doublePwrBtn", "longPwrBtn", "homeButtonTapAction",
+                            "homeButtonDoubleTapAction", "homeButtonLongPressAction"})
+      verifySetting(key, C::ROTATE_CCW, C::ROTATE_CW);
+    for (const auto* key : {"longPressMenuAction", "longPressBackAction"})
+      verifySetting(key, C::LONG_MENU_ROTATE_CCW, C::LONG_MENU_ROTATE_CW);
+    for (const auto* key : {"sideButtonChordAction", "powerChordAction"})
+      verifySetting(key, C::CHORD_ROTATE_CCW, C::CHORD_ROTATE_CW);
+    for (const auto* key :
+         {"sideButtonUpShort", "sideButtonUpDouble", "sideButtonUpLong", "sideButtonDownShort", "sideButtonDownDouble",
+          "sideButtonDownLong", "frontButtonLeftLong", "frontButtonRightLong"})
+      verifySetting(key, C::SIDE_ROTATE_COUNTERCLOCKWISE, C::SIDE_ROTATE_CLOCKWISE);
+#if CROSSINK_APP_CAP_TOUCH
+    for (const auto* key : {"twoFingerSwipeUp", "twoFingerSwipeDown", "twoFingerSwipeLeft", "twoFingerSwipeRight",
+                            "leftEdgeUp", "leftEdgeDown", "rightEdgeUp", "rightEdgeDown"})
+      verifySetting(key, C::TWO_FINGER_SWIPE_ROTATE_CCW, C::TWO_FINGER_SWIPE_ROTATE_CW);
+#endif
+    SETTINGS.fromJson(original.as<JsonVariantConst>());
+    SETTINGS.menuNavigation = C::MENU_NAV_DIRECTIONAL;
+    SETTINGS.quickActionSlots[0] = C::ROTATE_CW;
     const auto verify = [&](const SettingInfo& setting, const uint8_t raw) {
       const auto choice = std::find(setting.enumRawValues.begin(), setting.enumRawValues.end(), raw);
       if (choice == setting.enumRawValues.end() ||
@@ -5657,11 +5700,11 @@ class SimulatorSmokeTest {
         reader = std::make_unique<EpubReaderActivity>(renderer, mappedInputManager, nullptr,
                                                       EpubReaderActivity::BookReaderSettingsData{}, 0);
       if (!reader->handleShortcutAction(CrossPointSettings::QUICK_ACTIONS) || !reader->blocksGlobalInput())
-        fail("Reader filtered out the configured Rotate Page 180 Quick Action");
+        fail("Reader filtered out the configured Rotate Page CW Quick Action");
       mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Back);
       reader->loop();
       mappedInputManager.simulatorClearInputFrame();
-      if (reader->blocksGlobalInput()) fail("Could not dismiss Rotate Page 180 Quick Action popup");
+      if (reader->blocksGlobalInput()) fail("Could not dismiss Rotate Page CW Quick Action popup");
       for (uint8_t orientation = 0; orientation < CrossPointSettings::ORIENTATION_COUNT; ++orientation) {
         SETTINGS.orientation = orientation;
         ReaderUtils::applyOrientation(renderer, orientation);
@@ -5674,11 +5717,22 @@ class SimulatorSmokeTest {
             SETTINGS.orientation != orientation ||
             renderer.getOrientation() != ReaderUtils::toRendererOrientation(orientation))
           fail("Raw Rotate shortcut failed");
+        for (const bool clockwise : {false, true}) {
+          const auto action = clockwise ? C::ROTATE_CW : C::ROTATE_CCW;
+          const auto reverse = clockwise ? C::ROTATE_CCW : C::ROTATE_CW;
+          const auto expected = static_cast<uint8_t>((orientation + (clockwise ? 1 : 3)) % C::ORIENTATION_COUNT);
+          if (!reader->handleShortcutAction(action) || SETTINGS.orientation != expected ||
+              renderer.getOrientation() != ReaderUtils::toRendererOrientation(expected))
+            fail("Typed directional rotation shortcut failed");
+          if (!reader->handleShortcutAction(static_cast<uint8_t>(reverse)) || SETTINGS.orientation != orientation ||
+              renderer.getOrientation() != ReaderUtils::toRendererOrientation(orientation))
+            fail("Raw directional rotation shortcut failed");
+        }
       }
     }
     SETTINGS.fromJson(original.as<JsonVariantConst>());
     ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-    LOG_INF("SMOKE", "Simulator smoke test passed: Rotate Page 180 shortcut pickers and EPUB/TXT handlers");
+    LOG_INF("SMOKE", "Simulator smoke test passed: rotation shortcut pickers, settings reload, and EPUB/TXT handlers");
   }
 
   static void verifyChargePreparation() {
@@ -6758,8 +6812,8 @@ class SimulatorSmokeTest {
       fail("Quick Actions is missing from the Power + Up chord setting");
     }
     if (CrossPointSettings::HOME_READER != 36 || CrossPointSettings::SELECT_CHAPTER != 38 ||
-        CrossPointSettings::SHORT_PWRBTN_COUNT != 41 || CrossPointSettings::CHORD_HOME_READER != 32 ||
-        CrossPointSettings::CHORD_SELECT_CHAPTER != 34 || CrossPointSettings::POWER_CHORD_ACTION_COUNT != 37) {
+        CrossPointSettings::SHORT_PWRBTN_COUNT != 43 || CrossPointSettings::CHORD_HOME_READER != 32 ||
+        CrossPointSettings::CHORD_SELECT_CHAPTER != 34 || CrossPointSettings::POWER_CHORD_ACTION_COUNT != 39) {
       fail("Home/Reader changed persisted shortcut IDs or counts");
     }
     if (QuickActions::actionLabel(CrossPointSettings::HOME_READER) != StrId::STR_HOME_READER) {
@@ -6982,9 +7036,12 @@ class SimulatorSmokeTest {
       for (const auto [action, label] : {std::pair{CrossPointSettings::SLEEP_ONLY, StrId::STR_SLEEP},
                                          std::pair{CrossPointSettings::WAKE_ONLY, StrId::STR_WAKE}}) {
         const auto choice = std::find(setting->enumRawValues.begin(), setting->enumRawValues.end(), action);
-        if (choice == setting->enumRawValues.end() ||
-            sideButtonOptionLabel(*setting, static_cast<uint8_t>(choice - setting->enumRawValues.begin())) !=
-                I18N.get(label)) {
+        const bool doublePressWake = settingKeyIs(*setting, "doublePwrBtn") && action == CrossPointSettings::WAKE_ONLY;
+        if (doublePressWake) {
+          if (choice != setting->enumRawValues.end()) fail("Double press cannot wake the reader");
+        } else if (choice == setting->enumRawValues.end() ||
+                   sideButtonOptionLabel(*setting, static_cast<uint8_t>(choice - setting->enumRawValues.begin())) !=
+                       I18N.get(label)) {
           fail("Power-only shortcut is missing or mislabeled in %s", key);
         }
       }

@@ -178,6 +178,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     TWO_FINGER_SWIPE_HOME_READER,
     TWO_FINGER_SWIPE_SELECT_CHAPTER,
     TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES,
+    TWO_FINGER_SWIPE_ROTATE_CCW,
+    TWO_FINGER_SWIPE_ROTATE_CW,
     TWO_FINGER_SWIPE_ACTION_COUNT,
   };
 
@@ -300,6 +302,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     SELECT_CHAPTER = 38,
     ROTATE_FLIP = 39,
     TOGGLE_PAGE_TURN_GESTURES = 40,
+    ROTATE_CCW = 41,
+    ROTATE_CW = 42,
     SHORT_PWRBTN_COUNT
   };
 
@@ -344,6 +348,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     CHORD_SELECT_CHAPTER = 34,
     CHORD_ROTATE_FLIP = 35,
     CHORD_TOGGLE_PAGE_TURN_GESTURES = 36,
+    CHORD_ROTATE_CCW = 37,
+    CHORD_ROTATE_CW = 38,
     POWER_CHORD_ACTION_COUNT
   };
 
@@ -441,6 +447,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     LONG_MENU_SELECT_CHAPTER = 27,
     LONG_MENU_ROTATE_FLIP = 28,
     LONG_MENU_TOGGLE_PAGE_TURN_GESTURES = 29,
+    LONG_MENU_ROTATE_CCW = 30,
+    LONG_MENU_ROTATE_CW = 31,
     LONG_PRESS_MENU_ACTION_COUNT
   };
 

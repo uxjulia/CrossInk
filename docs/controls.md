@@ -125,6 +125,14 @@ Orientation** by hand. The new orientation is saved, so it survives sleep and
 restart. Turn the toggle off if accidental twists rotate the page while you
 read; the four-way **Reading Orientation** setting still works.
 
+### Rotation shortcuts
+
+Assign **Rotate Page CCW** or **Rotate Page CW** in **Quick Actions** or any
+reader shortcut picker. On touch devices, you can also assign either action to
+a two-finger swipe or an edge gesture without enabling the two-finger twist.
+The shortcuts turn EPUB and TXT pages by 90°; they don’t rotate fixed-layout
+XTC pages. Existing assignments stay as they are.
+
 ## Tap to Hide Status Bar
 
 **Tap to Hide Status Bar** is on by default. While reading, tap the status bar
@@ -156,6 +164,7 @@ Available actions depend on the device and the book:
 | **Select Chapter** | EPUB and XTC books with a chapter list |
 | **Next Chapter** / **Previous Chapter** | EPUB books |
 | **Increase Font Size** / **Decrease Font Size** | EPUB and TXT books |
+| **Rotate Page CCW** / **Rotate Page CW** | EPUB and TXT books |
 | **Back/Home** | Goes back one screen, or to the Home screen if there is nowhere to go back to |
 | **Home/Reader** | From a book, goes to the Home screen. From a screen opened on top of a book (such as the Reader Menu), returns to the book |
 
@@ -175,8 +184,8 @@ four start as **Not Set**.
 
 The available actions are the same as in
 [Two-finger Swipe Actions](#two-finger-swipe-actions): brightness and warmth on
-supported hardware, **Select Chapter**, chapter changes, font-size changes, and
-**Back/Home** and **Home/Reader**. Unlike two-finger swipes, edge slides need
+supported hardware, **Select Chapter**, chapter changes, font-size changes,
+rotation, **Back/Home**, and **Home/Reader**. Unlike two-finger swipes, edge slides need
 only one finger, and the same action can be used on more than one edge.
 Brightness and warmth change while you drag. Other actions run when you lift
 your finger. XTC books cannot be resized or use the EPUB chapter actions.

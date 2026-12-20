@@ -277,6 +277,15 @@ void TxtReaderActivity::loop() {
     return;
   }
 
+  if ((SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_CCW ||
+       SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_CW) &&
+      mappedInput.getHeldTime() >= LONG_PRESS_MENU_MS &&
+      (mappedInput.isPressed(MappedInputManager::Button::Confirm) || confirmReleased)) {
+    longPressMenuHandled = !confirmReleased;
+    handleTwoFingerRotation(SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_CW);
+    return;
+  }
+
   if (SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_FLIP &&
       mappedInput.isPressed(MappedInputManager::Button::Confirm) && mappedInput.getHeldTime() >= LONG_PRESS_MENU_MS) {
     longPressMenuHandled = true;
@@ -526,6 +535,8 @@ bool TxtReaderActivity::consumeLongPowerButtonHold() {
 
 bool TxtReaderActivity::supportsQuickAction(const CrossPointSettings::SHORT_PWRBTN action) {
   switch (action) {
+    case CrossPointSettings::SHORT_PWRBTN::ROTATE_CCW:
+    case CrossPointSettings::SHORT_PWRBTN::ROTATE_CW:
     case CrossPointSettings::SHORT_PWRBTN::ROTATE_FLIP:
     case CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE:
     case CrossPointSettings::SHORT_PWRBTN::SLEEP:
@@ -551,6 +562,9 @@ bool TxtReaderActivity::supportsQuickAction(const CrossPointSettings::SHORT_PWRB
 
 bool TxtReaderActivity::executeReaderShortcutAction(const CrossPointSettings::SHORT_PWRBTN action) {
   switch (action) {
+    case CrossPointSettings::SHORT_PWRBTN::ROTATE_CCW:
+    case CrossPointSettings::SHORT_PWRBTN::ROTATE_CW:
+      return handleTwoFingerRotation(action == CrossPointSettings::SHORT_PWRBTN::ROTATE_CW);
     case CrossPointSettings::SHORT_PWRBTN::ROTATE_FLIP:
       return applyReaderOrientation(ReaderUtils::flippedOrientation(SETTINGS.orientation));
     case CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE:
@@ -631,6 +645,9 @@ void TxtReaderActivity::toggleHomeButtonInReader() {
 bool TxtReaderActivity::executeLongPressBackAction() {
   if (ReaderUtils::dispatchNavigationLongPressAction(SETTINGS.longPressBackAction)) return true;
   switch (static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.longPressBackAction)) {
+    case CrossPointSettings::LONG_MENU_ROTATE_CCW:
+    case CrossPointSettings::LONG_MENU_ROTATE_CW:
+      return handleTwoFingerRotation(SETTINGS.longPressBackAction == CrossPointSettings::LONG_MENU_ROTATE_CW);
     case CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_ROTATE_FLIP:
       return applyReaderOrientation(ReaderUtils::flippedOrientation(SETTINGS.orientation));
     case CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_SLEEP:

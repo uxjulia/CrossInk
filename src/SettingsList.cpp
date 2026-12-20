@@ -182,6 +182,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
       StrId::STR_HOME_READER,
       StrId::STR_SELECT_CHAPTER,
       StrId::STR_DISABLE_PAGE_TURN_GESTURES,
+      StrId::STR_ROTATE_CCW,
+      StrId::STR_ROTATE_CW,
   };
   const std::vector<uint8_t> twoFingerSwipeActionValues = {
       CrossPointSettings::TWO_FINGER_SWIPE_NOT_SET,
@@ -197,6 +199,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
       CrossPointSettings::TWO_FINGER_SWIPE_HOME_READER,
       CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER,
       CrossPointSettings::TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES,
+      CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CCW,
+      CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CW,
   };
   add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_UP, &CrossPointSettings::twoFingerSwipeUp, twoFingerSwipeActions,
                         "twoFingerSwipeUp", StrId::STR_CAT_CONTROLS)

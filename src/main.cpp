@@ -865,6 +865,10 @@ CrossPointSettings::SHORT_PWRBTN chordPowerAction(const ButtonShortcutController
       return Power::BACK_HOME;
     case Chord::SelectChapter:
       return Power::SELECT_CHAPTER;
+    case Chord::RotateCCW:
+      return Power::ROTATE_CCW;
+    case Chord::RotateCW:
+      return Power::ROTATE_CW;
     case Chord::RotateFlip:
       return Power::ROTATE_FLIP;
     case Chord::FileTransfer:
