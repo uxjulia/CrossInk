@@ -167,6 +167,11 @@ bool Writer::snapshot(const Snapshot& d) {
     field("resetReasonEspIdf", h.resetReason);
   }
   stringField("displayController", h.displayController);
+  if (h.displayControllerVariant) {
+    char variant[5];
+    h.formatDisplayVariant(variant);
+    stringField("displayControllerVariant", variant);
+  }
   if (h.displayPanel) stringField("displayPanel", h.displayPanel);
   text("\"espIdfVersion\":");
   string(h.sdk);

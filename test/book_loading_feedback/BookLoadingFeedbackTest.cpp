@@ -103,10 +103,12 @@ int main() {
   assert(!feedback.showIndexing(renderer));
   assert(GUI.draws == 9);
   assert(feedback.hasDrawnOpeningNotice());
-  const auto afterIndexing = feedback;
-  assert(afterIndexing.hasDrawnOpeningNotice());
+  auto afterIndexingCopy = feedback;
+  assert(afterIndexingCopy.hasDrawnOpeningNotice());
   assert(!fastOpen.hasDrawnOpeningNotice());
   assert(!feedback.showIfPending(renderer));
+  assert(!afterIndexingCopy.showCachedEpubLoading(renderer));
+
   // The retained page takes precedence over a late cached Loading notice, but
   // a real rebuild can still report Indexing in either EPUB opening mode.
   for (const auto mode : {ReaderOpeningNotice::DelayedIndexing, ReaderOpeningNotice::IndexingOnly}) {
@@ -123,6 +125,9 @@ int main() {
     assert(!feedback.showCachedEpubLoading(renderer));
     ++testMillis;
     assert(feedback.showCachedEpubLoading(renderer));
-    assert(!feedback.showIndexing(renderer));
+    assert(feedback.hasDrawnOpeningNotice());
+    auto cachedHandoff = feedback;
+    assert(!cachedHandoff.showCachedEpubLoading(renderer));
+    assert(!cachedHandoff.showIndexing(renderer));
   }
 }
