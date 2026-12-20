@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 
 #include "ChapterXPathResolver.h"
 #include "Epub/Section.h"
@@ -13,6 +14,18 @@
 #include "Utf8.h"
 
 namespace {
+// CrossPoint Sync can carry a percentage-only Audiobookshelf update in the
+// KOSync progress field as audiobookshelf:<millionths>. This is not an XPath.
+bool isAudiobookshelfPercentageMarker(std::string_view progress) {
+  constexpr std::string_view prefix = "audiobookshelf:";
+  if (!progress.starts_with(prefix)) return false;
+  progress.remove_prefix(prefix.size());
+  constexpr std::string_view maxMillionths = "1000000";
+  return !progress.empty() && progress.size() <= maxMillionths.size() &&
+         (progress.size() < maxMillionths.size() || progress <= maxMillionths) &&
+         std::all_of(progress.begin(), progress.end(), [](char c) { return '0' <= c && c <= '9'; });
+}
+
 int parseIndex(const std::string& xpath, const char* prefix, bool last = false) {
   const size_t prefixLen = strlen(prefix);
   const size_t pos = last ? xpath.rfind(prefix) : xpath.find(prefix);
@@ -884,6 +897,7 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
                                                 const int fixedSpineResolution) {
   CrossPointPosition result{};
   KOReaderPosition mappedKoPos = koPos;
+  if (isAudiobookshelfPercentageMarker(mappedKoPos.xpath)) mappedKoPos.xpath.clear();
   normalizeEpubBodies(mappedKoPos.xpath);
   // Percentage-only records have no source locator to translate. They use the
   // approximate whole-book fallback below; real source XPaths still require a map.

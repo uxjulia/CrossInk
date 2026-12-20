@@ -52,6 +52,7 @@
 - Make the charging bolt easier to recognize in small battery icons.
 - Register quick taps on the EEGO A4 Home button more reliably, and respond without the double-tap delay when Double Tap is set to Ignore.
 - Sharpen enlarged bitmap drop caps in EPUBs so their edges look less blurry with text anti-aliasing on (adapted from CrossPoint #4849).
+- Resume optimized EPUBs near the synced position when Audiobookshelf provides only a percentage.
 
 ## [v2.1.0] - 2026-12-14
 

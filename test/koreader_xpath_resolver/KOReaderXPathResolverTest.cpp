@@ -368,6 +368,41 @@ TEST(KOReaderXPathResolver, PercentageOnlyPositionsDoNotRequireSourceLocators) {
   }
 }
 
+TEST(KOReaderXPathResolver, AudiobookshelfPositionUsesPercentageInSplitAndUnsplitBooks) {
+  for (const bool split : {false, true}) {
+    auto epub = split ? std::make_shared<Epub>(std::vector<std::string>{kNestedFixture, kNestedFixture})
+                      : epubWith(kNestedFixture);
+    epub->sourceMapRequired = split;
+    epub->sourceMapPresent = split;
+    epub->splitSourceChapter = split;
+    for (const auto space : {PositionCoordinateSpace::SourceDocument, PositionCoordinateSpace::CurrentDocument}) {
+      for (const auto& [marker, fraction] : {std::pair{"audiobookshelf:297722", 0.297722f},
+                                             {"audiobookshelf:0", 0.0f},
+                                             {"audiobookshelf:1000000", 1.0f}}) {
+        SCOPED_TRACE(marker);
+        const auto fallback = ProgressMapper::toCrossPoint(epub, {"", fraction}, 0, 20, space);
+        const auto resolved = ProgressMapper::toCrossPoint(epub, {marker, fraction}, 0, 20, space);
+        ASSERT_TRUE(resolved.valid);
+        EXPECT_EQ(resolved.spineIndex, fallback.spineIndex);
+        EXPECT_EQ(resolved.pageNumber, fallback.pageNumber);
+        EXPECT_GT(resolved.totalPages, 0);
+        EXPECT_FALSE(resolved.hasVisibleTextOffset);
+      }
+    }
+  }
+}
+
+TEST(KOReaderXPathResolver, DoesNotTreatMalformedLocatorAsAudiobookshelfProgress) {
+  auto epub = epubWith(kNestedFixture);
+  epub->sourceMapRequired = true;
+  for (const char* marker : {"audiobookshelf:", "audiobookshelf:1000001", "audiobookshelf:42/path", "other:42"}) {
+    SCOPED_TRACE(marker);
+    const auto result =
+        ProgressMapper::toCrossPoint(epub, {marker, 0.297722f}, 0, 20, PositionCoordinateSpace::SourceDocument);
+    EXPECT_FALSE(result.valid);
+  }
+}
+
 TEST(KOReaderXPathResolver, ResumesAllIndexedBodySpellingsAtExactTextOffset) {
   const auto epub = std::make_shared<Epub>(std::vector<std::string>{
       "<html><body><p>Wrong chapter</p></body></html>", "<html><body><p>First</p><p>Second marker</p></body></html>"});
