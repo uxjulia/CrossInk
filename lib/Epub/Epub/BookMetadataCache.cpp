@@ -305,7 +305,7 @@ bool BookMetadataCache::endWrite() {
 }
 
 bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMetadata& metadata,
-                                     const EpubCancellation* cancellation) {
+                                     const EpubCancellation* cancellation, ZipDirectoryCache* directory) {
   // Open all three files, writing to meta, reading from spine and toc
   const std::string finalPath = cachePath + bookBinFile;
   const std::string staged = finalPath + ".tmp";
@@ -461,6 +461,12 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
 
   ArenaVector<uint32_t> spineSizes(metadataArena);
   bool useBatchSizes = false;
+  // Avoid rereading large asset directories that exceed the bounded exact scan.
+  if (spineCount < LARGE_SPINE_THRESHOLD && directory && directory->bytes &&
+      (!tryExactSizeBatch || directory->count > 2u * spineCount || directory->length > 64 * 1024) &&
+      zip.useCachedSpineDirectory(*directory)) {
+    tryExactSizeBatch = false;
+  }
 
   if (spineCount >= LARGE_SPINE_THRESHOLD) {
     ArenaVector<ZipFile::SizeTarget> targets(metadataArena);

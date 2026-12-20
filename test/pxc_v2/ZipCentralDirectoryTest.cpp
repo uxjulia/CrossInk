@@ -413,3 +413,50 @@ TEST_F(ZipCentralDirectory, ColdIndexMemberUsesSameSinkFailureAndEarlyStopRules)
   ASSERT_TRUE(zip.close());
   EXPECT_FALSE(zip.readOpenMemberToStream(expected.name.c_str(), member, probe, 8, true));
 }
+
+TEST_F(ZipCentralDirectory, SpineSizesMatchSdAcrossDuplicatesMissesAndWrap) {
+  Storage.put(path, buildZip({{"a", "1", 2, 0, 1}, {"b", "22", 0, 3, 2}, {"a", "333", 0, 0, 3}}));
+  ZipDirectoryCache cache;
+  size_t size = 0;
+  ASSERT_TRUE(ZipFile(path, &cache).getInflatedFileSize("a", &size));
+  ASSERT_TRUE(cache.bytes);
+  ZipFile zip(path);
+  ASSERT_TRUE(zip.open());
+  const auto reads = Storage.readCalls(path);
+  zip.useCachedSpineDirectory(cache);
+  for (size_t expected : {1, 3, 1}) {
+    ASSERT_TRUE(zip.getInflatedFileSize("a", &size));
+    EXPECT_EQ(size, expected);
+    EXPECT_FALSE(zip.getInflatedFileSize("missing", &size));
+  }
+  EXPECT_EQ(Storage.readCalls(path), reads);
+  zip.close();
+  Storage.put(path, buildZip({{"x", "1", 2, 0, 1}, {"b", "22", 0, 3, 2}, {"a", "333", 0, 0, 3}}));
+  ZipFile replaced(path);
+  ASSERT_TRUE(replaced.open());
+  replaced.useCachedSpineDirectory(cache);
+  EXPECT_TRUE(replaced.getInflatedFileSize("x", &size));
+}
+
+TEST_F(ZipCentralDirectory, SpineUsesSdForUnderstatedDirectoryOrEmbeddedNull) {
+  for (bool truncated : {true, false}) {
+    auto bytes =
+        buildZip({{truncated ? std::string("a") : std::string("a\0x", 3), "1", 0, 0, 1}, {"b", "22", 0, 0, 2}});
+    if (truncated) {
+      const auto end = bytes.size() - 22;
+      bytes[end + 8] = bytes[end + 10] = 1;
+      bytes[end + 12] = 47;
+    }
+    Storage.put(path, bytes);
+    ZipDirectoryCache cache;
+    size_t size = 0;
+    ZipFile(path, &cache).getInflatedFileSize("a", &size);
+    ASSERT_TRUE(cache.bytes);
+    ZipFile zip(path);
+    ASSERT_TRUE(zip.open());
+    ASSERT_FALSE(zip.useCachedSpineDirectory(cache));
+    EXPECT_TRUE(zip.getInflatedFileSize("a", &size));
+    EXPECT_TRUE(zip.getInflatedFileSize("b", &size));
+    EXPECT_EQ(size, 2u);
+  }
+}

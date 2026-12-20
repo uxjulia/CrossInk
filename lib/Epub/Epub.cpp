@@ -1387,7 +1387,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
   }
 
   // Build final book.bin
-  if (!bookMetadataCache->buildBookBin(filepath, bookMetadata, cancellation)) {
+  if (!bookMetadataCache->buildBookBin(filepath, bookMetadata, cancellation, &zipDirectoryCache)) {
     LOG_ERR("EBP", "Could not update mappings and sizes");
     if (bookMetadataCache->failedForLowMemory()) {
       lastLoadFailure = OpenFailure::OutOfMemory;

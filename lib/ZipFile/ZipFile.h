@@ -113,6 +113,7 @@ class ZipFile {
   ZipDetails zipDetails = {};
   ZipDirectoryCache* directoryCache = nullptr;
   bool prepareDirectoryCache();
+  bool sequentialSizes = false;
   std::unordered_map<std::string, FileStatSlim> fileStatSlimCache;
 
   // Cursor for sequential central-dir scanning optimization
@@ -138,6 +139,8 @@ class ZipFile {
   // Fingerprints member names and their ZIP CRCs without inflating book content.
   bool directoryFingerprint(uint64_t& hash, bool (*cancel)(void*) = nullptr, void* context = nullptr);
   bool loadAllFileStatSlims();
+  // For a dedicated, open archive during spine indexing. The cache must outlive this scan.
+  bool useCachedSpineDirectory(ZipDirectoryCache& cache);
   bool getInflatedFileSize(const char* filename, size_t* size);
   // A size/read pair for one member of an explicitly open archive. Search in
   // archive order, even when the central directory can't be cached in RAM.

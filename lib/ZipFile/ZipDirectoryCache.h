@@ -15,11 +15,13 @@ struct ZipDirectoryCache {
   uint32_t offset = 0;
   uint32_t length = 0;
   uint16_t count = 0;
+  bool spineSafe = false;
   bool attempted = false;
 
   void clear() {
     bytes.reset();
     path.clear();
+    spineSafe = false;
     attempted = false;
   }
 };

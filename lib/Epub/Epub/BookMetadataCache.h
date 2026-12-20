@@ -13,6 +13,8 @@
 #include "EpubCancellation.h"
 #include "TocSpineMemo.h"
 
+struct ZipDirectoryCache;
+
 class BookMetadataCache {
  public:
   struct BookMetadata {
@@ -142,7 +144,7 @@ class BookMetadataCache {
 
   // Post-processing to update mappings and sizes
   bool buildBookBin(const std::string& epubPath, const BookMetadata& metadata,
-                    const EpubCancellation* cancellation = nullptr);
+                    const EpubCancellation* cancellation = nullptr, ZipDirectoryCache* directory = nullptr);
 
   // Cheap check (no parsing) for whether a metadata cache exists at cachePath.
   // Lets callers predict a fast cached open without doing the full load().
