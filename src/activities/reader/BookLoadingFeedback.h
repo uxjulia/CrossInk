@@ -24,6 +24,7 @@ class BookLoadingFeedback {
   bool showSlowCachedEpubLoading(GfxRenderer& renderer);
   bool showIndexing(GfxRenderer& renderer);
   bool defersFirstOpenWork() const { return notice == ReaderOpeningNotice::DelayedIndexing; }
+  bool isQuietEpubEntry() const { return defersFirstOpenWork() && !restoredPageVisible && !hasDrawnOpeningNotice(); }
   bool hasDrawnOpeningNotice() const {
     return openingIndexingShown || epubOpeningPath == EpubOpeningPath::CachedLoading;
   }

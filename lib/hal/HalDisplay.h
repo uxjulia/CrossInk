@@ -74,7 +74,7 @@ class HalDisplay {
   // Called under RenderLock around book-page presentation, including its AA pass.
   void setReaderRefresh(bool reading);
   // Short-lived eligibility, not a request to reset the driver or skip resync.
-  bool hasPlainUiBaselineForReaderEntry();
+  bool hasPlainUiBaselineForReaderEntry(bool fromBookSelection);
   void setOverlayFullTone(bool fullTone);
   bool displayRetainedGrayscaleOverlay(uint16_t x, uint16_t y, uint16_t width, uint16_t height, bool restore);
   // Restore the controller's old-image plane from the saved Quick Resume frame.
@@ -167,7 +167,7 @@ class HalDisplay {
 #if FREEINK_FB_PSRAM && !defined(SIMULATOR)
   bool bootLogo = false;
 #endif
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
   bool lastPaintWasPlainUi = false;
   bool readerRefresh = false;
 #endif

@@ -146,7 +146,7 @@ void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen)
 
   rejectPlainUiBaseline();
   einkDisplay.displayBuffer(convertRefreshMode(mode), turnOffScreen);
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
   lastPaintWasPlainUi = !readerRefresh && !turnOffScreen && !einkDisplay.isInverted() && einkDisplay.displayCommitted();
 #endif
 }
@@ -266,24 +266,33 @@ void HalDisplay::rejectPlainUiBaseline() {
 #if FREEINK_FB_PSRAM && !defined(SIMULATOR)
   bootLogo = false;
 #endif
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
   lastPaintWasPlainUi = false;
 #endif
 }
 
-bool HalDisplay::hasPlainUiBaselineForReaderEntry() {
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+bool HalDisplay::hasPlainUiBaselineForReaderEntry(bool fromBookSelection) {
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
   HalSpiBus::Lock spiLock;
+  // Only a deliberate selection may use a preceding UI paint. At startup
+  // accept only our own default logo, after its controller baseline is synced.
+  if (bootLogo) {
+    einkDisplay.waitRefreshComplete();
+    if (!einkDisplay.displayCommitted()) return false;
+  } else if (!fromBookSelection || !lastPaintWasPlainUi) {
+    return false;
+  }
   const char* controller = getControllerName();
-  return lastPaintWasPlainUi && controller && std::strcmp(controller, "UC8179") == 0 && !einkDisplay.isInverted() &&
+  return controller && (std::strcmp(controller, "UC8179") == 0 || std::strcmp(controller, "UC8279") == 0) &&
          einkDisplay.supportsAsyncRefresh() && !einkDisplay.refreshBusy();
 #else
+  (void)fromBookSelection;
   return false;
 #endif
 }
 
 void HalDisplay::setReaderRefresh(bool reading) {
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
   readerRefresh = reading;
 #endif
 #ifndef SIMULATOR

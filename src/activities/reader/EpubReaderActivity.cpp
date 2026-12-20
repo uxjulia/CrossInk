@@ -9616,9 +9616,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #else
   constexpr bool prerenderHit = false;
 #endif
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
-  const bool quietBookSelection = updatePanel && fromBookSelection && openingFeedback.defersFirstOpenWork() &&
-                                  !openingFeedback.hasDrawnOpeningNotice();
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  const bool quietEntry = updatePanel && openingFeedback.isQuietEpubEntry();
 #endif
   if (updatePanel) openingFeedback.finish();
 
@@ -9873,14 +9872,13 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   }
   if (darkImageGrayscale) return displayMonochromePage();
   const bool needsAnyGrayscale = needsTextGrayscale || needsImageGrayscale;
-  // The UC8179 driver still enforces any resync of its own. Don't turn this
-  // optional entry into a general fast refresh or use it after a gray/image
-  // frame, visible loader, wake, manual refresh, or a mandatory 1-page cadence.
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
-  const bool trySinglePassEntry = quietBookSelection && pagesUntilFullRefresh == 0 && !cleanImageBasePending &&
-                                  !activeFootnotePreview && !pageHasImages && needsTextGrayscale &&
-                                  SETTINGS.getRefreshFrequency() > 1 && renderer.combinesGrayscaleBase() &&
-                                  display.hasPlainUiBaselineForReaderEntry();
+  // Let the controller enforce any outstanding resync. Retained pages,
+  // loaders and images still require their usual refresh.
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  const bool trySinglePassEntry =
+      quietEntry && pagesUntilFullRefresh == 0 && !cleanImageBasePending && !activeFootnotePreview && !pageHasImages &&
+      needsTextGrayscale && SETTINGS.getRefreshFrequency() > 1 && renderer.combinesGrayscaleBase() &&
+      renderer.supportsAsyncRefresh() && display.hasPlainUiBaselineForReaderEntry(fromBookSelection);
 #else
   constexpr bool trySinglePassEntry = false;
 #endif
@@ -9926,7 +9924,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
               : 0)) {
     if (prerenderHit) LOG_DBG("ERS", "Presented prerendered text for page %d", section->currentPage);
     pagesUntilFullRefresh = deferredRefreshCountdown;
-    if (trySinglePassEntry) LOG_DBG("OPEN", "Requested single-pass UC8179 EPUB entry");
+    if (trySinglePassEntry) LOG_DBG("OPEN", "Requested single-pass EPUB entry");
     presentedPageUsesGrayscale = true;
     return true;
   }
