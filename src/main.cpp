@@ -1994,6 +1994,11 @@ void setup() {
                        resume != BootResume::Network, useReaderRenderStack);
   logBootHeap("display and font resolver ready");
 
+  const auto resumeBook = [] {
+    return !APP_STATE.openEpubPath.empty() && APP_STATE.lastSleepFromReader &&
+           !mappedInputManager.isPressed(MappedInputManager::Button::Back) && APP_STATE.readerActivityLoadCount == 0;
+  };
+
   switch (resume) {
     case BootResume::Silent:
       // Splash skipped: the routing block below picks the target activity; the
@@ -2051,7 +2056,8 @@ void setup() {
       }
       break;
     case BootResume::Splash:
-      activityManager.goToBoot();
+      activityManager.goToBoot(!pending_firmware_boot::pending() && !rebootedFromPanic && resumeBook() &&
+                               FsHelpers::hasEpubExtension(APP_STATE.openEpubPath));
       break;
   }
 
@@ -2146,8 +2152,7 @@ void setup() {
     // by network screens. Keep X3's existing full refresh behavior unchanged.
     const auto homeRefreshMode = gpio.deviceIsX3() ? HalDisplay::FULL_REFRESH : HalDisplay::HALF_REFRESH;
     activityManager.goHome(HomeMenuItem::NONE, homeRefreshMode);
-  } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
-             mappedInputManager.isPressed(MappedInputManager::Button::Back) || APP_STATE.readerActivityLoadCount > 0) {
+  } else if (!resumeBook()) {
     // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
     // crashed (indicated by readerActivityLoadCount > 0)
     // Use the first Home paint to clean any retained sleep image without a restored baseline.

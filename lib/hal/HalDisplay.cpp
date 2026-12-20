@@ -1,6 +1,7 @@
 #include <HalDisplay.h>
 #include <HalGPIO.h>
 #include <Logging.h>
+#include <PoolBudget.h>
 #include <XteinkDetect.h>
 
 #include <cstring>
@@ -143,6 +144,7 @@ void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen)
     einkDisplay.requestResync(1);
   }
 
+  rejectPlainUiBaseline();
   einkDisplay.displayBuffer(convertRefreshMode(mode), turnOffScreen);
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
   lastPaintWasPlainUi = !readerRefresh && !turnOffScreen && !einkDisplay.isInverted() && einkDisplay.displayCommitted();
@@ -192,6 +194,20 @@ bool HalDisplay::restoreVisibleFrame() {
   return restoreVisibleFrameIfSupported(einkDisplay);
 #endif
 }
+
+#if FREEINK_FB_PSRAM && !defined(SIMULATOR)
+bool HalDisplay::tryStartBootLogo() {
+  HalSpiBus::Lock spiLock;
+  // Keep a complete snapshot for the driver's post-refresh baseline write.
+  // Leave another frame of headroom beyond the normal EPUB reserve.
+  const size_t bytes = getBufferSize();
+  if (!einkDisplay.supportsAsyncShadowRefresh() || !MemoryBudget::canAllocatePsram(2 * bytes)) return false;
+  rejectPlainUiBaseline();
+  einkDisplay.displayBufferAsync(EInkDisplay::FAST_REFRESH);
+  bootLogo = einkDisplay.isRefreshPending();
+  return true;
+}
+#endif
 
 void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
   rejectPlainUiBaseline();
@@ -247,6 +263,9 @@ void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen
 }
 
 void HalDisplay::rejectPlainUiBaseline() {
+#if FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  bootLogo = false;
+#endif
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
   lastPaintWasPlainUi = false;
 #endif

@@ -389,7 +389,19 @@ void GfxRenderer::releaseFrameBufferForBuild() {
   // memory-hungry build phases (e.g. InflateStream's tinfl state + window)
   // can claim them instead of allocating.
   uint32_t size = 0;
-  uint8_t* scratch = display.lendFrameBufferStorage(&size);
+  uint8_t* scratch;
+#if FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  // The SDK holds a separate immutable logo snapshot until displayFinish.
+  // Lend the writable frame directly: the ordinary SDK loan would first
+  // drain the refresh. Keep rendering unavailable for the entire loan.
+  if (display.bootLogoPending()) {
+    scratch = frameBuffer;
+    size = frameBufferSize;
+  } else
+#endif
+  {
+    scratch = display.lendFrameBufferStorage(&size);
+  }
   frameBuffer = nullptr;
   ++frameBufferLoans;
   if (scratch) {
@@ -399,6 +411,15 @@ void GfxRenderer::releaseFrameBufferForBuild() {
 
 bool GfxRenderer::restoreFrameBufferAfterBuild() {
   buildscratch::reclaim();
+  // No display calls are allowed during the loan. Pending remains set even
+  // after the panel finishes, until the next SDK display operation.
+#if FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  if (display.bootLogoPending()) {
+    frameBuffer = display.getFrameBuffer();
+    memset(frameBuffer, 0xff, frameBufferSize);
+    return true;
+  }
+#endif
   display.returnFrameBufferStorage();  // cannot fail: the allocation was never freed
   frameBuffer = display.getFrameBuffer();
   return frameBuffer != nullptr;

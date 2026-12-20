@@ -94,6 +94,10 @@ class HalDisplay {
   // True when displayBufferAsync() genuinely overlaps (panel driver defers);
   // false where it falls back to a blocking refresh.
   bool supportsAsyncRefresh() const;
+#if FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  bool tryStartBootLogo();
+  bool bootLogoPending() const { return bootLogo && isRefreshPending(); }
+#endif
   bool supportsTextPagePrerender() const;
   void setRefreshIdleHook(void (*hook)(void*), void* context);
   bool isRefreshPending() const;
@@ -160,6 +164,9 @@ class HalDisplay {
  private:
   void beginHardware();
   bool hardwareReady = false;
+#if FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  bool bootLogo = false;
+#endif
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
   bool lastPaintWasPlainUi = false;
   bool readerRefresh = false;

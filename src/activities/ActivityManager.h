@@ -216,7 +216,7 @@ class ActivityManager {
   // Returns true only when sleep rendered a known complete B/W frame.
   bool goToSleep(SleepRequest request = {}, ChargingBookPreparation* preparation = nullptr,
                  SleepSyncBook* syncBook = nullptr, void (*beforePreparation)(const SleepSyncBook&) = nullptr);
-  void goToBoot();
+  void goToBoot(bool resumingEpub);
   void goToFullScreenMessage(StrId title, StrId message);
   void goToCrashReport();
   void goHome(HomeMenuItem initialMenuItem = HomeMenuItem::NONE,
