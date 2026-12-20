@@ -115,10 +115,21 @@ int main() {
     feedback.start(mode, true);
     testMillis += 3000;
     auto restoredReader = feedback;
+    assert(!restoredReader.showSlowCachedEpubLoading(renderer));
     assert(!restoredReader.showCachedEpubLoading(renderer));
     assert(!restoredReader.hasDrawnOpeningNotice());
     assert(restoredReader.showIndexing(renderer));
     assert(!restoredReader.showIndexing(renderer));
+
+    feedback.start(mode);
+    testMillis += 1499;
+    assert(!feedback.showSlowCachedEpubLoading(renderer));
+    assert(!feedback.hasDrawnOpeningNotice());
+    auto rebuild = feedback;
+    assert(rebuild.showIndexing(renderer));
+    ++testMillis;
+    assert(feedback.showSlowCachedEpubLoading(renderer));
+    assert(!feedback.showSlowCachedEpubLoading(renderer));
 
     feedback.start(mode);
     testMillis += 299;

@@ -3251,15 +3251,6 @@ void EpubReaderActivity::openReaderMenu() {
   });
 }
 
-bool EpubReaderActivity::showPendingCachedLoading() {
-  if (!section || section->pageCount == 0 || section->isBuilding() || section->isPartial() ||
-      !openingFeedback.showCachedEpubLoading(renderer)) {
-    return false;
-  }
-  pagesUntilFullRefresh = 1;
-  return true;
-}
-
 void EpubReaderActivity::showBuildPopup() {
   if (!buildPopupPending || !renderer.hasFrameBuffer()) return;
   // drawPopup() already refreshes the panel with a FAST waveform.
@@ -8147,7 +8138,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
 
   // Now that the requested layout is available without indexing, a slow
   // cached open can show Loading before resolving progress and reading the page.
-  showPendingCachedLoading();
+  if (section->pageCount && !section->isBuilding() && !section->isPartial() &&
+      openingFeedback.showSlowCachedEpubLoading(renderer)) {
+    pagesUntilFullRefresh = 1;
+  }
 
   applyDeferredReposition(resumeUsingMatchingCache);
 
@@ -8222,7 +8216,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       showPendingSyncSaveError();
       return;
     }
-    if (showPendingCachedLoading()) renderer.clearScreen(ReaderUtils::readerBackgroundColor());
     pageLoadRetryCount = 0;
     if (sectionCacheRepair.isStaging(currentSpineIndex) && !section->isBuilding()) {
       sectionCacheRepair.markCommitted(currentSpineIndex);
@@ -9549,8 +9542,6 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     buildFootnoteTouchTargets(*page, fontId, orientedMarginTop, orientedMarginLeft);
   }
 #endif
-
-  if (updatePanel && showPendingCachedLoading()) renderer.clearScreen(ReaderUtils::readerBackgroundColor());
 
   const bool pageHasImages = page->hasImages();
   const auto refreshContent = pageHasImages ? GfxRenderer::RefreshContent::Image

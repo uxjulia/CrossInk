@@ -21,6 +21,7 @@ class BookLoadingFeedback {
   void finish() { notice = ReaderOpeningNotice::Disabled; }
   bool showIfPending(GfxRenderer& renderer);
   bool showCachedEpubLoading(GfxRenderer& renderer);
+  bool showSlowCachedEpubLoading(GfxRenderer& renderer);
   bool showIndexing(GfxRenderer& renderer);
   bool defersFirstOpenWork() const { return notice == ReaderOpeningNotice::DelayedIndexing; }
   bool hasDrawnOpeningNotice() const {

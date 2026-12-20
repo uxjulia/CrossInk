@@ -74,9 +74,9 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
   const bool loaded =
       epub->load(true, !EpubReaderActivity::needsBookCss(result.readerSettings), Epub::XLocationLoadMode::Reader);
   loan.end();
-  // The framebuffer is available again. Don't leave a slow cached metadata
-  // open silent while the reader resolves and loads its first layout.
-  if (loaded && !uncached && openingFeedback.showCachedEpubLoading(renderer)) {
+  // A normal metadata hit may already be close to the first page. Reserve
+  // late feedback for slow opens, leaving a rebuild free to show Indexing.
+  if (loaded && !uncached && openingFeedback.showSlowCachedEpubLoading(renderer)) {
     allowFastInitialRefresh = false;
   }
   // The reader applies its settings on entry; failed opens return to the original UI.

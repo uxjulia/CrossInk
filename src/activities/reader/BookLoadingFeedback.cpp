@@ -39,6 +39,13 @@ bool BookLoadingFeedback::showCachedEpubLoading(GfxRenderer& renderer) {
   return shown;
 }
 
+bool BookLoadingFeedback::showSlowCachedEpubLoading(GfxRenderer& renderer) {
+  // Once cached metadata or layout is available, avoid flashing Loading
+  // just before the page. Still give feedback on a genuinely slow open.
+  constexpr uint32_t SLOW_CACHED_OPEN_MS = 1500;
+  return static_cast<uint32_t>(millis() - startedAt) >= SLOW_CACHED_OPEN_MS && showCachedEpubLoading(renderer);
+}
+
 bool BookLoadingFeedback::showIndexing(GfxRenderer& renderer) {
   const bool delayed = defersFirstOpenWork();
   const bool openingEpub = notice == ReaderOpeningNotice::IndexingOnly || delayed;
