@@ -68,7 +68,7 @@ struct ZipFile {
                           size_t limit) {
     ++calls;
     if (calls == failCall) return -1;
-    assert(count > 0 && count <= 48 && count == identitiesCount && limit == 196);
+    assert(count > 0 && count <= 48 && count == identitiesCount && limit == 4 * 98);
     for (size_t i = 0; i < count; ++i) {
       assert(i == 0 || targets[i - 1].hash <= targets[i].hash);
       const auto index = targets[i].index;
