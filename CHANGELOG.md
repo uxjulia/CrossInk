@@ -23,7 +23,6 @@
 - On dual-core readers with PSRAM, prepare upcoming EPUB chapters in the background while you read.
 - Open and reopen EPUBs faster, especially books with many chapters, images or a long table of contents.
 - Start reading TXT files while the remaining pages are counted. TXT and XTC readers prepare sleep covers and update Recents after opening.
-
 - When a dictionary lookup misses, automatically look for alternative forms and label the match ([#1038](https://github.com/uxjulia/CrossInk/issues/1038)).
 
 ### Fixed
