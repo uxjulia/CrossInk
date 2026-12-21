@@ -597,6 +597,8 @@ class EpubReaderActivity final : public Activity {
   void refreshChapterGroupEstimate(uint16_t viewportWidth, uint16_t viewportHeight);
   bool resolveChapterGroupPageProgress(int& currentPage, int& pageCount, float& chapterProgress,
                                        bool& pageCountEstimated) const;
+  bool isChapterLink(const std::string& href) const;
+  int resolvePageLinkSpine(const std::string& href) const;
   bool isTocChapterDestination(int targetSpineIndex, const std::string& anchor) const;
   std::string footnotePreviewCacheSuffix(EpubRenderMode renderMode, const std::string& anchor) const;
   void clearFootnotePreviewState();
@@ -708,7 +710,7 @@ class EpubReaderActivity final : public Activity {
                                 QuickLockTrigger quickLockTrigger = QuickLockTrigger::LongMenu);
   void openQuickActionsPopup();
   void executeFootnoteQuickAction(bool suppressInitialPowerRelease = false);
-  void openFootnoteSelect(bool returnToReaderMenu);
+  void openFootnoteSelect(bool returnToReaderMenu, bool suppressInitialPowerRelease = false);
 #if CROSSINK_APP_CAP_TOUCH
   bool handlePinchFontResize();
   void resetPinchFontGesture();

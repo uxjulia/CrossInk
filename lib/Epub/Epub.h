@@ -298,7 +298,7 @@ class Epub {
   // Load or build the CSS rule cache on demand when the reader enables
   // publisher styles after opening a book with CSS loading skipped.
   bool ensureCssCache();
-  int resolveHrefToSpineIndex(const std::string& href) const;
+  int resolveHrefToSpineIndex(const std::string& href, int sourceSpineIndex) const;
 
  private:
   std::string getCachedCoverImagePath(const std::string& coverImageHref) const;

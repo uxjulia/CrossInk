@@ -3174,16 +3174,27 @@ bool Epub::resolveReferencePageTarget(const uint32_t page, int& spineIndex, floa
   return resolved;
 }
 
-int Epub::resolveHrefToSpineIndex(const std::string& href) const {
+int Epub::resolveHrefToSpineIndex(const std::string& href, const int sourceSpineIndex) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return -1;
 
   // Split before decoding so escaped '#' characters in filenames stay part of the path.
   const size_t hashPos = href.find('#');
   const std::string rawTarget = hashPos != std::string::npos ? href.substr(0, hashPos) : href;
-  const std::string target = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(rawTarget));
+  const std::string decodedPath = FsHelpers::decodeUriEscapes(rawTarget);
+  const std::string target = FsHelpers::normalisePath(decodedPath);
 
   // Same-file reference (anchor-only)
   if (target.empty()) return -1;
+
+  // EPUB links are relative to the source document. Keep the legacy exact
+  // and basename fallbacks for books containing package-relative links.
+  std::string relativeTarget;
+  if (sourceSpineIndex >= 0 && sourceSpineIndex < getSpineItemsCount() && decodedPath.front() != '/') {
+    const auto sourceHref = getSpineItem(sourceSpineIndex).href;
+    const auto slash = sourceHref.rfind('/');
+    if (slash != std::string::npos)
+      relativeTarget = FsHelpers::normalisePath(sourceHref.substr(0, slash + 1) + decodedPath);
+  }
 
   // Extract just the filename for comparison
   size_t targetSlash = target.find_last_of('/');
@@ -3191,9 +3202,14 @@ int Epub::resolveHrefToSpineIndex(const std::string& href) const {
 
   // An exact path anywhere wins over an earlier filename-only fallback.
   int filenameMatch = -1;
+  int packageMatch = -1;
   for (int i = 0; i < getSpineItemsCount(); i++) {
     const auto& spineHref = getSpineItem(i).href;
-    if (spineHref == target) return i;
+    if (!relativeTarget.empty() && spineHref == relativeTarget) return i;
+    if (spineHref == target) {
+      if (relativeTarget.empty() || relativeTarget == target) return i;
+      if (packageMatch < 0) packageMatch = i;
+    }
     if (filenameMatch != -1) continue;
     const size_t spineSlash = spineHref.find_last_of('/');
     if (spineHref.compare(spineSlash == std::string::npos ? 0 : spineSlash + 1, std::string::npos, targetFilename) ==
@@ -3201,5 +3217,5 @@ int Epub::resolveHrefToSpineIndex(const std::string& href) const {
       filenameMatch = i;
     }
   }
-  return filenameMatch;
+  return packageMatch >= 0 ? packageMatch : filenameMatch;
 }
