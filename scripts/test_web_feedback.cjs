@@ -180,3 +180,44 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     } finally { await browser.close(); }
   });
 }
+
+test('generated Settings and Plugins pages share the same plugin form styles', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
+  try {
+    const names = { '/settings': 'SettingsPageHtml', '/plugins': 'PluginsPageHtml',
+      '/style.css': 'StyleCss', '/js/plugin-host.js': 'PluginHostJs' };
+    const form = '<div class="setting-row"><label class="setting-name" for="fixture-url">Server URL</label>' +
+      '<div class="setting-control"><input id="fixture-url" type="text"></div></div>' +
+      '<div class="setting-row"><span class="setting-name">Enabled</span><div class="setting-control">' +
+      '<label class="toggle-switch"><input type="checkbox"><span class="toggle-slider"></span></label></div></div>';
+    for (const width of [320, 1100]) {
+      for (const colorScheme of ['light', 'dark']) {
+        const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+        await page.route('http://reader.test/**', route => {
+          const path = new URL(route.request().url()).pathname;
+          if (names[path]) return route.fulfill({ body: asset(names[path]), contentType:
+            path.endsWith('.css') ? 'text/css' : path.endsWith('.js') ? 'application/javascript' : 'text/html' });
+          if (path === '/api/plugins') return route.fulfill({ json: [{ name: 'fixture', mount: 'settings' }] });
+          if (path === '/plugin') return route.fulfill({ contentType: 'application/javascript',
+            body: 'document.currentScript.cpRender = el => { el.innerHTML = ' + JSON.stringify(form) + '; };' });
+          return route.fulfill({ json: [] });
+        });
+        const styles = async path => {
+          await page.goto('http://reader.test' + path);
+          await page.locator('#fixture-url').waitFor();
+          return page.locator('#plugin-fixture').evaluate(el => {
+            const row = getComputedStyle(el.querySelector('.setting-row'));
+            const input = getComputedStyle(el.querySelector('#fixture-url'));
+            const toggle = getComputedStyle(el.querySelector('.toggle-switch'));
+            return [row.display, row.flexWrap, row.borderBottomColor, input.borderRadius, input.backgroundColor, toggle.width];
+          });
+        };
+        const settings = await styles('/settings');
+        assert.equal(settings[0], 'flex');
+        assert.equal(settings[1], width <= 600 ? 'wrap' : 'nowrap');
+        assert.deepEqual(await styles('/plugins'), settings);
+        await page.close();
+      }
+    }
+  } finally { await browser.close(); }
+});
