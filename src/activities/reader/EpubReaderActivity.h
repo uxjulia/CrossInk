@@ -478,6 +478,11 @@ class EpubReaderActivity final : public Activity {
 
   // Footnote support
   std::vector<FootnoteEntry> currentPageFootnotes;
+  struct NavigationDocumentProbe {
+    int spineIndex = -1;
+    bool isContents = false;
+  };
+  std::array<NavigationDocumentProbe, 4> navigationDocumentProbes{};
 #if CROSSINK_APP_CAP_TOUCH
   ReaderPinchGesture pinchFontGesture;
   std::atomic<int> topStatusBarTapHeight{0};
@@ -597,7 +602,8 @@ class EpubReaderActivity final : public Activity {
   void refreshChapterGroupEstimate(uint16_t viewportWidth, uint16_t viewportHeight);
   bool resolveChapterGroupPageProgress(int& currentPage, int& pageCount, float& chapterProgress,
                                        bool& pageCountEstimated) const;
-  bool isChapterLink(const std::string& href) const;
+  bool isNavigationLink(const std::string& href);
+  std::optional<bool> probeNavigationDocument(int spineIndex);
   int resolvePageLinkSpine(const std::string& href) const;
   bool isTocChapterDestination(int targetSpineIndex, const std::string& anchor) const;
   std::string footnotePreviewCacheSuffix(EpubRenderMode renderMode, const std::string& anchor) const;

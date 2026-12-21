@@ -3017,7 +3017,7 @@ void EpubReaderActivity::openReaderMenu() {
     const bool reflowPaused = relayoutWindow && relayoutWindow->readerMenuPaused;
     previewActive = activeFootnotePreview;
     hasFootnotes = !previewActive && std::any_of(currentPageFootnotes.begin(), currentPageFootnotes.end(),
-                                                 [this](const auto& link) { return !isChapterLink(link.href); });
+                                                 [this](const auto& link) { return !isNavigationLink(link.href); });
     const bool showingReflowPage = reflowPaused && relayoutWindow->presented;
     const bool showingSectionPage =
         section && lastPresentedSpine == currentSpineIndex && lastPresentedPage == section->currentPage;
@@ -6467,7 +6467,7 @@ void EpubReaderActivity::openFootnoteSelect(const bool returnToReaderMenu, const
     std::array<uint8_t, EPUB_MAX_FOOTNOTES_PER_PAGE> noteIndices{};
     size_t noteCount = 0;
     for (size_t i = 0; i < currentPageFootnotes.size() && noteCount < noteIndices.size(); ++i) {
-      if (!isChapterLink(currentPageFootnotes[i].href)) noteIndices[noteCount++] = static_cast<uint8_t>(i);
+      if (!isNavigationLink(currentPageFootnotes[i].href)) noteIndices[noteCount++] = static_cast<uint8_t>(i);
     }
     if (noteCount == 0) return;
     if (noteCount == 1) {
@@ -10694,11 +10694,30 @@ bool EpubReaderActivity::resolveChapterGroupPageProgress(int& currentPage, int& 
   return true;
 }
 
-bool EpubReaderActivity::isChapterLink(const std::string& href) const {
+std::optional<bool> EpubReaderActivity::probeNavigationDocument(const int spineIndex) {
+  if (!epub || spineIndex < 0 || spineIndex >= epub->getSpineItemsCount()) return std::nullopt;
+  // Menu and tap handling hold RenderLock here. Reuse definitive results across
+  // links without keeping a per-spine allocation or re-opening the OPF on wake.
+  auto& probe = navigationDocumentProbes[static_cast<size_t>(spineIndex) % navigationDocumentProbes.size()];
+  if (probe.spineIndex == spineIndex) return probe.isContents;
+
+  bool scanSucceeded = false;
+  const bool isContents = epub->isNavigationDocumentSpine(spineIndex, &scanSucceeded);
+  if (!scanSucceeded) return std::nullopt;
+  probe = {spineIndex, isContents};
+  return isContents;
+}
+
+bool EpubReaderActivity::isNavigationLink(const std::string& href) {
   const auto hashPos = href.find('#');
   const auto anchor =
       hashPos == std::string::npos ? std::string{} : FsHelpers::decodeUriEscapes(href.substr(hashPos + 1));
-  return isTocChapterDestination(resolvePageLinkSpine(href), anchor);
+  const int targetSpineIndex = resolvePageLinkSpine(href);
+  if (isTocChapterDestination(targetSpineIndex, anchor)) return true;
+  // Some books link their headings back to individual entries in the Contents
+  // document. Those anchors aren't chapter destinations in the EPUB TOC.
+  return probeNavigationDocument(currentSpineIndex).value_or(false) ||
+         probeNavigationDocument(targetSpineIndex).value_or(false);
 }
 
 int EpubReaderActivity::resolvePageLinkSpine(const std::string& href) const {
@@ -10773,14 +10792,18 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
 
     clearPendingManualPageTurns();
     saveReturnPosition = savePosition && !isTocChapterDestination(targetSpineIndex, anchor);
+    bool targetIsContents = false;
     if (saveReturnPosition) {
-      // Contents links can point at a place inside a chapter, including page-list
-      // anchors that are absent from the chapter list. Check the source first.
-      // The scan reads from SD and ZIP inflation can borrow the framebuffer.
+      // Navigation repaints the page; unlike the menu and shortcut, this path
+      // can lend the framebuffer to ZIP reads without disturbing a shown page.
       GfxRenderer::FrameBufferLoan loan(renderer);
-      bool sourceScanSucceeded = false;
-      saveReturnPosition = !epub->isNavigationDocumentSpine(currentSpineIndex, &sourceScanSucceeded);
-      if (!sourceScanSucceeded) {
+      // Contents links can point at anchors absent from the chapter list.
+      const auto sourceIsContents = probeNavigationDocument(currentSpineIndex);
+      if (!sourceIsContents.value_or(false) && !anchor.empty()) {
+        targetIsContents = probeNavigationDocument(targetSpineIndex).value_or(false);
+      }
+      saveReturnPosition = !sourceIsContents.value_or(false);
+      if (!sourceIsContents.has_value()) {
         LOG_ERR("ERS", "Could not inspect contents source for link: %s", hrefStr.c_str());
       }
     }
@@ -10792,7 +10815,7 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
     }
 
     bool useFootnotePreview = false;
-    if (saveReturnPosition && !anchor.empty()) {
+    if (saveReturnPosition && !anchor.empty() && !targetIsContents) {
       // Inline IDs (e.g. converter-generated spans) aren't all in the page
       // map. Reuse the on-demand XHTML preview for a missing target rather
       // than jumping to the first page. Its parser honors the actual markup
