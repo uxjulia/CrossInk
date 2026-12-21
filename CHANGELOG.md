@@ -44,6 +44,7 @@
 - Keep your selected EPUB font and show its preview more reliably on X3 and X4 when memory is low.
 - Start an EPUB clipping anywhere on a dense page and extend it across more pages in the same section (#588).
 - Open EPUB footnote previews at the selected note instead of the first note in a shared endnotes section (#1034).
+- Open the selected EPUB footnote from the reader menu when its inline anchor isn't indexed (adapted from CrossPoint #4887).
 
 ## [v2.1.0] - 2026-12-14
 

@@ -10773,9 +10773,23 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
       footnoteDepth.store(depth, std::memory_order_relaxed);
     }
 
-    const bool useFootnotePreview = saveReturnPosition && !anchor.empty() &&
-                                    (preferFootnotePreview || targetSpineIndex != currentSpineIndex) &&
-                                    !isTocChapterDestination(targetSpineIndex, anchor);
+    bool useFootnotePreview = false;
+    if (saveReturnPosition && !anchor.empty()) {
+      // Inline IDs (e.g. converter-generated spans) aren't all in the page
+      // map. Reuse the on-demand XHTML preview for a missing target rather
+      // than jumping to the first page. Its parser honors the actual markup
+      // and layout; estimating a text offset can drift past hidden/ruby text.
+      useFootnotePreview = preferFootnotePreview || targetSpineIndex != currentSpineIndex;
+      // Don't extend preview-relative return positions to nested same-spine
+      // links. Their existing navigation behavior is unchanged.
+      if (!useFootnotePreview && !activeFootnotePreview) {
+        // Like incremental jumps, prefer the active or on-disk page map
+        // before scheduling a new read of the XHTML on the next render.
+        const auto page = section ? section->findAnchor(anchor) : std::nullopt;
+        useFootnotePreview = !page || *page >= section->pageCount;
+      }
+      if (useFootnotePreview && isTocChapterDestination(targetSpineIndex, anchor)) useFootnotePreview = false;
+    }
     pendingAnchor = anchor;
     clearFootnotePreviewState();
     if (useFootnotePreview) pendingFootnotePreviewAnchor = anchor;
