@@ -877,8 +877,6 @@ bool ClippingSelectionSmokeTest::tick() {
       } else {
         auto* definition = dynamic_cast<DictionaryDefinitionActivity*>(activityManager.simulatorCurrentActivity());
         if (!definition) {
-          if (holdMode >= 3 && selection && selection->controller.requiresBackgroundRedrawAfterOverlay())
-            mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Confirm);
           --stage;
           break;
         }
@@ -887,9 +885,11 @@ bool ClippingSelectionSmokeTest::tick() {
         require(definition->foundLocation.folderPath == expectedSource && definition->headword == "the",
                 "Direct lookup did not open the fallback definition");
         require(Dictionary::readConfiguredDictPath() == expectedPrimary, "Fallback changed the primary");
-        if (holdMode == 3)
+        require((holdMode >= 3) == !definition->alternativeNoticeLines_.empty(),
+                "Alternate-form notice was shown for the wrong result");
+        if (holdMode >= 3)
           require(definition->historyStatus == LookupHistory::Status::AltForm && definition->historyWord == "bottom",
-                  "Secondary alternate form was not resolved");
+                  "Dictionary alternate form was not resolved automatically");
         capture(holdMode == 4 ? "word-hold-primary" : holdMode == 3 ? "word-hold-synonym" : "word-hold-fallback");
         mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Back);
         stage = 86;
@@ -1095,11 +1095,6 @@ bool ClippingSelectionSmokeTest::tick() {
     case 26:
     case 27: {
       const bool followedSuggestion = stage == 28;
-      if (selection && selection->controller.requiresBackgroundRedrawAfterOverlay()) {
-        mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Confirm);
-        --stage;
-        break;
-      }
       if (!followedSuggestion && activityManager.isCurrentActivityNamed("DictionarySuggestions")) {
         mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Confirm);
         break;

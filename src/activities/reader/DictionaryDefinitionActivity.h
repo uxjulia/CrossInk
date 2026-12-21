@@ -39,7 +39,7 @@ class DictionaryDefinitionActivity final : public Activity {
   explicit DictionaryDefinitionActivity(
       GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& headword, const DictLocation& location,
       bool showLookupButton = false, std::string bookCachePath = "", bool recordHistory = false,
-      std::string historyWord = "", LookupHistory::Status historyStatus = LookupHistory::Status::NotFound,
+      std::string initialLookupWord = "", LookupHistory::Status initialLookupStatus = LookupHistory::Status::NotFound,
       void* backgroundContext = nullptr, BackgroundRenderFn backgroundRender = nullptr,
       const char* dictionaryFontFamilyName = nullptr, uint8_t dictionaryFontPointSize = 0,
       bool modalBackgroundAlreadyPrepared = false, const DictionaryClippingRequest* clippingRequest = nullptr,
@@ -50,8 +50,8 @@ class DictionaryDefinitionActivity final : public Activity {
         showLookupButton(showLookupButton),
         cachePath(std::move(bookCachePath)),
         recordHistory(recordHistory),
-        historyWord(std::move(historyWord)),
-        historyStatus(historyStatus),
+        historyWord(std::move(initialLookupWord)),
+        historyStatus(initialLookupStatus),
         backgroundContext_(backgroundContext),
         backgroundRender_(backgroundRender),
         dictionaryFontFamilyName_(dictionaryFontFamilyName),
@@ -143,6 +143,7 @@ class DictionaryDefinitionActivity final : public Activity {
   std::vector<PooledSegment> layoutSegments;
   std::string pagePool_;
   int currentPage = 0;
+  std::vector<std::string> alternativeNoticeLines_;
   int linesPerPage = 0;
   int totalPages = 0;
   DictionaryDefinitionSource definitionSource_;
@@ -234,6 +235,7 @@ class DictionaryDefinitionActivity final : public Activity {
 #endif
   int dictionaryFooterHeight() const;
   bool hasModalBackground() const { return backgroundContext_ && backgroundRender_; }
+  int alternativeNoticeHeight() const;
   void sizeModalForCurrentPage();
   void drawModalFrame() const;
   bool definitionTextNeedsApproximation(const char* text) const;

@@ -613,6 +613,17 @@ void DictionaryDefinitionActivity::wrapText() {
     bodyStartY = header.y + header.height + metrics.verticalSpacing;
   }
 
+  alternativeNoticeLines_.clear();
+  if (historyStatus == LookupHistory::Status::AltForm && !historyWord.empty()) {
+    std::string notice = tr(STR_DICT_ALTERNATIVE_MATCH);
+    if (const auto placeholder = notice.find("%s"); placeholder != std::string::npos) {
+      notice.replace(placeholder, 2, historyWord);
+    }
+    const int width = std::max(1, renderer.getScreenWidth() - leftPadding - rightPadding);
+    alternativeNoticeLines_ = renderer.wrappedText(UI_10_FONT_ID, notice.c_str(), width, 3);
+  }
+  bodyStartY += alternativeNoticeHeight();
+
   const int footerHeight = dictionaryFooterHeight();
   const int bodyBottom = hasModalBackground() ? modalY_ + modalHeight_ - metrics.optionPopupInnerPadding - footerHeight
                                               : safe.y + safe.height - metrics.verticalSpacing - footerHeight;
@@ -801,6 +812,12 @@ void DictionaryDefinitionActivity::prepareDefinitionFontAdvances() {
                                  /*includeSpace=*/true, /*includeHyphen=*/false, definitionAdvanceStyleMask_);
 }
 
+int DictionaryDefinitionActivity::alternativeNoticeHeight() const {
+  if (alternativeNoticeLines_.empty()) return 0;
+  return static_cast<int>(alternativeNoticeLines_.size()) * renderer.getLineHeight(UI_10_FONT_ID) +
+         UITheme::getInstance().getMetrics().optionPopupTitleGap;
+}
+
 void DictionaryDefinitionActivity::sizeModalForCurrentPage() {
   const auto metrics = UITheme::getInstance().getMetrics();
   const int dialogMargin = metrics.optionPopupDialogSideMargin;
@@ -810,7 +827,7 @@ void DictionaryDefinitionActivity::sizeModalForCurrentPage() {
   const int titleLineHeight = dictionaryTitleHeight();
   const int footerHeight = dictionaryFooterHeight();
   const int contentHeight = metrics.optionPopupInnerPadding * 2 + titleLineHeight + metrics.optionPopupTitleGap +
-                            visibleLines * getLineHeight() + footerHeight;
+                            alternativeNoticeHeight() + visibleLines * getLineHeight() + footerHeight;
 
   const int desiredHeight = std::min(maxHeight, contentHeight);
   const int retainedHeight = modalSessionHeight_;
@@ -822,7 +839,8 @@ void DictionaryDefinitionActivity::sizeModalForCurrentPage() {
   modalSessionHeight_ = std::min(maxHeight, std::max(retainedHeight, desiredHeight));
   modalHeight_ = modalSessionHeight_;
   modalY_ = safe.y + (safe.height - modalHeight_) / 2;
-  bodyStartY = modalY_ + metrics.optionPopupInnerPadding + titleLineHeight + metrics.optionPopupTitleGap;
+  bodyStartY = modalY_ + metrics.optionPopupInnerPadding + titleLineHeight + metrics.optionPopupTitleGap +
+               alternativeNoticeHeight();
   LOG_DBG("DICT", "Modal height desired=%d retained=%d final=%d", desiredHeight, retainedHeight, modalHeight_);
 }
 
@@ -1121,7 +1139,7 @@ void DictionaryDefinitionActivity::openDictionarySwitch(const std::string& displ
     Dictionary::setLookupDictPathOverride(selection->path.c_str());
     dictionaryName_ = dictionaryNameFromPath(selection->path);
     dictionarySwitchLookupInProgress = true;
-    controller.startLookup(headword, false, false);
+    controller.startLookup(historyStatus == LookupHistory::Status::AltForm ? historyWord : headword, false, false);
   });
 }
 
@@ -1237,7 +1255,6 @@ void DictionaryDefinitionActivity::loop() {
 
 #if CROSSINK_APP_CAP_TOUCH
   if (mappedInput.hasTouch() && (hasModalBackground() || !controller.isActive() || controller.isLookingUp()) &&
-      !controller.requiresBackgroundRedrawAfterOverlay() &&
       !(dictionarySwitchLookupInProgress && controller.isLookingUp())) {
     const Rect close = closeButtonRect();
     if (mappedInput.wasTapInRect(close.x, close.y, close.width, close.height)) {
@@ -1247,14 +1264,14 @@ void DictionaryDefinitionActivity::loop() {
   }
   int modalTouchX = 0;
   int modalTouchY = 0;
-  if (hasModalBackground() && mappedInput.hasTouch() && !controller.requiresBackgroundRedrawAfterOverlay() &&
-      mappedInput.wasScreenTapped(modalTouchX, modalTouchY) && !modalContains(modalTouchX, modalTouchY)) {
+  if (hasModalBackground() && mappedInput.hasTouch() && mappedInput.wasScreenTapped(modalTouchX, modalTouchY) &&
+      !modalContains(modalTouchX, modalTouchY)) {
     DictUtils::cancelAndFinish(*this);
     return;
   }
 #endif
 
-  // --- Controller active (LookingUp / AltFormPrompt / NotFound) ---
+  // --- Controller active (LookingUp / NotFound) ---
   if (controller.isActive()) {
 #if CROSSINK_APP_CAP_TOUCH
     int failureTouchX = 0;
@@ -1287,6 +1304,8 @@ void DictionaryDefinitionActivity::loop() {
           dictionarySwitchLookupInProgress = false;
           headword = controller.getFoundWord();
           foundLocation = controller.getFoundLocation();
+          this->historyWord = controller.getLookupWord();
+          this->historyStatus = DictionaryLookupController::toHistStatus(controller.getFoundStatus());
           wrapText();  // resets currentPage to 0 and loads page 0
           if (wasBackNav) {
             chain_.pop();
@@ -1497,18 +1516,6 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
     }
   }
 
-  // Alt-form confirmation intentionally owns the full screen. Leave the reader
-  // font unloaded while it is visible, then rebuild the background once after
-  // the controller returns to the modal flow.
-  if (hasModalBackground() && controller.requiresBackgroundRedrawAfterOverlay()) {
-    controller.render();
-    modalBackgroundNeedsRedraw_ = true;
-    modalCleanRefreshNeeded_ = true;
-    nextRenderMode_ = RenderMode::FullPage;
-    prevHighlightIdx_ = -1;
-    return;
-  }
-
   // Full repaint path. The framebuffer retains the book pixels outside the
   // opaque, stable modal, so ordinary definition page turns only repaint the
   // modal. Rebuild the book after another screen or overlay disturbed it.
@@ -1539,10 +1546,6 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   }
   const bool inlineFailureFeedback = hasModalBackground() && controller.hasFailureFeedback();
   if (!inlineFailureFeedback && controller.render()) {
-    // Controller drew an overlay; framebuffer state is unknown.
-    if (hasModalBackground() && controller.requiresBackgroundRedrawAfterOverlay()) {
-      modalBackgroundNeedsRedraw_ = true;
-    }
     nextRenderMode_ = RenderMode::FullPage;
     prevHighlightIdx_ = -1;
     return;
@@ -1657,6 +1660,12 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   if (!definitionTextRendered) {
     renderTitle();
     renderBody();
+  }
+
+  int noticeY = bodyStartY - alternativeNoticeHeight();
+  for (const auto& line : alternativeNoticeLines_) {
+    renderer.drawText(UI_10_FONT_ID, leftPadding, noticeY, line.c_str());
+    noticeY += renderer.getLineHeight(UI_10_FONT_ID);
   }
 
   const char* inlineStatusMessage = nullptr;

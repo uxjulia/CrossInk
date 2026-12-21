@@ -648,6 +648,9 @@ def run_smoke(args: argparse.Namespace) -> int:
                 f"wordcount={len(words)}\nidxfilesize={len(index)}\nsametypesequence=m\n"
             )
             if args.clipping_selection:
+                # The selected dictionary has an alias for the same word that
+                # the secondary dictionary defines directly. The direct match must win.
+                (dictionary / "dict.syn").write_bytes(b"the\0" + struct.pack(">I", words.index("accord")))
                 fallback = temp_root / "fs_" / "Fallback"
                 fallback.mkdir()
                 definition = b"Definition from the fallback dictionary."
