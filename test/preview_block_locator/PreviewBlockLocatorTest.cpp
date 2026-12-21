@@ -65,6 +65,29 @@ TEST(PreviewBlockLocatorTest, BlockAnchorResolvesToItself) {
   EXPECT_EQ(locate(xml, "note"), 5u);
 }
 
+TEST(PreviewBlockLocatorTest, LaterEndnotesStartAtTheirOwnAside) {
+  std::string xml = R"(<html xmlns:epub="http://www.idpf.org/2007/ops"><body><section epub:type="endnotes"><div>)";
+  for (int i = 1; i <= 120; ++i) {
+    xml +=
+        "<aside epub:type=\"endnote\" id=\"fn" + std::to_string(i) + "\"><p>Note " + std::to_string(i) + "</p></aside>";
+  }
+  xml += "</div></section></body></html>";
+  // There are four wrappers, then two elements per note.
+  for (const unsigned note : {4u, 50u, 120u}) {
+    const std::string id = "fn" + std::to_string(note);
+    EXPECT_EQ(locate(xml, id.c_str()), 5u + (note - 1) * 2);
+  }
+}
+
+TEST(PreviewBlockLocatorTest, InlineAnchorKeepsItsParagraphOrAsideLeadIn) {
+  const std::string xml =
+      R"(<html><body><div><aside>Leading text <span id="direct"/><p>Paragraph lead <span id="inline"/></p></aside>)"
+      R"(<span id="after"/></div></body></html>)";
+  EXPECT_EQ(locate(xml, "direct"), 4u);
+  EXPECT_EQ(locate(xml, "inline"), 6u);
+  EXPECT_EQ(locate(xml, "after"), 3u);
+}
+
 TEST(PreviewBlockLocatorTest, PicksInnermostEnclosingBlock) {
   const std::string xml = R"(<html><body><div><blockquote><span id="a"/></blockquote></div></body></html>)";
   // html=1, body=2, div=3, blockquote=4

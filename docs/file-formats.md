@@ -153,6 +153,13 @@ page zero; a zero offset with a later page, an out-of-range offset, or a legacy
 short record falls back to the saved page number. The loader tolerates existing
 two- and four-byte page records. The stored page is clamped to the rebuilt index.
 
+## EPUB footnote preview caches
+
+Footnote previews use their own section cache suffix, `_fn2_<anchor hash>`.
+Older `_fn_` previews are no longer loaded: they may begin at a shared
+endnotes wrapper instead of the selected note. The binary layout and ordinary
+chapter caches are unchanged. Clearing a book cache also removes old previews.
+
 ## `epub_<hash>/links.bin`
 
 The EPUB reader writes followed-link Back history on clean exit (Home, sleep,
