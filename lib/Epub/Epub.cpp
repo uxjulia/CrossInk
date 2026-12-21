@@ -2319,18 +2319,29 @@ bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expect
   }
   if (!findOptimizerImage(itemHref)) return false;
   const auto& entry = optimizerLastHit;
-  // Both sidecar formats contain final 2-bit pixels. Do not resample their
-  // dither pattern; a different layout size must decode the original image.
-  if (entry.width != expectedWidth || entry.height != expectedHeight) {
-    LOG_DBG("EBP", "Optimizer image dimensions differ; decoding source: %s", itemHref.c_str());
-    return false;
+  const bool resizeCover = entry.width != expectedWidth || entry.height != expectedHeight;
+  if (resizeCover) {
+    // Only the streaming PXC2 decoder can resize. Limit reuse to small,
+    // proportional cover reductions so illustrations and text keep their
+    // original final-size dithering. Allow a pixel of layout rounding.
+    if (entry.format != 2 || !hasCoverImage() || bookMetadataCache->coreMetadata.coverItemHref != entry.href ||
+        expectedWidth > entry.width || expectedHeight > entry.height || expectedWidth * 10 < entry.width * 9 ||
+        expectedHeight * 10 < entry.height * 9 ||
+        std::abs(expectedWidth * entry.height - expectedHeight * entry.width) > std::max(entry.width, entry.height)) {
+      return false;
+    }
   }
-  size_t bytes = 0;
-  if (!getItemSize(entry.pxcHref, &bytes) || bytes != entry.bytes) return false;
+  // PXC2 checks the manifest length, block CRCs and exact byte count
+  // during the stored-entry read. Avoid scanning the ZIP twice.
+  if (entry.format != 2) {
+    size_t bytes = 0;
+    if (!getItemSize(entry.pxcHref, &bytes) || bytes != entry.bytes) return false;
+  }
   const std::string temp = destPxcPath + ".optimizer.tmp";
   Storage.remove(temp.c_str());
   if (entry.format == 2) {
-    // Reused for the reader session, not on the small render-task stack.
+    // Avoid retaining a workspace for the session just to resize the cover.
+    const bool temporaryWorkspace = resizeCover && !optimizerWorkspace;
     if (!optimizerWorkspace) {
       optimizerWorkspace = makeUniqueNoThrow<PxcV2Workspace>();
       if (optimizerWorkspace)
@@ -2341,12 +2352,16 @@ bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expect
       LOG_ERR("EBP", "OOM: PXC2 workspace (%u bytes)", unsigned(sizeof(PxcV2Workspace)));
       return false;
     }
-    FsFile output;
-    if (!Storage.openFileForWrite("EBP", temp, output)) return false;
-    PxcV2 decoder(*optimizerWorkspace, output, entry, expectedWidth, expectedHeight);
-    bool ok = ZipFile(filepath, &zipDirectoryCache).readStoredFileToStream(entry.pxcHref, decoder) &&
-              decoder.finish() && output.size() == pxcByteCount(expectedWidth, expectedHeight);
-    ok = OptimizerFormat::finishCache(output, Storage, ok, temp.c_str(), destPxcPath.c_str(), backup.c_str());
+    auto decode = [&]() {
+      FsFile output;
+      if (!Storage.openFileForWrite("EBP", temp, output)) return false;
+      PxcV2 decoder(*optimizerWorkspace, output, entry, expectedWidth, expectedHeight);
+      const bool ok = ZipFile(filepath, &zipDirectoryCache).readStoredFileToStream(entry.pxcHref, decoder) &&
+                      decoder.finish() && output.size() == pxcByteCount(expectedWidth, expectedHeight);
+      return OptimizerFormat::finishCache(output, Storage, ok, temp.c_str(), destPxcPath.c_str(), backup.c_str());
+    };
+    const bool ok = decode();
+    if (temporaryWorkspace) optimizerWorkspace.reset();
     if (!ok) {
       LOG_ERR("EBP", "PXC2 materialization failed: %s", entry.pxcHref);
       Storage.remove(temp.c_str());

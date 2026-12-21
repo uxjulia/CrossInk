@@ -251,8 +251,7 @@ class Epub {
   // cache identity, so callers should treat them as session-only.
   bool getItemIdentity(const std::string& itemHref, ItemIdentity& identity) const;
   bool getOptimizerImageDimensions(const std::string& itemHref, uint16_t& width, uint16_t& height) const;
-  // Seeds the normal local cache from an exact optimizer sidecar, or streams a
-  // bounded nearest-neighbour resize into that cache when the device differs.
+  // Seed exact optimizer images or modestly downscale a PXC2 cover.
   bool seedOptimizerImageCache(const std::string& itemHref, int expectedWidth, int expectedHeight,
                                const std::string& destPxcPath) const;
   BookMetadataCache::SpineEntry getSpineItem(int spineIndex) const;

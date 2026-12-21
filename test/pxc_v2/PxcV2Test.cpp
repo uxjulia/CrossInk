@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -165,7 +166,54 @@ void testPublishing() {
     CHECK(bad.closed && noSync.renames == 0 && noSync.files["final"] == 1);
   }
 }
+// A uniform midgray cover contains a checkerboard, not solid gray.
+// Dropping arbitrary rows/columns would produce recurring bands.
+void testCoverDither() {
+  constexpr int w = 80, h = 80, bytes = w * h / 4;
+  auto data = load("mixed.pxc2");
+  data.resize(44 + bytes);
+  put16(data.data() + 8, w);
+  put16(data.data() + 10, h);
+  put16(data.data() + 12, w / 4);
+  put16(data.data() + 16, 1);
+  put32(data.data() + 20, bytes);
+  put32(data.data() + 28, data.size());
+  put16(data.data() + 32, 0);
+  put16(data.data() + 34, bytes);
+  put16(data.data() + 36, bytes);
+  put16(data.data() + 38, 0);
+  for (int i = 0; i < bytes; ++i) data[44 + i] = (i / (w / 4)) % 2 ? 0x99 : 0x66;
+  auto shrink = [&]() {
+    const auto checksum = crc(0, data.data() + 44, bytes);
+    put32(data.data() + 24, checksum);
+    put32(data.data() + 40, checksum);
+    Output result;
+    CHECK(decode(data, record(data), result, 75, 75));
+    CHECK(result.bytes.size() == 4 + 75 * 19);
+    return result;
+  };
+  const auto result = shrink();
+  for (int y = 0; y < 75; ++y)
+    for (int x = 0; x < 75; ++x)
+      CHECK(((result.bytes[4 + y * 19 + x / 4] >> (6 - 2 * (x % 4))) & 3) == ((x + y) % 2 ? 2 : 1));
+
+  // A thin vertical stroke has the same contrast as the checkerboard.
+  // It must survive at its mapped column, without any extra strokes.
+  for (int i = 0; i < bytes; ++i) data[44 + i] = i % (w / 4) == 15 ? 0x6a : 0xaa;
+  const auto stroke = shrink();
+  for (int y = 0; y < 75; ++y)
+    for (int x = 0; x < 75; ++x)
+      CHECK(((stroke.bytes[4 + y * 19 + x / 4] >> (6 - 2 * (x % 4))) & 3) == (x == 57 ? 1 : 2));
+
+  // A black dot at the lowest Bayer threshold is not a flat white tone.
+  std::fill(data.begin() + 44, data.end(), 0xff);
+  data[44 + 60 * (w / 4) + 15] = 0x3f;
+  const auto dot = shrink();
+  CHECK(((dot.bytes[4 + 57 * 19 + 57 / 4] >> 4) & 3) == 0);
+}
+
 int main() {
+  testCoverDither();
   testIndexes();
   testPublishing();
   const auto raw = load("pixels.pxc");
