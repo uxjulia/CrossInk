@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- Include enclosed characters such as ㈱, ㉑, and ㋐ when converting CJK SD fonts from a source font that has them (adapted from CrossPoint #4906).
 - Keep the generated `My Clippings.txt` off Cover Grid Home. It can still be opened from Browse Files.
 - Smooth the edges of small caps in EPUBs when text anti-aliasing is on.
 - Keep EPUB styles from leaking between chapters so **Ignore Body Font** uses your chosen font for body text.

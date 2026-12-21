@@ -37,6 +37,10 @@ presets already include this range and do not need regeneration for this fix.
 The maintained `build-sd-fonts.py` pipeline adds `builtin`, so its existing packs
 also already request these marks.
 
+The local `cjk` preset also includes Enclosed CJK Letters and Months
+(U+3200–U+32FF), including ㈱, ㉑, and ㋐. Regenerate and replace older CJK
+`.cpfont` files from a source font containing those glyphs to add them.
+
 New Font Downloads packs use FreeType auto-hinting when generating the bitmaps.
 Already installed packs keep their original rendering until replaced. The catalog
 builder allows `force_autohint: false` for a family that needs FreeType’s default
