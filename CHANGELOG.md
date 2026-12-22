@@ -167,6 +167,7 @@
 - Avoid flashing the screen when selecting text for a dictionary lookup or clipping.
 - Recover interrupted bookmark sync, carry pending deletions when moving books to Read, and hide empty bookmark lists.
 - Use Power to confirm the selected next book on the End of Book screen when Power is assigned a reader-only shortcut (#1040).
+- Mark EPUBs as finished when leaving the End-of-Book screen with **Move Finished Books to Read Folder** enabled (#1042).
 
 ## [v2.0.0] - 2026-11-24
 
