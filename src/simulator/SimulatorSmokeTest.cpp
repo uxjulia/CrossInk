@@ -2817,8 +2817,9 @@ struct ScreenCalibrationSmokeTest {
     const auto originalTheme = SETTINGS.uiTheme;
     const auto originalTracking = SETTINGS.trackReadingStats;
     bool valid = legacyIconPixels();
+    // A narrow Dashboard also exercises a wrapped reader-type footer.
     const ScreenInsets cases[] = {ScreenInsets{}, ScreenInsets{{{32, 32, 32, 32}}}, ScreenInsets{{{32, 0, 32, 32}}},
-                                  ScreenInsets{{{0, 32, 0, 0}}}};
+                                  ScreenInsets{{{0, 32, 0, 0}}}, ScreenInsets{{{0, 100, 0, 100}}}};
     RecentBook book;
     book.path = "/books/calibration.epub";
     book.title = "A long book title that wraps onto two lines inside the calibrated screen";
@@ -2835,14 +2836,16 @@ struct ScreenCalibrationSmokeTest {
     GlobalReadingStats global{};
     global.totalReadingSeconds = 123456789;
     global.completedBooks = 12345;
+    global.timeOfDaySeconds[static_cast<size_t>(ReadingTimeBucket::Afternoon)] = 3600;
     MinimalTheme minimal;
     DashboardTheme dashboard;
     for (const auto theme : {CrossPointSettings::MINIMAL, CrossPointSettings::DASHBOARD}) {
       SETTINGS.uiTheme = theme;
       UITheme::getInstance().reload();
-      for (unsigned index = 0; index < 4; ++index) {
+      for (unsigned index = 0; index < (theme == CrossPointSettings::DASHBOARD ? 5U : 4U); ++index) {
         renderer.setViewableInsets(cases[index]);
         for (unsigned rotation = 0; rotation < 4; ++rotation) {
+          if (index == 4 && rotation != 0) continue;
           renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
           const auto check = [&](const char* screen, const bool backgroundBlack, const bool hints) {
             const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, hints, false);
@@ -2897,6 +2900,8 @@ struct ScreenCalibrationSmokeTest {
               }
               if (coverMode == 1 && tracking && rotation == 0 && index == 2)
                 capture("calibrated-home-" + std::to_string(theme));
+              if (coverMode == 1 && tracking && rotation == 0 && index == 4)
+                capture("dashboard-reader-type-wrapped-home");
             }
             book.coverBmpPath = "/calibration-cover.bmp";
             for (const bool inverted : {false, true}) {
@@ -2914,6 +2919,8 @@ struct ScreenCalibrationSmokeTest {
               }
               if (tracking && rotation == 0 && index == 2)
                 capture("calibrated-sleep-" + std::to_string(theme) + (inverted ? "-inverted" : ""));
+              if (tracking && rotation == 0 && index == 4)
+                capture(std::string("dashboard-reader-type-wrapped-sleep") + (inverted ? "-inverted" : ""));
               if (tracking && !inverted && index == 2 &&
                   ((theme == CrossPointSettings::MINIMAL && gpio.deviceIsX3() && rotation == 3) ||
                    (theme == CrossPointSettings::DASHBOARD && rotation == 2)))
