@@ -1532,6 +1532,8 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   imageTone::setPanelGrayLevels(panelGrayLevels);
 #endif
   renderer.begin();
+  // Silent restarts and wake routes can paint before loop() first runs.
+  renderer.setFadingFix(SETTINGS.fadingFix && CrossPointSettings::fadingFixSupported());
   renderer.setViewableInsets(HalScreenCalibration::load());
   display.setInverted(SETTINGS.screenInverted != 0);
   // FreeInkUI headers need more than 4 KB once the render loop and nested
