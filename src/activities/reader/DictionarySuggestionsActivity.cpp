@@ -60,7 +60,7 @@ void DictionarySuggestionsActivity::buildSuggestionsScreen(UiApp::ScreenType& sc
           static_cast<int16_t>(TouchHeaderBackButton::contentTop(renderer, mappedInput) + metrics.verticalSpacing), 0,
           static_cast<int16_t>(UITheme::getButtonHintsReserve(renderer) + metrics.verticalSpacing), 0});
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = uiItems.data();
   props.count = static_cast<uint16_t>(uiItems.size());
   props.selectedIndex = static_cast<int16_t>(selectedIndex);

@@ -1326,7 +1326,7 @@ void WifiSelectionActivity::buildListScreen(UiApp::ScreenType& screen) {
   // networkStatuses/networkRowItems are built after scan data changes and WiFi
   // teardown, then reused for every repaint. The cached strings outlive the
   // ListItems that borrow their c_str() pointers.
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = networkRowItems.data();
   props.count = static_cast<uint16_t>(networkRowItems.size());
   props.selectedIndex = static_cast<int16_t>(selectedNetworkIndex);

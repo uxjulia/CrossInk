@@ -159,7 +159,7 @@ void XtcReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& sc
     return;
   }
   FilenameUiFontScope fonts(uiTarget, renderer);
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.labelText = screen.theme().bodyText;
   const auto rows = configureUiList(props, screen.theme(), screen.body());
   visibleRows = rows > 0 ? rows : 1;

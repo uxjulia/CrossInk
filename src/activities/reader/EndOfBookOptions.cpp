@@ -153,7 +153,7 @@ void EndOfBookOptions::buildListScreen(UiApp::ScreenType& screen) {
                   static_cast<int16_t>(renderer.getScreenHeight() - (safe.y + safe.height) + metrics.verticalSpacing),
                   static_cast<int16_t>(safe.x)});
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = rowItems.data();
   props.count = rowCount;
   props.selectedIndex = static_cast<int16_t>(selector.load(std::memory_order_relaxed));

@@ -196,7 +196,7 @@ void LibrarySettingsActivity::buildScreen(UiApp::ScreenType& screen) {
   screen.setContentMarginFromScreen(fui::Insets{
       headerBottom, static_cast<int16_t>(bounds[1]),
       static_cast<int16_t>(UITheme::getButtonHintsReserve(renderer) + bounds[2]), static_cast<int16_t>(bounds[3])});
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.rowProvider = &LibrarySettingsActivity::provideRow;
   props.rowProviderCtx = this;
   props.count = ROW_COUNT;

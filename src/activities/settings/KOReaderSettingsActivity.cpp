@@ -430,7 +430,7 @@ void KOReaderSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
                                  static_cast<int16_t>(UITheme::getButtonHintsReserve(renderer)), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.rowProvider = &KOReaderSettingsActivity::provideRow;
   props.rowProviderCtx = this;
   props.count = ROW_COUNT;

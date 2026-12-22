@@ -1135,7 +1135,7 @@ void FontDownloadActivity::buildListScreen(UiApp::ScreenType& screen) {
     return;
   }
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = listItems_.get();
   props.count = static_cast<uint16_t>(listItemCount_);
   props.selectedIndex = static_cast<int16_t>(selectedIndex_);

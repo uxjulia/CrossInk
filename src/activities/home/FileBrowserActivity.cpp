@@ -1435,7 +1435,7 @@ void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
     return;
   }
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   const bool twoLineRows = usesTwoLineFileBrowserRows();
   const auto rowType = twoLineRows ? UiListRowType::WithSubtitle : UiListRowType::SingleLine;
   props.labelText = screen.theme().bodyText;

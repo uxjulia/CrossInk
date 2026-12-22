@@ -708,7 +708,7 @@ void NearbyBookTransferActivity::buildMenuScreen(UiApp::ScreenType& screen) {
     items[i].actionValue = static_cast<int16_t>(i);
   }
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = items.data();
   props.count = static_cast<uint16_t>(count);
   props.selectedIndex = static_cast<int16_t>(selectedIndex_);

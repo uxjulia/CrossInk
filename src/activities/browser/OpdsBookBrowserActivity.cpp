@@ -432,7 +432,7 @@ void OpdsBookBrowserActivity::buildBrowsingScreen(UiApp::ScreenType& screen) {
 
   // Rows are formatted on demand for the visible viewport only, so a redraw
   // never allocates; after a download the heap can be too fragmented for it.
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.rowProvider = &OpdsBookBrowserActivity::provideRow;
   props.rowProviderCtx = this;
   props.count = static_cast<uint16_t>(entryCount);

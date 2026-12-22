@@ -195,7 +195,7 @@ void ButtonRemapActivity::buildListScreen(UiApp::ScreenType& screen) {
 
   refreshListItems();
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = listItems.data();
   props.count = listItems.size();
   props.selectedIndex = currentStep;

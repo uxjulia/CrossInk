@@ -205,7 +205,7 @@ void EpubReaderBookmarkListActivity::buildListScreen(UiApp::ScreenType& screen) 
     return;
   }
   FilenameUiFontScope fonts(uiTarget, renderer);
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.rowProvider = &EpubReaderBookmarkListActivity::provideRow;
   props.rowProviderCtx = this;
   props.count = static_cast<uint16_t>(bookmarks.size());

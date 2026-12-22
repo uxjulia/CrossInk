@@ -131,7 +131,7 @@ void KeyboardLayoutsActivity::buildListScreen(UiApp::ScreenType& screen) {
     rowItems[i].value = isLocked(i) ? tr(STR_DEFAULT_VALUE) : nullptr;
   }
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = rowItems;
   props.count = keyboard_layouts::COUNT;
   props.selectedIndex = static_cast<int16_t>(selectedIndex);

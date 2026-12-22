@@ -149,7 +149,7 @@ void OptionSelectionActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);
   }
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = items.data();
   props.count = static_cast<uint16_t>(items.size());
   props.selectedIndex = static_cast<int16_t>(selectedIndex_);

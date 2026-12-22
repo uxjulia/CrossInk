@@ -531,7 +531,7 @@ void EpubReaderClippingListActivity::buildListScreen(UiApp::ScreenType& screen) 
     return;
   }
   FilenameUiFontScope fonts(uiTarget, renderer);
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.action = ACTION_ROW;
   props.inputMask = static_cast<uint16_t>(fui::InputTouch | fui::InputLongPress);
   const fui::Rect bounds = screen.body();

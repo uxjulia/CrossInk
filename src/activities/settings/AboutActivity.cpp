@@ -400,7 +400,7 @@ void AboutActivity::aboutScreen(UiApp::ScreenType& screen, void* user) {
                                                uiScaleSpec().bodyFontId);
                     });
   }
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.count = RowCount;
   props.rowProvider = &AboutActivity::provideRow;
   props.rowProviderCtx = &self;
