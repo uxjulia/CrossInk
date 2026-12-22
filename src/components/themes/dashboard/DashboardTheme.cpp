@@ -2,6 +2,7 @@
 
 #include <Bitmap.h>
 #include <Epub.h>
+#include <FreeInkUIGfxRenderer.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
@@ -11,6 +12,7 @@
 #include <Xtc.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <numeric>
@@ -57,11 +59,42 @@ constexpr int kBookChapterMaxLines = 2;
 constexpr int kFooterIconSize = 24;
 constexpr int kFooterIconTextGap = 18;
 constexpr int kFooterBottomGap = 57;
+constexpr int kFooterPairGap = 12;
 constexpr int kStatsRowCount = 7;
 constexpr int kStatsRowCountX4 = 6;
 constexpr int kStatsValueLabelGap = 1;
 
 bool isWideScreen(const GfxRenderer& renderer) { return renderer.getScreenWidth() >= 560; }
+
+namespace fui = freeink::ui;
+
+int readerTypeTextWidth(const int footerWidth) {
+  return std::max(1, footerWidth / 2 - kFooterPairGap - kFooterIconSize - kFooterIconTextGap);
+}
+
+fui::TextStyle readerTypeTextStyle() {
+  fui::TextStyle style{};
+  style.font = fui::GfxRendererTarget::FONT_SMALL;
+  style.maxLines = 16;
+  style.align = fui::TextAlign::Center;
+  return style;
+}
+
+int readerTypeFooterHeight(const GfxRenderer& renderer, const int footerWidth) {
+  fui::GfxRendererTarget target(renderer);
+  target.setFont(fui::GfxRendererTarget::FONT_SMALL, UI_10_FONT_ID);
+  const auto style = readerTypeTextStyle();
+  const auto width = static_cast<int16_t>(readerTypeTextWidth(footerWidth));
+  // Reserve the tallest possible translated label, independent of reading statistics.
+  // Changing the dominant reading time must not move a retained cover bitmap.
+  constexpr std::array labels{StrId::STR_STATS_NEW_READER, StrId::STR_STATS_MORNING_READER,
+                              StrId::STR_STATS_AFTERNOON_READER, StrId::STR_STATS_EVENING_READER,
+                              StrId::STR_STATS_NIGHT_READER};
+  return std::accumulate(labels.begin(), labels.end(), kFooterIconSize, [&](int height, StrId id) {
+    return std::max(
+        height, static_cast<int>(fui::measureWrappedText(target, I18n::getInstance().get(id), style, width).height));
+  });
+}
 
 struct DashboardLayout {
   Rect cover;
@@ -83,7 +116,7 @@ DashboardLayout layoutForContent(const GfxRenderer& renderer, Rect content) {
   content.y += topInset;
   content.height -= topInset;
 
-  const int footerH = halClock.isAvailable() ? std::max(kFooterIconSize, renderer.getLineHeight(UI_10_FONT_ID))
+  const int footerH = halClock.isAvailable() ? readerTypeFooterHeight(renderer, content.width)
                                              : renderer.getLineHeight(UI_12_FONT_ID) + kStatsValueLabelGap +
                                                    renderer.getLineHeight(UI_10_FONT_ID);
   const int bottom = content.y + content.height;
@@ -514,17 +547,25 @@ void drawIconLabel(const GfxRenderer& renderer, const uint8_t* icon, const int i
 
 void drawRightAlignedIconLabel(const GfxRenderer& renderer, const uint8_t* icon, const int rightX, const int centerY,
                                const char* label, const int maxTextW, const bool inverted = false) {
-  const std::string visibleLabel = renderer.truncatedText(UI_10_FONT_ID, label, maxTextW);
-  const int labelW = renderer.getTextWidth(UI_10_FONT_ID, visibleLabel.c_str());
-  const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
-  const int textX = rightX - labelW;
+  fui::GfxRendererTarget target(renderer);
+  target.setFont(fui::GfxRendererTarget::FONT_SMALL, UI_10_FONT_ID);
+  const auto style = readerTypeTextStyle();
+  const auto textWidth = static_cast<int16_t>(maxTextW);
+  const auto measured = fui::measureWrappedText(target, label, style, textWidth);
+  const int textX = rightX - measured.width;
   const int iconX = textX - kFooterIconTextGap - kFooterIconSize;
   if (inverted) {
     renderer.drawIconInverted(icon, iconX, centerY - kFooterIconSize / 2, kFooterIconSize, kFooterIconSize);
   } else {
     renderer.drawIcon(icon, iconX, centerY - kFooterIconSize / 2, kFooterIconSize, kFooterIconSize);
   }
-  renderer.drawText(UI_10_FONT_ID, textX, centerY - lineH / 2, visibleLabel.c_str(), !inverted);
+  // Wrap at the available width, then center each line within the measured text
+  // block. Do not rewrap at the narrower measured width.
+  const auto top = static_cast<int16_t>(centerY - measured.height / 2);
+  fui::layoutText(target, fui::Rect{0, top, textWidth, measured.height}, label, style,
+                  [&](const char* line, fui::Rect run) {
+                    renderer.drawText(UI_10_FONT_ID, textX + (measured.width - run.width) / 2, run.y, line, !inverted);
+                  });
 }
 
 void drawLeftAnchoredFooterStat(const GfxRenderer& renderer, const int labelX, const int centerY, const int maxTextW,
@@ -567,7 +608,6 @@ void drawFooterStats(const GfxRenderer& renderer, const Rect& footer, const Glob
                      const bool inverted = false) {
   const int centerY = footer.y + footer.height / 2;
   const int halfW = footer.width / 2;
-  constexpr int pairGap = 12;
 
   if (!halClock.isAvailable()) {
     char totalTime[40];
@@ -577,7 +617,7 @@ void drawFooterStats(const GfxRenderer& renderer, const Rect& footer, const Glob
     BookReadingStats::formatDuration(totalReadingSeconds, totalTime, sizeof(totalTime));
     snprintf(booksRead, sizeof(booksRead), "%lu", static_cast<unsigned long>(completedBooks));
 
-    const int maxTextW = std::max(1, halfW - pairGap);
+    const int maxTextW = std::max(1, halfW - kFooterPairGap);
     drawLeftAnchoredFooterStat(renderer, footer.x, centerY, maxTextW, totalTime,
                                tr(STR_STATS_TOTAL_READING_TIME_LBL_SHORT), inverted);
     const int rightX = footer.x + footer.width;
@@ -588,12 +628,12 @@ void drawFooterStats(const GfxRenderer& renderer, const Rect& footer, const Glob
   char streakBuf[48];
   formatStreakStat(globalStats, streakBuf, sizeof(streakBuf));
 
-  const int leftTextW = halfW - pairGap - kFooterIconSize - kFooterIconTextGap;
+  const int leftTextW = halfW - kFooterPairGap - kFooterIconSize - kFooterIconTextGap;
   drawIconLabel(renderer, StreakIcon, footer.x, centerY, streakBuf, leftTextW, inverted);
 
   const char* readerLabel = readerTypeLabel(globalStats);
   const int rightX = footer.x + footer.width;
-  const int maxReaderTextW = std::max(1, halfW - pairGap - kFooterIconSize - kFooterIconTextGap);
+  const int maxReaderTextW = readerTypeTextWidth(footer.width);
   drawRightAlignedIconLabel(renderer, readerTypeIcon(globalStats), rightX, centerY, readerLabel, maxReaderTextW,
                             inverted);
 }

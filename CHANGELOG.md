@@ -109,6 +109,7 @@
 - Retry Wi-Fi scans that fail to start and give the first saved network more time to connect automatically (adapted from CrossPoint #4752 and #4740).
 - Use Power to confirm the selected next book on the End of Book screen when Power is assigned a reader-only shortcut (#1040).
 - Mark EPUBs as finished when leaving the End-of-Book screen with **Move Finished Books to Read Folder** enabled (#1042).
+- Wrap long reader-type labels on Dashboard Home and sleep screens so the full label remains visible.
 
 ## [v2.0.0] - 2026-11-24
 
