@@ -9691,7 +9691,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     page->renderText(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
     ruling.drawPage(renderer, *page, fontId, orientedMarginTop);
   };
-  const auto composePageBuffer = [&]() {
+  const auto composePageBuffer = [&](bool omitImages = false) {
 #if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
     if (prerenderHit) {
       memcpy(renderer.getFrameBuffer(), prerenderBw.get(), prerenderBwBytes);
@@ -9704,7 +9704,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     if (deferImageLoading) {
       page->renderImagesWithPlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
                                          /*renderCachedImages=*/false, SETTINGS.imageGrayscale);
-    } else {
+    } else if (!omitImages) {
       page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
                          SETTINGS.imageGrayscale);
     }
@@ -9745,7 +9745,24 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     loan.end();
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
   }
-  composePageBuffer();
+#ifndef SIMULATOR
+  const bool absoluteImageGrayscale = needsImageGrayscale && !gpio.deviceIsX3() &&
+                                      renderer.supportsAbsoluteGrayscale() &&
+                                      (darkImageGrayscale || BoardConfig::isPicco() ||
+                                       BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8279);
+#else
+  constexpr bool absoluteImageGrayscale = false;
+#endif
+  // The legacy blank frame covers the whole image rectangle. Keep text,
+  // feedback and the status bar, but only compose the image for its real base.
+  int16_t imgX = 0, imgY = 0, imgW = 0, imgH = 0;
+  const bool hasImageBounds =
+      updatePanel && pageHasImages && !deferImageLoading && page->getImageBoundingBox(imgX, imgY, imgW, imgH);
+  const bool directImageBase = hasImageBounds && renderer.shouldSkipImageBlanking();
+  const bool blankImage = hasImageBounds && (!directImageBase || cleanImageBasePending);
+  // These toasts save the underlying pixels before blanking for later restoration.
+  const bool savesToastRegion = pendingSafeModeToast || pendingRenderModeToast;
+  composePageBuffer(blankImage && !absoluteImageGrayscale && !renderer.isDisplayInverted() && !savesToastRegion);
   renderStatusBar();
 #if defined(ENABLE_SERIAL_LOG) && LOG_LEVEL >= 2
   timing.bwDone = millis();
@@ -9828,14 +9845,6 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     pagesUntilFullRefresh = 1;
     return true;
   };
-#ifndef SIMULATOR
-  const bool absoluteImageGrayscale = needsImageGrayscale && !gpio.deviceIsX3() &&
-                                      renderer.supportsAbsoluteGrayscale() &&
-                                      (darkImageGrayscale || BoardConfig::isPicco() ||
-                                       BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8279);
-#else
-  constexpr bool absoluteImageGrayscale = false;
-#endif
   if (absoluteImageGrayscale && ReaderUtils::allocateDeferredGrayscalePlanes(renderer, deferredGrayscalePlanes)) {
     const auto baseMode = pagesUntilFullRefresh < 0 ? manualScreenRefreshMode()
                           : cleanImageBasePending   ? HalDisplay::HALF_REFRESH
@@ -9947,12 +9956,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   if (pageHasImages && !deferImageLoading) {
     // Keep the legacy blank/base sequence unless the controller can transition
     // directly to the complete image base.
-    int16_t imgX, imgY, imgW, imgH;
-    if (page->getImageBoundingBox(imgX, imgY, imgW, imgH)) {
-      const bool directImageBase = renderer.shouldSkipImageBlanking();
-      // UC8179's base waveform transitions directly from the displayed page.
-      // Keep blanking for other controllers and for a pending strong cleanup.
-      const bool blankImage = !directImageBase || cleanImageBasePending;
+    if (hasImageBounds) {
       if (blankImage) {
         renderer.fillRect(imgX + orientedMarginLeft, imgY + orientedMarginTop, imgW, imgH, false);
       }
