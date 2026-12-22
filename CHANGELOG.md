@@ -47,7 +47,6 @@
 - Open EPUB footnote previews at the selected note instead of the first note in a shared endnotes section (#1034).
 - Open the selected EPUB footnote from the reader menu when its inline anchor isn't indexed (adapted from CrossPoint #4887).
 - Keep EPUB chapter links out of the Footnotes menu without disabling taps on those links.
-- Use Power to confirm the selected next book on the End of Book screen when Power is assigned a reader-only shortcut (#1040).
 
 ## [v2.1.0] - 2026-12-14
 
@@ -164,6 +163,7 @@
 - Keep finished books out of Recents and load older reading lists more reliably.
 - Avoid flashing the screen when selecting text for a dictionary lookup or clipping.
 - Recover interrupted bookmark sync, carry pending deletions when moving books to Read, and hide empty bookmark lists.
+- Use Power to confirm the selected next book on the End of Book screen when Power is assigned a reader-only shortcut (#1040).
 
 ## [v2.0.0] - 2026-11-24
 
