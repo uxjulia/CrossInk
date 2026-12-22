@@ -9655,7 +9655,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #if CROSSINK_APP_CAP_TOUCH
   const Rect previewHeader = activeFootnotePreview ? TouchHeaderBackButton::headerRect(renderer, mappedInput) : Rect{};
   if (activeFootnotePreview && updatePanel) {
-    setFootnoteBackTarget(TouchHeaderBackButton::titleTouchRect(renderer, previewHeader, tr(STR_FOOTNOTES)),
+    setFootnoteBackTarget(TouchHeaderBackButton::titleTouchRect(
+                              renderer, previewHeader, (contentsLinkPreview ? tr(STR_BACK) : tr(STR_FOOTNOTES))),
                           footnoteDepth.load(std::memory_order_relaxed));
   }
 #endif
@@ -9664,7 +9665,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     drawPublisherPageMarkers(renderer, *page, orientedMarginTop, contentBottom, foregroundBlack);
 #if CROSSINK_APP_CAP_TOUCH
     if (activeFootnotePreview) {
-      TouchHeaderBackButton::draw(renderer, previewHeader, tr(STR_FOOTNOTES),
+      TouchHeaderBackButton::draw(renderer, previewHeader, (contentsLinkPreview ? tr(STR_BACK) : tr(STR_FOOTNOTES)),
                                   /*readerContext=*/true);
     }
 #else
@@ -10476,7 +10477,7 @@ void EpubReaderActivity::renderStatusBar(const bool onlyChapterCountBars) const 
   }
 #else
   if (activeFootnotePreview && uses(ReaderStatusBarItem::TitleChapter)) {
-    chapterTitle = tr(STR_FOOTNOTES);
+    chapterTitle = contentsLinkPreview ? "" : tr(STR_FOOTNOTES);
   }
 #endif
   else if (uses(ReaderStatusBarItem::TitleChapter)) {
@@ -10516,7 +10517,7 @@ void EpubReaderActivity::renderStatusBar(const bool onlyChapterCountBars) const 
 #if CROSSINK_APP_CAP_TOUCH
     bookTitle = nullptr;
 #else
-    bookTitle = tr(STR_FOOTNOTES);
+    bookTitle = contentsLinkPreview ? nullptr : tr(STR_FOOTNOTES);
 #endif
   }
   content.bookTitle = bookTitle;
@@ -10780,6 +10781,7 @@ std::string EpubReaderActivity::footnotePreviewCacheSuffix(const EpubRenderMode 
 void EpubReaderActivity::clearFootnotePreviewState() {
   pendingFootnotePreviewAnchor.clear();
   activeFootnotePreview = false;
+  contentsLinkPreview = false;
 #if CROSSINK_APP_CAP_TOUCH
   setFootnoteBackTarget(Rect{}, 0);
 #endif
@@ -10809,18 +10811,21 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
     }
 
     clearPendingManualPageTurns();
-    saveReturnPosition = savePosition && !isTocChapterDestination(targetSpineIndex, anchor);
     bool targetIsContents = false;
-    if (saveReturnPosition) {
+    if (savePosition) {
       // Navigation repaints the page; unlike the menu and shortcut, this path
       // can lend the framebuffer to ZIP reads without disturbing a shown page.
       GfxRenderer::FrameBufferLoan loan(renderer);
       // Contents links can point at anchors absent from the chapter list.
       const auto sourceIsContents = probeNavigationDocument(currentSpineIndex);
-      if (!sourceIsContents.value_or(false) && !anchor.empty()) {
+      if (!sourceIsContents.value_or(false)) {
         targetIsContents = probeNavigationDocument(targetSpineIndex).value_or(false);
       }
-      saveReturnPosition = !sourceIsContents.value_or(false);
+      // A linked heading pointing back into the publisher's Contents is a
+      // temporary detour, even when the destination is itself a TOC entry.
+      // Links FROM Contents still navigate normally to the chosen chapter.
+      saveReturnPosition =
+          !sourceIsContents.value_or(false) && (targetIsContents || !isTocChapterDestination(targetSpineIndex, anchor));
       if (!sourceIsContents.has_value()) {
         LOG_ERR("ERS", "Could not inspect contents source for link: %s", hrefStr.c_str());
       }
@@ -10833,12 +10838,12 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
     }
 
     bool useFootnotePreview = false;
-    if (saveReturnPosition && !anchor.empty() && !targetIsContents) {
+    if (saveReturnPosition && !anchor.empty()) {
       // Inline IDs (e.g. converter-generated spans) aren't all in the page
       // map. Reuse the on-demand XHTML preview for a missing target rather
       // than jumping to the first page. Its parser honors the actual markup
       // and layout; estimating a text offset can drift past hidden/ruby text.
-      useFootnotePreview = preferFootnotePreview || targetSpineIndex != currentSpineIndex;
+      useFootnotePreview = targetIsContents || preferFootnotePreview || targetSpineIndex != currentSpineIndex;
       // Don't extend preview-relative return positions to nested same-spine
       // links. Their existing navigation behavior is unchanged.
       if (!useFootnotePreview && !activeFootnotePreview) {
@@ -10850,7 +10855,10 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
     }
     pendingAnchor = anchor;
     clearFootnotePreviewState();
-    if (useFootnotePreview) pendingFootnotePreviewAnchor = anchor;
+    if (useFootnotePreview) {
+      pendingFootnotePreviewAnchor = anchor;
+      contentsLinkPreview = targetIsContents;
+    }
     currentSpineIndex = targetSpineIndex;
     nextPageNumber = 0;
     section.reset();

@@ -183,6 +183,7 @@ class EpubReaderActivity final : public Activity {
   std::string pendingAnchor;
   std::string pendingFootnotePreviewAnchor;
   bool activeFootnotePreview = false;
+  bool contentsLinkPreview = false;
   int pagesUntilFullRefresh = 0;
   // A Sync Progress return can leave non-reader UI on the panel. This is a
   // one-shot clean base for its first image page; normal image-page cleanup

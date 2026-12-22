@@ -47,7 +47,7 @@
 - Start an EPUB clipping anywhere on a dense page and extend it across more pages in the same section (#588).
 - Open EPUB footnote previews at the selected note instead of the first note in a shared endnotes section (#1034).
 - Open the selected EPUB footnote from the reader menu when its inline anchor isn't indexed (adapted from CrossPoint #4887).
-- Keep EPUB chapter links out of the Footnotes menu without disabling taps on those links.
+- Keep EPUB chapter links out of the Footnotes menu. Tapping a heading that links back to the book’s contents opens a preview with a way back to your reading position.
 - Keep installed TTF and OTF fonts from being treated as bitmap font updates in Font Downloads (adapted from CrossPoint #4915).
 - Open EPUB footnotes that use legacy named HTML anchors, including converted books (#1041).
 - Apply **Sunlight Fading Fix** starting with the first screen after boot or a font installation restart (#1043).
