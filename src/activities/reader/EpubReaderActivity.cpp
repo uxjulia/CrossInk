@@ -2740,8 +2740,9 @@ void EpubReaderActivity::onEnter() {
       [](void* context, const char* source, const char* destination) {
         return static_cast<Epub*>(context)->extractItemToFile(source, destination);
       },
-      [](void* context, const char* source, const int width, const int height, const char* destination) {
-        return static_cast<Epub*>(context)->seedOptimizerImageCache(source, width, height, destination);
+      [](void* context, const char* source, const int width, const int height, const char* destination,
+         Print* preview) {
+        return static_cast<Epub*>(context)->seedOptimizerImageCache(source, width, height, destination, preview);
       },
       [](void* context, const char* source, size_t& size) {
         return static_cast<Epub*>(context)->readItemToPsram(source, size);
@@ -11236,8 +11237,8 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
         [](void* context, const char* source, const char* destination) {
           return static_cast<Epub*>(context)->extractItemToFile(source, destination, 256);
         },
-        [](void* context, const char* source, int width, int height, const char* destination) {
-          return static_cast<Epub*>(context)->seedOptimizerImageCache(source, width, height, destination);
+        [](void* context, const char* source, int width, int height, const char* destination, Print* preview) {
+          return static_cast<Epub*>(context)->seedOptimizerImageCache(source, width, height, destination, preview);
         });
     page->prepareImageCaches(/*grayscale=*/false);
     ImageBlock::setExtractor(nullptr, nullptr, nullptr);

@@ -44,9 +44,11 @@ Record record(const std::vector<uint8_t>& data) {
   r.pixelCrc = u32(data.data() + 24);
   return r;
 }
-bool decode(const std::vector<uint8_t>& data, const Record& r, Output& output, int w = 127, int h = 131) {
+bool decode(const std::vector<uint8_t>& data, const Record& r, Output& output, int w = 127, int h = 131,
+            Print* preview = nullptr) {
   PxcV2Workspace ws;
   PxcV2 decoder(ws, output, r, w, h);
+  decoder.preview = preview;
   for (size_t offset = 0; offset < data.size();) {
     const size_t n = std::min<size_t>(17, data.size() - offset);
     if (decoder.write(data.data() + offset, n) != n) return false;
@@ -188,7 +190,9 @@ void testCoverDither() {
     put32(data.data() + 24, checksum);
     put32(data.data() + 40, checksum);
     Output result;
-    CHECK(decode(data, record(data), result, 75, 75));
+    Output preview;
+    CHECK(decode(data, record(data), result, 75, 75, &preview));
+    CHECK(preview.bytes == std::vector<uint8_t>(result.bytes.begin() + 4, result.bytes.end()));
     CHECK(result.bytes.size() == 4 + 75 * 19);
     return result;
   };

@@ -19,6 +19,9 @@ class PxcV2 final : public Print {
   size_t write(uint8_t b) override { return write(&b, 1); }
   size_t write(const uint8_t* data, size_t size) override;
   bool finish() const;
+  // Optional row copy for the first paint. Only usable after validation
+  // and successful publication of the complete cache.
+  Print* preview = nullptr;
 
  private:
   bool header();

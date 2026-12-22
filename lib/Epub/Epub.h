@@ -254,7 +254,7 @@ class Epub {
   bool getOptimizerImageDimensions(const std::string& itemHref, uint16_t& width, uint16_t& height) const;
   // Seed exact optimizer images or modestly downscale a PXC2 cover.
   bool seedOptimizerImageCache(const std::string& itemHref, int expectedWidth, int expectedHeight,
-                               const std::string& destPxcPath) const;
+                               const std::string& destPxcPath, Print* preview = nullptr) const;
   BookMetadataCache::SpineEntry getSpineItem(int spineIndex) const;
   BookMetadataCache::TocEntry getTocItem(int tocIndex) const;
   int getSpineItemsCount() const;

@@ -2304,7 +2304,7 @@ bool Epub::getOptimizerImageDimensions(const std::string& itemHref, uint16_t& wi
 }
 
 bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expectedWidth, const int expectedHeight,
-                                   const std::string& destPxcPath) const {
+                                   const std::string& destPxcPath, Print* preview) const {
   if (expectedWidth <= 0 || expectedHeight <= 0 || expectedWidth > 1024 || expectedHeight > 1024 ||
       !OptimizerFormat::dimensions(expectedWidth, expectedHeight) || destPxcPath.empty())
     return false;
@@ -2362,6 +2362,7 @@ bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expect
       FsFile output;
       if (!Storage.openFileForWrite("EBP", temp, output)) return false;
       PxcV2 decoder(*optimizerWorkspace, output, entry, expectedWidth, expectedHeight);
+      if (resizeCover) decoder.preview = preview;
       const bool ok = ZipFile(filepath, &zipDirectoryCache).readStoredFileToStream(entry.pxcHref, decoder) &&
                       decoder.finish() && output.size() == pxcByteCount(expectedWidth, expectedHeight);
       return OptimizerFormat::finishCache(output, Storage, ok, temp.c_str(), destPxcPath.c_str(), backup.c_str());

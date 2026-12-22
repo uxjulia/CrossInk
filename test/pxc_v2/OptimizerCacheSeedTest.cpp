@@ -26,6 +26,7 @@ struct Entry {
   std::string pxcHref = "image.pxc";
 };
 struct PxcV2 : Print {
+  Print* preview = nullptr;
   static inline int attempts = 0;
   PxcV2(PxcV2Workspace&, FsFile&, const Entry&, int w, int h) {
     ++attempts;
@@ -71,7 +72,7 @@ struct Epub {
       if (sink.write(source[i]) != 1) return false;
     return inflateOk;
   }
-  bool seedOptimizerImageCache(const std::string&, int, int, const std::string&) const;
+  bool seedOptimizerImageCache(const std::string&, int, int, const std::string&, Print* = nullptr) const;
 };
 #include "Seed.inc"
 int main() {

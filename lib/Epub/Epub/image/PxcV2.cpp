@@ -118,6 +118,7 @@ bool PxcV2::pixels() {
           target[x / 4] |= level << shift;
         }
         if (out.write(target, targetBytes) != targetBytes) return false;
+        if (preview && preview->write(target, targetBytes) != targetBytes) preview = nullptr;
       }
       ++targetY;
     }
