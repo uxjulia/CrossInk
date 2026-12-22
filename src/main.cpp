@@ -2486,6 +2486,12 @@ void loop() {
     }
   } else if (millis() >= allowSleepAt) {
     const auto powerAction = getPowerButtonAction();
+    const auto* inputActivity = activityManager.inputActivity();
+    // Menus that request Power-as-Confirm own reader-only Power actions.
+    // Keep actions that are available outside the reader (e.g. sleep) global.
+    const bool menuOwnsReaderPower = inputActivity && inputActivity->isBookReaderActivity() &&
+                                     inputActivity->allowPowerAsConfirmInReaderMode() &&
+                                     !isGlobalPowerButtonAction(powerAction);
     if (powerAction == CrossPointSettings::SHORT_PWRBTN::QUICK_LOCK) {
       const bool longPower = gpio.getPowerButtonHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
       if (handleGlobalPowerButtonAction(powerAction,
@@ -2493,7 +2499,7 @@ void loop() {
         lastActivityTime = millis();
         return;
       }
-    } else if (dispatchShortcutAction(powerAction)) {
+    } else if (!menuOwnsReaderPower && dispatchShortcutAction(powerAction)) {
       lastActivityTime = millis();
       return;
     }

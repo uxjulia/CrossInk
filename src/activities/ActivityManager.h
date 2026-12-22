@@ -240,6 +240,7 @@ class ActivityManager {
   bool canSyncOpenEpubOverUsb() const;
   bool closeOpenEpubForUsbSync(std::string& path);
   bool isReaderActivity() const;
+  const Activity* inputActivity() const { return currentActivity.get(); }
   bool openReaderSettingsForTouchscreenEscapeHatch();
   bool handleHomeButtonBackOrHome();
   bool openReaderMenuFromShortcut();
