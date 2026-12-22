@@ -2408,7 +2408,7 @@ bool Epub::ensureOptimizerImageIndex() {
   return prepareOptimizerIndex(identity.crc32, identity.uncompressedSize);
 }
 
-bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size) {
+bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size, size_t packagedSize) {
   if (!size || size > kOptimizerManifestMaxBytes) return false;
   const ZipFile::EntryIdentity identity{crc, 0, size, true};
   const std::string path = cachePath + "/optimizer-images.idx";
@@ -2420,9 +2420,8 @@ bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size) {
     optimizerIndexReady = true;
     return true;
   }
-  size_t packagedSize = 0;
   bool ok = false;
-  if (getItemSize(kOptimizerIndexPath, &packagedSize)) {
+  if (packagedSize || getItemSize(kOptimizerIndexPath, &packagedSize)) {
     if (packagedSize < 32 || packagedSize > 32 + 208 * 256) return false;
     FsFile output;
     if (!Storage.openFileForWrite("EBP", temp, output)) return false;
@@ -2517,7 +2516,7 @@ bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size) {
 // otherwise cost a full directory scan on every wake. Never persist decrypted data.
 void Epub::loadReaderManifests() {
   CssCacheSource::Identity source{};
-  if (decryptor || !CssCacheSource::read(filepath, 1, kXLocationsMaxBytes, source)) {
+  if (decryptor || !CssCacheSource::read(filepath, 2, kXLocationsMaxBytes, source)) {
     loadXLocations();
     ensureOptimizerImageIndex();
     return;
@@ -2533,7 +2532,7 @@ void Epub::loadReaderManifests() {
   FsFile file;
   if (Storage.openFileForRead("EBP", path, file)) {
     if (file.read(header.data(), sizeof(header)) == sizeof(header) &&
-        std::equal(source.begin(), source.end(), header.begin()) && header[6] <= 1 &&
+        std::equal(source.begin(), source.end(), header.begin()) && header[6] <= 2 &&
         header[7] <= kXLocationsMaxBytes && file.size() == sizeof(header) + header[7]) {
       const size_t size = header[7];
       auto* data = size ? static_cast<uint8_t*>(malloc(size + 1)) : nullptr;
@@ -2546,7 +2545,11 @@ void Epub::loadReaderManifests() {
           data[size] = 0;
           parseLocations(data, size);
         }
-        ensureOptimizerImageIndex();
+        // Valid layouts and pixel caches need no optimizer records. Keep
+        // locations ready for the status bar and defer the ZIP/index scan.
+        // Legacy JSON inflation needs the framebuffer loan available here.
+        readerImageIndexAttemptsLeft = header[6] == 2 && !optimizerIndexReady ? 2 : 0;
+        if (header[6] == 1) ensureOptimizerImageIndex();
         return;
       }
       free(data);
@@ -2573,17 +2576,19 @@ void Epub::loadReaderManifests() {
     }
   }
 
-  // Probe both paths together. Never record an I/O failure as absence.
+  // Probe all three paths together. Never record an I/O failure as absence.
   const auto target = [](const char* name, uint16_t index) {
     const auto n = static_cast<uint16_t>(strlen(name));
     return ZipFile::EntryTarget{ZipFile::fnvHash64(name, n), n, index, name};
   };
-  ZipFile::EntryTarget targets[] = {target(kOptimizerManifestPath, 0), target(kXLocationsPath, 1)};
-  if (targets[0].hash > targets[1].hash) std::swap(targets[0], targets[1]);
-  ZipFile::EntryIdentity entries[2]{};
+  ZipFile::EntryTarget targets[] = {target(kOptimizerManifestPath, 0), target(kXLocationsPath, 1),
+                                    target(kOptimizerIndexPath, 2)};
+  std::sort(std::begin(targets), std::end(targets),
+            [](const auto& a, const auto& b) { return a.hash < b.hash || (a.hash == b.hash && a.len < b.len); });
+  ZipFile::EntryIdentity entries[3]{};
   const int hits =
-      ZipFile(filepath, &zipDirectoryCache).fillEntryIdentities(targets, 2, entries, 2, UINT16_MAX, UINT32_MAX);
-  if (hits != int(entries[0].found) + int(entries[1].found)) {
+      ZipFile(filepath, &zipDirectoryCache).fillEntryIdentities(targets, 3, entries, 3, UINT16_MAX, UINT32_MAX);
+  if (hits != int(entries[0].found) + int(entries[1].found) + int(entries[2].found)) {
     loadXLocations();
     ensureOptimizerImageIndex();
     return;
@@ -2602,7 +2607,8 @@ void Epub::loadReaderManifests() {
     }
   }
   std::copy(source.begin(), source.end(), header.begin());
-  header[6] = entries[0].found;
+  const size_t packagedSize = entries[2].found ? entries[2].uncompressedSize : 0;
+  header[6] = !entries[0].found ? 0 : packagedSize ? 2 : 1;
   header[7] = size;
   header[8] = checksum(data);
   if (data) {
@@ -2612,7 +2618,7 @@ void Epub::loadReaderManifests() {
   } else {
     pendingManifestHeader = header;
   }
-  if (entries[0].found) prepareOptimizerIndex(entries[0].crc32, entries[0].uncompressedSize);
+  if (entries[0].found) prepareOptimizerIndex(entries[0].crc32, entries[0].uncompressedSize, packagedSize);
 }
 
 void Epub::writeManifestCache(const std::array<uint32_t, 9>& header, const uint8_t* data) const {

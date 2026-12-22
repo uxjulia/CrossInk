@@ -22,6 +22,7 @@ const std::string& Epub::getLanguage() const {
   static const std::string language = "en";
   return language;
 }
+bool Epub::ensureOptimizerImageIndex() { return true; }
 bool Epub::ensureCssCache() { return true; }
 std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string&, const std::string&, CssParser::CacheLoadMode,
                                                 size_t, ExtendChapterCssInput, void*) const {

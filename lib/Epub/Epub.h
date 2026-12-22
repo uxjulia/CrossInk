@@ -70,6 +70,14 @@ class Epub {
  public:
   void setCancellation(const EpubCancellation* token) { cancellation = token; }
   bool ensureOptimizerImageIndex();
+  // Resolve packaged records before a new section opens the EPUB or an
+  // uncached image is extracted. Retry transient I/O once per open so a
+  // damaged index cannot trigger a ZIP scan for every image.
+  void prepareReaderImageIndex() {
+    if (!readerImageIndexAttemptsLeft) return;
+    --readerImageIndexAttemptsLeft;
+    if (ensureOptimizerImageIndex()) readerImageIndexAttemptsLeft = 0;
+  }
   enum class OpenFailure : uint8_t {
     None,
     OutOfMemory,
@@ -98,9 +106,10 @@ class Epub {
   mutable std::unique_ptr<PxcV2Workspace> optimizerWorkspace;
   uint16_t optimizerIndexCount = 0;
   bool optimizerIndexReady = false;
+  uint8_t readerImageIndexAttemptsLeft = 0;
   bool optimizerManifestAbsent = false;
   void loadReaderManifests();
-  bool prepareOptimizerIndex(uint32_t crc, uint32_t size);
+  bool prepareOptimizerIndex(uint32_t crc, uint32_t size, size_t packagedSize = 0);
   std::array<uint32_t, 9> pendingManifestHeader{};
   void writeManifestCache(const std::array<uint32_t, 9>& header, const uint8_t* data) const;
   bool parseLocations(uint8_t* manifestData, size_t bytesRead);

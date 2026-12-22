@@ -2742,7 +2742,9 @@ void EpubReaderActivity::onEnter() {
       },
       [](void* context, const char* source, const int width, const int height, const char* destination,
          Print* preview) {
-        return static_cast<Epub*>(context)->seedOptimizerImageCache(source, width, height, destination, preview);
+        auto& book = *static_cast<Epub*>(context);
+        book.prepareReaderImageIndex();
+        return book.seedOptimizerImageCache(source, width, height, destination, preview);
       },
       [](void* context, const char* source, size_t& size) {
         return static_cast<Epub*>(context)->readItemToPsram(source, size);

@@ -2766,8 +2766,9 @@ run after it, `u8` reserved) and `lookupCount` lookups (`u16` lookup index,
 ## EPUB `reader-manifests.bin`
 
 Optional for unprotected books. Nine little-endian 32-bit words hold the source
-identity (same six words as the terminal CSS marker, version 1 and limit 65536),
-optimizer manifest presence, X-Locations byte count, and CRC32 of the first
+identity (same six words as the terminal CSS marker, version 2 and limit 65536),
+optimizer status (0 absent, 1 manifest only, 2 packaged image index),
+X-Locations byte count, and CRC32 of the first
 eight words plus the following raw JSON bytes. Zero bytes means no locations.
 Missing or invalid records fall back to the EPUB. Clear the book cache after
 replacing a file while preserving both its size and FAT modification time.
