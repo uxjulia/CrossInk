@@ -4139,7 +4139,9 @@ class SimulatorSmokeTest {
         suggestions.loadOnce("/page-button-end/a.epub");
         if (!suggestions.menuActive()) fail("Page-button end-menu fixture has no suggestions");
         mappedInputManager.setMenuMode(true);
-        if (suggestions.handleMenuInput(mappedInputManager, nullptr) != EndOfBookOptions::Action::None)
+        if (suggestions.handleMenuInput(mappedInputManager,
+                                        mappedInputManager.wasReleased(MappedInputManager::Button::Confirm),
+                                        nullptr) != EndOfBookOptions::Action::None)
           fail("Page-button release moved the end-of-book menu");
         mappedInputManager.setMenuMode(false);
         if (mappedInputManager.wasReleased(button) || tracker.update(mappedInputManager, start + 1100).triggered)
@@ -4796,9 +4798,9 @@ class SimulatorSmokeTest {
           suggestions.render(renderer, input);
           const auto tap = [&](const uint8_t button, std::string* path = nullptr) {
             edge(button, true);
-            suggestions.handleMenuInput(input, path);
+            suggestions.handleMenuInput(input, input.wasReleased(MappedInputManager::Button::Confirm), path);
             edge(button, false);
-            return suggestions.handleMenuInput(input, path);
+            return suggestions.handleMenuInput(input, input.wasReleased(MappedInputManager::Button::Confirm), path);
           };
           if (tap(bottom) != EndOfBookOptions::Action::Redraw) fail("Bottom side key did not move suggestions");
           std::string selected;
