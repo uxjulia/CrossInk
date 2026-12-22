@@ -108,6 +108,7 @@
 - Reduce work before the first page appears after waking by postponing dictionary and recent-book checks and loading the UI fallback font only when needed (#1012).
 - Retry Wi-Fi scans that fail to start and give the first saved network more time to connect automatically (adapted from CrossPoint #4752 and #4740).
 - Use Power to confirm the selected next book on the End of Book screen when Power is assigned a reader-only shortcut (#1040).
+- Mark EPUBs as finished when leaving the End-of-Book screen with **Move Finished Books to Read Folder** enabled (#1042).
 
 ## [v2.0.0] - 2026-11-24
 
