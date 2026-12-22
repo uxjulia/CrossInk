@@ -1,6 +1,7 @@
 #include <Arduino.h>
 
 #include <cassert>
+#include <initializer_list>
 
 #include "BookLoadingFeedback.h"
 #include "components/UITheme.h"
@@ -118,4 +119,22 @@ int main() {
   assert(!cachedHandoff.showCachedEpubLoading(renderer));
   assert(!cachedHandoff.showIndexing(renderer));
   assert(GUI.draws == 10);
+  // The retained page takes precedence over a late cached Loading notice, but
+  // a real rebuild can still report Indexing in either EPUB opening mode.
+  for (const auto mode : {ReaderOpeningNotice::DelayedIndexing, ReaderOpeningNotice::IndexingOnly}) {
+    feedback.start(mode, true);
+    testMillis += 3000;
+    auto restoredReader = feedback;
+    assert(!restoredReader.showCachedEpubLoading(renderer));
+    assert(!restoredReader.hasDrawnOpeningNotice());
+    assert(restoredReader.showIndexing(renderer));
+    assert(!restoredReader.showIndexing(renderer));
+
+    feedback.start(mode);
+    testMillis += 299;
+    assert(!feedback.showCachedEpubLoading(renderer));
+    ++testMillis;
+    assert(feedback.showCachedEpubLoading(renderer));
+    assert(!feedback.showIndexing(renderer));
+  }
 }

@@ -65,7 +65,7 @@
 - Install plugins from the published Plugin Hub catalog after upgrading and load more pages on X3 and X4 (#1006).
 - Preserve Home reading percentages and interrupted bookmark moves when importing legacy reading data.
 - Translate the finished-book sync confirmation and the errors shown when reading statistics or a footnote return position cannot be saved.
-- Skip the Loading popup when books open quickly, including after sleep. Show it when a cached EPUB takes longer to open (#995).
+- Skip the Loading popup when books open quickly, including after sleep. Show it when a cached EPUB takes longer to open, unless the restored Quick Resume page is already visible (#995).
 - Keep EPUB publisher fonts by default when using **Optimize & Upload** on devices that support them. You can still choose **Remove Embedded Fonts** (inspired by CrossPoint #4666).
 - Preserve EPUB image proportions when both width and height are set, including chapter headers (#996).
 - Fix startup reboot loops caused by unsafe firmware builds. Builds now fail if the flash driver cannot safely copy data while the flash cache is off.
