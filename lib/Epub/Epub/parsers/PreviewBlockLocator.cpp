@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "NavigationAnchorAttributes.h"
+
 PreviewBlockLocator::PreviewBlockLocator(const char* anchorId, const IsBlockTagFn isBlockTag)
     : anchorId_(anchorId), isBlockTag_(isBlockTag) {
   if (!anchorId_ || anchorId_[0] == '\0' || !isBlockTag_) {
@@ -39,18 +41,10 @@ void XMLCALL PreviewBlockLocator::handleStartElement(void* userData, const XML_C
   auto* self = static_cast<PreviewBlockLocator*>(userData);
   self->ordinal_ += 1;
 
-  const char* id = nullptr;
-  for (int i = 0; atts && atts[i]; i += 2) {
-    if (strcmp(atts[i], "id") == 0) {
-      id = atts[i + 1];
-      break;
-    }
-  }
-
   // An aside can be one of many notes sharing a wrapper. Keep it a preview
   // boundary without changing how the chapter renderer lays out asides.
   const bool isPreviewBoundary = strcmp(name, "aside") == 0 || self->isBlockTag_(name);
-  if (id && strcmp(id, self->anchorId_) == 0) {
+  if (navigationAnchorAttributes(name, atts).matches(self->anchorId_)) {
     // A block that carries the anchor itself is already the right starting point. An inline anchor
     // resolves outwards to its innermost enclosing block so that block's leading text is kept.
     self->startOrdinal_ = (isPreviewBoundary || self->openBlockCount_ == 0)

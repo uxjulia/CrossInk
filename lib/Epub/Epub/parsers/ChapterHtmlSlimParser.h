@@ -385,7 +385,7 @@ class ChapterHtmlSlimParser {
   bool isScanningForPreviewAnchor() const {
     return !relayoutPreviewParagraph && isPreviewBuild() && !previewAnchorFound;
   }
-  bool handlePreviewScanStart(const XML_Char** atts);
+  bool handlePreviewScanStart(const XML_Char* name, const XML_Char** atts);
   void locatePreviewBlockStart();
   void startPreviewAtAnchor();
   void stopPreviewIfPageLimitReached();

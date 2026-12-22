@@ -58,6 +58,25 @@ TEST(PreviewBlockLocatorTest, InlineAnchorResolvesToEnclosingParagraph) {
   EXPECT_EQ(locate(kLotrNote, "aEU6"), kLotrParagraphOrdinal);
 }
 
+TEST(PreviewBlockLocatorTest, LegacyNamedEndnoteResolvesToItsOwnParagraph) {
+  const std::string xml =
+      R"(<html><body><div id="edn1"><p><a name="_edn1" href="chapter.xhtml#ref1">1</a>First</p></div>)"
+      R"(<div id="edn2"><p><a href="chapter.xhtml#ref2" name="_edn2">2</a>Second</p></div></body></html>)";
+  EXPECT_EQ(locate(xml, "_edn1"), 4u);
+  EXPECT_EQ(locate(xml, "_edn2"), 7u);
+  EXPECT_EQ(locate(xml, "edn2"), 6u);
+}
+
+TEST(PreviewBlockLocatorTest, LegacyAliasCanCoexistWithId) {
+  const std::string xml = R"(<html><body><p><a id="modern" name="legacy">note</a></p></body></html>)";
+  EXPECT_EQ(locate(xml, "modern"), 3u);
+  EXPECT_EQ(locate(xml, "legacy"), 3u);
+}
+
+TEST(PreviewBlockLocatorTest, NameOnNonAnchorDoesNotResolve) {
+  EXPECT_EQ(locate(R"(<html><body><p name="note">Not an anchor</p></body></html>)", "note"), 0u);
+}
+
 TEST(PreviewBlockLocatorTest, BlockAnchorResolvesToItself) {
   // A note whose id is already on the block must not widen outwards to the enclosing <div>.
   const std::string xml = R"(<html><body><div><p>before</p><p id="note">target</p></div></body></html>)";

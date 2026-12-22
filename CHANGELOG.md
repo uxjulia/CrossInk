@@ -49,6 +49,7 @@
 - Open the selected EPUB footnote from the reader menu when its inline anchor isn't indexed (adapted from CrossPoint #4887).
 - Keep EPUB chapter links out of the Footnotes menu without disabling taps on those links.
 - Keep installed TTF and OTF fonts from being treated as bitmap font updates in Font Downloads (adapted from CrossPoint #4915).
+- Open EPUB footnotes that use legacy named HTML anchors, including converted books (#1041).
 
 ## [v2.1.0] - 2026-12-14
 

@@ -2513,6 +2513,34 @@ TEST_F(ChapterHtmlSlimParserTest, FragmentFlushKeepsBufferedTableCellIntact) {
   EXPECT_EQ(parser.currentTextBlock->size(), parser.bufferedWordsBeforeLayoutLimit() + 1);
 }
 
+TEST_F(ChapterHtmlSlimParserTest, LegacyNamedEndnoteBuildsTargetedPreview) {
+  parser.completePageFn = [](std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t, uint32_t) {};
+  Storage.files[filepath] =
+      "<html><body><div id='edn1'><p><a name='_edn1' href='chapter.xhtml#ref1'>1</a>First note.</p></div>"
+      "<div id='edn2'><p><a name='_edn2' href='chapter.xhtml#ref2'>2</a>Second note.</p></div></body></html>";
+  parser.previewAnchor = "_edn2";
+  parser.previewMaxPages = 3;
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  EXPECT_TRUE(parser.previewAnchorFound);
+  const auto& anchors = parser.getAnchors();
+  EXPECT_NE(std::find(anchors.begin(), anchors.end(), std::make_pair(std::string("_edn2"), uint16_t{0})),
+            anchors.end());
+  EXPECT_GT(parser.completedPageCount, 0);
+}
+
+TEST_F(ChapterHtmlSlimParserTest, NamedAnchorCanBeIndexedForNavigation) {
+  parser.completePageFn = [](std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t, uint32_t) {};
+  Storage.files[filepath] =
+      "<html><body><p><a name='legacy' href='chapter.xhtml#ref'>1</a>Note text.</p>"
+      "<p name='not-a-target'>Other text.</p></body></html>";
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  const auto& anchors = parser.getAnchors();
+  EXPECT_NE(std::find(anchors.begin(), anchors.end(), std::make_pair(std::string("legacy"), uint16_t{0})),
+            anchors.end());
+  EXPECT_EQ(std::find(anchors.begin(), anchors.end(), std::make_pair(std::string("not-a-target"), uint16_t{0})),
+            anchors.end());
+}
+
 TEST_F(ChapterHtmlSlimParserTest, SingleHugeCallbackHonorsPreviewPageLimit) {
   renderer.textAdvancePerChar = 4;
   parser.viewportHeight = 48;
