@@ -313,24 +313,25 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
   for (int orientation = 0; orientation < 4; ++orientation)
     for (bool text : {false, true}) {
       std::vector<uint8_t> expectedLsb, expectedMsb;
-      for (int path = 0; path < 5; ++path) {
+      for (int path = 0; path < 6; ++path) {
         ImageBlock::releaseSessionPixelCache();
-        fakeheap::reset(path != 0);
+        fakeheap::reset(path != 0 && path != 5);
+        if (path == 0) fakeheap::internal.largest = 8192;
         GfxRenderer r;
         r.orientation = GfxRenderer::Orientation(orientation);
         // Strips, async allocation failures, two async planes, retained full scratch.
         if (path == 1) fakeheap::external.failOnAttempt = 1;
         if (path == 2) fakeheap::external.failOnAttempt = 2;
         int w = r.getScreenWidth() - 7, h = r.getScreenHeight() - 11;
-        Storage.put("one_gray_v4.pxc", cache(w, h));
-        Storage.put("two_gray_v4.pxc", cache(21, 23));
+        Storage.put(getCachePath("one.jpg", true), cache(w, h));
+        Storage.put(getCachePath("two.jpg", true), cache(21, 23));
         ImageBlock one("one.jpg", "", w, h), two("two.jpg", "", 21, 23);
         Page page;
         page.images = {{&one, -3, 2}, {&two, 9, 83}};
         std::vector<uint8_t> scratch(r.stride * (path == 4 ? r.height : 80));
         const auto live = r.bw;
         ASSERT_TRUE(EpubGrayscale::runTiledGrayscalePass(r, page, 1, 0, 0, true, text, true, scratch.data(),
-                                                         scratch.size(), path != 0 && path != 4));
+                                                         scratch.size(), path >= 1 && path <= 3));
         EXPECT_EQ(page.imageVisits, path < 2 ? 14 : 2);
         EXPECT_EQ(page.allVisits, text ? page.imageVisits : 0);
         EXPECT_EQ(r.bw, live);
@@ -342,10 +343,10 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
         } else {
           EXPECT_EQ(r.lsb, expectedLsb);
           EXPECT_EQ(r.msb, expectedMsb);
-          if (path != 4) EXPECT_EQ(r.events.front(), "wait");
+          if (path >= 1 && path <= 3) EXPECT_EQ(r.events.front(), "wait");
         }
         std::vector<std::string> expected;
-        if (path != 0 && path != 4) expected.push_back("wait");
+        if (path >= 1 && path <= 3) expected.push_back("wait");
         expected.insert(expected.end(), path < 2 ? 7 : 1, "lsb");
         expected.insert(expected.end(), path < 2 ? 7 : 1, "msb");
         expected.push_back("gray");

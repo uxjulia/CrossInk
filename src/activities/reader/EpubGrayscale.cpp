@@ -167,7 +167,8 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
 #endif
     }
 #if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
-    if (usePsramPlanes && msbPlaneBuf && needsTextGrayscale && !needsImageGrayscale && !renderer.grayPlanesAreAbsolute()) {
+    if (usePsramPlanes && msbPlaneBuf && needsTextGrayscale && !needsImageGrayscale &&
+        !renderer.grayPlanesAreAbsolute()) {
       renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
       renderer.beginGrayPairTarget(lsbPlaneBuf.get(), msbPlaneBuf.get());
       renderer.clearScreen(0x00);
@@ -177,7 +178,8 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
 #endif
     {
       if (!renderPlaneToBuffer(GfxRenderer::GRAYSCALE_LSB, lsbPlaneBuf.get())) return failedImageReplay();
-      if (msbPlaneBuf && !renderPlaneToBuffer(GfxRenderer::GRAYSCALE_MSB, msbPlaneBuf.get())) return failedImageReplay();
+      if (msbPlaneBuf && !renderPlaneToBuffer(GfxRenderer::GRAYSCALE_MSB, msbPlaneBuf.get()))
+        return failedImageReplay();
     }
 
     renderer.waitRefreshComplete();
@@ -219,11 +221,20 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
     return false;
   }
 
+  // Portrait strips intersect every source row. Cache one display-oriented
+  // mask at a time when there is room, releasing it before the next page.
+  // PSRAM readers normally already have a full-sized scratch buffer.
+  HeapByteBuffer imagePlane;
+  if (needsImageGrayscale && !asyncRefreshPending && scratchSize < planeBytes && planeBufferFits()) {
+    imagePlane = allocatePlane();
+    if (imagePlane) scratch = imagePlane.get();
+  }
+
   // Use all available scratch rows: a retained PSRAM plane visits the page
   // once per mask instead of once per 80-row band. The live BW framebuffer
   // and the display/cleanup sequence remain unchanged.
-  const int scratchRows =
-      static_cast<int>(std::min(scratchSize / displayWidthBytes, static_cast<size_t>(displayHeight)));
+  const int scratchRows = static_cast<int>(
+      std::min((imagePlane ? planeBytes : scratchSize) / displayWidthBytes, static_cast<size_t>(displayHeight)));
   // Capture complete line bounds on the first strip; later strips skip all
   // word shaping, font lookups and decorations for lines they cannot touch.
   const GfxRenderer::TextCullingScope textCulling(renderer, scratchRows < displayHeight);
