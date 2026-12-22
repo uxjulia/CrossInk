@@ -1,4 +1,4 @@
-## [v2.1.0] - 2026-12-14
+## [v2.1.0] - 2026-12-22
 
 ### Added
 
@@ -18,6 +18,7 @@
 - Show estimated EPUB reading speed on Dashboard Home and in per-book Reading Stats. The estimate builds across reading sessions and is saved with the book.
 - Add optional **Session WPM** and **Book WPM** items to either EPUB reader status bar. See your current session pace or your estimate across all reading sessions for that book. Both show `-- WPM` until there’s enough reading data.
 - On EEGO A4, use **Settings > System > Advanced > Calibrate Display Voltage** to help reduce ghosting (adapted from CrossPoint #4813).
+- Show the detected display controller variant in Device Info and exported support information when available.
 
 ### Changed
 
@@ -41,7 +42,7 @@
 - Keep the reading percentage visible on Lyra Carousel Home when there is not enough room below the progress bar (#993).
 - Match CrossPoint’s web plugin host, downloads and catalog lists so companion apps can start Protected Content jobs.
 - Skip unnecessary Cover Grid loading for EPUBs without covers when they return to Recents.
-- Exit USB Drive automatically on BOOX Picco when unplugged after a transfer. On EEGO A4, use **Disconnect USB Drive** to return Home if USB Drive stays open after safely ejecting and unplugging (#990).
+- Exit USB Drive automatically on BOOX Picco when unplugged after a transfer. On EEGO A4, use **Disconnect USB Drive** to return Home if USB Drive stays open after safely ejecting and unplugging; the button labels are centered (#990, #1031).
 - Clear the DNS cache safely when Wi-Fi addresses change to prevent a possible crash.
 - Preserve the original line breaks and indentation in EPUB preformatted text, such as shaped poems.
 - Stay in the selected chapter when following EPUB Contents links, including links to positions within a chapter.
@@ -107,6 +108,11 @@
 - Avoid a screen flash when opening the reader drawer over text on X4 Pro.
 - Reduce work before the first page appears after waking by postponing dictionary and recent-book checks and loading the UI fallback font only when needed (#1012).
 - Retry Wi-Fi scans that fail to start and give the first saved network more time to connect automatically (adapted from CrossPoint #4752 and #4740).
+- Register quick taps on the EEGO A4 Home button more reliably and respond immediately when Double Tap is set to Ignore.
+- Keep finished books out of Recents and load older reading lists more reliably.
+- Avoid flashing the screen when selecting text for a dictionary lookup or clipping.
+- Recover interrupted bookmark sync, carry pending deletions when moving books to Read, and hide empty bookmark lists.
+- Display web plugin settings forms with their intended styling (#1037).
 - Use Power to confirm the selected next book on the End of Book screen when Power is assigned a reader-only shortcut (#1040).
 - Mark EPUBs as finished when leaving the End-of-Book screen with **Move Finished Books to Read Folder** enabled (#1042).
 - Wrap long reader-type labels on Dashboard Home and sleep screens so the full label remains visible.
