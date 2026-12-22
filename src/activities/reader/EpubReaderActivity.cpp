@@ -10022,7 +10022,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   if (EpubGrayscale::runTiledGrayscalePass(renderer, *page, fontId, orientedMarginLeft, orientedMarginTop,
                                            foregroundBlack, needsTextGrayscale, needsImageGrayscale,
                                            grayscaleStripScratch.get(), grayscaleStripScratchSize, overlapRefresh,
-                                           &imageReplayFailed)) {
+                                           &imageReplayFailed, gpio.deviceIsX3())) {
     presentedPageUsesGrayscale = true;
     return true;
   }

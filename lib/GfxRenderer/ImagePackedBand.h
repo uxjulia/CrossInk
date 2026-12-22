@@ -26,6 +26,7 @@ struct BandTarget {
   std::ptrdiff_t columnStep;  // Signed framebuffer stride
   glyphBitmap::Plane plane;
   bool absolute;
+  uint8_t* pairedMsb = nullptr;
 };
 
 // Draw applies the normal plane rules, including replacing BW pixels with white.
@@ -67,6 +68,8 @@ inline void drawBand(RowAtLane rowAtLane, uint8_t valid, BandColumns columns, Ba
           whitePixels == WhitePixels::KeepBackground ? valid & static_cast<uint8_t>(~(low & high)) : valid;
       const auto offset = (column + c - columns.first) * target.columnStep;
       imagePlane::merge(target.firstByte[offset], low, high, mask, target.plane, target.absolute);
+      if (target.pairedMsb)
+        imagePlane::merge(target.pairedMsb[offset], low, high, mask, glyphBitmap::Plane::GrayMSB, target.absolute);
     }
   }
 }

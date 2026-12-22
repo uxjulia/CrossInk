@@ -14,7 +14,7 @@ class Writer {
  public:
   Writer(const glyphBitmap::Target& target, int width, int first, int end, int top, int bottom,
          glyphBitmap::Plane plane, bool absolute, bool whiteAsTransparent, bool enabled,
-         std::span<uint8_t> scratch = {});
+         std::span<uint8_t> scratch = {}, uint8_t* pairedMsb = nullptr);
   ~Writer();
   Writer(const Writer&) = delete;
   Writer& operator=(const Writer&) = delete;
@@ -24,6 +24,7 @@ class Writer {
 
  private:
   glyphBitmap::Target target;
+  uint8_t* pairedMsb;
   int width, first, end, top, bottom;
   glyphBitmap::Plane plane;
   bool absolute, whiteAsTransparent;

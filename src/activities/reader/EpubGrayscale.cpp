@@ -77,15 +77,20 @@ bool runAbsoluteImageGrayscalePass(GfxRenderer& renderer, const Page& page, cons
     LOG_ERR("EPS", "Cannot render complete absolute image planes");
     return false;
   }
+  // Placeholder drawing and AA text still require the original per-plane
+  // composition order. Plain covers can fill both absolute planes at once.
+  const bool pair = !needsTextGrayscale && !ImageBlock::hasRenderFailures();
+  if (pair) memcpy(msb, renderer.getFrameBuffer(), bytes);
   for (const auto mode : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
     auto* plane = mode == GfxRenderer::GRAYSCALE_LSB ? lsb : msb;
     // Black/white have the same bit in both absolute planes. Seed the complete
     // page, including non-AA text and transient overlays, before replacing images.
-    memcpy(plane, renderer.getFrameBuffer(), bytes);
+    const bool drawImages = !pair || plane == lsb;
+    if (drawImages) memcpy(plane, renderer.getFrameBuffer(), bytes);
     renderer.setRenderMode(mode);
-    renderer.beginStripTarget(plane, 0, height);
+    renderer.beginStripTarget(plane, 0, height, pair && plane == lsb ? msb : nullptr);
     if (needsTextGrayscale) page.renderText(renderer, fontId, marginLeft, marginTop, foregroundBlack);
-    if (!page.renderImages(renderer, fontId, marginLeft, marginTop, foregroundBlack)) {
+    if (drawImages && !page.renderImages(renderer, fontId, marginLeft, marginTop, foregroundBlack)) {
       renderer.endStripTarget();
       return false;
     }
@@ -104,7 +109,7 @@ bool runAbsoluteImageGrayscalePass(GfxRenderer& renderer, const Page& page, cons
 bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fontId, const int marginLeft,
                            const int marginTop, const bool foregroundBlack, const bool needsTextGrayscale,
                            const bool needsImageGrayscale, uint8_t* scratch, const size_t scratchSize,
-                           const bool asyncRefreshPending, bool* imageReplayFailed) {
+                           const bool asyncRefreshPending, bool* imageReplayFailed, bool interleaveImageStrips) {
   if (imageReplayFailed) *imageReplayFailed = false;
   const auto failedImageReplay = [&]() {
     if (asyncRefreshPending) renderer.waitRefreshComplete();
@@ -235,14 +240,25 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
   // and the display/cleanup sequence remain unchanged.
   const int scratchRows = static_cast<int>(
       std::min((imagePlane ? planeBytes : scratchSize) / displayWidthBytes, static_cast<size_t>(displayHeight)));
+  // The X3 accepts independently addressed windows in either plane. Split
+  // one transient allocation in half. Other controllers get complete planes
+  // in their normal order if a second PSRAM buffer fits.
+  const bool pairImages = needsImageGrayscale && !needsTextGrayscale && !asyncRefreshPending &&
+                          !ImageBlock::hasRenderFailures() && scratchRows == displayHeight;
+  auto highPlane = pairImages && usePsramPlanes && planeBufferFits() ? allocatePlane() : HeapByteBuffer{};
+  const bool split = pairImages && !highPlane && interleaveImageStrips && scratchRows >= 2;
+  const int bandRows = split ? scratchRows / 2 : scratchRows;
+  uint8_t* high = split ? scratch + static_cast<size_t>(bandRows) * displayWidthBytes : highPlane.get();
+
   // Capture complete line bounds on the first strip; later strips skip all
   // word shaping, font lookups and decorations for lines they cannot touch.
   const GfxRenderer::TextCullingScope textCulling(renderer, scratchRows < displayHeight);
   const auto renderPlane = [&](const GfxRenderer::RenderMode mode, const bool lsbPlane) {
     renderer.setRenderMode(mode);
-    for (int y = 0; y < displayHeight; y += scratchRows) {
-      const int rows = std::min(scratchRows, displayHeight - y);
-      renderer.beginStripTarget(scratch, y, rows);
+    for (int y = 0; y < displayHeight; y += bandRows) {
+      const int rows = std::min(bandRows, displayHeight - y);
+      if (high) memset(high, 0, static_cast<size_t>(rows) * displayWidthBytes);
+      renderer.beginStripTarget(scratch, y, rows, high);
       renderer.clearScreen(0x00);
       if (needsTextGrayscale) {
         page.renderText(renderer, fontId, marginLeft, marginTop, foregroundBlack);
@@ -251,11 +267,12 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
       renderer.endStripTarget();
       if (!ok) return false;
       renderer.writeGrayscalePlaneStrip(lsbPlane, scratch, y, rows);
+      if (high) renderer.writeGrayscalePlaneStrip(false, high, y, rows);
     }
     return true;
   };
 
-  if (!renderPlane(GfxRenderer::GRAYSCALE_LSB, true) || !renderPlane(GfxRenderer::GRAYSCALE_MSB, false))
+  if (!renderPlane(GfxRenderer::GRAYSCALE_LSB, true) || (!high && !renderPlane(GfxRenderer::GRAYSCALE_MSB, false)))
     return failedImageReplay();
 
   renderer.setRenderMode(GfxRenderer::BW);

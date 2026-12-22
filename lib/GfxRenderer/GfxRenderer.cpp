@@ -2804,7 +2804,8 @@ void GfxRenderer::clearScreen(const uint8_t color) const {
   display.clearScreen(color);
 }
 
-void GfxRenderer::beginStripTarget(uint8_t* scratch, int stripY0, int stripRows) const {
+void GfxRenderer::beginStripTarget(uint8_t* scratch, int stripY0, int stripRows, uint8_t* imageMsb) const {
+  imageMsb_ = imageMsb;
   // Band is caller-guaranteed in-bounds (the reader's grayscale loop computes
   // it); assert catches future misuse in debug before it mis-renders or wraps
   // the downstream uint16_t cast in writeGrayscalePlaneStrip.
@@ -2829,6 +2830,7 @@ void GfxRenderer::endStripTarget() const {
 #endif
   _stripActive = false;
   _stripBuf = nullptr;
+  imageMsb_ = nullptr;
   _stripY0 = 0;
   _stripRows = 0;
 }

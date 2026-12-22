@@ -313,9 +313,9 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
   for (int orientation = 0; orientation < 4; ++orientation)
     for (bool text : {false, true}) {
       std::vector<uint8_t> expectedLsb, expectedMsb;
-      for (int path = 0; path < 6; ++path) {
+      for (int path = 0; path < 7; ++path) {
         ImageBlock::releaseSessionPixelCache();
-        fakeheap::reset(path != 0 && path != 5);
+        fakeheap::reset(path != 0 && path < 5);
         if (path == 0) fakeheap::internal.largest = 8192;
         GfxRenderer r;
         r.orientation = GfxRenderer::Orientation(orientation);
@@ -331,8 +331,8 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
         std::vector<uint8_t> scratch(r.stride * (path == 4 ? r.height : 80));
         const auto live = r.bw;
         ASSERT_TRUE(EpubGrayscale::runTiledGrayscalePass(r, page, 1, 0, 0, true, text, true, scratch.data(),
-                                                         scratch.size(), path >= 1 && path <= 3));
-        EXPECT_EQ(page.imageVisits, path < 2 ? 14 : 2);
+                                                         scratch.size(), path >= 1 && path <= 3, nullptr, path == 6));
+        EXPECT_EQ(page.imageVisits, path < 2 ? 14 : !text && path == 4 ? 1 : !text && path == 6 ? 3 : 2);
         EXPECT_EQ(page.allVisits, text ? page.imageVisits : 0);
         EXPECT_EQ(r.bw, live);
         EXPECT_EQ(r.mode, GfxRenderer::BW);
@@ -349,6 +349,7 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
         if (path >= 1 && path <= 3) expected.push_back("wait");
         expected.insert(expected.end(), path < 2 ? 7 : 1, "lsb");
         expected.insert(expected.end(), path < 2 ? 7 : 1, "msb");
+        if (path == 6 && !text) expected = {"lsb", "msb", "lsb", "msb", "lsb", "msb"};
         expected.push_back("gray");
         expected.push_back("cleanup");
         EXPECT_EQ(r.events, expected);
@@ -468,7 +469,7 @@ TEST_F(EpubGrayscaleTest, AbsoluteImagesReplaceAllFourLevelsAndPreserveTheRestOf
     page.images = {{&image, 9, 13}};
     std::vector<uint8_t> low(base.size()), high(base.size());
     ASSERT_TRUE(EpubGrayscale::runAbsoluteImageGrayscalePass(r, page, 1, 0, 0, low.data(), high.data(), low.size(),
-                                                             nullptr, nullptr, true));
+                                                             nullptr, nullptr, orientation % 2 != 0));
     for (int plane = 0; plane < 2; ++plane) {
       auto expected = base;
       for (int y = 0; y < 23; ++y) {
@@ -502,8 +503,8 @@ TEST_F(EpubGrayscaleTest, AbsoluteImagesReplaceAllFourLevelsAndPreserveTheRestOf
     EXPECT_FALSE(r.absolute);
     EXPECT_EQ(r.mode, GfxRenderer::BW);
     EXPECT_EQ(r.events, (std::vector<std::string>{"copy", "gray", "cleanup"}));
-    EXPECT_EQ(page.allVisits, 2);
-    EXPECT_EQ(page.imageVisits, 2);
+    EXPECT_EQ(page.allVisits, orientation % 2 ? 2 : 0);
+    EXPECT_EQ(page.imageVisits, orientation % 2 ? 2 : 1);
   }
 }
 
@@ -583,7 +584,8 @@ TEST_F(EpubGrayscaleTest, AbsoluteReplayFailureDiscardsBothPlanesBeforePresentin
     Page page;
     page.failImageVisit = fail;
     std::vector<uint8_t> low(base.size()), high(base.size());
-    EXPECT_FALSE(EpubGrayscale::runAbsoluteImageGrayscalePass(r, page, 1, 0, 0, low.data(), high.data(), low.size()));
+    EXPECT_FALSE(EpubGrayscale::runAbsoluteImageGrayscalePass(r, page, 1, 0, 0, low.data(), high.data(), low.size(),
+                                                              nullptr, nullptr, fail == 2));
     EXPECT_EQ(r.bw, base);
     EXPECT_FALSE(r.active);
     EXPECT_TRUE(r.events.empty());

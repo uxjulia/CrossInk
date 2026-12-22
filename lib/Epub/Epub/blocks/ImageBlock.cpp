@@ -294,9 +294,31 @@ imagePacked::Writer packedCacheWriter(const GfxRenderer& renderer, const DirectP
                               {pw.phyXBase + x * pw.phyXStepX, pw.phyYBase + x * pw.phyYStepX, pw.phyXStepX,
                                pw.phyYStepX, pw.phyXStepY, pw.phyYStepY}},
                              width, clip.x0, clip.x1, y + clip.y0, y + clip.y1, plane, pw.absoluteGray, false,
-                             pw.grayscale && !pw.finalMonochrome);
+                             pw.grayscale && !pw.finalMonochrome, {}, renderer.imageMsbTarget());
 }
 #endif
+
+// Both masks use the same clipped physical address. Overlay masks only
+// accumulate gray pixels, while absolute planes also replace black and white.
+void writeImagePairRow(DirectPixelWriter& pw, uint8_t* msb, const uint8_t* row, int x, int y,
+                       const CachedImageClip& clip) {
+  pw.beginRow(y);
+  for (int col = clip.x0; col < clip.x1; ++col) {
+    const int level = (row[col / 4] >> (6 - (col & 3) * 2)) & 3;
+    if (!pw.absoluteGray && (level == 0 || level == 3)) continue;
+    const int px = pw.rowPhyXBase + (x + col) * pw.phyXStepX;
+    const int py = pw.rowPhyYBase + (x + col) * pw.phyYStepX - pw.originY;
+    const size_t offset = static_cast<size_t>(py) * pw.displayWidthBytes + px / 8;
+    const uint8_t mask = 0x80 >> (px & 7);
+    if (pw.absoluteGray) {
+      pw.fb[offset] = (pw.fb[offset] & ~mask) | ((level & 1) ? mask : 0);
+      msb[offset] = (msb[offset] & ~mask) | ((level & 2) ? mask : 0);
+    } else {
+      if (level == 1) pw.fb[offset] |= mask;
+      msb[offset] |= mask;
+    }
+  }
+}
 
 bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint16_t cachedWidth,
                         const uint16_t cachedHeight, const int x, const int y, const bool imageGrayscale) {
@@ -315,6 +337,10 @@ bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint
 #if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
     if (packed.writeRow(rowBuffer, y + row)) continue;
 #endif
+    if (auto* msb = renderer.imageMsbTarget()) {
+      writeImagePairRow(pw, msb, rowBuffer, x, y + row, clip);
+      continue;
+    }
     pw.beginRow(y + row);
     for (int col = clip.x0; col < clip.x1; ++col) {
       const int byteIdx = col >> 2;
@@ -441,6 +467,10 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
 #if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
     if (packed.writeRow(rowBuffer, destY)) continue;
 #endif
+    if (auto* msb = renderer.imageMsbTarget()) {
+      writeImagePairRow(pw, msb, rowBuffer, x, destY, clip);
+      continue;
+    }
     pw.beginRow(destY);
     // Clip before unpacking, including portrait strip columns. Row reads stay
     // sequential and batched; this reduces pixel work, not portrait SD bytes.
@@ -499,6 +529,8 @@ void ImageBlock::prepareCache(const bool grayscale) const {
 bool ImageBlock::needsDecode(const bool grayscale) const {
   return !imageFailedThisSession(imagePath, grayscale) && !hasValidCache(grayscale);
 }
+
+bool ImageBlock::hasRenderFailures() { return failedImageCount != 0; }
 
 void ImageBlock::clearSessionRenderFailures() {
   failedImageCount = 0;
