@@ -242,6 +242,9 @@ inline bool settingShowsNavigationCaret(const SettingInfo& setting) {
 
 class SettingsActivity final : public Activity {
 #ifdef SIMULATOR
+  bool simulatorPageTurnHelpComplete = false;
+#endif
+#ifdef SIMULATOR
   friend struct ScreenCalibrationSmokeTest;
   friend struct ReaderDrawerLayoutSmokeTest;
 #endif
@@ -385,6 +388,18 @@ class SettingsActivity final : public Activity {
   void enableTouchscreenRecovery() { touchscreenRecovery = true; }
 #ifdef SIMULATOR
   void simulatorOpenFrontButtons();
+  void simulatorOpenPageTurnDirections() {
+    selectedCategoryIndex = 2;
+    activeSubmenu = SettingAction::ControlsPageTurnDirections;
+    setCurrentSettingsForCategory();
+    selectedSettingIndex = 1;
+  }
+  bool simulatorLastPageTurnRowVisible() const {
+    return selectedSettingIndex - 1 == 3 && topIndex <= 3 && topIndex + visibleRows > 3;
+  }
+  bool simulatorPageTurnHelpFits() const {
+    return simulatorPageTurnHelpComplete && settingsCount == 4 && visibleRows >= 1;
+  }
   int simulatorCategoryIndex() const { return selectedCategoryIndex; }
   int simulatorSelectedIndex() const { return selectedSettingIndex; }
   bool simulatorOptionPopupActive() const { return optionPopup.isActive(); }

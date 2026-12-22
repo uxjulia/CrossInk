@@ -15,6 +15,9 @@
 #include "util/ButtonNavigator.h"
 
 class ControlsOptionsActivity final : public Activity {
+#ifdef SIMULATOR
+  bool simulatorPageTurnHelpComplete = false;
+#endif
   ButtonNavigator buttonNavigator;
   int selectedIndex = 0;
   int settingsCount = 0;
@@ -60,6 +63,15 @@ class ControlsOptionsActivity final : public Activity {
       : Activity("ControlsOptions", renderer, mappedInput),
         uiTarget(makeUiTarget(renderer)),
         app(uiTarget, uiTarget.deviceContext()) {}
+#ifdef SIMULATOR
+  void simulatorOpenPageTurnDirections() { openSubmenu(SettingAction::ControlsPageTurnDirections); }
+  bool simulatorLastPageTurnRowVisible() const {
+    return selectedIndex == 3 && topIndex <= 3 && topIndex + visibleRows > 3;
+  }
+  bool simulatorPageTurnHelpFits() const {
+    return simulatorPageTurnHelpComplete && settingsCount == 4 && visibleRows >= 1;
+  }
+#endif
   void onEnter() override;
   void loop() override;
   void render(RenderLock&&) override;

@@ -2179,7 +2179,11 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   }
 
   if (activeSubmenu == SettingAction::ControlsPageTurnDirections) {
-    drawSettingsHelpText(screen, static_cast<int16_t>(metrics.contentSidePadding), tr(STR_PAGE_TURN_DIRECTIONS_HELP));
+#ifdef SIMULATOR
+    simulatorPageTurnHelpComplete =
+#endif
+        drawSettingsHelpText(screen, renderer, static_cast<int16_t>(metrics.contentSidePadding),
+                             tr(STR_PAGE_TURN_DIRECTIONS_HELP));
   }
 
   // Settings rows. Values are built per render and owned for the draw only.
@@ -2241,6 +2245,9 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   }
   configureUiListSectionHeaders(props, screen.theme());
   const auto rows = configureUiList(props, screen.theme(), screen.body());
+#ifdef SIMULATOR
+  if (activeSubmenu == SettingAction::ControlsPageTurnDirections) simulatorPageTurnHelpComplete &= rows > 0;
+#endif
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);  // clamp to range
   props.topIndex = static_cast<uint16_t>(topIndex);

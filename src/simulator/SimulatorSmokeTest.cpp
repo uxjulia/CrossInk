@@ -90,6 +90,7 @@
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/BookStatsActivity.h"
 #include "activities/reader/BookStatsView.h"
+#include "activities/reader/ControlsOptionsActivity.h"
 #include "activities/reader/DictionaryDefinitionActivity.h"
 #include "activities/reader/DictionaryWordSelectActivity.h"
 #include "activities/reader/EndOfBookOptions.h"
@@ -5118,6 +5119,71 @@ class SimulatorSmokeTest {
     renderer.setOrientation(savedOrientation);
     SETTINGS.uiScale = savedScale;
     ButtonNavigator::setMappedInputManager(mappedInputManager);
+  }
+
+  static void verifyPageTurnHelpLayout() {
+    if (!deviceSupportsPageTurnDirections(gpio)) return;
+    JsonDocument original;
+    SETTINGS.toJson(original);
+    const auto orientation = renderer.getOrientation();
+    const auto theme = SETTINGS.uiTheme;
+    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
+    SETTINGS.sideButtonOrientationAware = 1;
+    SETTINGS.frontButtonOrientationAware = CrossPointSettings::FRONT_ORIENTATION_AWARE_NAV_BUTTONS;
+    for (uint8_t t = 0; t < CrossPointSettings::UI_THEME_COUNT; ++t) {
+      SETTINGS.uiTheme = t;
+      UITheme::getInstance().reload();
+      for (uint8_t scale = 0; scale < CrossPointSettings::UI_SCALE_COUNT; ++scale) {
+        SETTINGS.uiScale = scale;
+        for (const auto rotation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise,
+                                    GfxRenderer::PortraitInverted, GfxRenderer::LandscapeCounterClockwise}) {
+          renderer.setOrientation(rotation);
+          SETTINGS.orientation = static_cast<uint8_t>(rotation);
+          const auto advanceRows = [&](Activity& menu) {
+            for (int i = 0; i < 3; ++i) {
+              mappedInputManager.simulatorInjectRelease(
+                  mappedInputManager.menuButton(MappedInputManager::Button::Down));
+              menu.loop();
+              mappedInputManager.simulatorClearInputFrame();
+            }
+          };
+          RenderLock lock;
+          SettingsActivity global(renderer, mappedInputManager);
+          global.onEnter();
+          global.simulatorOpenPageTurnDirections();
+          global.render(std::move(lock));
+          if (!global.simulatorPageTurnHelpFits())
+            fail("Global Page Turn Directions help clipped: theme=%u scale=%u rotation=%u", t, scale,
+                 unsigned(rotation));
+          if (t == theme && scale == CrossPointSettings::UI_SCALE_LARGE)
+            captureStatusBarScreen(("page-turn-help-global-" + std::to_string(rotation)).c_str());
+          advanceRows(global);
+          global.render(std::move(lock));
+          if (!global.simulatorLastPageTurnRowVisible() || !global.simulatorPageTurnHelpFits())
+            fail("Global Page Turn Directions last row not visible after scrolling");
+          global.onExit();
+          renderer.setOrientation(rotation);
+          ControlsOptionsActivity reader(renderer, mappedInputManager);
+          reader.onEnter();
+          reader.simulatorOpenPageTurnDirections();
+          reader.render(std::move(lock));
+          if (!reader.simulatorPageTurnHelpFits())
+            fail("Reader Page Turn Directions help clipped: theme=%u scale=%u rotation=%u", t, scale,
+                 unsigned(rotation));
+          if (t == theme && scale == CrossPointSettings::UI_SCALE_LARGE)
+            captureStatusBarScreen(("page-turn-help-reader-" + std::to_string(rotation)).c_str());
+          advanceRows(reader);
+          reader.render(std::move(lock));
+          if (!reader.simulatorLastPageTurnRowVisible() || !reader.simulatorPageTurnHelpFits())
+            fail("Reader Page Turn Directions last row not visible after scrolling");
+          reader.onExit();
+        }
+      }
+    }
+    SETTINGS.fromJson(original.as<JsonVariantConst>());
+    UITheme::getInstance().reload();
+    renderer.setOrientation(orientation);
+    LOG_INF("SMOKE", "Page Turn Directions full help and list layout: all themes, scales and rotations passed");
   }
 
   static void verifyPageTurnDirections() {
@@ -12754,6 +12820,7 @@ class SimulatorSmokeTest {
           std::_Exit(0);
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_PAGE_TURN_DIRECTIONS")) {
+          verifyPageTurnHelpLayout();
           verifyPageTurnDirections();
           LOG_INF("SMOKE", "Simulator smoke test passed: page turn directions");
           std::_Exit(0);

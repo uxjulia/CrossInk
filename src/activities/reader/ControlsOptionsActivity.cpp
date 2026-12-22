@@ -422,7 +422,11 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
   }
 
   if (activeSubmenu == SettingAction::ControlsPageTurnDirections) {
-    drawSettingsHelpText(screen, static_cast<int16_t>(metrics.contentSidePadding), tr(STR_PAGE_TURN_DIRECTIONS_HELP));
+#ifdef SIMULATOR
+    simulatorPageTurnHelpComplete =
+#endif
+        drawSettingsHelpText(screen, renderer, static_cast<int16_t>(metrics.contentSidePadding),
+                             tr(STR_PAGE_TURN_DIRECTIONS_HELP));
   }
 
   const auto& currentSettingsList = *currentSettings;
@@ -483,6 +487,9 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
   }
   configureUiListSectionHeaders(props, screen.theme());
   const auto rows = configureUiList(props, screen.theme(), screen.body());
+#ifdef SIMULATOR
+  if (activeSubmenu == SettingAction::ControlsPageTurnDirections) simulatorPageTurnHelpComplete &= rows > 0;
+#endif
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);
   props.topIndex = static_cast<uint16_t>(topIndex);
