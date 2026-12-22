@@ -152,6 +152,9 @@ uint8_t enumDisplayIndexForWeb(const SettingInfo& setting, uint8_t rawValue) {
 
 bool isWebSettingAvailable(const SettingInfo& setting) {
   if (isTiltPageTurnSetting(setting) && !QuickActions::supportsTiltPageTurn()) return false;
+  // These on-device sliders include an explicit Default notch, not a raw millisecond range.
+  if (setting.nameId == StrId::STR_LONG_PRESS_DURATION || setting.nameId == StrId::STR_DOUBLE_PRESS_THRESHOLD)
+    return false;
   // The on-device time picker presents clock times, not raw half-hour indices.
   if (setting.nameId == StrId::STR_DARK_MODE_SCHEDULE || setting.nameId == StrId::STR_DARK_MODE_ON_AT ||
       setting.nameId == StrId::STR_DARK_MODE_OFF_AT)

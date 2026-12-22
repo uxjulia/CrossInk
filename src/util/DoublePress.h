@@ -2,17 +2,19 @@
 
 #include <cstdint>
 
+#include "ButtonPressTiming.h"
+
 // The second button-down must begin within the window. A caller cancels on
 // holds, chords and context changes, and only passes qualifying short releases.
 class DoublePress {
  public:
   enum class Event : uint8_t { None, Single, Double };
-  static constexpr uint32_t WINDOW_MS = 220;
+  static constexpr uint32_t WINDOW_MS = ButtonPressTiming::DOUBLE_MS;
 
-  Event update(const uint32_t now, const bool down, const bool released) {
-    if (pending_ && down && now - firstRelease_ < WINDOW_MS) secondStarted_ = true;
+  Event update(const uint32_t now, const bool down, const bool released, const uint32_t windowMs = WINDOW_MS) {
+    if (pending_ && down && now - firstRelease_ < windowMs) secondStarted_ = true;
     if (released) {
-      if (pending_ && (secondStarted_ || now - firstRelease_ < WINDOW_MS)) {
+      if (pending_ && (secondStarted_ || now - firstRelease_ < windowMs)) {
         reset();
         return Event::Double;
       }
@@ -22,7 +24,7 @@ class DoublePress {
       firstRelease_ = now;
       return expired ? Event::Single : Event::None;
     }
-    if (pending_ && !down && now - firstRelease_ >= WINDOW_MS) {
+    if (pending_ && !down && now - firstRelease_ >= windowMs) {
       reset();
       return Event::Single;
     }

@@ -642,7 +642,7 @@ inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 1;
 inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 0;
 #endif
 
-inline size_t getBaseSettingsCapacity() { return BASE_SETTINGS_CAPACITY + 11 + SLIDE_SWITCH_SETTINGS_COUNT; }
+inline size_t getBaseSettingsCapacity() { return BASE_SETTINGS_CAPACITY + 13 + SLIDE_SWITCH_SETTINGS_COUNT; }
 
 using SettingVisitor = void (*)(SettingInfo&&, void*);
 // Inspect or move each descriptor during the callback; borrowed references expire on return.
@@ -1217,9 +1217,9 @@ inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<
 inline std::vector<SettingInfo> buildSystemAdvancedSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
 #if FREEINK_DEVICE_EEGO_A4
-  settings.reserve(4);
+  settings.reserve(6);
 #else
-  settings.reserve(3);
+  settings.reserve(5);
 #endif
   addSettingByKey(settings, allSettings, "wifiTransmitPower");
   addSettingByKey(settings, allSettings, "batteryLogging");
@@ -1227,6 +1227,8 @@ inline std::vector<SettingInfo> buildSystemAdvancedSettingsList(const std::vecto
   settings.push_back(SettingInfo::Action(StrId::STR_EEGO_DISPLAY_CALIBRATION, SettingAction::EegoDisplayCalibration));
 #endif
   settings.push_back(SettingInfo::Action(StrId::STR_RECORD_DEBUG_LOG, SettingAction::RecordDebugLog));
+  addSettingByKey(settings, allSettings, "longPressDurationMs");
+  addSettingByKey(settings, allSettings, "doublePressThresholdMs");
   return settings;
 }
 

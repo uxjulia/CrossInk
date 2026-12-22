@@ -515,6 +515,8 @@ STR_FORCE_PARAGRAPH_INDENTS: "Примусово використовувати 
 STR_FRONT_BUTTONS: "Передні кнопки"
 STR_GUIDE_READING: "Керівні точки"
 STR_LEXEND_DECA: "Lexend Deca"
+STR_LONG_PRESS_DURATION: "Тривалість довгого натискання"
+STR_DOUBLE_PRESS_THRESHOLD: "Інтервал подвійного натискання"
 STR_LONG_PRESS_ACTION: "Довге натискання"
 STR_MARK_FINISHED: "Позначити як завершене"
 STR_POWER_BUTTON: "Кнопка живлення"

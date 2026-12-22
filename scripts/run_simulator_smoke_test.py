@@ -612,7 +612,7 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_CHAPTER_PERCENTAGE"] = "1"
         if args.double_press_shortcuts:
             env["CROSSINK_SIMULATOR_SMOKE_DOUBLE_PRESS"] = "1"
-            env["CROSSPOINT_SIM_INPUT_SCRIPT"] = "5000:POWER:80;6000:POWER:80;8000:POWER:80;8190:POWER:80"
+            env["CROSSPOINT_SIM_INPUT_SCRIPT"] = "5000:POWER:80;6000:POWER:80;8000:POWER:80;8420:POWER:80"
         if args.centered_status_bar:
             env["CROSSINK_SIMULATOR_SMOKE_CENTERED_STATUS_BAR"] = "1"
         if args.status_bar_feature:

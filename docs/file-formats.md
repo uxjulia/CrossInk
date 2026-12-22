@@ -75,6 +75,14 @@ Controls screen. Missing or invalid values retain the current value, which is
 Directional on startup. The setting uses the existing JSON export/import and
 support-preference paths; no binary cache change or cache reset is required.
 
+## Settings: button timing
+
+`longPressDurationMs` and `doublePressThresholdMs` in the global settings JSON
+are milliseconds. Missing, invalid or zero values retain the existing per-input
+defaults; valid nonzero values are 250–1,200 (step 50) and 100–500 (step 20),
+respectively. They affect awake shortcut classification only; no wake NVS or
+book cache format changes.
+
 ## Settings: page turn directions
 
 `pageTurnLeft`, `pageTurnRight`, `pageTurnUp`, and `pageTurnDown` are global

@@ -100,10 +100,10 @@ class ReaderButtonShortcuts {
     if (!doubleEnabled) state.doublePress.reset();
     const bool pressed = input.isPressed(button);
     const bool released = state.tracking && input.wasReleased(button);
-    const bool held = state.tracking && now - state.pressedAt >= ReaderUtils::SKIP_HOLD_MS;
+    const bool held = state.tracking && now - state.pressedAt >= SETTINGS.getReaderButtonLongPressDuration();
     if (held) state.doublePress.reset();
     if (doubleEnabled && !held && (!state.tracking || !state.actionFired)) {
-      const auto click = state.doublePress.update(now, pressed, released);
+      const auto click = state.doublePress.update(now, pressed, released, SETTINGS.getDoublePressThreshold());
       if (click != DoublePress::Event::None) {
         result.consumed = result.triggered = true;
         result.doublePress = click == DoublePress::Event::Double;
@@ -128,7 +128,7 @@ class ReaderButtonShortcuts {
       else
         input.suppressNextSideRelease(button);
     } else if (!state.actionFired && longAction != CrossPointSettings::IGNORE &&
-               now - state.pressedAt >= ReaderUtils::SKIP_HOLD_MS && (pressed || released)) {
+               now - state.pressedAt >= SETTINGS.getReaderButtonLongPressDuration() && (pressed || released)) {
       state.actionFired = true;
       result.triggered = true;
       result.longPress = true;

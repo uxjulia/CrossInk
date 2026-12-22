@@ -367,6 +367,7 @@ class SettingsActivity final : public Activity {
   void openFilenameFontPicker();
   void applyLanguage(const I18n::Option& selected);
   void openIdleTimeThresholdPicker();
+  void openButtonTimingPicker(const SettingInfo& setting);
   void toggleCurrentSetting();
   void openSleepTimeoutPicker();
   void openLineHeightPicker();

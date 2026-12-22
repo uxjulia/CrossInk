@@ -333,6 +333,11 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
 #endif
 
   // --- System ---
+  add(SettingInfo::Value16(StrId::STR_LONG_PRESS_DURATION, &CrossPointSettings::longPressDurationMs,
+                           {0, ButtonPressTiming::LONG.max, ButtonPressTiming::LONG.step}, "longPressDurationMs"));
+  add(SettingInfo::Value16(StrId::STR_DOUBLE_PRESS_THRESHOLD, &CrossPointSettings::doublePressThresholdMs,
+                           {0, ButtonPressTiming::DOUBLE.max, ButtonPressTiming::DOUBLE.step},
+                           "doublePressThresholdMs"));
   add(SettingInfo::Toggle(StrId::STR_BATTERY_LOGGING, &CrossPointSettings::batteryLogging, "batteryLogging",
                           StrId::STR_CAT_SYSTEM));
   add(SettingInfo::Enum(StrId::STR_WIFI_TRANSMIT_POWER, &CrossPointSettings::wifiTransmitPower,

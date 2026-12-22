@@ -6739,7 +6739,7 @@ class SimulatorSmokeTest {
     SETTINGS.toJson(saved);
     const auto all = getSettingsList();
     const auto advanced = buildSystemAdvancedSettingsList(all);
-    if (advanced.size() != 3 || advanced[0].valuePtr != &CrossPointSettings::wifiTransmitPower ||
+    if (advanced.size() != 5 || advanced[0].valuePtr != &CrossPointSettings::wifiTransmitPower ||
         advanced[0].enumRawValues != std::vector<uint8_t>({0, 60, 34, 20, 8}))
       fail("Wi-Fi power menu does not expose the supported driver limits");
     if (advanced[1].nameId != StrId::STR_BATTERY_LOGGING ||
@@ -12105,6 +12105,137 @@ class SimulatorSmokeTest {
     std::_Exit(0);
   }
 
+  static void verifyButtonTimingSettings() {
+    using B = MappedInputManager::Button;
+    JsonDocument original;
+    SETTINGS.toJson(original);
+    JsonDocument legacy;
+    SETTINGS.toJson(legacy);
+    legacy.remove("longPressDurationMs");
+    legacy.remove("doublePressThresholdMs");
+    SETTINGS.longPressDurationMs = 250;
+    SETTINGS.doublePressThresholdMs = 100;
+    SETTINGS.fromJson(legacy.as<JsonVariantConst>());
+    if (SETTINGS.longPressDurationMs || SETTINGS.doublePressThresholdMs ||
+        SETTINGS.getReaderButtonLongPressDuration() != 600 || SETTINGS.getReaderBackLongPressDuration() != 1000 ||
+        SETTINGS.getPowerButtonLongPressDuration() != 400 || SETTINGS.getDoublePressThreshold() != 220 ||
+        SETTINGS.getHomeDoubleTapThreshold() != 300)
+      fail("Legacy settings did not preserve the independent button timing defaults");
+    legacy["longPressDurationMs"] = 251;
+    legacy["doublePressThresholdMs"] = 65536;
+    SETTINGS.fromJson(legacy.as<JsonVariantConst>());
+    if (SETTINGS.longPressDurationMs || SETTINGS.doublePressThresholdMs) fail("Invalid timings were not rejected");
+    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
+    SETTINGS.orientation = CrossPointSettings::PORTRAIT;
+    renderer.setOrientation(GfxRenderer::Portrait);
+    activityManager.replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInputManager));
+    activityManager.loop();
+    const auto tap = [&](B button) {
+      mappedInputManager.simulatorInjectPress(button);
+      activityManager.loop();
+      mappedInputManager.simulatorClearInputFrame();
+      mappedInputManager.simulatorInjectRelease(button);
+      activityManager.loop();
+      mappedInputManager.simulatorClearInputFrame();
+    };
+    const auto system = buildSystemSettingsParentList(getSettingsList());
+    const auto advancedRow = std::find_if(system.begin(), system.end(), [](const SettingInfo& row) {
+      return row.action == SettingAction::SystemAdvanced;
+    });
+    if (advancedRow == system.end()) fail("Advanced settings missing");
+    for (int i = 0; i < 3; ++i) tap(B::Confirm);
+    for (int i = 0; i <= std::distance(system.begin(), advancedRow); ++i) tap(mappedInputManager.menuButton(B::Down));
+    tap(B::Confirm);
+    const auto advanced = buildSystemAdvancedSettingsList(getSettingsList());
+    for (const bool isLong : {true, false}) {
+      const auto field =
+          isLong ? &CrossPointSettings::longPressDurationMs : &CrossPointSettings::doublePressThresholdMs;
+      const auto range = isLong ? ButtonPressTiming::LONG : ButtonPressTiming::DOUBLE;
+      const auto row =
+          std::find_if(advanced.begin(), advanced.end(), [&](const SettingInfo& s) { return s.value16Ptr == field; });
+      auto* settings = dynamic_cast<SettingsActivity*>(activityManager.simulatorCurrentActivity());
+      if (!settings || settings->simulatorActiveSubmenu() != SettingAction::SystemAdvanced || row == advanced.end())
+        fail("Timing slider missing from Advanced");
+      const int wanted = static_cast<int>(std::distance(advanced.begin(), row)) + 1;
+      for (size_t i = 0; settings->simulatorSelectedIndex() != wanted && i <= advanced.size(); ++i)
+        tap(mappedInputManager.menuButton(B::Down));
+      if (settings->simulatorSelectedIndex() != wanted) fail("Timing row not reachable");
+      tap(B::Confirm);
+      auto* slider = dynamic_cast<IntervalSelectionActivity*>(activityManager.simulatorCurrentActivity());
+      if (!slider || SliderOrientationSmokeTest::value(*slider) != range.defaultIndex())
+        fail("Wrong default timing notch");
+      activityManager.requestUpdateAndWait();
+      captureStatusBarScreen(isLong ? "long-press-duration-default" : "double-press-threshold-default");
+      tap(B::Left);
+      if (SliderOrientationSmokeTest::value(*slider) != range.defaultIndex() - 1)
+        fail("Cannot select a shorter timing");
+      const auto chosen = range.value(range.defaultIndex() - 1);
+      tap(B::Confirm);
+      if (SETTINGS.*field != chosen || !SETTINGS.loadFromFile() || SETTINGS.*field != chosen)
+        fail("Timing slider did not save and reload");
+      tap(B::Confirm);
+      slider = dynamic_cast<IntervalSelectionActivity*>(activityManager.simulatorCurrentActivity());
+      if (!slider || SliderOrientationSmokeTest::value(*slider) != range.index(chosen))
+        fail("Timing slider did not reopen at saved value");
+      tap(B::Right);
+      tap(B::Back);
+      if (SETTINGS.*field != chosen) fail("Cancelled timing slider modified preferences");
+      tap(B::Confirm);
+      tap(B::Right);
+      tap(B::Confirm);
+      if (SETTINGS.*field != 0) fail("Returning to Default did not restore original timings");
+    }
+    // Shorter and longer actual reader button thresholds, including release suppression.
+    SETTINGS.sideButtonUpShort = CrossPointSettings::LIBRARY;
+    SETTINGS.sideButtonUpLong = CrossPointSettings::FORCE_REFRESH;
+    SETTINGS.sideButtonUpDouble = CrossPointSettings::IGNORE;
+    mappedInputManager.setReaderMode(true);
+    for (const uint16_t threshold : {uint16_t{250}, uint16_t{1200}}) {
+      SETTINGS.longPressDurationMs = threshold;
+      ReaderButtonShortcuts tracker;
+      mappedInputManager.simulatorInjectPress(B::Up);
+      if (tracker.update(mappedInputManager, 100).triggered) fail("Custom long action fired on press");
+      mappedInputManager.simulatorClearInputFrame();
+      if (tracker.update(mappedInputManager, 100 + threshold - 1).triggered) fail("Custom long action fired early");
+      const auto held = tracker.update(mappedInputManager, 100 + threshold);
+      if (!held.triggered || !held.longPress || held.action != CrossPointSettings::FORCE_REFRESH)
+        fail("Custom long action did not fire at chosen duration");
+      if (tracker.update(mappedInputManager, 100 + threshold + 100).triggered) fail("Custom long action repeated");
+      mappedInputManager.simulatorInjectRelease(B::Up);
+      if (tracker.update(mappedInputManager, 100 + threshold + 200).triggered) fail("Custom long release fired again");
+      mappedInputManager.simulatorClearInputFrame();
+    }
+    SETTINGS.longPressDurationMs = 0;
+    SETTINGS.sideButtonUpDouble = CrossPointSettings::SIDE_NEXT_CHAPTER;
+    for (const uint16_t threshold : {uint16_t{100}, uint16_t{500}}) {
+      SETTINGS.doublePressThresholdMs = threshold;
+      ReaderButtonShortcuts tracker;
+      const auto sideTap = [&](uint32_t now) {
+        mappedInputManager.simulatorInjectPress(B::Up);
+        if (tracker.update(mappedInputManager, now).triggered) fail("Custom double first press fired early");
+        mappedInputManager.simulatorClearInputFrame();
+        mappedInputManager.simulatorInjectRelease(B::Up);
+        const auto result = tracker.update(mappedInputManager, now + 30);
+        mappedInputManager.simulatorClearInputFrame();
+        return result;
+      };
+      if (sideTap(1000).triggered || tracker.update(mappedInputManager, 1030 + threshold - 1).triggered)
+        fail("Custom double window expired early");
+      if (!tracker.update(mappedInputManager, 1030 + threshold).triggered) fail("Custom single deadline missed");
+      if (sideTap(3000).triggered) fail("Custom first tap fired immediately");
+      const auto second = sideTap(3030 + threshold - 1);
+      if (!second.triggered || !second.doublePress || second.action != CrossPointSettings::SIDE_NEXT_CHAPTER)
+        fail("Custom double threshold not applied to reader side button");
+    }
+    SETTINGS.fromJson(original.as<JsonVariantConst>());
+    SETTINGS.saveToFile();
+    mappedInputManager.setReaderMode(false);
+    activityManager.goHome();
+    activityManager.loop();
+    LOG_INF("SMOKE",
+            "Button timing sliders, persistence, defaults, min/max side shortcut timing and cancellation passed");
+  }
+
   void tickDoublePress() {
     // Raw GPIO events from the runner expire on the following input frame,
     // including when main returns early after handling a shortcut.
@@ -12114,6 +12245,7 @@ class SimulatorSmokeTest {
     const auto now = millis();
     if (!initialized) {
       if (!activityManager.isHomeActivity()) return;
+      verifyButtonTimingSettings();
       verifySideButtonMigrationAndInput();
       SETTINGS.shortPwrBtn = CrossPointSettings::LIBRARY;
       SETTINGS.doublePwrBtn = CrossPointSettings::IGNORE;
@@ -12125,6 +12257,7 @@ class SimulatorSmokeTest {
         if (now >= 5200) fail("Single Power waited with no double-press shortcut");
         checkedImmediate = true;
         SETTINGS.doublePwrBtn = CrossPointSettings::QUICK_ACTIONS;
+        SETTINGS.doublePressThresholdMs = 400;
         activityManager.goHome();
       } else if (now >= 5200) {
         fail("Single Power did not open Library promptly with double-press off");
@@ -12133,7 +12266,7 @@ class SimulatorSmokeTest {
     }
     if (!checkedSingle) {
       if (activityManager.isCurrentActivityNamed("Library")) {
-        if (now < 6280) fail("Single Power ran before the double-press window elapsed");
+        if (now < 6480) fail("Single Power ran before the custom double-press window elapsed");
         checkedSingle = true;
         activityManager.goHome();
       } else if (now > 7400) {
@@ -12141,7 +12274,7 @@ class SimulatorSmokeTest {
       }
       return;
     }
-    if (now < 8300) return;
+    if (now < 8530) return;
     if (!activityManager.isHomeActivity()) fail("Power double ran the single shortcut");
     if (!activityManager.blocksGlobalInput()) {
       if (now > 9100) fail("Double Power did not open Quick Actions");

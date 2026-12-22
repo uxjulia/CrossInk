@@ -302,3 +302,47 @@ TEST(DoublePress, QuickLockOnlyAcceptsMatchingDoublePressTrigger) {
   EXPECT_FALSE(controller.tryUnlockWithTrigger(200, QuickLockTrigger::SideUpDouble));
   EXPECT_TRUE(controller.tryUnlockWithTrigger(200, QuickLockTrigger::SideDownDouble));
 }
+
+TEST(ButtonPressTiming, DefaultsPreserveDistinctExistingDurations) {
+  using namespace ButtonPressTiming;
+  EXPECT_EQ(LONG.effective(0, READER_LONG_MS), 600);
+  EXPECT_EQ(LONG.effective(0, POWER_LONG_MS), 400);
+  EXPECT_EQ(LONG.effective(0, BACK_LONG_MS), 1000);
+  EXPECT_EQ(DOUBLE.effective(0, DOUBLE_MS), 220);
+  EXPECT_EQ(DOUBLE.effective(0, HOME_DOUBLE_MS), 300);
+  EXPECT_EQ(LONG.effective(250, BACK_LONG_MS), 250);
+  EXPECT_EQ(LONG.effective(1200, POWER_LONG_MS), 1200);
+  EXPECT_EQ(DOUBLE.effective(100, HOME_DOUBLE_MS), 100);
+}
+
+TEST(ButtonPressTiming, SliderNotchesRoundTripAndRejectInvalidValues) {
+  for (const auto range : {ButtonPressTiming::LONG, ButtonPressTiming::DOUBLE}) {
+    EXPECT_EQ(range.value(0), range.min);
+    EXPECT_EQ(range.value(range.maxIndex()), range.max);
+    EXPECT_EQ(range.value(range.defaultIndex()), 0);
+    EXPECT_EQ(range.value(range.defaultIndex() + 1), range.primaryDefault);
+    for (int i = 0; i <= range.maxIndex(); ++i) EXPECT_EQ(range.index(range.value(i)), i);
+    for (int invalid : {-1, 1, range.min - 1, range.min + 1, range.max + 1, 65536}) {
+      EXPECT_EQ(range.normalize(invalid), 0);
+      EXPECT_EQ(range.index(invalid), range.defaultIndex());
+    }
+  }
+}
+
+TEST(DoublePress, CustomWindowControlsBothSingleDeadlineAndSecondPress) {
+  using Event = DoublePress::Event;
+  for (const uint32_t window : {100u, 500u}) {
+    DoublePress clicks;
+    EXPECT_EQ(clicks.update(1000, false, true, window), Event::None);
+    EXPECT_EQ(clicks.update(1000 + window - 1, false, false, window), Event::None);
+    EXPECT_EQ(clicks.update(1000 + window, false, false, window), Event::Single);
+    EXPECT_EQ(clicks.update(1001 + window, false, false, window), Event::None);
+    EXPECT_EQ(clicks.update(3000, false, true, window), Event::None);
+    EXPECT_EQ(clicks.update(3000 + window - 1, true, false, window), Event::None);
+    EXPECT_EQ(clicks.update(3000 + window + 80, false, true, window), Event::Double);
+    EXPECT_EQ(clicks.update(5000, false, true, window), Event::None);
+    EXPECT_EQ(clicks.update(5000 + window, true, false, window), Event::None);
+    EXPECT_EQ(clicks.update(5000 + window + 50, false, true, window), Event::Single);
+    EXPECT_EQ(clicks.update(5000 + window * 2 + 50, false, false, window), Event::Single);
+  }
+}

@@ -632,6 +632,15 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     }
 
     if (info.value16Ptr) {
+      if (info.value16Ptr == &CrossPointSettings::longPressDurationMs ||
+          info.value16Ptr == &CrossPointSettings::doublePressThresholdMs) {
+        const auto range = info.value16Ptr == &CrossPointSettings::longPressDurationMs ? ButtonPressTiming::LONG
+                                                                                       : ButtonPressTiming::DOUBLE;
+        const int raw = doc[info.key] | 0;
+        this->*(info.value16Ptr) = range.normalize(raw);
+        needsResave |= raw != this->*(info.value16Ptr);
+        return;
+      }
       const uint16_t fieldDefault = this->*(info.value16Ptr);
       uint16_t value = doc[info.key] | fieldDefault;
       if (info.type == SettingType::VALUE) {

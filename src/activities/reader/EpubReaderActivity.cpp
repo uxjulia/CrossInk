@@ -127,7 +127,6 @@ void idleReaderDisplayDuringBuild() {
 
 constexpr unsigned long TOUCH_DICTIONARY_LOOKUP_HOLD_MS = 1000;
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
-constexpr unsigned long longPressMenuMs = 600;
 constexpr uint16_t DEFAULT_AUTO_PAGE_TURN_INTERVAL_S = 30;
 constexpr uint16_t MIN_AUTO_PAGE_TURN_INTERVAL_S = autoPageTurnInterval::MIN_SECONDS;
 constexpr uint16_t MAX_AUTO_PAGE_TURN_INTERVAL_S = autoPageTurnInterval::MAX_SECONDS;
@@ -1907,7 +1906,8 @@ bool EpubReaderActivity::handleQuickLockUnlock(const QuickLockTrigger trigger) {
       return true;
     }
     if (SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_QUICK_LOCK &&
-        mappedInput.isPressed(MappedInputManager::Button::Confirm) && mappedInput.getHeldTime() >= longPressMenuMs) {
+        mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
+        mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
       longPressMenuHandled = true;
       handleGlobalPowerButtonAction(CrossPointSettings::SHORT_PWRBTN::QUICK_LOCK, QuickLockTrigger::LongMenu);
       return true;
@@ -1925,7 +1925,7 @@ bool EpubReaderActivity::handleQuickLockUnlock(const QuickLockTrigger trigger) {
     }
     if (SETTINGS.longPressBackAction == CrossPointSettings::LONG_MENU_QUICK_LOCK &&
         mappedInput.isPressed(MappedInputManager::Button::Back) &&
-        mappedInput.getHeldTime() >= ReaderUtils::GO_HOME_MS) {
+        mappedInput.getHeldTime() >= SETTINGS.getReaderBackLongPressDuration()) {
       longPressBackHandled = true;
       mappedInput.suppressNextBackRelease();
       handleGlobalPowerButtonAction(CrossPointSettings::SHORT_PWRBTN::QUICK_LOCK, QuickLockTrigger::LongBack);
@@ -3979,7 +3979,7 @@ void EpubReaderActivity::loop() {
   if (deferredFootnoteBackDepth > 0) {
     // A new explicit long Back shortcut keeps its ordinary priority.
     if (mappedInput.isPressed(MappedInputManager::Button::Back) &&
-        mappedInput.getHeldTime() >= ReaderUtils::GO_HOME_MS) {
+        mappedInput.getHeldTime() >= SETTINGS.getReaderBackLongPressDuration()) {
       deferredFootnoteBackDepth = 0;
     } else {
       if (restoreSavedPosition(deferredFootnoteBackDepth)) deferredFootnoteBackDepth = 0;
@@ -3988,7 +3988,7 @@ void EpubReaderActivity::loop() {
   }
 
   if (RenderLock::peek() && !touch.prev && !touch.next && wasBackReleased() &&
-      mappedInput.getHeldTime() < ReaderUtils::GO_HOME_MS) {
+      mappedInput.getHeldTime() < SETTINGS.getReaderBackLongPressDuration()) {
     const int depth = footnoteDepth.load(std::memory_order_relaxed);
     if (depth > 0 && !longPressBackHandled) {
       // The lock can be held by a redraw (e.g. after closing the drawer), not
@@ -4197,7 +4197,7 @@ void EpubReaderActivity::loop() {
 
   if (!endOfBookMenuOpen && confirmReleased) {
     if (SETTINGS.longPressMenuAction != CrossPointSettings::LONG_MENU_OFF &&
-        mappedInput.getHeldTime() >= longPressMenuMs) {
+        mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
       const auto action = static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.longPressMenuAction);
       if (action == CrossPointSettings::LONG_MENU_LIBRARY || ReaderUtils::isNavigationLongPressAction(action))
         mappedInput.suppressNextConfirmRelease();
@@ -4207,7 +4207,8 @@ void EpubReaderActivity::loop() {
   }
 
   if (!endOfBookMenuOpen && SETTINGS.longPressMenuAction != CrossPointSettings::LONG_MENU_OFF &&
-      mappedInput.isPressed(MappedInputManager::Button::Confirm) && mappedInput.getHeldTime() >= longPressMenuMs) {
+      mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
+      mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
     longPressMenuHandled = true;
     const auto action = static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.longPressMenuAction);
     if (action == CrossPointSettings::LONG_MENU_LIBRARY || ReaderUtils::isNavigationLongPressAction(action))
@@ -4233,7 +4234,7 @@ void EpubReaderActivity::loop() {
   }
 
   if (!longPressBackHandled && mappedInput.isPressed(MappedInputManager::Button::Back) &&
-      mappedInput.getHeldTime() >= ReaderUtils::GO_HOME_MS) {
+      mappedInput.getHeldTime() >= SETTINGS.getReaderBackLongPressDuration()) {
     longPressBackHandled = true;
     const auto action = static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.longPressBackAction);
     if (action == CrossPointSettings::LONG_MENU_CREATE_CLIPPING) {
@@ -4246,7 +4247,8 @@ void EpubReaderActivity::loop() {
   }
 
   // Short press BACK goes directly to home (or restores position if viewing footnote)
-  if (!touch.prev && !touch.next && wasBackReleased() && mappedInput.getHeldTime() < ReaderUtils::GO_HOME_MS) {
+  if (!touch.prev && !touch.next && wasBackReleased() &&
+      mappedInput.getHeldTime() < SETTINGS.getReaderBackLongPressDuration()) {
     const int depth = footnoteDepth.load(std::memory_order_relaxed);
     if (depth > 0) {
       if (!restoreSavedPosition(depth)) deferredFootnoteBackDepth = depth;

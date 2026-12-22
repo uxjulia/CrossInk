@@ -747,6 +747,8 @@ STR_KB_HINT_URL_SNIPPETS: "برای عبارت‌های آماده، URL را ب
 STR_POWER_BUTTON: "دکمهٔ روشن/خاموش"
 STR_FRONT_BUTTONS: "دکمه‌های جلو"
 STR_SIDE_BUTTONS: "دکمه‌های کناری"
+STR_LONG_PRESS_DURATION: "مدت فشار طولانی"
+STR_DOUBLE_PRESS_THRESHOLD: "فاصله دو بار فشار"
 STR_LONG_PRESS_ACTION: "فشار طولانی"
 STR_LONG_PRESS_MENU_ACTION: "نگه داشتن دکمهٔ منو"
 STR_LONG_PRESS_BACK_ACTION: "نگه داشتن دکمهٔ بازگشت"

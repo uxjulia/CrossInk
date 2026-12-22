@@ -517,6 +517,8 @@ STR_FORCE_PARAGRAPH_INDENTS: "Принудительные отступы абз
 STR_FRONT_BUTTONS: "Передние кнопки"
 STR_GUIDE_READING: "Направляющие точки"
 STR_LEXEND_DECA: "Lexend Deca"
+STR_LONG_PRESS_DURATION: "Длительность долгого нажатия"
+STR_DOUBLE_PRESS_THRESHOLD: "Интервал двойного нажатия"
 STR_LONG_PRESS_ACTION: "Долгое нажатие"
 STR_MARK_FINISHED: "Отметить как завершенное"
 STR_POWER_BUTTON: "Кнопка питания"

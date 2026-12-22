@@ -245,7 +245,35 @@ int drawSystemVersionFooter(const GfxRenderer& renderer, const ThemeMetrics& met
   return bottomLineY - lineHeight;
 }
 
+bool isButtonTimingSetting(const SettingInfo& setting) {
+  return setting.value16Ptr == &CrossPointSettings::longPressDurationMs ||
+         setting.value16Ptr == &CrossPointSettings::doublePressThresholdMs;
+}
+
+void formatButtonTiming(const ButtonPressTiming::Range range, int value, char* buffer, size_t length) {
+  if (range.normalize(value) == 0) {
+    snprintf(buffer, length, "%u ms (%s)", static_cast<unsigned>(range.primaryDefault), tr(STR_DEFAULT_VALUE));
+  } else {
+    snprintf(buffer, length, "%u ms", static_cast<unsigned>(value));
+  }
+}
+
+void formatLongPressTimingIndex(int index, char* buffer, size_t length) {
+  formatButtonTiming(ButtonPressTiming::LONG, ButtonPressTiming::LONG.value(index), buffer, length);
+}
+
+void formatDoublePressTimingIndex(int index, char* buffer, size_t length) {
+  formatButtonTiming(ButtonPressTiming::DOUBLE, ButtonPressTiming::DOUBLE.value(index), buffer, length);
+}
+
 std::string formatSettingValue(const SettingInfo& setting) {
+  if (isButtonTimingSetting(setting)) {
+    char value[64];
+    const auto range = setting.value16Ptr == &CrossPointSettings::longPressDurationMs ? ButtonPressTiming::LONG
+                                                                                      : ButtonPressTiming::DOUBLE;
+    formatButtonTiming(range, SETTINGS.*(setting.value16Ptr), value, sizeof(value));
+    return value;
+  }
   if (isDarkModeScheduleTime(setting)) {
     char valueBuffer[20];
     formatDarkModeScheduleTime((SETTINGS.*setting.valuePtr) * 30, valueBuffer, sizeof(valueBuffer));
@@ -1537,6 +1565,10 @@ void SettingsActivity::toggleCurrentSetting() {
     openScreenMarginPicker(setting);
     return;
   }
+  if (isButtonTimingSetting(setting)) {
+    openButtonTimingPicker(setting);
+    return;
+  }
   if (setting.valuePtr == &CrossPointSettings::readingIdleTimeThresholdUnits) {
     openIdleTimeThresholdPicker();
     return;
@@ -1951,6 +1983,30 @@ void SettingsActivity::openFrontlightScheduleTimePicker(uint16_t CrossPointSetti
                          });
 }
 
+void SettingsActivity::openButtonTimingPicker(const SettingInfo& setting) {
+  const auto field = setting.value16Ptr;
+  const bool isLong = field == &CrossPointSettings::longPressDurationMs;
+  const auto range = isLong ? ButtonPressTiming::LONG : ButtonPressTiming::DOUBLE;
+  auto picker = makeUniqueNoThrow<IntervalSelectionActivity>(
+      renderer, mappedInput, isLong ? "LongPressDuration" : "DoublePressThreshold", setting.nameId,
+      range.index(SETTINGS.*field), 0, range.maxIndex(), 1, 4, StrId::STR_NONE_OPT,
+      /*readerActivity=*/false, /*allowPowerAsConfirm=*/false, /*ignoreInitialConfirmRelease=*/false,
+      /*showPercentValue=*/false, StrId::STR_NONE_OPT, /*overrideDisabledReaderTouchscreen=*/false,
+      /*showTouchHeaderBackButton=*/true, isLong ? formatLongPressTimingIndex : formatDoublePressTimingIndex,
+      /*tapStep=*/1, /*useReaderSlider=*/true);
+  if (!picker) {
+    LOG_ERR("SET", "Could not allocate button timing picker");
+    return;
+  }
+  startActivityForResult(std::move(picker), [this, field, range](const ActivityResult& result) {
+    if (!result.isCancelled) {
+      SETTINGS.*field = range.value(std::get<IntervalResult>(result.data).value);
+      SETTINGS.saveToFile();
+    }
+    requestUpdate();
+  });
+}
+
 void SettingsActivity::openIdleTimeThresholdPicker() {
   startActivityForResult(
       std::make_unique<IntervalSelectionActivity>(
@@ -2282,6 +2338,7 @@ void SettingsActivity::render(RenderLock&&) {
                       (*currentSettings)[selectedSettingIndex - 1].nameId == StrId::STR_FONT_FAMILY ||
                       (*currentSettings)[selectedSettingIndex - 1].nameId == StrId::STR_TIME_TO_SLEEP ||
                       isDarkModeScheduleTime((*currentSettings)[selectedSettingIndex - 1]) ||
+                      isButtonTimingSetting((*currentSettings)[selectedSettingIndex - 1]) ||
                       (*currentSettings)[selectedSettingIndex - 1].type == SettingType::STRING ||
                       (*currentSettings)[selectedSettingIndex - 1].valuePtr == &CrossPointSettings::lineHeightPercent ||
                       (*currentSettings)[selectedSettingIndex - 1].valuePtr ==

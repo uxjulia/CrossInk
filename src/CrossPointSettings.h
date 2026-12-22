@@ -12,6 +12,7 @@
 
 #include "ReaderFontSizeStep.h"
 #include "TiltSensitivity.h"
+#include "util/ButtonPressTiming.h"
 #include "util/DarkModeSchedule.h"
 #include "util/ReaderStatusBarConfig.h"
 
@@ -774,7 +775,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
 
   ~CrossPointSettings() = default;
 
-  static constexpr uint16_t POWER_BUTTON_LONG_PRESS_MS = 400;
+  // Zero preserves the original threshold for each input. Power wake timing is independent.
+  uint16_t longPressDurationMs = 0;
+  uint16_t doublePressThresholdMs = 0;
+  static constexpr uint16_t POWER_BUTTON_LONG_PRESS_MS = ButtonPressTiming::POWER_LONG_MS;
   static constexpr uint16_t POWER_BUTTON_WAKE_SHORT_MS = 10;
   static constexpr uint16_t POWER_BUTTON_WAKE_LONG_MS = POWER_BUTTON_LONG_PRESS_MS;
   static constexpr uint8_t MIN_SLEEP_TIMEOUT_MINUTES = 1;
@@ -829,7 +833,21 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   void* sdFontResolverCtx = nullptr;
 
   uint16_t getPowerButtonDuration() const { return getPowerButtonWakeDuration(); }
-  uint16_t getPowerButtonLongPressDuration() const { return POWER_BUTTON_LONG_PRESS_MS; }
+  uint16_t getPowerButtonLongPressDuration() const {
+    return ButtonPressTiming::LONG.effective(longPressDurationMs, POWER_BUTTON_LONG_PRESS_MS);
+  }
+  uint16_t getReaderButtonLongPressDuration() const {
+    return ButtonPressTiming::LONG.effective(longPressDurationMs, ButtonPressTiming::READER_LONG_MS);
+  }
+  uint16_t getReaderBackLongPressDuration() const {
+    return ButtonPressTiming::LONG.effective(longPressDurationMs, ButtonPressTiming::BACK_LONG_MS);
+  }
+  uint16_t getDoublePressThreshold() const {
+    return ButtonPressTiming::DOUBLE.effective(doublePressThresholdMs, ButtonPressTiming::DOUBLE_MS);
+  }
+  uint16_t getHomeDoubleTapThreshold() const {
+    return ButtonPressTiming::DOUBLE.effective(doublePressThresholdMs, ButtonPressTiming::HOME_DOUBLE_MS);
+  }
   static uint8_t getActiveReaderFontSizeCount();
   static uint8_t getStoredReaderFontSize(FONT_SIZE size);
   static uint8_t getReaderFontPointSize(FONT_SIZE size);

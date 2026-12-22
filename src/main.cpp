@@ -181,7 +181,6 @@ static bool powerButtonReleasedSinceWake = false;
 static bool wakePowerReleasePending = false;
 
 namespace {
-constexpr unsigned long X4PRO_HOME_KEY_DOUBLE_TAP_MS = 300;
 
 struct QuickLockBadgeBackdrop {
   static constexpr int SIZE = 40;
@@ -799,14 +798,15 @@ static bool tryUnlockDoubleButtonPress(const uint32_t now) {
   }
   const bool down = mappedInputManager.isPhysicalPressed(button);
   const bool released = mappedInputManager.wasReleased(button);
-  const uint32_t holdMs =
-      button == Button::Power ? SETTINGS.getPowerButtonLongPressDuration() : ReaderUtils::SKIP_HOLD_MS;
+  const uint32_t holdMs = button == Button::Power ? SETTINGS.getPowerButtonLongPressDuration()
+                                                  : SETTINGS.getReaderButtonLongPressDuration();
   if (quickUnlockTracking && now - quickUnlockPressedAt >= holdMs) {
     quickUnlockDoublePress.reset();
     if (released || !down) quickUnlockTracking = false;
     return false;
   }
-  const auto click = quickUnlockDoublePress.update(now, down, released && quickUnlockTracking);
+  const auto click =
+      quickUnlockDoublePress.update(now, down, released && quickUnlockTracking, SETTINGS.getDoublePressThreshold());
   if (!down) quickUnlockTracking = false;
   return click == DoublePress::Event::Double && buttonShortcutController.tryUnlockWithTrigger(now, trigger);
 }
@@ -1026,7 +1026,7 @@ bool handleX4ProHomeKeyQuickLockUnlock() {
   }
 
   const unsigned long now = millis();
-  if (x4ProHomeKeyTapPending && now - lastX4ProHomeKeyTapAt > X4PRO_HOME_KEY_DOUBLE_TAP_MS) {
+  if (x4ProHomeKeyTapPending && now - lastX4ProHomeKeyTapAt > SETTINGS.getHomeDoubleTapThreshold()) {
     x4ProHomeKeyTapPending = false;
   }
   if (!wasX4ProHomeKeyTapped()) {
@@ -1093,7 +1093,11 @@ bool handleX4ProHomeKeyShortcuts() {
 
   const unsigned long now = millis();
   bool completedPendingTap = false;
-  if (x4ProHomeKeyTapPending && now - lastX4ProHomeKeyTapAt > X4PRO_HOME_KEY_DOUBLE_TAP_MS) {
+  // Do not extend the pre-existing Home tap wait on devices without an assigned double-tap action.
+  const unsigned long doubleTapThreshold = SETTINGS.homeButtonDoubleTapAction == CrossPointSettings::IGNORE
+                                               ? ButtonPressTiming::HOME_DOUBLE_MS
+                                               : SETTINGS.getHomeDoubleTapThreshold();
+  if (x4ProHomeKeyTapPending && now - lastX4ProHomeKeyTapAt > doubleTapThreshold) {
     // A single-tap action must wait briefly so the reader does not navigate
     // away before a second capacitive-key tap can be recognized.
     x4ProHomeKeyTapPending = false;
@@ -2489,18 +2493,19 @@ void loop() {
             mappedInputManager.wasReleased(MappedInputManager::Button::Down),
             mappedInputManager.readerNavigationLongAction(MappedInputManager::Button::Down) !=
                 CrossPointSettings::IGNORE,
-            ReaderUtils::SKIP_HOLD_MS)) {
+            SETTINGS.getReaderButtonLongPressDuration())) {
       notifyQuickLockChanged();
       lastActivityTime = millis();
       return;
     }
-    if (buttonShortcutController.tryUnlockFront(
-            mappedInputManager.buttonSampleTime(), mappedInputManager.isPressed(MappedInputManager::Button::Left),
-            mappedInputManager.wasPressed(MappedInputManager::Button::Left),
-            mappedInputManager.wasReleased(MappedInputManager::Button::Left),
-            mappedInputManager.isPressed(MappedInputManager::Button::Right),
-            mappedInputManager.wasPressed(MappedInputManager::Button::Right),
-            mappedInputManager.wasReleased(MappedInputManager::Button::Right), ReaderUtils::SKIP_HOLD_MS)) {
+    if (buttonShortcutController.tryUnlockFront(mappedInputManager.buttonSampleTime(),
+                                                mappedInputManager.isPressed(MappedInputManager::Button::Left),
+                                                mappedInputManager.wasPressed(MappedInputManager::Button::Left),
+                                                mappedInputManager.wasReleased(MappedInputManager::Button::Left),
+                                                mappedInputManager.isPressed(MappedInputManager::Button::Right),
+                                                mappedInputManager.wasPressed(MappedInputManager::Button::Right),
+                                                mappedInputManager.wasReleased(MappedInputManager::Button::Right),
+                                                SETTINGS.getReaderButtonLongPressDuration())) {
       mappedInputManager.suppressNextFrontRelease(MappedInputManager::Button::Left);
       mappedInputManager.suppressNextFrontRelease(MappedInputManager::Button::Right);
       notifyQuickLockChanged();
@@ -2573,7 +2578,8 @@ void loop() {
     if (held || mappedInputManager.isPowerReleaseSuppressed()) {
       powerDoublePress.reset();
     } else {
-      const auto click = powerDoublePress.update(mappedInputManager.buttonSampleTime(), down, released);
+      const auto click = powerDoublePress.update(mappedInputManager.buttonSampleTime(), down, released,
+                                                 SETTINGS.getDoublePressThreshold());
       mappedInputManager.setPowerDoublePressFrame(true, released && click != DoublePress::Event::Single,
                                                   click == DoublePress::Event::Single);
       if (click == DoublePress::Event::Double) {

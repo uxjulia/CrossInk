@@ -23,6 +23,21 @@ that have the matching hardware:
 | **Tilt Page Turn**, **Tilt Direction** | Devices with a tilt sensor (X3 and Sticky) |
 | **Menu navigation** | Button devices |
 
+## Button timing
+
+In **Settings > System > Advanced**, **Long-Press Duration** lets you customize
+awake button shortcuts from 250 to 1,200 ms (50 ms increments), including
+power, reader side/front, Back and Menu buttons. **Default (600 ms)** keeps
+existing per-button durations: 600 ms for reader navigation/Menu, 400 ms for
+Power and 1,000 ms for reader Back. The capacitive Home-key hold and screen
+holds for selection/gestures, as well as power-on wake, remain independent.
+
+**Double-Press Threshold** lets you choose 100–500 ms (20 ms increments) for
+Power and side-button double presses and the Home double tap. **Default
+(220 ms)** keeps the current 220 ms physical-button window and the 300 ms
+Home double-tap window. No new delay is added if a double-press shortcut is
+not assigned. Choose the marked Default notch to return to the original behavior.
+
 ## Settings Menu Layout
 
 ### Home Button
