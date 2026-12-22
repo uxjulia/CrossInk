@@ -284,10 +284,13 @@ void XtcReaderActivity::loop() {
   EndOfBookOptions::Action endOfBookAction = EndOfBookOptions::Action::None;
   std::string openPath;
   bool endOfBookNeedsUpdate = false;
+  bool endOfBookMenuOpen = false;
   {
     RenderLock lock(*this);
     if (currentPage >= xtc->getPageCount() && endOfBookOptions && endOfBookOptions->menuActive()) {
-      endOfBookAction = endOfBookOptions->handleMenuInput(mappedInput, &openPath);
+      endOfBookMenuOpen = true;
+      endOfBookAction = endOfBookOptions->handleMenuInput(
+          mappedInput, mappedInput.wasReleased(MappedInputManager::Button::Confirm), &openPath);
       if (endOfBookAction == EndOfBookOptions::Action::LastPage) {
         const uint32_t pageCount = xtc->getPageCount();
         currentPage = pageCount > 0 ? pageCount - 1 : 0;
@@ -312,6 +315,10 @@ void XtcReaderActivity::loop() {
       return;
     case EndOfBookOptions::Action::None:
       break;
+  }
+  if (endOfBookMenuOpen && (mappedInput.isPhysicalPressed(MappedInputManager::Button::Power) ||
+                            mappedInput.wasReleased(MappedInputManager::Button::Power))) {
+    return;
   }
 
   if (longPressMenuHandled) {

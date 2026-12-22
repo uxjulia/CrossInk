@@ -47,6 +47,7 @@
 - Open EPUB footnote previews at the selected note instead of the first note in a shared endnotes section (#1034).
 - Open the selected EPUB footnote from the reader menu when its inline anchor isn't indexed (adapted from CrossPoint #4887).
 - Keep EPUB chapter links out of the Footnotes menu without disabling taps on those links.
+- Use Power to confirm the selected next book on the End of Book screen when Power is assigned a reader-only shortcut (#1040).
 
 ## [v2.1.0] - 2026-12-14
 

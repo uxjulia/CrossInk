@@ -4112,7 +4112,7 @@ void EpubReaderActivity::loop() {
     longPressMenuHandled = false;
     lastPageTurnTime = millis();
     std::string openPath;
-    switch (endOfBookOptions->handleMenuInput(mappedInput, &openPath)) {
+    switch (endOfBookOptions->handleMenuInput(mappedInput, confirmReleased, &openPath)) {
       case EndOfBookOptions::Action::OpenBook:
         activityManager.goToReader(openPath);
         return;
@@ -4130,6 +4130,12 @@ void EpubReaderActivity::loop() {
         return;
       case EndOfBookOptions::Action::None:
         break;
+    }
+    // Do not execute a reader shortcut during the hold that will become
+    // Confirm on release. The global dispatcher handles global actions.
+    if (mappedInput.isPhysicalPressed(MappedInputManager::Button::Power) ||
+        mappedInput.wasReleased(MappedInputManager::Button::Power)) {
+      return;
     }
   }
 

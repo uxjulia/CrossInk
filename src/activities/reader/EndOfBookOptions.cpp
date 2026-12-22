@@ -78,7 +78,8 @@ void EndOfBookOptions::onRowEvent(const fui::ActionEvent& event, void* user) {
   self->app.clearTapFlash();
 }
 
-EndOfBookOptions::Action EndOfBookOptions::handleMenuInput(const MappedInputManager& input, std::string* openPath) {
+EndOfBookOptions::Action EndOfBookOptions::handleMenuInput(const MappedInputManager& input, const bool confirmReleased,
+                                                           std::string* openPath) {
   // Touch goes through the FreeInkApp: render() registered the row hit rects;
   // route the snapshot and consume the dispatched row from the returned event.
   if (uiReady.load(std::memory_order_acquire)) {
@@ -102,7 +103,7 @@ EndOfBookOptions::Action EndOfBookOptions::handleMenuInput(const MappedInputMana
   }
 
   const int selectedIndex = selector.load(std::memory_order_relaxed);
-  if (input.wasReleased(MappedInputManager::Button::Confirm)) {
+  if (confirmReleased) {
     if (selectedIndex < static_cast<int>(names.size())) {
       if (openPath) {
         *openPath = fullPath(selectedIndex);
