@@ -243,7 +243,6 @@ jobs:
             release-firmware/crossink-languages-${{ env.RELEASE_VERSION }}.zip
             release-firmware/language-template/english_template.yaml
             release-firmware/language-template/language-template.json
-            release-firmware/*.bin.provenance.json
             release-firmware/firmware-x3-x4-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-sticky-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-x4-pro-v${{ env.RELEASE_VERSION }}.bin
