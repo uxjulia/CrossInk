@@ -91,6 +91,7 @@ class FontDownloadActivity : public Activity {
     size_t totalSize = 0;
     bool installed = false;
     bool hasUpdate = false;
+    bool scalableInstalled = false;
   };
 
   State state_ = WIFI_SELECTION;
@@ -159,8 +160,8 @@ class FontDownloadActivity : public Activity {
   bool internManifestString(const char* text, const char*& out);
   bool rebuildListItems();
   const SdCardFontFamilyInfo* findInstalledFamilyCandidate(const char* familyName) const;
-  bool installedFilesMatch(const ManifestFamily& family, bool& hasUpdate,
-                           std::string* resolvedFamilyName = nullptr) const;
+  bool installedFilesMatch(const ManifestFamily& family, bool& hasUpdate, std::string* resolvedFamilyName = nullptr,
+                           bool* scalableInstalled = nullptr) const;
   void resolveInstalledFamilyName(ManifestFamily& family) const;
   void clearManifestFamilies();
   void downloadFamily(ManifestFamily& family);

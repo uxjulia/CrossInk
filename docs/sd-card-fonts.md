@@ -96,6 +96,10 @@ There are three ways to install fonts:
 ### Option 2: Download from device
 
 This option downloads pre-built `.cpfont` packs straight to the reader.
+If an installed TTF or OTF family matches a catalog name, it is shown as
+installed, not as an available bitmap update. Remove the outline font
+explicitly using the web font manager or the SD card before switching to
+the catalog bitmap family.
 
 1. Go to **Settings > Reader > Font Options > Download Fonts**
 2. Connect to Wi-Fi if asked

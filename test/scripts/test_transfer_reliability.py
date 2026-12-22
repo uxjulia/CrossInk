@@ -281,6 +281,116 @@ int main() {
 }
 ''')
 
+    def test_font_download_protects_outline_families(self):
+        source = (ROOT / "src/activities/settings/FontDownloadActivity.cpp").read_text()
+        methods = between(source, "std::string normalizedFontFamilyName(", "bool parseManifestPointSize(")
+        methods += between(source, "const SdCardFontFamilyInfo* FontDownloadActivity::findInstalledFamilyCandidate(",
+                           "// --- Download ---")
+        methods += between(source, "bool FontDownloadActivity::showUpdateAllRow(", "int FontDownloadActivity::specialRowCount(")
+        methods += between(source, "void FontDownloadActivity::onDeleteConfirmationResult(", "void FontDownloadActivity::listScreen(")
+        write_guard = between(source, "void FontDownloadActivity::downloadFamily(", "  const auto failDownload")
+        self.compile_and_run(r'''
+#include <cassert>
+#include <cctype>
+#include <string>
+#include <vector>
+struct FsFile { size_t bytes=0; size_t fileSize() const { return bytes; } void close() {} };
+struct StorageDouble { size_t bytes=10; int reads=0; bool openFileForRead(const char*,const std::string&,FsFile& f) {
+  ++reads; f.bytes=bytes; return true;
+} } Storage;
+struct SdCardFontFileInfo { std::string path="strike"; };
+struct SdCardFontFamilyInfo {
+  std::string name; bool scalable=false;
+  bool isScalable() const { return scalable; }
+  const SdCardFontFileInfo* findFile(unsigned) const { assert(!scalable); static SdCardFontFileInfo f; return &f; }
+  void releaseDetails() const {}
+};
+struct Registry {
+  std::vector<SdCardFontFamilyInfo> families;
+  const SdCardFontFamilyInfo* findSummary(const std::string& name) const {
+    for (const auto& f: families) if (f.name==name) return &f;
+    return nullptr;
+  }
+  const auto& getFamilies() const { return families; }
+};
+struct FontSystem { Registry reg; const Registry& registry() const { return reg; } } sdFontSystem;
+struct ActivityResult { bool isCancelled=false; };
+struct FontInstaller {
+  enum class Error { OK };
+  Error deleteFamily(const char*) { sdFontSystem.reg.families={{"Bitmap",true}}; return Error::OK; }
+  void refreshRegistry() {}
+};
+struct FontDownloadActivity {
+  struct ManifestFamily {
+    const char* name=""; std::string installName;
+    size_t fileStart=0,fileCount=1;
+    bool installed=false,hasUpdate=false,scalableInstalled=false;
+  };
+  struct ManifestFile { unsigned pointSize=14; size_t size=10; };
+  ManifestFamily manifestFamilies_[2]; ManifestFile manifestFiles_[1];
+  size_t manifestFamilyCount_=2,currentFileIndex_=0,currentFileTotal_=0;
+  int selectedIndex_=0,updates=0,deletes=0,downloads=0,batches=0;
+  enum State { FAMILY_LIST, ERROR, COMPLETE };
+  State state_=FAMILY_LIST;
+  struct RenderLock { explicit RenderLock(FontDownloadActivity&) {} };
+  bool hasRetryFamily_=false,fontsChanged_=false;
+  int downloadingFamilyIndex_=-1;
+  ManifestFamily retryFamily_;
+  std::string errorMessage_;
+  FontInstaller fontInstaller_;
+  void onDeleteConfirmationResult(const ActivityResult&);
+  bool rebuildListItems() { return true; }
+  const SdCardFontFamilyInfo* findInstalledFamilyCandidate(const char*) const;
+  bool installedFilesMatch(const ManifestFamily&,bool&,std::string* = nullptr,bool* = nullptr) const;
+  void resolveInstalledFamilyName(ManifestFamily&) const;
+  bool showUpdateAllRow() const;
+  int specialRowCount() const { return showUpdateAllRow() ? 1:0; }
+  bool isUpdateAllRow(int i) const { return specialRowCount() && i==0; }
+  int listItemCount() const { return int(manifestFamilyCount_) + specialRowCount(); }
+  int familyIndexFromList(int i) const { return i-specialRowCount(); }
+  bool isSelectedFamilyDeletable() const;
+  void activateSelected();
+  void requestUpdate() { ++updates; }
+  void requestUpdateAndWait() { ++updates; }
+  void promptDeleteSelectedFamily() { ++deletes; }
+  void downloadFamily(ManifestFamily&);
+  void updateAll() { ++batches; }
+};
+''' + methods + write_guard + r'''
+  ++downloads;
+}
+
+int main() {
+  FontDownloadActivity a;
+  auto& first=a.manifestFamilies_[0]; auto& second=a.manifestFamilies_[1];
+  first.name="Bitter"; second.name="Bitmap";
+  sdFontSystem.reg.families={{"Bitter",true},{"Bitmap",false}};
+  Storage.bytes=11;
+  a.resolveInstalledFamilyName(first); a.resolveInstalledFamilyName(second);
+  assert(first.installed && first.scalableInstalled && !first.hasUpdate && Storage.reads==1);
+  assert(second.installed && second.hasUpdate && a.showUpdateAllRow());
+  a.selectedIndex_=1; assert(!a.isSelectedFamilyDeletable()); a.activateSelected();
+  assert(a.updates==1 && a.downloads==0 && a.deletes==0);
+  a.selectedIndex_=0; a.activateSelected(); assert(a.batches==1 && a.currentFileTotal_==1);
+  a.selectedIndex_=2; a.activateSelected(); assert(a.downloads==1);
+  first.name="Bit-ter"; a.resolveInstalledFamilyName(first);
+  assert(first.scalableInstalled && first.installName=="Bitter" && !first.hasUpdate);
+  // Re-discovery after bitmap deletion can expose a same-name loose outline.
+  sdFontSystem.reg.families={{"Bitmap",true}}; a.resolveInstalledFamilyName(second);
+  assert(second.installed && second.scalableInstalled && !second.hasUpdate && !a.showUpdateAllRow());
+  a.resolveInstalledFamilyName(first); assert(!first.installed && !first.scalableInstalled);
+  sdFontSystem.reg.families={{"Bitmap",false}}; Storage.bytes=10; a.resolveInstalledFamilyName(second);
+  assert(second.installed && !second.scalableInstalled && !second.hasUpdate);
+  a.selectedIndex_=1; assert(a.isSelectedFamilyDeletable()); a.activateSelected(); assert(a.deletes==1);
+  a.onDeleteConfirmationResult(ActivityResult{});
+  assert(second.installed && second.scalableInstalled && !second.hasUpdate && a.fontsChanged_ && !a.isSelectedFamilyDeletable());
+  // Stale retry rechecks actual scalable registry even if the row flags still advertise update.
+  second.scalableInstalled=false; second.hasUpdate=true;
+  a.downloadFamily(second);
+  assert(a.downloads==1 && second.scalableInstalled && !second.hasUpdate && a.state_==FontDownloadActivity::FAMILY_LIST);
+}
+''')
+
 
 if __name__ == "__main__":
     unittest.main()
