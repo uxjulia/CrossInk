@@ -3373,6 +3373,18 @@ void EpubReaderActivity::advanceBackgroundSectionBuild() {
   const bool idleSlice = !restoringPosition && (!needsPages || yieldForInput);
   if (idleSlice) {
     const unsigned long now = millis();
+    // Use the idle render task only after the page and input have settled.
+    if (homeCoverPending && currentChapterComplete && !activeFootnotePreview && !turnQueued && lastRenderCompleteMs &&
+        now - lastRenderCompleteMs >= IDLE_CHAPTER_START_MS && !readerInputWakePending()) {
+      homeCoverPending = false;
+      const auto theme = static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme);
+      // These layouts derive their own size or dither from the Home screen.
+      if (theme != CrossPointSettings::MINIMAL && theme != CrossPointSettings::DASHBOARD &&
+          theme != CrossPointSettings::LYRA_CAROUSEL && !UITheme::hasCoverGridHome() && epub->hasJpegCover()) {
+        requestIdleChapterWork(IdleChapterWork::PrepareHomeCover);
+        return;
+      }
+    }
     if (!backgroundIndexing || activeFootnotePreview || lastRenderCompleteMs == 0 ||
         now - lastRenderCompleteMs < IDLE_CHAPTER_START_MS || now - lastIdleIndexMs < IDLE_CHAPTER_SLICE_GAP_MS)
       return;
@@ -4360,6 +4372,7 @@ void EpubReaderActivity::loop() {
     return;
   }
 
+  if (fromTilt) backgroundBuildYieldForInput.store(true, std::memory_order_relaxed);
   if (nextTriggered) {
     // Tilt page turns do not produce a raw button or touch edge, but should
     // still win over optional next-chapter indexing.
@@ -10321,6 +10334,30 @@ void EpubReaderActivity::renderIdle() {
   }
   if (work == IdleChapterWork::None || !section || !backgroundBuildCanUsePageBuffer()) return;
   if (pendingManualPageTurns.hasPending() && (work != IdleChapterWork::BuildAhead || !pendingRelayoutReposition)) {
+    return;
+  }
+  if (work == IdleChapterWork::PrepareHomeCover) {
+    const int height = UITheme::getInstance().getMetrics().homeCoverHeight;
+    if (height <= 0 || readerInputWakePending() || mappedInput.hasPendingActivity() ||
+        Storage.exists(epub->getThumbBmpPath(0, height).c_str()) ||
+        !MemoryBudget::hasHeapForOptionalEpubRebuild("ERS", "Home thumbnail", currentSpineIndex))
+      return;
+
+    // A cancelled attempt leaves the existing Home generator as the fallback.
+    struct InputCheck {
+      const std::atomic<bool>& mapped;
+      bool stopped = false;
+    } input{backgroundBuildYieldForInput};
+    EpubCancellation stop{[](void* context) {
+                            auto& input = *static_cast<InputCheck*>(context);
+                            input.stopped = input.stopped || input.mapped.load(std::memory_order_relaxed) ||
+                                            readerInputWakePending();
+                            return input.stopped;
+                          },
+                          &input};
+    epub->setCancellation(&stop);
+    epub->generateThumbBmp(0, height);
+    epub->setCancellation(nullptr);
     return;
   }
   if (work == IdleChapterWork::RefreshCount) {

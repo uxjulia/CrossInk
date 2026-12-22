@@ -16,7 +16,8 @@ class JpegToBmpConverter {
                                           bool oneBit, bool crop = true, bool adaptiveContain = false,
                                           ImageToneProfile toneProfile = ImageToneProfile::Legacy,
                                           const JpegThumbnailTarget* second = nullptr,
-                                          MonoDither monoDither = MonoDither::Atkinson);
+                                          MonoDither monoDither = MonoDither::Atkinson, bool (*cancel)(void*) = nullptr,
+                                          void* context = nullptr);
 
  public:
   static bool jpegFileToThumbnailPair(FsFile& jpegFile, const JpegThumbnailTarget& first,
@@ -27,5 +28,6 @@ class JpegToBmpConverter {
   // Convert to 1-bit BMP (black and white only, no grays) for fast home screen rendering
   static bool jpegFileTo1BitBmpStreamWithSize(FsFile& jpegFile, Print& bmpOut, int targetMaxWidth, int targetMaxHeight,
                                               bool adaptiveContain = false,
-                                              MonoDither monoDither = MonoDither::Atkinson);
+                                              MonoDither monoDither = MonoDither::Atkinson,
+                                              bool (*cancel)(void*) = nullptr, void* context = nullptr);
 };

@@ -203,6 +203,8 @@ int32_t bmpJpegSeek(JPEGFILE* pFile, int32_t pos) {
 
 // Context passed to the JPEGDEC draw callback via setUserPointer()
 struct BmpConvertCtx {
+  bool (*cancel)(void*) = nullptr;
+  void* cancelContext = nullptr;
   Print* bmpOut;
   int srcWidth;
   int srcHeight;
@@ -529,6 +531,11 @@ static void processSourceRow(BmpConvertCtx* ctx, const uint8_t* srcRow, int y) {
 int bmpDrawCallback(JPEGDRAW* pDraw) {
   auto* ctx = reinterpret_cast<BmpConvertCtx*>(pDraw->pUser);
   if (!ctx || ctx->error) return 0;
+  // Check input even on source blocks that are cropped out of the thumbnail.
+  if (ctx->cancel && ctx->cancel(ctx->cancelContext)) {
+    ctx->error = true;
+    return 0;
+  }
 
   const uint8_t* pixels = reinterpret_cast<uint8_t*>(pDraw->pPixels);
   const int stride = pDraw->iWidth;
@@ -738,7 +745,7 @@ bool finishOutput(BmpConvertCtx& ctx) {
 bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bmpOut, int targetWidth, int targetHeight,
                                                      bool oneBit, bool crop, bool adaptiveContain,
                                                      ImageToneProfile toneProfile, const JpegThumbnailTarget* second,
-                                                     MonoDither monoDither) {
+                                                     MonoDither monoDither, bool (*cancel)(void*), void* context) {
   if (ESP.getFreeHeap() < MIN_FREE_HEAP) {
     LOG_ERR("JPG", "Not enough heap for JPEG decoder (%u free, need %u)", ESP.getFreeHeap(), MIN_FREE_HEAP);
     return false;
@@ -804,11 +811,14 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bm
     ctx.second = &other->ctx;
   }
 
+  ctx.cancel = cancel;
+  ctx.cancelContext = context;
   jpeg->setPixelType(EIGHT_BIT_GRAYSCALE);
   jpeg->setUserPointer(&ctx);
 
   rc = jpeg->decode(0, 0, decodeFlags);
 
+  if (cancel && cancel(context)) return false;
   if (rc != 1) {
     // Include the image shape so a one-off decode failure can be triaged from
     // serial without pulling the file: progressive vs baseline distinguishes a
@@ -839,7 +849,7 @@ bool JpegToBmpConverter::jpegFileToBmpStream(FsFile& jpegFile, Print& bmpOut, bo
 // Convert to 1-bit BMP (black and white only, no grays) for fast home screen rendering
 bool JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(FsFile& jpegFile, Print& bmpOut, int targetMaxWidth,
                                                          int targetMaxHeight, bool adaptiveContain,
-                                                         MonoDither monoDither) {
+                                                         MonoDither monoDither, bool (*cancel)(void*), void* context) {
   return jpegFileToBmpStreamInternal(jpegFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, adaptiveContain,
-                                     ImageToneProfile::Legacy, nullptr, monoDither);
+                                     ImageToneProfile::Legacy, nullptr, monoDither, cancel, context);
 }

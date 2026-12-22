@@ -1603,6 +1603,10 @@ bool Epub::hasCoverImage() const {
   return bookMetadataCache && bookMetadataCache->isLoaded() && !bookMetadataCache->coreMetadata.coverItemHref.empty();
 }
 
+bool Epub::hasJpegCover() const {
+  return hasCoverImage() && FsHelpers::hasJpgExtension(bookMetadataCache->coreMetadata.coverItemHref);
+}
+
 std::string Epub::getCoverBmpPath(bool cropped, ImageToneProfile toneProfile) const {
   const auto coverFileName = std::string("cover") + (cropped ? "_crop" : "") + imageTone::cacheSuffix(toneProfile);
   return cachePath + "/" + coverFileName + "_v2.bmp";
@@ -1940,23 +1944,23 @@ bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveCo
       return false;
     }
 
+    // Publish only a complete thumbnail. Reader idle work can stop on input.
+    const auto temp = thumbPath + ".tmp";
     FsFile thumbBmp;
-    if (!Storage.openFileForWrite("EBP", thumbPath, thumbBmp)) {
+    if (!Storage.openFileForWrite("EBP", temp, thumbBmp)) {
       coverJpg.close();
       return false;
     }
-    int THUMB_TARGET_WIDTH = width;
-    int THUMB_TARGET_HEIGHT = height;
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "thumbnail JPG decode");
-    const bool success = JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(
-        coverJpg, thumbBmp, THUMB_TARGET_WIDTH, THUMB_TARGET_HEIGHT, adaptiveContain, monoDither);
-    // Explicitly close() files before leaving the converter path.
+    bool success = JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(
+        coverJpg, thumbBmp, width, height, adaptiveContain, monoDither,
+        cancellation ? cancellation->shouldCancel : nullptr, cancellation ? cancellation->cancelContext : nullptr);
     coverJpg.close();
-    thumbBmp.close();
-
+    if (!thumbBmp.close()) success = false;
+    success = success && !cancelled() && Storage.rename(temp.c_str(), thumbPath.c_str());
     if (!success) {
-      LOG_ERR("EBP", "Failed to generate thumb BMP from JPG cover image");
-      Storage.remove(thumbPath.c_str());
+      if (!cancelled()) LOG_ERR("EBP", "Failed to generate thumb BMP from JPG cover image");
+      Storage.remove(temp.c_str());
     }
     return success;
   } else if (FsHelpers::hasPngExtension(coverImageHref)) {
@@ -2114,7 +2118,9 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
     Print& target;
     const EpubCancellation& stop;
   } output(out, *cancellation);
-  return zip.readFileToStream(path.c_str(), output, chunkSize, allowEarlyStop) && !cancelled();
+  return zip.readFileToStream(path.c_str(), output, chunkSize, allowEarlyStop, cancellation->shouldCancel,
+                              cancellation->cancelContext) &&
+         !cancelled();
 }
 
 bool Epub::extractItemToFile(const std::string& itemHref, const std::string& destPath, const size_t chunkSize) const {

@@ -541,7 +541,9 @@ bool ZipFile::useCachedSpineDirectory(ZipDirectoryCache& cache) {
   return true;
 }
 
-bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat, uint32_t* crc) {
+bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat, uint32_t* crc, bool (*cancel)(void*),
+                               void* context) {
+  if (cancel && cancel(context)) return false;
   if (!crc && !fileStatSlimCache.empty()) {
     const auto it = fileStatSlimCache.find(filename);
     if (it != fileStatSlimCache.end()) {
@@ -554,12 +556,15 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat, uin
   const ScopedOpenClose zip{*this};
   if (!zip) return false;
 
-  if (sequentialSizes || prepareDirectoryCache()) {
+  // Cancellable jobs may use a warm directory but should not start a
+  // potentially large synchronous cache fill while input is pending.
+  if (sequentialSizes || ((!cancel || (directoryCache && directoryCache->bytes)) && prepareDirectoryCache())) {
     const auto& cache = *directoryCache;
     const std::string_view wanted(filename);
     // Match the SD cursor's wrap and duplicate-name order for chapter sizes only.
     size_t offset = sequentialSizes && lastCentralDirPosValid ? lastCentralDirPos : 0;
     for (uint32_t i = 0; i < cache.count; ++i) {
+      if (cancel && cancel(context)) return false;
       if (offset == cache.length) offset = 0;
       const uint8_t* entry = cache.bytes.get() + offset;
       const uint16_t nameLength = directoryU16(entry + 28);
@@ -590,6 +595,7 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat, uin
   CentralDirEntry entry;
 
   while (true) {
+    if (cancel && cancel(context)) return false;
     if (!cursor.next(entry, itemName)) {
       // End of central directory
       if (!wrapped && lastCentralDirPosValid && startPos != zipDetails.centralDirOffset) {
@@ -1027,13 +1033,14 @@ bool ZipFile::readStoredFileToStream(const char* filename, Print& out) {
   return true;
 }
 
-bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t chunkSize, const bool allowEarlyStop) {
+bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t chunkSize, const bool allowEarlyStop,
+                               bool (*cancel)(void*), void* context) {
   const uint32_t started = micros();
   const ScopedOpenClose zip{*this};
   if (!zip) return false;
 
   FileStatSlim fileStat = {};
-  if (!loadFileStatSlim(filename, &fileStat)) return false;
+  if (!loadFileStatSlim(filename, &fileStat, nullptr, cancel, context) || (cancel && cancel(context))) return false;
   return streamMember(filename, fileStat, out, chunkSize, allowEarlyStop, started);
 }
 
