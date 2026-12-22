@@ -32,7 +32,7 @@ existing per-button durations: 600 ms for reader navigation/Menu, 400 ms for
 Power and 1,000 ms for reader Back. The capacitive Home-key hold and screen
 holds for selection/gestures, as well as power-on wake, remain independent.
 
-**Double-Press Threshold** lets you choose 100–500 ms (20 ms increments) for
+**Double-Press Threshold** lets you choose 150–500 ms (10 ms increments) for
 Power and side-button double presses and the Home double tap. **Default
 (220 ms)** keeps the current 220 ms physical-button window and the 300 ms
 Home double-tap window. No new delay is added if a double-press shortcut is

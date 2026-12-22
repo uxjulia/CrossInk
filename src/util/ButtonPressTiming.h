@@ -41,5 +41,5 @@ inline constexpr uint16_t POWER_LONG_MS = 400;
 inline constexpr uint16_t DOUBLE_MS = 220;
 inline constexpr uint16_t HOME_DOUBLE_MS = 300;
 inline constexpr Range LONG{250, 1200, 50, READER_LONG_MS};
-inline constexpr Range DOUBLE{100, 500, 20, DOUBLE_MS};
+inline constexpr Range DOUBLE{150, 500, 10, DOUBLE_MS};
 }  // namespace ButtonPressTiming

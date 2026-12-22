@@ -12121,7 +12121,7 @@ class SimulatorSmokeTest {
     legacy.remove("longPressDurationMs");
     legacy.remove("doublePressThresholdMs");
     SETTINGS.longPressDurationMs = 250;
-    SETTINGS.doublePressThresholdMs = 100;
+    SETTINGS.doublePressThresholdMs = 150;
     SETTINGS.fromJson(legacy.as<JsonVariantConst>());
     if (SETTINGS.longPressDurationMs || SETTINGS.doublePressThresholdMs ||
         SETTINGS.getReaderButtonLongPressDuration() != 600 || SETTINGS.getReaderBackLongPressDuration() != 1000 ||
@@ -12214,7 +12214,7 @@ class SimulatorSmokeTest {
     }
     SETTINGS.longPressDurationMs = 0;
     SETTINGS.sideButtonUpDouble = CrossPointSettings::SIDE_NEXT_CHAPTER;
-    for (const uint16_t threshold : {uint16_t{100}, uint16_t{500}}) {
+    for (const uint16_t threshold : {uint16_t{150}, uint16_t{500}}) {
       SETTINGS.doublePressThresholdMs = threshold;
       ReaderButtonShortcuts tracker;
       const auto sideTap = [&](uint32_t now) {

@@ -79,7 +79,7 @@ support-preference paths; no binary cache change or cache reset is required.
 
 `longPressDurationMs` and `doublePressThresholdMs` in the global settings JSON
 are milliseconds. Missing, invalid or zero values retain the existing per-input
-defaults; valid nonzero values are 250–1,200 (step 50) and 100–500 (step 20),
+defaults; valid nonzero values are 250–1,200 (step 50) and 150–500 (step 10),
 respectively. They affect awake shortcut classification only; no wake NVS or
 book cache format changes.
 

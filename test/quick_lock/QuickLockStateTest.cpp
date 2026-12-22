@@ -312,7 +312,10 @@ TEST(ButtonPressTiming, DefaultsPreserveDistinctExistingDurations) {
   EXPECT_EQ(DOUBLE.effective(0, HOME_DOUBLE_MS), 300);
   EXPECT_EQ(LONG.effective(250, BACK_LONG_MS), 250);
   EXPECT_EQ(LONG.effective(1200, POWER_LONG_MS), 1200);
-  EXPECT_EQ(DOUBLE.effective(100, HOME_DOUBLE_MS), 100);
+  EXPECT_EQ(DOUBLE.effective(150, HOME_DOUBLE_MS), 150);
+  EXPECT_EQ(DOUBLE.normalize(100), 0);
+  EXPECT_EQ(DOUBLE.normalize(140), 0);
+  EXPECT_EQ(DOUBLE.normalize(220), 220);
 }
 
 TEST(ButtonPressTiming, SliderNotchesRoundTripAndRejectInvalidValues) {
@@ -331,7 +334,7 @@ TEST(ButtonPressTiming, SliderNotchesRoundTripAndRejectInvalidValues) {
 
 TEST(DoublePress, CustomWindowControlsBothSingleDeadlineAndSecondPress) {
   using Event = DoublePress::Event;
-  for (const uint32_t window : {100u, 500u}) {
+  for (const uint32_t window : {150u, 500u}) {
     DoublePress clicks;
     EXPECT_EQ(clicks.update(1000, false, true, window), Event::None);
     EXPECT_EQ(clicks.update(1000 + window - 1, false, false, window), Event::None);
