@@ -167,6 +167,16 @@ bool SdCardFontManager::matchesContentSizeRequests(const SdCardFontFamilyInfo& f
          contentSizeKey(selectContentFiles(family)) == requestedContentSizes_;
 }
 
+bool SdCardFontManager::hasMissingContentSizes() const {
+  if (loaded_.empty()) return false;
+  for (const auto size : requestedContentSizes_) {
+    if (size && std::none_of(loaded_.begin(), loaded_.end(), [size](const auto& font) { return font.size == size; })) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void SdCardFontManager::loadContentSizes(const SdCardFontFamilyInfo& family, GfxRenderer& renderer) {
   if (loadedPointSize_ < 8 || loadedPointSize_ > 44) return;
   // At most 24KB internal RAM for two optional font objects, tables and reusable
@@ -215,9 +225,9 @@ void SdCardFontManager::loadContentSizes(const SdCardFontFamilyInfo& family, Gfx
   // Admission order expresses CSS priority; identity depends only on the
   // physical set that was admitted, not which hint mentioned a size first.
   std::sort(loaded_.begin() + 1, loaded_.end(), [](const auto& a, const auto& b) { return a.size < b.size; });
-  // Revision 1 keeps optional ligatures resident through layout/cache release.
+  // Revision 2 resolves publisher text to the nearest resident bitmap size.
   // Rebuild old SD-size layouts without invalidating unrelated built-in/body-only caches.
-  constexpr uint32_t CONTENT_LAYOUT_REVISION = 1;
+  constexpr uint32_t CONTENT_LAYOUT_REVISION = 2;
   uint32_t hash = (static_cast<uint32_t>(loaded_.front().fontId) * 16777619U) ^ CONTENT_LAYOUT_REVISION;
   for (size_t i = 1; i < loaded_.size(); ++i) hash = (hash * 16777619U) ^ uint32_t(loaded_[i].fontId);
   const int oldId = loaded_.front().fontId;

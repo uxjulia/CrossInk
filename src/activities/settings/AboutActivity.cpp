@@ -1,6 +1,7 @@
 #include "AboutActivity.h"
 
 #include <AppVersion.h>
+#include <DecimalByteSize.h>
 #include <I18n.h>
 #include <Memory.h>
 
@@ -208,6 +209,9 @@ void AboutActivity::confirmExport(bool includeBook) {
 }
 
 void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) {
+  // The value buffer is scratch space passed to snprintf below, so this
+  // callback needs the mutable activity even though it otherwise reads state.
+  // cppcheck-suppress constVariableReference
   auto& self = *static_cast<AboutActivity*>(user);
   const auto& s = self.snapshot;
   auto* buf = self.valueBuffer;
@@ -217,8 +221,8 @@ void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) 
   if (index == Device && self.simulatorHeading) item.label = self.simulatorHeading;
 #endif
   item.subtitle = tr(STR_NOT_SUPPORTED);
-  auto kib = [&](uint32_t bytes) {
-    snprintf(buf, size, "%lu KiB", static_cast<unsigned long>(bytes / 1024));
+  auto capacity = [&](uint64_t bytes) {
+    device_info::formatDecimalByteSize(buf, size, bytes);
     item.subtitle = buf;
   };
   switch (index) {
@@ -257,10 +261,15 @@ void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) 
       }
       break;
     case Flash:
-      if (!s.simulated) kib(s.flashBytes);
+      if (!s.simulated) capacity(s.flashBytes);
       break;
     case Display:
-      if (s.displayController && s.displayPanel) {
+      if (s.displayController && s.displayControllerVariant) {
+        char variant[5];
+        s.formatDisplayVariant(variant);
+        snprintf(buf, size, "%s (%s)", s.displayController, variant);
+        item.subtitle = buf;
+      } else if (s.displayController && s.displayPanel) {
         snprintf(buf, size, "%s / %s", s.displayController, s.displayPanel);
         item.subtitle = buf;
       } else if (s.displayController || s.displayPanel) {
@@ -295,32 +304,30 @@ void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) 
         item.subtitle = tr(STR_ABOUT_SIMULATED);
       else if (!s.sdReady || !s.sdBytes)
         item.subtitle = tr(STR_UNAVAILABLE);
-      else {
-        snprintf(buf, size, "%llu MiB", static_cast<unsigned long long>(s.sdBytes / (1024 * 1024)));
-        item.subtitle = buf;
-      }
+      else
+        capacity(s.sdBytes);
       break;
     case Psram:
       if (!s.simulated) {
         if (s.psramTotal)
-          kib(s.psramTotal);
+          capacity(s.psramTotal);
         else
           item.subtitle = presenceText(s.psram);
       }
       break;
     case InternalFree:
-      if (!s.simulated) kib(s.internalFree);
+      if (!s.simulated) capacity(s.internalFree);
       break;
     case InternalMinimum:
-      if (!s.simulated) kib(s.internalMinimum);
+      if (!s.simulated) capacity(s.internalMinimum);
       break;
     case InternalLargest:
-      if (!s.simulated) kib(s.internalLargest);
+      if (!s.simulated) capacity(s.internalLargest);
       break;
     case PsramFree:
       if (!s.simulated) {
         if (s.psramTotal)
-          kib(s.psramFree);
+          capacity(s.psramFree);
         else
           item.subtitle = presenceText(s.psram);
       }
@@ -328,7 +335,7 @@ void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) 
     case PsramLargest:
       if (!s.simulated) {
         if (s.psramTotal)
-          kib(s.psramLargest);
+          capacity(s.psramLargest);
         else
           item.subtitle = presenceText(s.psram);
       }

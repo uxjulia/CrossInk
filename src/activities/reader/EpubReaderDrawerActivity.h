@@ -31,7 +31,8 @@ class EpubReaderDrawerActivity final : public Activity {
   friend struct SliderOrientationSmokeTest;
   friend struct ClippingSelectionSmokeTest;
 #endif
-  using SaveSettingsCallback = void (*)(void* ctx);
+  // Returns whether the book has reader overrides after the save.
+  using SaveSettingsCallback = bool (*)(void* ctx);
   using SaveGlobalSettingsCallback = void (*)(void* ctx);
   using GlobalSettingsEditCallback = void (*)(void* ctx);
   using DictionaryFontChangedCallback = void (*)(void* ctx, const char* familyName, uint8_t pointSize);
@@ -51,8 +52,8 @@ class EpubReaderDrawerActivity final : public Activity {
       const char* dictionaryFontFamilyName = nullptr, uint8_t dictionaryFontPointSize = 0,
       bool hasDictionaryFontOverride = false, DictionaryFontChangedCallback dictionaryFontChangedCallback = nullptr,
       void* dictionaryFontChangedContext = nullptr,
-      ReaderDrawerState initialState = initialReaderDrawerState(CROSSINK_APP_CAP_TOUCH),
-      std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel = nullptr);
+      const ReaderDrawerState& initialState = initialReaderDrawerState(CROSSINK_APP_CAP_TOUCH),
+      std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel = nullptr, bool hasBookReaderOverrides = false);
 
   using SaveBookWordHoldAction = bool (*)(void* ctx, uint8_t action);
   // Uses the reader settings context supplied to the constructor.
@@ -62,6 +63,7 @@ class EpubReaderDrawerActivity final : public Activity {
   }
 
   // Button menu only: shown under the book title. Set before the activity starts.
+  void setTimeLeft(const ReaderTimeLeftLabels& labels) { timeLeft = labels; }
   void setChapterTitle(std::string title) { chapterTitle = std::move(title); }
 #if CROSSINK_SCALABLE_FONTS
   using PublisherBodyFontProbe = uint32_t (*)(void* context);
@@ -141,6 +143,7 @@ class EpubReaderDrawerActivity final : public Activity {
   const bool chapterPageCountEstimated = false;
   const uint32_t stablePageSeed = 0;
   std::string chapterTitle;
+  ReaderTimeLeftLabels timeLeft;
 #if CROSSINK_SCALABLE_FONTS
   uint32_t publisherBodyFontFamily = 0;
   PublisherBodyFontProbe publisherBodyFontProbe = nullptr;
@@ -169,6 +172,7 @@ class EpubReaderDrawerActivity final : public Activity {
   bool isCurrentPageBookmarked = false;
   bool isBookCompleted = false;
   bool showReadingPaceReset = false;
+  bool hasBookReaderOverrides = false;
   bool settingsChanged = false;
   bool didChangeSettings = false;
   bool previewDirty = false;
@@ -180,7 +184,7 @@ class EpubReaderDrawerActivity final : public Activity {
   bool buttonFocusActive = false;
   ReaderButtonSliderState buttonSliderState{};
   bool automaticPageTurnActive = false;
-  uint16_t autoPageTurnIntervalSeconds = READER_AUTO_PAGE_TURN_MIN_SECONDS;
+  uint16_t autoPageTurnIntervalSeconds = 0;
 
   ReaderDrawerState state{};
   ReaderSettingsDraft draft{};
@@ -279,6 +283,7 @@ class EpubReaderDrawerActivity final : public Activity {
   void closeAndReturn(bool cancelled, EpubReaderMenuAction action = EpubReaderMenuAction::GO_HOME,
                       bool reopenDrawer = true);
   void commitSettings();
+  void refreshRootRows();
   static ReaderSettingsDraft captureSettings();
   static void applySettings(const ReaderSettingsDraft& settings);
   void markSettingChanged(ReaderSettingsChangeMask mask);

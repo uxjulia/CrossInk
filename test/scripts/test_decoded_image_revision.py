@@ -86,10 +86,13 @@ int main() {
   assert(UITheme::getCoverThumbPath(epub.getThumbBmpPath(), 120, 180, true) == thumbnail);
   assert(!Storage.exists(epub.getAdaptiveThumbBmpPath(120, 180).c_str()));
   for (const std::string path : {"/cache/img_0_1.jpg", "/cache/img_0_2.png"}) {
+    const std::string stem = path.substr(0, path.find_last_of('.'));
     const auto gray = getCachePath(path, true);
     const auto mono = getCachePath(path, false);
-    assert(gray != mono && !Storage.exists(gray.c_str()) && !Storage.exists(mono.c_str()));
+    assert(gray == stem + "_gray_v4.pxc" && !Storage.exists(gray.c_str()));
+    assert(mono == stem + "_mono_v1.pxc" && !Storage.exists(mono.c_str()));
   }
+  assert(Storage.exists("/cache/img_0_1.pxc"));  // Legacy pixels remain bypassed.
   RecentBook book{"/book.epub", "Saved title", "Saved author", "/cache/thumb_[WIDTH]x[HEIGHT].bmp"};
   refreshEpubCoverPath(book);
   assert(book.path == "/book.epub" && book.title == "Saved title" && book.author == "Saved author");

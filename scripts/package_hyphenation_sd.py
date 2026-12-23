@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""Wrap a compatible Hypher trie for SD, and assemble the release pack set."""
+"""Wrap a compatible Hypher trie for installation from SD."""
 
 import argparse
-import hashlib
-import json
 from pathlib import Path
 import re
 import zlib
 
 import package_hyphenation as legacy
 
-EXTRA = Path("assets/hyphenation-extra")
 MAX_SOURCE_SIZE = 256 * 1024
 
 
@@ -25,31 +22,6 @@ def wrap_trie(code: str, raw: bytes) -> bytes:
         raise ValueError("Pack exceeds the 256 KiB source-file limit")
     return legacy.PACK_HEADER.pack(b"CPHY", 1, code.encode("ascii"), 2, 2, 0, 0,
                                    offset, len(payload), zlib.crc32(payload)) + payload
-
-
-def release_artifacts(root=legacy.ROOT):
-    """Add SD-only material without changing the nine-entry network catalog."""
-    entries = legacy.artifacts(root)
-    manifest = json.loads(entries.pop("hyphenation-manifest.json"))
-    sources = {path.relative_to(root / EXTRA).as_posix(): path.read_bytes()
-               for path in sorted((root / EXTRA).rglob("*")) if path.is_file()}
-    pinned = json.loads(sources["packs.json"])
-    for code, info in sorted(pinned["packs"].items()):
-        if code in legacy.CODES:
-            raise ValueError(f"SD pack would replace a legacy download: {code}")
-        trie = f"tries/{code}.bin"
-        for name in (trie, info["pattern"]):
-            if hashlib.sha256(sources[name]).hexdigest() != info["sha256"][name]:
-                raise ValueError(f"Source does not match pinned snapshot: {name}")
-        entries[f".crossink/hyphenation/hyph-{code}.cphyph"] = wrap_trie(code, sources[trie])
-    entries.update({f"hyphenation-sources/extra/{name}": data for name, data in sources.items()})
-    entries["hyphenation-sources/extra/package_hyphenation_sd.py"] = Path(__file__).read_bytes()
-    entries["hyphenation-sources/extra/package_hyphenation.py"] = (root / "scripts/package_hyphenation.py").read_bytes()
-    manifest["languages"] = sorted([*legacy.CODES, *pinned["packs"]])
-    manifest["source"] = "CrossInk checked-in tables and pinned Hypher SD-only tries"
-    manifest["sha256"] = {name: hashlib.sha256(data).hexdigest() for name, data in sorted(entries.items())}
-    entries["hyphenation-manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
-    return entries
 
 
 def main():

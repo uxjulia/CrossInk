@@ -23,6 +23,13 @@ namespace trustedtime {
 // before anything reads time().
 void init();
 
+// Clear retained wall-clock provenance on cold boot. Call before adopting RTC time.
+void initWallClock();
+
+// Live wall-clock time from RTC, SNTP or retained system clock, not an NVS floor.
+// Returns 0 until the clock has a current source.
+int64_t wallNow();
+
 // Seed the system clock from a battery-backed RTC epoch. Call at boot, before
 // init(), so init()'s floor restore can veto a lagging RTC. Deep sleep keeps
 // the system clock, so a clock that is already running is never rewound to an

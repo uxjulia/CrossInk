@@ -4,6 +4,7 @@
 
 #include "AppVersion.h"
 #include "Arduino.h"
+#include "FilePublication.h"
 #include "HalStorage.h"
 #include "Logging.h"
 #include "esp_app_desc.h"
@@ -51,6 +52,7 @@ struct RiscvPanicRegisters {
   uint32_t ra;
   uint32_t sp;
   uint32_t fp;
+  uint32_t s2;
   uint32_t mcause;
   uint32_t mtval;
   uint32_t mstatus;
@@ -85,6 +87,11 @@ RTC_NOINIT_ATTR uint32_t panicCoreCaptureCount;
 // RTC_NOINIT is uninitialized on cold boot, so only this exact marker proves a
 // panic diagnostic was captured before the reset.
 RTC_NOINIT_ATTR volatile uint32_t panicCaptureMarker;
+// A software restart can retry a report whose SD write failed. A cold boot
+// never trusts this retained state, even if the memory happens to match.
+constexpr uint32_t pendingPanicReportMagic = 0x52505450u;
+RTC_NOINIT_ATTR uint32_t pendingPanicReport;
+RTC_NOINIT_ATTR esp_reset_reason_t pendingPanicResetReason;
 
 extern "C" {
 
@@ -172,6 +179,7 @@ void IRAM_ATTR captureRiscvPanicRegisters(const void* frame, const int core) {
   panicRiscvRegisters.ra = exceptionFrame->ra;
   panicRiscvRegisters.sp = exceptionFrame->sp;
   panicRiscvRegisters.fp = exceptionFrame->s0;
+  panicRiscvRegisters.s2 = exceptionFrame->s2;
   panicRiscvRegisters.mcause = exceptionFrame->mcause;
   panicRiscvRegisters.mtval = exceptionFrame->mtval;
   panicRiscvRegisters.mstatus = exceptionFrame->mstatus;
@@ -195,6 +203,15 @@ void IRAM_ATTR captureRiscvPanicRegisters(const void* frame, const int core) {
     }
   }
   panicRiscvRegisters.captured = PANIC_CAPTURE_MAGIC;
+}
+
+size_t IRAM_ATTR riscvPanicStackRows(uint32_t sp, uint32_t low, uint32_t high) {
+  constexpr uint32_t rowBytes = 8 * sizeof(uint32_t);
+  // A faulting stack pointer is untrusted. Do not read outside the task's
+  // hardware stack bounds or start an unaligned read while handling a panic.
+  if (low >= high || sp < low || sp >= high || sp % sizeof(uint32_t) != 0) return 0;
+  const size_t rows = (high - sp) / rowBytes;
+  return rows < MAX_PANIC_STACK_DEPTH ? rows : MAX_PANIC_STACK_DEPTH;
 }
 #endif
 
@@ -238,28 +255,19 @@ void IRAM_ATTR __wrap_panic_print_backtrace(const void* frame, int core) {
 
   captureRiscvPanicRegisters(frame, core);
 
-  // Copied from components/esp_system/port/arch/riscv/panic_arch.c
-  uint32_t sp = (uint32_t)((RvExcFrame*)frame)->sp;
-  const int per_line = 8;
-  int depth = 0;
-  for (int x = 0; x < 1024; x += per_line * sizeof(uint32_t)) {
-    uint32_t* spp = (uint32_t*)(sp + x);
-    // panic_print_hex(sp + x);
-    // panic_print_str(": ");
-    panicStack[depth].sp = sp + x;
-    for (int y = 0; y < per_line; y++) {
-      // panic_print_str("0x");
-      // panic_print_hex(spp[y]);
-      // panic_print_str(y == per_line - 1 ? "\r\n" : " ");
-      panicStack[depth].spp[y] = spp[y];
-    }
-
-    depth++;
-    if (depth >= MAX_PANIC_STACK_DEPTH) {
-      break;
-    }
-  }
+  // Publish the exception snapshot even if further diagnostics fail.
   panicCaptureMarker = PANIC_CAPTURE_MAGIC;
+  const uint32_t sp = panicRiscvRegisters.sp;
+  const size_t rows = riscvPanicStackRows(sp, panicRiscvRegisters.stackMin, panicRiscvRegisters.stackMax);
+  for (size_t i = 0; i < rows; ++i) {
+    const uint32_t address = sp + i * 8 * sizeof(uint32_t);
+    const auto* words = reinterpret_cast<const volatile uint32_t*>(address);
+    if (!esp_ptr_in_dram(reinterpret_cast<const void*>(address)) ||
+        !esp_ptr_in_dram(reinterpret_cast<const void*>(address + 7 * sizeof(uint32_t))))
+      break;
+    for (size_t j = 0; j < 8; ++j) panicStack[i].spp[j] = words[j];
+    panicStack[i].sp = address;
+  }
 
   __real_panic_print_backtrace(frame, core);
 #endif
@@ -267,6 +275,12 @@ void IRAM_ATTR __wrap_panic_print_backtrace(const void* frame, int core) {
 }
 
 namespace HalSystem {
+
+namespace {
+bool retryPendingPanicReport() {
+  return esp_reset_reason() == ESP_RST_SW && pendingPanicReport == pendingPanicReportMagic;
+}
+}  // namespace
 
 void begin() {
 #if defined(BOARD_HAS_PSRAM) && CONFIG_SPIRAM_BOOT_INIT && !defined(SIMULATOR)
@@ -283,11 +297,14 @@ void begin() {
     }
   }
 #endif
-  // On a panic reboot, preserve diagnostics until checkPanic() has tried to write them to the SD card.
-  // Ordinary boots clear any stale retained diagnostics.
-  if (!isRebootFromPanic()) {
+  const bool panicReboot = isRebootFromPanic();
+  if (!panicReboot && !retryPendingPanicReport()) {
     clearPanic();
   } else {
+    if (panicReboot) {
+      pendingPanicResetReason = esp_reset_reason();
+      pendingPanicReport = pendingPanicReportMagic;
+    }
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
     // The saved per-core data remains available for the report below. A second
     // panic during this boot must start a fresh capture, even if SD writing fails.
@@ -304,31 +321,36 @@ void begin() {
 }
 
 void checkPanic() {
-  if (isRebootFromPanic()) {
-    auto panicInfo = getPanicInfo(true);
-    // The report now owns the old text; capture logs from this boot again even
-    // if the SD card cannot save the report.
-    clearLastLogs();
-    pauseLogRetention(false);
-    auto file = Storage.open("/crash_report.txt", O_WRITE | O_CREAT | O_TRUNC);
-    if (file) {
-      const size_t written = file.write(panicInfo.c_str(), panicInfo.size());
-      file.close();
-      if (written == panicInfo.size()) {
-        // Keep the crash data for CrashActivity, but mark it consumed so a
-        // later watchdog reset cannot be mistaken for this panic.
-        panicCaptureMarker = 0;
-        LOG_INF("SYS", "Dumped panic info to SD card");
-      } else {
-        LOG_ERR("SYS", "Failed to write complete crash report (%zu of %zu bytes)", written, panicInfo.size());
-      }
-    } else {
-      LOG_ERR("SYS", "Failed to open crash_report.txt for writing");
-    }
+  if (pendingPanicReport != pendingPanicReportMagic) return;
+
+  constexpr char stage[] = "/.crosspoint/crash-report.tmp";
+  constexpr char destination[] = "/crash_report.txt";
+  const auto panicInfo = getPanicInfo(true);
+  HalFile file;
+  if (!Storage.openFileForWrite("SYS", stage, file)) {
+    LOG_ERR("SYS", "Could not stage crash report; diagnostics retained");
+    return;
   }
+  const bool saved =
+      file.write(reinterpret_cast<const uint8_t*>(panicInfo.data()), panicInfo.size()) == panicInfo.size() &&
+      file.sync();
+  const bool closed = file.close();
+  if (!saved || !closed || !FilePublication::publish(stage, destination) || !Storage.syncFilesystem()) {
+    LOG_ERR("SYS", "Could not publish crash report; diagnostics retained");
+    return;
+  }
+
+  // CrashActivity can still show the captured reason. Only a durable report
+  // releases the old logs and consumes the retained report.
+  pendingPanicReport = 0;
+  panicCaptureMarker = 0;
+  clearLastLogs();
+  pauseLogRetention(false);
+  LOG_INF("SYS", "Dumped panic info to SD card");
 }
 
 void clearPanic() {
+  pendingPanicReport = 0;
   panicCaptureMarker = 0;
   panicMessage[0] = '\0';
   for (size_t i = 0; i < MAX_PANIC_STACK_DEPTH; i++) {
@@ -346,9 +368,71 @@ void clearPanic() {
   pauseLogRetention(false);
 }
 
+static const char* panicReasonFromSnapshot() {
+  if (panicMessage[0]) return panicMessage;
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+  if (panicRiscvRegisters.captured == PANIC_CAPTURE_MAGIC) {
+    // Standard synchronous RISC-V exception codes. Do not strip the interrupt
+    // bit: that would mislabel an interrupt as an unrelated CPU exception.
+    switch (panicRiscvRegisters.mcause) {
+      case 0:
+        return "Instruction address misaligned";
+      case 1:
+        return "Instruction access fault";
+      case 2:
+        return "Illegal instruction";
+      case 3:
+        return "Breakpoint";
+      case 4:
+        return "Load address misaligned";
+      case 5:
+        return "Load access fault";
+      case 6:
+        return "Store address misaligned";
+      case 7:
+        return "Store access fault";
+      default:
+        break;
+    }
+  }
+#endif
+#if CONFIG_IDF_TARGET_ARCH_XTENSA
+  if (panicPrimaryCore >= 0 && static_cast<size_t>(panicPrimaryCore) < MAX_PANIC_CORES) {
+    const auto& registers = panicXtensaRegisters[panicPrimaryCore];
+    if (registers.captured == PANIC_CAPTURE_MAGIC) {
+      switch (registers.exccause) {
+        case EXCCAUSE_ILLEGAL:
+          return "Illegal instruction";
+        case EXCCAUSE_INSTR_PROHIBITED:
+          return "Instruction fetch prohibited";
+        case EXCCAUSE_LOAD_PROHIBITED:
+          return "Load prohibited";
+        case EXCCAUSE_STORE_PROHIBITED:
+          return "Store prohibited";
+        default:
+          break;
+      }
+    }
+  }
+#endif
+  switch (retryPendingPanicReport() ? pendingPanicResetReason : esp_reset_reason()) {
+    case ESP_RST_INT_WDT:
+      return "Interrupt watchdog reset";
+    case ESP_RST_TASK_WDT:
+      return "Task watchdog reset";
+    case ESP_RST_WDT:
+      return "Watchdog reset";
+    case ESP_RST_CPU_LOCKUP:
+      return "CPU lockup";
+    default:
+      return "";
+  }
+}
+
 std::string getPanicInfo(bool full) {
+  const char* reason = panicReasonFromSnapshot();
   if (!full) {
-    return panicMessage;
+    return reason;
   } else {
     std::string info;
 
@@ -358,7 +442,7 @@ std::string getPanicInfo(bool full) {
     esp_app_get_elf_sha256(elfSha, sizeof(elfSha));
     info += "\nFirmware ELF SHA256: " + std::string(elfSha);
     info += "\n\nPanic reason: ";
-    info += panicMessage[0] ? panicMessage : "(not captured; see exception registers)";
+    info += reason[0] ? reason : "(not captured; see exception registers)";
     info += "\n\nLast logs:\n" + getLastLogs();
     auto toHex = [](uint32_t value) {
       char buffer[9];
@@ -380,6 +464,7 @@ std::string getPanicInfo(bool full) {
       info += "\nRA (caller): 0x" + toHex(panicRiscvRegisters.ra);
       info += "\nSP (stack pointer): 0x" + toHex(panicRiscvRegisters.sp);
       info += "\nS0/FP (frame pointer): 0x" + toHex(panicRiscvRegisters.fp);
+      info += "\nS2 (saved register): 0x" + toHex(panicRiscvRegisters.s2);
       info += "\nMCAUSE: 0x" + toHex(panicRiscvRegisters.mcause);
       info += "\nMTVAL (fault address/value): 0x" + toHex(panicRiscvRegisters.mtval);
       info += "\nMSTATUS: 0x" + toHex(panicRiscvRegisters.mstatus);

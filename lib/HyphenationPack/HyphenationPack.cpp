@@ -379,10 +379,24 @@ Result validate(Input input, Supported supported, Entry& entry, const Validation
   return result;
 }
 
-Result Store::begin(Flash flash, Supported supported, Supported localSupported, size_t localReservedTailBytes) {
+bool tailAvailable(Flash flash, size_t bankOffset, size_t bankSize, size_t tailBytes) {
+  if (!flash.read || bankSize < HEADER_SIZE || tailBytes > bankSize || bankOffset > flash.size ||
+      bankSize > flash.size - bankOffset)
+    return false;
+  uint8_t header[HEADER_SIZE];
+  if (!flash.read(flash.context, bankOffset, header, sizeof(header))) return false;
+  if (std::all_of(header, header + HEADER_SIZE, [](uint8_t byte) { return byte == 0xff; })) return true;
+  const auto anyPack = [](const char*, uint8_t, uint8_t) { return true; };
+  if (!validHeader(header, bankSize, anyPack) || u32(header + 16) > bankSize - tailBytes) return false;
+  uint8_t local[HEADER_SIZE];
+  if (!flash.read(flash.context, bankOffset + LOCAL_HEADER_OFFSET, local, sizeof(local))) return false;
+  return !validLocalHeader(local, header, bankSize, anyPack) || u32(local + 16) <= bankSize - tailBytes;
+}
+
+Result Store::begin(Flash flash, Supported supported, size_t reservedTailBytes, Supported localSupported) {
   if (ready_) return Result::Unchanged;
   if (!supported || !flash.read || !flash.write || !flash.erase || flash.size < 2 * 65536 || flash.size % (2 * 65536) ||
-      flash.size > 16 * 1024 * 1024)
+      flash.size > 16 * 1024 * 1024 || reservedTailBytes % SECTOR_SIZE || reservedTailBytes >= flash.size / 2)
     return Result::Unavailable;
   auto work = makeUniqueNoThrow<Workspace>();
   if (!work) return Result::Memory;
@@ -390,9 +404,7 @@ Result Store::begin(Flash flash, Supported supported, Supported localSupported, 
   supported_ = supported;
   localSupported_ = localSupported;
   bankSize_ = flash.size / 2;
-  if (localReservedTailBytes % SECTOR_SIZE || localReservedTailBytes > bankSize_ - SECTOR_SIZE)
-    return Result::Unavailable;
-  localWriteCapacity_ = bankSize_ - localReservedTailBytes;
+  writeCapacity_ = bankSize_ - reservedTailBytes;
   bank_ = -1;  // A previous attempt may have failed after reading only one bank.
   for (int bank = 0; bank < 2; ++bank) {
     const size_t base = static_cast<size_t>(bank) * bankSize_;
@@ -404,6 +416,7 @@ Result Store::begin(Flash flash, Supported supported, Supported localSupported, 
       bank_ = bank;
     }
   }
+  legacyCount_ = static_cast<uint8_t>(count());
   if (bank_ >= 0 && localSupported_) {
     const size_t base = bankOffset();
     // Preserve the selected legacy packs if only the optional extension is
@@ -426,16 +439,13 @@ size_t Store::availablePayloadBytes(const char* replacementCode) const {
   if (!ready_ || pending_ || !replacementCode) return 0;
   size_t used = SECTOR_SIZE;
   size_t retained = 0;
-  bool local = !supported_(replacementCode, 2, 2) && localSupported_ && localSupported_(replacementCode, 2, 2);
   for (size_t i = 0; i < count(); ++i) {
     const auto entry = decode(header_ + ENTRY_OFFSET + i * ENTRY_SIZE);
     if (!std::strcmp(entry.code, replacementCode)) continue;
     used += align4(entry.size);
-    local |= !supported_(entry.code, entry.minPrefix, entry.minSuffix);
     ++retained;
   }
-  const size_t capacity = local ? localWriteCapacity_ : bankSize_;
-  return retained < MAX_PACKS && used <= capacity ? capacity - used : 0;
+  return retained < MAX_PACKS && used <= writeCapacity_ ? writeCapacity_ - used : 0;
 }
 bool Store::entryAt(size_t index, Entry& entry) const {
   if (index >= count()) return false;
@@ -453,13 +463,22 @@ bool Store::find(const char* code, Entry& entry) const {
   }
   return false;
 }
+bool Store::extensionContains(const char* code) const {
+  for (size_t i = legacyCount_; i < count(); ++i) {
+    const auto old = decode(header_ + ENTRY_OFFSET + i * ENTRY_SIZE);
+    if (!std::strcmp(old.code, code)) return true;
+  }
+  return false;
+}
 Result Store::install(Input input) {
   if (!ready_) return Result::Unavailable;
   if (pending_) return Result::RestartRequired;
   Entry entry;
   const auto result = readSourceHeader(input, supported_, entry, localSupported_);
   if (result != Result::Ok) return result;
-  if (!supported_(entry.code, entry.minPrefix, entry.minSuffix)) {
+  // An earlier release may have installed Dutch in the extension. Preserve
+  // that placement (and the extension's validation) on later rewrites.
+  if (!supported_(entry.code, entry.minPrefix, entry.minSuffix) || extensionContains(entry.code)) {
     ValidationOptions options;
     options.maxPayloadSize = availablePayloadBytes(entry.code);
     struct ValidationYield {
@@ -499,14 +518,15 @@ Result Store::rewrite(const char* code, const Input* input, const Entry* replace
   put32(local + 8, generation);
   put32(legacy + 24, 0xffffffffu);
   const bool replacementIsLocal =
-      replacement && !supported_(replacement->code, replacement->minPrefix, replacement->minSuffix);
+      replacement && (!supported_(replacement->code, replacement->minPrefix, replacement->minSuffix) ||
+                      extensionContains(replacement->code));
   size_t next = SECTOR_SIZE;
   size_t entries = 0;
   for (const bool localOnly : {false, true}) {
     auto* disk = localOnly ? local : legacy;
     size_t diskCount = 0;
     auto append = [&](Entry entry) {
-      if (entries == MAX_PACKS || next > bankSize_ || align4(entry.size) > bankSize_ - next) return false;
+      if (entries == MAX_PACKS || next > writeCapacity_ || align4(entry.size) > writeCapacity_ - next) return false;
       entry.offset = next;
       encode(disk + ENTRY_OFFSET + diskCount++ * ENTRY_SIZE, entry);
       ++entries;
@@ -515,12 +535,10 @@ Result Store::rewrite(const char* code, const Input* input, const Entry* replace
     };
     for (size_t i = 0; i < count(); ++i) {
       const Entry entry = decode(header_ + ENTRY_OFFSET + i * ENTRY_SIZE);
-      if (!std::strcmp(entry.code, code) || localOnly == supported_(entry.code, entry.minPrefix, entry.minSuffix))
-        continue;
+      if (!std::strcmp(entry.code, code) || localOnly != (i >= legacyCount_)) continue;
       if (!append(entry)) return Result::NoSpace;
     }
     if (replacement && replacementIsLocal == localOnly && !append(*replacement)) return Result::NoSpace;
-    if (localOnly && diskCount && next > localWriteCapacity_) return Result::NoSpace;
     put32(disk + 12, diskCount);
     put32(disk + 16, next);
     put32(disk + 20, headerCrc(disk));

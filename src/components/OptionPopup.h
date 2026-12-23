@@ -14,11 +14,8 @@
 #include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-#include "util/ButtonNavigator.h"
-
-#if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
 #include "util/BatteryDiagnosticLog.h"
-#endif
+#include "util/ButtonNavigator.h"
 
 class OptionPopup {
  public:

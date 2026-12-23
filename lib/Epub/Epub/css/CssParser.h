@@ -59,6 +59,7 @@ class CssParser {
   enum class CacheStatus : uint8_t {
     Missing,
     Invalid,
+    ReadError,
     Complete,
     Partial,
     RuleLimited,
@@ -66,7 +67,7 @@ class CssParser {
 
   // Bump when CSS cache format or rules change; section caches are invalidated when this changes
   static constexpr uint32_t CSS_CACHE_MAGIC = 0x435843FF;  // bytes: 0xFF, "CXC"
-  static constexpr uint8_t CSS_CACHE_VERSION = 25;
+  static constexpr uint8_t CSS_CACHE_VERSION = 27;
 
   // Source text is streamed, never loaded as one allocation. PSRAM readers
   // can admit larger publisher stylesheets; rule-count and internal-heap
@@ -90,6 +91,12 @@ class CssParser {
    * @return true if parsing completed (even if no rules found)
    */
   bool loadFromStream(HalFile& source, std::string_view baseDir = {});
+  // The EPUB compiler publishes its output via saveToCache(). Let it spill
+  // simple rules if an internal-only build hits the ordinary parse reserve.
+  void allowDiskCompilation() { allowDiskCompilation_ = true; }
+  // May release the owning map before the next stylesheet is extracted.
+  // The caller must recheck its own memory reserve afterward.
+  bool spillParsedRulesForHeap();
   static uint32_t hashFontFamily(std::string_view name);
   static bool loadFontFaces(const std::string& cachePath, std::vector<CssFontFace>& out);
 
@@ -117,7 +124,7 @@ class CssParser {
    * Check if any rules have been loaded
    */
   [[nodiscard]] bool empty() const {
-    return parsedRuleCount() == 0 && cacheRuleOffsets_.empty() && descendantRules_.empty();
+    return parsedRuleCount() == 0 && cachedRuleCount_ == 0 && descendantRules_.empty();
   }
 
   /**
@@ -135,17 +142,22 @@ class CssParser {
     // post-index cleanup behavior callers relied on.
     decltype(rulesBySelector_){}.swap(rulesBySelector_);
     parsedRuleArena_.release();
+    ruleSpool_.reset();
+    allowDiskCompilation_ = false;
     parsedRuleBuckets_ = nullptr;
     parsedRuleHead_ = nullptr;
     psramParsedRuleCount_ = 0;
     decltype(descendantRules_){}.swap(descendantRules_);
-    decltype(cacheRuleOffsets_){}.swap(cacheRuleOffsets_);
+    cacheRuleOffsets_.reset();
     cachedRuleArena_.release();
     cachedRules_ = nullptr;
     cachedRuleTableCount_ = 0;
+    hydratedRuleIndexCrc_ = 0;
+    hydratedRuleIndexCrcValid_ = false;
     cacheIndexLoaded_ = false;
     cachedRuleCount_ = 0;
     cachePartial_ = false;
+    cacheLookupFailed_ = false;
     clearDiskRuleMemo();
     ruleLimitReached_ = false;
   }
@@ -154,6 +166,11 @@ class CssParser {
    * Check if CSS rules cache file exists
    */
   bool hasCache() const;
+
+  // On constrained devices, release only the hydrated simple-rule table when
+  // text layout runs low on heap. The exact CSS cache index remains available
+  // for disk-backed lookups; descendant rules and their cascade data stay live.
+  bool demoteHydratedRulesForLowMemory();
 
   /**
    * Validate the cache structure without hydrating any rule containers.
@@ -178,7 +195,8 @@ class CssParser {
    * Clears any existing rules before loading.
    * @return true if cache was loaded successfully
    */
-  bool loadFromCache();
+  enum class CacheLoadMode { Automatic, PrioritizeLayoutHeap };
+  bool loadFromCache(CacheLoadMode mode = CacheLoadMode::Automatic);
 
   // Estimate the two most useful non-body bitmap sizes from cached stylesheet
   // declarations without hydrating rules. Heading selectors take priority.
@@ -189,6 +207,7 @@ class CssParser {
    * True when the last loaded/saved cache is a usable but incomplete CSS parse.
    */
   [[nodiscard]] bool isCachePartial() const { return cachePartial_; }
+  [[nodiscard]] bool hasCacheLookupFailure() const { return cacheLookupFailed_; }
 
  private:
   std::vector<CssFontFace> fontFaces_;
@@ -201,6 +220,9 @@ class CssParser {
     std::string ancestorSelector;  // e.g. "div", ".chapter", "section.body"
     std::string subjectSelector;   // e.g. "p", ".indent", "p.indent"
     CssStyle style;
+    uint32_t specificity = 0;
+    uint32_t subjectTokenMask = 0;  // Bloom filter; exact compound matching remains authoritative.
+    bool firstLetter = false;
   };
 
   // Lookup key for a multi-piece selector. The pieces are hashed and compared
@@ -251,7 +273,9 @@ class CssParser {
   ParsedRule** parsedRuleBuckets_ = nullptr;
   ParsedRule* parsedRuleHead_ = nullptr;
   size_t psramParsedRuleCount_ = 0;
-  size_t parsedRuleCount() const { return rulesBySelector_.size() + psramParsedRuleCount_; }
+  size_t parsedRuleCount() const {
+    return rulesBySelector_.size() + psramParsedRuleCount_ + (ruleSpool_ ? ruleSpool_->count : 0);
+  }
   ParsedRule* findPsramParsedRule(std::string_view selector) const;
   bool addPsramParsedRule(std::string_view selector, const CssStyle& style);
   std::vector<DescendantRule> descendantRules_;
@@ -266,6 +290,18 @@ class CssParser {
   };
   static_assert(sizeof(SelectorEntry) == CSS_INDEX_BYTES_PER_RULE,
                 "SelectorEntry size changed; update CSS_INDEX_BYTES_PER_RULE");
+  struct RuleSpool {
+    HalFile file;
+    std::unique_ptr<SelectorEntry[]> entries;
+    std::string path;
+    size_t count = 0;
+    bool damaged = false;
+    ~RuleSpool();
+  };
+  std::unique_ptr<RuleSpool> ruleSpool_;
+  bool allowDiskCompilation_ = false;
+  bool storeSpooledRule(std::string_view selector, const CssStyle& style);
+  static bool appendSpooledRule(RuleSpool& spool, std::string_view selector, const CssStyle& style);
   struct CachedRule {
     uint32_t hash;
     uint32_t secondaryHash;
@@ -277,7 +313,15 @@ class CssParser {
   size_t cachedRuleTableCount_ = 0;
   mutable bool cacheIndexLoaded_ = false;
   mutable size_t cachedRuleCount_ = 0;
-  mutable std::vector<SelectorEntry> cacheRuleOffsets_;
+  // Runtime-sized fallback index: max 1500 * 8 bytes = 12 KiB. Keep it off
+  // stack/static storage, allocate fallibly only for disk lookup, and release
+  // it after successful collision-free hydration.
+  mutable std::unique_ptr<SelectorEntry[]> cacheRuleOffsets_;
+  mutable bool cacheLookupFailed_ = false;
+  // C3-only proof that the on-disk selector index still matches the selectors
+  // and offsets validated while hydrating the resident table.
+  uint32_t hydratedRuleIndexCrc_ = 0;
+  bool hydratedRuleIndexCrcValid_ = false;
 
   // Optional disk-fallback working set. Exact selectors avoid hash collisions;
   // longer selectors remain correct through the ordinary disk path.
@@ -311,8 +355,8 @@ class CssParser {
   static CssFontVariantCaps interpretFontVariantCaps(std::string_view val);
   static CssTextDecoration interpretDecoration(std::string_view val);
   static CssLength interpretLength(std::string_view val);
-  /** Returns true only when a numeric length was parsed (e.g. 2em, 50%). False for auto/inherit/initial. */
-  static bool tryInterpretLength(std::string_view val, CssLength& out);
+  // Image dimensions also accept viewport units and an explicit auto value.
+  static bool tryInterpretLength(std::string_view val, CssLength& out, bool imageDimension = false);
   static uint32_t selectorHash(std::string_view selector);
   static uint32_t selectorSecondaryHash(std::string_view selector);
   bool lookupRule(std::string_view selector, CssStyle& outStyle) const;

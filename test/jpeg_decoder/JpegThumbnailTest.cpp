@@ -1,3 +1,4 @@
+#include <BitmapHelpers.h>
 #include <JpegToBmpConverter.h>
 #include <gtest/gtest.h>
 
@@ -50,6 +51,54 @@ TEST(JpegThumbnailWrites, ReportsFailureWhenSecondOutputRunsOutOfSpace) {
   center.close();
   side.close();
   jpeg.close();
+}
+
+TEST(CoverGridThumbnail, DitheringKeepsHighlightAndShadowDetail) {
+  constexpr int size = 96;
+  for (const int gray : {0, 32, 96, 160, 224, 255}) {
+    Atkinson1BitDitherer oldDither(size);
+    Atkinson1BitDitherer gridDither(size, MonoDither::PreserveTones);
+    ASSERT_TRUE(gridDither.isValid());
+    int oldWhite = 0, gridWhite = 0;
+    for (int y = 0; y < size; ++y) {
+      for (int x = 0; x < size; ++x) {
+        oldWhite += oldDither.processPixel(gray, x);
+        gridWhite += gridDither.processPixel(gray, x);
+      }
+      oldDither.nextRow();
+      gridDither.nextRow();
+    }
+    const int expected = gray * size * size / 255;
+    EXPECT_NEAR(gridWhite, expected, size * size * 0.035) << gray;
+    if (gray == 32 || gray == 224) {
+      EXPECT_LT(std::abs(gridWhite - expected), std::abs(oldWhite - expected)) << gray;
+    }
+  }
+}
+
+TEST(CoverGridThumbnail, BuildsAnExactOneBitPortraitFromBaselineAndProgressiveJpeg) {
+  for (const char* name : {"baseline-422.jpg", "interleaved-420.jpg"}) {
+    std::ifstream input(std::string(JPEG_FIXTURE_DIR) + "/" + name, std::ios::binary);
+    ASSERT_TRUE(input.is_open()) << name;
+    Storage.reset();
+    Storage.put("cover", {std::istreambuf_iterator<char>(input), {}});
+    FsFile jpeg, output;
+    ASSERT_TRUE(Storage.openFileForRead("TEST", "cover", jpeg));
+    ASSERT_TRUE(Storage.openFileForWrite("TEST", "grid", output));
+    ASSERT_TRUE(
+        JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(jpeg, output, 165, 247, false, MonoDither::PreserveTones))
+        << name;
+    output.close();
+    jpeg.close();
+    EXPECT_EQ(Storage.bytes("grid").size(), 62u + 24u * 247);
+    EXPECT_EQ(Storage.bytes("grid")[28], 1);
+  }
+}
+
+TEST(CoverGridThumbnail, DoesNotReuseOtherThemesThumbnails) {
+  EXPECT_EQ(coverGridThumbnailPath("/epub/cover_165x247_v2.bmp"), "/epub/cover_165x247_v2_grid_v1.bmp");
+  EXPECT_EQ(coverGridThumbnailPath("/xtc/cover_165x247.bmp"), "/xtc/cover_165x247_grid_v1.bmp");
+  EXPECT_TRUE(coverGridThumbnailPath("").empty());
 }
 
 INSTANTIATE_TEST_SUITE_P(Covers, JpegThumbnailTest,

@@ -414,7 +414,7 @@ let allSettings = [];
     const battery = ['\u25AD 85%', '\u25AD', '85%'][bar.battery] || '85%';
     const examples = ['', '10:30', battery, '2h 15m', '12m', '4/12', '27',
       (64.12).toFixed(bar.percentageFormat) + '%', 'Book title', 'Chapter title', statusBars.datePreview,
-      (35.25).toFixed(bar.percentageFormat) + '%'];
+      (35.25).toFixed(bar.percentageFormat) + '%', statusBars.wpmPreview, statusBars.bookWpmPreview];
     const slot = function(index) { return escapeHtml(examples[bar.slots[index]] || ''); };
     const progressValue = bar.progressBar === 0 ? 64 : 35;
     const progress = bar.progressBar === 2 ? '' : '<div class="status-bar-preview-progress" style="height:' +
@@ -682,13 +682,13 @@ let allSettings = [];
       '<div class="setting-row">' +
         '<label class="setting-name" for="opds-folder-mode-' + id + '">Download Folder</label>' +
         '<span class="setting-control"><select id="opds-folder-mode-' + id + '" onchange="updateOpdsDestinations()">' +
-          '<option value="default"' + (opdsFolderMode(srv.downloadFolder) === 'default' ? ' selected' : '') + '>Use default</option>' +
-          '<option value="root"' + (opdsFolderMode(srv.downloadFolder) === 'root' ? ' selected' : '') + '>SD root</option>' +
-          '<option value="custom"' + (opdsFolderMode(srv.downloadFolder) === 'custom' ? ' selected' : '') + '>Custom folder</option>' +
+          '<option value="default"' + (opdsFolderMode(srv.downloadFolder) === 'default' ? ' selected' : '') + '>Use Default</option>' +
+          '<option value="root"' + (opdsFolderMode(srv.downloadFolder) === 'root' ? ' selected' : '') + '>SD Root</option>' +
+          '<option value="custom"' + (opdsFolderMode(srv.downloadFolder) === 'custom' ? ' selected' : '') + '>Custom Folder</option>' +
         '</select></span>' +
       '</div>' +
       '<div class="setting-row" id="opds-folder-path-' + id + '"' + (opdsFolderMode(srv.downloadFolder) !== 'custom' ? ' hidden' : '') + '>' +
-        '<label class="setting-name" for="opds-folder-' + id + '">Folder path</label>' +
+        '<label class="setting-name" for="opds-folder-' + id + '">Folder Path</label>' +
         '<span class="setting-control"><input type="text" id="opds-folder-' + id + '" maxlength="63" placeholder="/Books/Calibre" value="' + escapeHtml(srv.downloadFolder && srv.downloadFolder !== '/' ? srv.downloadFolder : '') + '" oninput="updateOpdsDestinations()"></span>' +
       '</div>' +
       '<p class="opds-destination" id="opds-destination-' + id + '" aria-live="polite"></p>' +
@@ -702,10 +702,10 @@ let allSettings = [];
   function renderOpdsSection() {
     const container = document.getElementById('opds-container');
     let html = '<div class="card"><h2>OPDS Servers</h2>' +
-      '<div class="setting-row"><label class="setting-name" for="setting-opdsDownloadFolder">Default download folder</label>' +
+      '<div class="setting-row"><label class="setting-name" for="setting-opdsDownloadFolder">Default Download Folder</label>' +
       '<span class="setting-control"><input type="text" id="setting-opdsDownloadFolder" maxlength="63" value="' + escapeHtml(originalValues.opdsDownloadFolder || '') + '"></span></div>' +
-      '<div class="opds-actions"><button class="btn-small" onclick="saveOpdsDefaultFolder()">Save default</button></div>' +
-      '<p class="opds-folder-hint">Used by servers set to Use default. Blank means SD root.</p>';
+      '<div class="opds-actions"><button class="btn-small" onclick="saveOpdsDefaultFolder()">Save Default</button></div>' +
+      '<p class="opds-folder-hint">Used by servers set to Use Default. Blank means SD root.</p>';
 
     if (opdsServers.length === 0) {
       html += '<p style="color:var(--label-color);text-align:center;">No OPDS servers configured</p>';
@@ -755,7 +755,7 @@ let allSettings = [];
     const mode = document.getElementById('opds-folder-mode-' + id).value;
     const folder = document.getElementById('opds-folder-' + id).value.trim();
     if (mode === 'custom' && !folder) {
-      showMessage('Enter a folder path, or choose Use default.', true);
+      showMessage('Enter a folder path, or choose Use Default.', true);
       return;
     }
     data.downloadFolder = mode === 'default' ? '' : mode === 'root' ? '/' : folder;

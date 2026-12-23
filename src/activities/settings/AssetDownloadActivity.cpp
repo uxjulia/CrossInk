@@ -202,30 +202,44 @@ void AssetDownloadActivity::fetch() {
     showError(StrId::STR_MEMORY_ERROR, Pending::Exit);
     return;
   }
-  const auto languages = getLanguageEntries();
-  const bool translation = kind_ == AssetCatalog::Kind::Translation;
-  const char* wanted = translation
-                           ? (wantedIndex_ < getLanguageCount() ? LANGUAGE_CODES[wantedIndex_] : nullptr)
-                           : (wantedIndex_ < languages.size ? languages.data[wantedIndex_].primaryTag : nullptr);
   AssetCatalog::Options parserOptions;
-  parserOptions.finnishSupplement = !translation && wanted && std::strcmp(wanted, "fi") == 0;
   parserOptions.expectedKind = kind_;
   parserOptions.expectedChannel = AssetDownloadService::channelForVersion(AppVersion::version());
   parserOptions.expectedSource = I18n::sourceContract();
   parserOptions.expectedKeyset = I18n::keysetContract();
   parserOptions.supportedTranslation = [](const char* code, void*) { return I18n::supportedDownload(code); };
-  // Parser scratch is bounded but larger than the preferred stack budget.
-  // It is released before any payload transfer or source validation.
-  auto parser = makeUniqueNoThrow<AssetCatalog::Parser>(*catalog, parserOptions);
-  if (!parser) {
-    LOG_ERR("ASSET", "OOM: catalog parser");
-    showError(StrId::STR_MEMORY_ERROR, Pending::Exit);
-    return;
+  // Only the language chosen before the restart is installed.
+  const bool translation = kind_ == AssetCatalog::Kind::Translation;
+  const auto languages = getLanguageEntries();
+  const char* wanted = translation
+                           ? (wantedIndex_ < getLanguageCount() ? LANGUAGE_CODES[wantedIndex_] : nullptr)
+                           : (wantedIndex_ < languages.size ? languages.data[wantedIndex_].primaryTag : nullptr);
+  if (!translation) {
+    static_assert(SUPPLEMENTAL_HYPHENATION_LANGUAGE_COUNT == AssetCatalog::MAX_SUPPLEMENTAL_HYPHENATION_ENTRIES);
+    parserOptions.hyphenationCatalog = isSupplementalHyphenationCode(wanted)
+                                           ? AssetCatalog::HyphenationCatalog::Supplemental
+                                           : AssetCatalog::HyphenationCatalog::Extended;
+    parserOptions.supportedSupplementalHyphenation = isSupplementalHyphenationCode;
   }
-  char relative[AssetCatalog::MAX_CATALOG_PATH];
-  bool valid = AssetCatalog::catalogPath(parserOptions, relative, sizeof(relative)) &&
-               AssetDownloadService::buildUrl(catalogEndpoints_, relative, url_, sizeof(url_));
-  if (valid) {
+
+  bool incompatible = false;
+  bool oom = false;
+  HttpRequestDiagnostics diagnostics;
+  const auto fetchCatalog = [&]() {
+    // Parser scratch is larger than the preferred stack budget. Retry only
+    // after the first parser is destroyed, and reuse the same catalog buffer.
+    auto parser = makeUniqueNoThrow<AssetCatalog::Parser>(*catalog, parserOptions);
+    if (!parser) {
+      LOG_ERR("ASSET", "OOM: catalog parser");
+      oom = true;
+      return false;
+    }
+    char relative[AssetCatalog::MAX_CATALOG_PATH];
+    if (!AssetCatalog::catalogPath(parserOptions, relative, sizeof(relative)) ||
+        !AssetDownloadService::buildUrl(catalogEndpoints_, relative, url_, sizeof(url_))) {
+      LOG_ERR("ASSET", "Catalog path rejected");
+      return false;
+    }
     LOG_DBG("ASSET", "Fetching catalog: %s", url_);
     HttpDownloader::DownloadOptions options;
     options.httpReceiveBufferSize = 1024;
@@ -240,19 +254,33 @@ void AssetDownloadActivity::fetch() {
         [&parser](const uint8_t* bytes, size_t count) {
           return parser->feed(reinterpret_cast<const char*>(bytes), count);
         },
-        [this](size_t received, size_t total) { progress(received, total); }, "", "", options);
-    valid = result == HttpDownloader::OK && parser->finish();
+        [this](size_t received, size_t total) { progress(received, total); }, "", "", options, &diagnostics);
+    const bool valid = result == HttpDownloader::OK && parser->finish();
+    incompatible = parser->error() != nullptr;
+    if (!valid) LOG_ERR("ASSET", "Catalog rejected: %s", incompatible ? parser->error() : "transport");
+    return valid;
+  };
+
+  bool valid = fetchCatalog();
+  if (!valid && !cancelled_ && !incompatible &&
+      AssetCatalog::canFallbackHyphenationCatalog(parserOptions, diagnostics.status, wanted)) {
+    LOG_INF("ASSET", "Hyphenation catalog not found; trying compatibility catalog for %s", wanted);
+    parserOptions.hyphenationCatalog =
+        parserOptions.hyphenationCatalog == AssetCatalog::HyphenationCatalog::Supplemental
+            ? AssetCatalog::HyphenationCatalog::Finnish
+            : AssetCatalog::HyphenationCatalog::Legacy;
+    valid = fetchCatalog();
   }
-  if (!valid) LOG_ERR("ASSET", "Catalog rejected: %s", parser->error() ? parser->error() : "transport");
-  const bool incompatible = parser->error() != nullptr;
-  parser.reset();
   busy_ = false;
   if (cancelled_) {
     pending_ = Pending::Exit;
     return;
   }
   if (!valid) {
-    showError(incompatible ? StrId::STR_ASSET_CATALOG_INVALID : StrId::STR_DOWNLOAD_FAILED, Pending::Fetch);
+    const StrId error = oom            ? StrId::STR_MEMORY_ERROR
+                        : incompatible ? StrId::STR_ASSET_CATALOG_INVALID
+                                       : StrId::STR_DOWNLOAD_FAILED;
+    showError(error, oom ? Pending::Exit : Pending::Fetch);
     return;
   }
   if (!catalog->count) {

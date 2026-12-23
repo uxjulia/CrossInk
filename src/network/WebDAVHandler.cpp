@@ -866,7 +866,7 @@ void WebDAVHandler::handleUnlock(WebServer& s) {
 
 // ── Utility functions ────────────────────────────────────────────────────────
 
-String WebDAVHandler::getRequestPath(WebServer& s) const {
+String WebDAVHandler::getRequestPath(const WebServer& s) const {
   String uri = s.uri();
   String decoded = WebServer::urlDecode(uri);
 
@@ -979,7 +979,7 @@ bool WebDAVHandler::getOverwrite(WebServer& s) const {
   return true;  // Default is T
 }
 
-String WebDAVHandler::getMimeType(const String& path) const {
+String WebDAVHandler::getMimeType(const String& path) {
   if (FsHelpers::hasEpubExtension(path)) return "application/epub+zip";
   if (FsHelpers::checkFileExtension(path, ".pdf")) return "application/pdf";
   if (FsHelpers::hasTxtExtension(path)) return "text/plain";

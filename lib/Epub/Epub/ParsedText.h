@@ -23,6 +23,8 @@ class ParsedText {
     uint16_t beforeCharacter;
     uint32_t length;
   };
+  // For same-length case corrections before inline text is laid out.
+  char* lastWordForCase() { return words.empty() ? nullptr : words.back().data(); }
   void setInitialLetter(const char* prefix);
   struct InlineImagePlacement {
     uint16_t id;
@@ -89,6 +91,7 @@ class ParsedText {
   bool extraParagraphSpacing;
   bool forceParagraphIndents;
   bool hyphenationEnabled;
+  bool hasIndicWords = false;
   bool focusReadingEnabled;
   bool guideReadingEnabled;
   uint8_t wordSpacing;
@@ -120,7 +123,7 @@ class ParsedText {
   std::vector<InlineImagePlacement> lineImagesScratch;
 
   void reserveTokenCapacity(size_t additionalTokens);
-  int resolveFirstLineIndent(bool isFirstLine, const GfxRenderer& renderer, int fontId) const;
+  int resolveFirstLineIndent(bool isFirstLine, int pageWidth) const;
   bool calculateGapMetrics(ArenaVector<int16_t>& naturalGaps, ArenaVector<uint8_t>& gapSlots,
                            const GfxRenderer& renderer, int fontId);
   bool computeLineBreaks(Arena& scratchArena, const GfxRenderer& renderer, int fontId, int pageWidth,

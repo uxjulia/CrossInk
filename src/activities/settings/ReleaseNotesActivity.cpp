@@ -43,9 +43,11 @@ Rect ReleaseNotesActivity::headerRect() const {
 
 const char* ReleaseNotesActivity::primaryLabel() const { return primaryText; }
 
+bool ReleaseNotesActivity::hasPrimaryAction() const { return updateOffered || mode == Mode::FromSettings; }
+
 int ReleaseNotesActivity::actionCount() const {
-  // Touch FirstRun adds Later; button devices close with Back, so only the main action is on screen.
-  return mappedInput.hasTouch() && mode == Mode::FirstRun ? 2 : 1;
+  const bool showDone = mappedInput.hasTouch() && mode == Mode::FirstRun;
+  return static_cast<int>(hasPrimaryAction()) + static_cast<int>(showDone);
 }
 
 namespace {
@@ -164,7 +166,7 @@ void ReleaseNotesActivity::layout() {
   if (updateOffered) {
     snprintf(primaryText, sizeof(primaryText), tr(STR_UPDATE_LANGUAGE_FORMAT),
              I18N.getLanguageName(static_cast<Language>(languageIndex)));
-  } else {
+  } else if (hasPrimaryAction()) {
     snprintf(primaryText, sizeof(primaryText), "%s", tr(STR_INSTALL_LANGUAGES));
   }
 
@@ -240,8 +242,7 @@ void ReleaseNotesActivity::onPrimaryAction() {
     finish();
     return;
   }
-  markSeen();
-  activityManager.goToSettings(false, true);
+  close();
 }
 
 // Mirrors SettingsActivity::startLanguageDownload(): persist, then reboot into the network downloader.
@@ -284,11 +285,11 @@ void ReleaseNotesActivity::loop() {
   if (mappedInput.hasTouch() && mappedInput.wasScreenTapped(x, y)) {
     const int action = TouchActionButtons::indexAt(actionLayout(renderer, false, actionCount()), x, y,
                                                    TouchActionButtons::kDefaultGap / 2);
-    if (action == 0) {
+    if (action == 0 && hasPrimaryAction()) {
       onPrimaryAction();
       return;
     }
-    if (action == 1) {
+    if (action >= 0) {
       close();
       return;
     }
@@ -370,15 +371,16 @@ void ReleaseNotesActivity::render(RenderLock&&) {
     renderer.drawText(UI_10_FONT_ID, x + contentWidth - width, footerY, indicator);
   }
 
-  const char* labels[2] = {primaryLabel(), tr(STR_LATER)};
+  const char* labels[2] = {hasPrimaryAction() ? primaryLabel() : tr(STR_DONE), tr(STR_DONE)};
   if (mappedInput.hasTouch()) {
     TouchActionButtons::draw(renderer, actionLayout(renderer, false, actionCount()), labels, 0, -1, UI_10_FONT_ID);
   } else {
-    // The on-screen action is the only focusable element, so it is always selected and Confirm presses it.
-    TouchActionButtons::draw(renderer, actionLayout(renderer, true, actionCount()), labels, 0, 0, UI_10_FONT_ID);
+    // If available, the language action is the only focusable element.
+    if (hasPrimaryAction())
+      TouchActionButtons::draw(renderer, actionLayout(renderer, true, actionCount()), labels, 0, 0, UI_10_FONT_ID);
     const auto hints =
         mappedInput.mapLabels(mappedInput.withBackArrow(mode == Mode::FirstRun ? tr(STR_DONE) : tr(STR_BACK)),
-                              tr(STR_CONFIRM), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+                              hasPrimaryAction() ? tr(STR_CONFIRM) : "", tr(STR_DIR_UP), tr(STR_DIR_DOWN));
     GUI.drawButtonHints(renderer, hints.btn1, hints.btn2, hints.btn3, hints.btn4);
   }
 

@@ -79,6 +79,12 @@ inline bool isSensitivePath(const char* path, const bool includeParents = false,
     }
     seg += len;
   }
+  // Test firmware also stored credentials under /.crossink. Protect any copies still on the card.
+  constexpr char formerRoot[] = "/.crossink";
+  constexpr size_t formerLength = sizeof(formerRoot) - 1;
+  if (strncasecmp(canon.c_str(), formerRoot, formerLength) == 0 &&
+      (canon.size() == formerLength || canon[formerLength] == '/'))
+    canon.replace(0, formerLength, "/.crosspoint");
   for (const char* file : SENSITIVE_FILES) {
     if (transferFilesOnly && file != SENSITIVE_FILES[0] && file != SENSITIVE_FILES[1]) continue;
     // FAT names are case-insensitive.

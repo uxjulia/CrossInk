@@ -226,8 +226,19 @@ Rect UITheme::getScreenSafeArea(const GfxRenderer& renderer, bool hasFrontButton
   // Touch capability is fixed per build; the shared layout covers both targets.
   // cppcheck-suppress knownConditionTrueFalse
   if (hasSideButtonHints && !gpio.hasTouch()) {
-    if (deviceHasEdgeSideButtons(gpio)) left += getMetrics().sideButtonHintsWidth;
-    right += getMetrics().sideButtonHintsWidth;
+    auto insets = renderer.getViewableInsets();
+    const int hintWidth = getMetrics().sideButtonHintsWidth;
+    const auto reserve = [hintWidth](const int edge) {
+      return static_cast<uint8_t>(std::max(edge, SIDE_BUTTON_HINT_MARGIN) + hintWidth + SIDE_BUTTON_HINT_MARGIN);
+    };
+    // The hints sit beside the physical buttons even when the content rotates.
+    insets.edges[1] = reserve(insets.edges[1]);
+    if (deviceHasEdgeSideButtons(gpio)) insets.edges[3] = reserve(insets.edges[3]);
+    const auto rotated = insets.rotated(static_cast<unsigned>(orientation));
+    top = rotated.edges[0];
+    right = rotated.edges[1];
+    bottom = rotated.edges[2];
+    left = rotated.edges[3];
   }
   const int x = std::max(safeArea.x, left);
   const int y = std::max(safeArea.y, top);

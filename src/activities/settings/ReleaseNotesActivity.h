@@ -85,6 +85,7 @@ class ReleaseNotesActivity final : public Activity {
   Rect headerRect() const;
   bool usesBackHeader() const;
   const char* primaryLabel() const;
+  bool hasPrimaryAction() const;
   int actionCount() const;
   void addItem(const char* title, const char* body, const StrId* path, uint8_t pathLength, const char* literal,
                int width);

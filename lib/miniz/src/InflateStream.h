@@ -54,14 +54,16 @@ class InflateStream {
 
   // Allocate decompressor state (and the 32KB window when streaming) and reset
   // stream state, releasing any previous backing first. Returns false on OOM.
-  bool init(bool streaming);
+  bool init(bool streaming, bool ownedPsram = false);
 
   // Transient storage needed when the framebuffer scratch loan is unavailable.
   static size_t requiredStorageSize(bool streaming);
   // Admission hint: preserve the conservative full-storage requirement unless
   // a scratch loan or an admitted external window removes those heap bytes.
   static size_t requiredInternalStorageSize(bool streaming);
-  MemoryPool windowPool() const { return byteBufferPool(windowOwner.get()); }
+  MemoryPool windowPool() const {
+    return byteBufferPool(windowOwner ? windowOwner.get() : (window && !arenaBase ? stateOwner.get() : nullptr));
+  }
   bool usesBuildScratch() const { return arenaBase != nullptr; }
 
   // Free the decompressor state and window.

@@ -1,3 +1,5 @@
+#include <Epub/Page.h>
+#include <Epub/PageDeserializationBudget.h>
 #include <Epub/blocks/TextBlock.h>
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
@@ -7,9 +9,11 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdlib>
 
 #include "Epub/converters/DirectPixelWriter.h"
 #include "lib/Epub/Epub/blocks/ImageBlock.cpp"
+#include "src/activities/reader/FootnoteLinkTargets.h"
 
 bool ImageDecoderFactory::supportsMemorySource(const std::string&) { return false; }
 ImageToFramebufferDecoder* ImageDecoderFactory::getDecoder(const std::string&) { return nullptr; }
@@ -83,6 +87,21 @@ struct RasterFont {
     return bytes;
   }
 };
+
+TEST(EpubTextGrayscaleTest, SdFontUsesNearestResidentSizeForPublisherText) {
+  HalDisplay display;
+  GfxRenderer renderer(display);
+  RasterFont fixture(14);
+  SdCardFont sd;
+  renderer.insertFont(14, EpdFontFamily(&fixture.font).withSize(14, 14));
+  renderer.registerSdCardFont(14, &sd);
+  renderer.insertFont(10, EpdFontFamily(&fixture.font).withSize(14, 10));
+  EXPECT_EQ(renderer.getFontIdForSize(14, 13), 14);
+  EXPECT_EQ(renderer.getFontIdForSize(14, 11), 10);
+  renderer.insertFont(12, EpdFontFamily(&fixture.font).withSize(14, 12));
+  EXPECT_EQ(renderer.getFontIdForSize(14, 13), 14);
+  EXPECT_EQ(renderer.getFontIdForSize(14, 12), 12);
+}
 
 TEST(EpubTextGrayscaleTest, CharacterSpacingMeasuresAndDrawsTheSameGlyphPositions) {
   for (bool sd : {false, true}) {
@@ -1109,6 +1128,224 @@ TEST(EpubTextGrayscaleTest, CullingIncludesFallbackSyntheticInkAndDecorations) {
       const auto expected = render(false);
       EXPECT_TRUE(std::any_of(expected.begin(), expected.end(), [](uint8_t b) { return b != 0; }));
       EXPECT_EQ(render(true), expected) << orientation << ' ' << black;
+    }
+  }
+}
+
+namespace {
+size_t bwSnapshotAllocationCalls = 0;
+size_t bwSnapshotFailOnCall = 0;
+std::vector<void*> bwSnapshotAllocations;
+
+uint8_t* allocateTestBwSnapshotChunk(const size_t bytes) {
+  ++bwSnapshotAllocationCalls;
+  if (bwSnapshotFailOnCall != 0 && bwSnapshotAllocationCalls == bwSnapshotFailOnCall) return nullptr;
+  auto* allocation = static_cast<uint8_t*>(std::malloc(bytes));
+  if (allocation) bwSnapshotAllocations.push_back(allocation);
+  return allocation;
+}
+
+void freeTestBwSnapshotChunk(void* buffer) {
+  const auto it = std::find(bwSnapshotAllocations.begin(), bwSnapshotAllocations.end(), buffer);
+  if (it != bwSnapshotAllocations.end()) bwSnapshotAllocations.erase(it);
+  std::free(buffer);
+}
+
+struct BwSnapshotAllocatorReset {
+  ~BwSnapshotAllocatorReset() { GfxRenderer::setBwBufferAllocatorForTest(nullptr, nullptr); }
+};
+}  // namespace
+
+TEST(EpubTextGrayscaleTest, BwSnapshotAllocationFailureReleasesChunksAndPreservesFramebuffer) {
+  BwSnapshotAllocatorReset resetAllocator;
+  bwSnapshotAllocationCalls = 0;
+  bwSnapshotFailOnCall = 2;
+  bwSnapshotAllocations.clear();
+  GfxRenderer::setBwBufferAllocatorForTest(allocateTestBwSnapshotChunk, freeTestBwSnapshotChunk);
+
+  HalDisplay display(800, 480);
+  GfxRenderer renderer(display);
+  renderer.begin();
+  const auto original = display.bw;
+  EXPECT_FALSE(renderer.storeBwBuffer());
+  EXPECT_EQ(display.bw, original);
+  EXPECT_TRUE(bwSnapshotAllocations.empty());
+  EXPECT_EQ(renderer.getBwBufferSnapshotStats().storeAttempts, 1u);
+  EXPECT_EQ(renderer.getBwBufferSnapshotStats().storeFailures, 1u);
+  EXPECT_EQ(renderer.getBwBufferSnapshotStats().lastStoredBytes, 8000u);
+
+  bwSnapshotFailOnCall = 0;
+  ASSERT_TRUE(renderer.storeBwBuffer());
+  ASSERT_EQ(bwSnapshotAllocations.size(), 6u);
+  std::fill(display.bw.begin(), display.bw.end(), 0x00);
+  renderer.restoreBwBuffer();
+
+  EXPECT_EQ(display.bw, original);
+  EXPECT_TRUE(bwSnapshotAllocations.empty());
+  const auto& stats = renderer.getBwBufferSnapshotStats();
+  EXPECT_EQ(stats.storeAttempts, 2u);
+  EXPECT_EQ(stats.storeFailures, 1u);
+  EXPECT_EQ(stats.restoreAttempts, 1u);
+  EXPECT_EQ(stats.restoreFailures, 0u);
+  EXPECT_EQ(stats.lastStoredBytes, 48000u);
+  EXPECT_EQ(stats.lastRestoredBytes, 48000u);
+}
+
+TEST(EpubTextGrayscaleTest, CachedLinkedOrnamentUsesFullImageBounds) {
+  fakeheap::reset(false);
+  Page page;
+  page.addFootnote("Notes", "#notes", 7);
+  page.elements.push_back(
+      std::make_unique<PageImage>(std::make_unique<ImageBlock>("mark.pxc", "mark.png", 18, 32), 5, 23, true, 7));
+  HalFile file(std::make_shared<HostFileData>());
+  ASSERT_TRUE(page.serialize(file));
+  ASSERT_TRUE(file.seek(0));
+  const auto loaded = Page::deserialize(file);
+  ASSERT_TRUE(loaded);
+  HalDisplay display;
+  GfxRenderer renderer(display);
+  const auto target = buildFootnoteLinkTargets(*loaded, loaded->footnotes, renderer, 0, 3, 4)[0];
+  EXPECT_EQ(target.x, 9);
+  EXPECT_EQ(target.y, 26);
+  EXPECT_EQ(target.width, 18);
+  EXPECT_EQ(target.height, 32);
+}
+
+TEST(EpubTextGrayscaleTest, DensePageDeserializationRejectsLowContiguousHeapAndCanReopen) {
+  fakeheap::reset(false);
+  Page densePage;
+  constexpr size_t ELEMENT_COUNT = 1024;
+  densePage.elements.reserve(ELEMENT_COUNT);
+  for (size_t i = 0; i < ELEMENT_COUNT; ++i) {
+    densePage.elements.push_back(std::make_unique<PageHorizontalRule>(1, 1, 0, static_cast<int16_t>(i)));
+  }
+
+  auto data = std::make_shared<HostFileData>();
+  HalFile file(data);
+  ASSERT_TRUE(densePage.serialize(file));
+  const size_t reservedBytes = ELEMENT_COUNT * sizeof(std::unique_ptr<PageElement>);
+  ASSERT_TRUE(file.seek(0));
+
+  fakeheap::internal.free = reservedBytes + PageDeserializationBudget::MIN_FREE_AFTER_RESERVE + 1024;
+  fakeheap::internal.largest = reservedBytes - 1;
+  EXPECT_FALSE(Page::deserialize(file));
+  EXPECT_EQ(file.position(), sizeof(uint16_t));  // Failure is before reserve or page payload reads.
+
+  fakeheap::internal.free = 1024 * 1024;
+  fakeheap::internal.largest = 1024 * 1024;
+  ASSERT_TRUE(file.seek(0));
+  auto loaded = Page::deserialize(file);
+  ASSERT_TRUE(loaded);
+  EXPECT_EQ(loaded->elements.size(), ELEMENT_COUNT);
+  EXPECT_EQ(loaded->elements.front()->getTag(), TAG_PageHorizontalRule);
+  EXPECT_EQ(loaded->elements.back()->getTag(), TAG_PageHorizontalRule);
+}
+
+TEST(EpubTextGrayscaleTest, RubyCacheSlotsRejectLowContiguousHeapAndCanReopen) {
+  fakeheap::reset(false);
+  constexpr size_t WORD_COUNT = 512;
+  const std::vector<std::string> words(WORD_COUNT, "word");
+  const std::vector<int16_t> positions(WORD_COUNT, 0);
+  const std::vector<EpdFontFamily::Style> styles(WORD_COUNT, EpdFontFamily::REGULAR);
+  const std::vector<std::string> rubyTexts(WORD_COUNT, "annotation");
+  TextBlock source(words, positions, styles, {}, {}, {}, {}, {}, BlockStyle{}, rubyTexts);
+  ASSERT_TRUE(source.valid());
+
+  auto data = std::make_shared<HostFileData>();
+  HalFile file(data);
+  ASSERT_TRUE(source.serialize(file));
+  const size_t slotBytes = WORD_COUNT * sizeof(std::string);
+  ASSERT_TRUE(file.seek(0));
+
+  fakeheap::internal.free = slotBytes + PageDeserializationBudget::MIN_FREE_AFTER_RESERVE + 1024;
+  fakeheap::internal.largest = slotBytes - 1;
+  EXPECT_FALSE(TextBlock::deserialize(file));
+
+  fakeheap::internal.free = 1024 * 1024;
+  fakeheap::internal.largest = 1024 * 1024;
+  ASSERT_TRUE(file.seek(0));
+  auto loaded = TextBlock::deserialize(file);
+  ASSERT_TRUE(loaded);
+  ASSERT_EQ(loaded->getRubyTexts().size(), WORD_COUNT);
+  EXPECT_EQ(loaded->getRubyTexts().front(), "annotation");
+  EXPECT_EQ(loaded->getRubyTexts().back(), "annotation");
+}
+
+TEST(EpubTextGrayscaleTest, SdGlyphPrewarmBatchesButLowMemoryFallbackKeepsIdenticalPixels) {
+  std::vector<uint8_t> reference;
+  size_t referenceReads = 0;
+  const char* letters = "ACFJ";
+  for (const bool admitBatch : {false, true}) {
+    fakeheap::reset(true);
+    Storage.reset();
+    RasterFont fixture(12);
+    // Make neighbouring bytes distinct, not just alternate repeated patterns.
+    for (size_t i = 0; i < fixture.pixels.size(); ++i) fixture.pixels[i] = (i * 41 + i / 31) & 255;
+    Storage.put("batch.cpfont", fixture.file());
+    SdCardFont font;
+    ASSERT_TRUE(font.load("batch.cpfont"));
+    if (!admitBatch) fakeheap::external.free = 128 * 1024;
+    auto& file = Storage.data("batch.cpfont");
+    const size_t before = file.readCalls;
+    ASSERT_GE(font.prewarm(letters, 1, /*metadataOnly=*/false, /*includeKerning=*/false), 0);
+    ASSERT_FALSE(font.lastPrewarmFailed());
+    const auto reads = file.readCalls - before;
+    HalDisplay display;
+    GfxRenderer renderer(display);
+    renderer.begin();
+    renderer.insertFont(1, EpdFontFamily(font.getEpdFont()));
+    renderer.registerSdCardFont(1, &font);
+    renderer.clearScreen();
+    renderer.drawText(1, 30, 20, letters);
+    EXPECT_EQ(file.readCalls - before, reads);
+    if (!admitBatch) {
+      referenceReads = reads;
+      reference = display.bw;
+    } else {
+      EXPECT_EQ(reads + 3, referenceReads);  // Four bitmap calls become one, metadata unchanged.
+      EXPECT_EQ(display.bw, reference);
+    }
+  }
+}
+
+TEST(EpubTextGrayscaleTest, PairedRendererPreservesScaledGlyphsAndTextDecorations) {
+  fakeheap::reset(true);
+  RasterFont fixture(12);
+  HalDisplay display;
+  GfxRenderer renderer(display);
+  renderer.begin();
+  renderer.insertFont(1, EpdFontFamily(&fixture.font));
+  const std::vector<uint8_t> bw(display.bw);
+  const size_t size = renderer.getDisplayWidthBytes() * renderer.getDisplayHeight();
+  const auto paint = [&] {
+    renderer.fillRectDither(11, 6, 21, 7, Color::LightGray);
+    renderer.drawText(1, 13, 7, "AaB", true, EpdFontFamily::SMALL_CAPS);
+    renderer.drawScaledCodepoint(1, 'A', EpdFontFamily::REGULAR, 45, 38, 640);
+    renderer.invertRect(60, 20, 3, 11);
+  };
+  for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise, GfxRenderer::PortraitInverted,
+                                 GfxRenderer::LandscapeCounterClockwise}) {
+    renderer.setOrientation(orientation);
+    for (uint8_t darkness = 0; darkness <= 2; ++darkness) {
+      const GfxRenderer::TextDarknessScope shade(renderer, darkness);
+      std::vector<uint8_t> low(size), high(size), pairLow(size), pairHigh(size);
+      for (const auto mode : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
+        renderer.setRenderMode(mode);
+        renderer.beginStripTarget(mode == GfxRenderer::GRAYSCALE_LSB ? low.data() : high.data(), 0,
+                                  renderer.getDisplayHeight());
+        renderer.clearScreen(0x00);
+        paint();
+        renderer.endStripTarget();
+      }
+      renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
+      renderer.beginGrayPairTarget(pairLow.data(), pairHigh.data());
+      renderer.clearScreen(0x00);
+      paint();
+      renderer.endStripTarget();
+      renderer.setRenderMode(GfxRenderer::BW);
+      EXPECT_EQ(pairLow, low);
+      EXPECT_EQ(pairHigh, high);
+      EXPECT_EQ(display.bw, bw);
     }
   }
 }

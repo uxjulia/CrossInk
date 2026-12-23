@@ -10,6 +10,7 @@
 #include <LibraryBuilder.h>
 #include <LibraryFileTypes.h>
 #include <LibraryRecentOrder.h>
+#include <LibraryScanPolicy.h>
 #include <LibraryText.h>
 #include <Memory.h>
 #include <Utf8.h>
@@ -95,7 +96,7 @@ LibraryActivity::LibraryActivity(GfxRenderer& renderer, MappedInputManager& mapp
 void LibraryActivity::onEnter() {
   {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
 
   pendingInput.clear();
@@ -323,6 +324,7 @@ void LibraryActivity::resolveRecents() {
   std::string folded;
   for (size_t row = 0; row < books.size() && recentCount < RecentBooksStore::MAX_RECENT_BOOKS; ++row) {
     const auto& book = books[row];
+    if (library::isRootGeneratedLibraryFile(book.path) || library::isLibraryResourceDirectory(book.path)) continue;
     if ((library::fileTypeFor(book.path) & visibleTypes) == 0) continue;
     if (!needle.empty()) {
       readRecentBook(row, rowScratch);
@@ -711,6 +713,8 @@ void LibraryActivity::openSettings() {
   const bool useMetadata = SETTINGS.libraryUseMetadata != 0;
   openDialog(makeUniqueNoThrow<LibrarySettingsActivity>(renderer, mappedInput),
              [this, useMetadata](const ActivityResult&) {
+               // This callback runs after the settings screen may have changed the preference.
+               // cppcheck-suppress knownConditionTrueFalse
                if ((SETTINGS.libraryUseMetadata != 0) != useMetadata) {
                  rebuildIndex(true);
                } else {
@@ -1529,7 +1533,7 @@ void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
 }
 
 void LibraryActivity::loadGridPageCovers() {
-  if (!gridEnabled() || gridCoverWidth <= 0 || gridCoverHeight <= 0 || gridPageStart == loadedGridPageStart) return;
+  if (gridCoverWidth <= 0 || gridCoverHeight <= 0 || gridPageStart == loadedGridPageStart) return;
   const int pageEnd = std::min(gridPageStart + GRID_PAGE_SIZE, rowCount());
   if (nextGridCoverRow < 0) {
     nextGridCoverRow = gridPageStart;

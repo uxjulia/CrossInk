@@ -202,19 +202,27 @@ def build_languages(version, commit):
     return catalog, files
 
 
-def build_hyphenation():
+def build_hyphenation(extended=False):
     # Separate content identity: translation/firmware edits must not republish
     # unchanged dictionaries. Include the exact generator, tables and notices.
     from package_hyphenation import artifacts as hyphenation_artifacts, CODES, PACK_HEADER
     import zlib
+    if extended:
+        from package_hyphenation_v2 import artifacts as hyphenation_artifacts, CODES
     packed = hyphenation_artifacts(root)
     hfiles = {k.replace('hyphenation-sources/', 'source/hypher/'): v for k, v in packed.items()}
     for name in ('scripts/package_hyphenation.py', 'scripts/generate_hyphenation_trie.py'):
         hfiles['source/firmware/' + name] = (root / name).read_bytes()
+    if extended:
+        name = 'scripts/package_hyphenation_v2.py'
+        hfiles['source/firmware/' + name] = (root / name).read_bytes()
     for code in CODES:
+        if code == 'nl':
+            continue  # The Dutch input is a pinned binary trie, not a firmware header.
         name = f'lib/Epub/Epub/hyphenation/generated/hyph-{code}.trie.h'
         hfiles['source/firmware/' + name] = (root / name).read_bytes()
-    hrevision = sha(b'crossink-hyphenation-v3\n' + encode({k: sha(v) for k, v in sorted(hfiles.items())}))[:40]
+    domain = b'crossink-hyphenation-extended-v1\n' if extended else b'crossink-hyphenation-v3\n'
+    hrevision = sha(domain + encode({k: sha(v) for k, v in sorted(hfiles.items())}))[:40]
     hbase = f'snapshots/{hrevision}'
     hentries, hnotices, hsources = [], {}, {}
     def href(name):
@@ -231,6 +239,18 @@ def build_hyphenation():
             raise RuntimeError('invalid hyphenation pack: ' + code)
         hfiles['hyphenation/' + sha(data) + '.cphyph'] = data
         hentries.append({'code': code, 'bytes': len(data), 'sha256': sha(data)})
+        if code == 'nl':
+            dutch = 'source/hypher/dutch/'
+            pattern = dutch + 'patterns/hyph-nl.tex'
+            hnotices[code] = {'license': 'MIT',
+                'licenses': ['MIT'],
+                'licenseDeclaration': 'Dutch patterns, copyright (C) 1996 Piet Tutelaers. See the included original source and derivation notice.',
+                'files': [href(pattern), href(dutch + 'LICENSE-MIT'), href(dutch + 'README.md')]}
+            hsources[code] = {'provenance': 'source-snapshot', 'files': [
+                href(pattern), href(dutch + 'tries/nl.bin'),
+                href('source/firmware/scripts/package_hyphenation.py'),
+                href('source/firmware/scripts/package_hyphenation_v2.py')]}
+            continue
         pattern = 'source/hypher/patterns/hyph-' + ('de-1996' if code == 'de' else code) + '.tex'
         # The pattern's own license is authoritative, not Hypher's MIT license.
         hnotices[code] = {'license': 'See per-pattern terms', 'licenses': ['See per-pattern terms'],
@@ -246,69 +266,85 @@ def build_hyphenation():
     hfiles['sources.json'] = encode({'hyphenation': hsources})
     hfiles['snapshot.json'] = encode({'revision': hrevision, 'status': 'source-snapshot',
                                     'files': {hbase + '/' + k: sha(v) for k, v in hfiles.items()}})
-    hcatalog = {'schema': 1, 'kind': 'hyphenation', 'channel': args.channel, 'revision': hrevision,
+    hcatalog = {'schema': 2 if extended else 1, 'kind': 'hyphenation', 'channel': args.channel, 'revision': hrevision,
                 'format': 1, 'requires': 0, 'notices': 'notices.json', 'sources': 'sources.json',
                 'entries': sorted(hentries, key=lambda e: e['code'])}
     return hcatalog, {hbase + '/' + k: v for k, v in hfiles.items()}
 
 
-def build_finnish_hyphenation():
-    # Finnish shipped in the SD ZIP before it became downloadable. Reuse its
-    # pinned source/trie verification and exactly the same CPHY bytes.
-    from package_hyphenation_sd import release_artifacts
-    packed = release_artifacts(root)
-    prefix = 'hyphenation-sources/extra/'
-    source = 'source/hypher/'
-    pattern = 'patterns/hyph-fi-x-school.tex'
-    trie = 'tries/fi.bin'
-    files = {source + name: packed[prefix + name] for name in
-             (pattern, trie, 'packs.json', 'package_hyphenation_sd.py', 'package_hyphenation.py')}
-    files.update({source + name: packed['hyphenation-sources/' + name]
-                  for name in ('LICENSE-MIT', 'LICENSE-APACHE')})
-    files[source + 'README.md'] = packed[prefix + 'README.md']
-    payload = packed['.crossink/hyphenation/hyph-fi.cphyph']
-    digest = sha(payload)
-    files['hyphenation/' + digest + '.cphyph'] = payload
-    revision = sha(b'crossink-hyphenation-fi-v1\n' + encode({k: sha(v) for k, v in sorted(files.items())}))[:40]
-    base = 'snapshots/' + revision
+def build_supplemental_hyphenation(finnish_only=False):
+    from package_hyphenation_supplement import artifacts, SOURCE_PREFIX
+    packs, packaged = artifacts(root)
+    if finnish_only:
+        packs = {'fi': packs['fi']}
+        names = ('README.md', 'packs.json', packs['fi']['pattern'], 'tries/fi.bin',
+                 'package_hyphenation_sd.py', 'package_hyphenation.py')
+        hfiles = {'source/hypher/' + name: packaged[SOURCE_PREFIX + name] for name in names}
+    else:
+        hfiles = {'source/hypher/' + k.removeprefix(SOURCE_PREFIX): v for k, v in packaged.items()
+                  if k.startswith(SOURCE_PREFIX)}
+    for name in ('LICENSE-MIT', 'LICENSE-APACHE'):
+        hfiles['source/hypher/' + name] = (root / 'assets/hyphenation' / name).read_bytes()
+    payloads = {code: packaged[f'.crossink/hyphenation/hyph-{code}.cphyph'] for code in packs}
+    for pack in payloads.values():
+        hfiles[f'hyphenation/{sha(pack)}.cphyph'] = pack
+    revision = sha(b'crossink-hyphenation-supplement-v1\n'
+                   + encode({k: sha(v) for k, v in sorted(hfiles.items())}))[:40]
+    base = f'snapshots/{revision}'
+    entries, notices, sources = [], {}, {}
 
-    def ref(name):
-        data = files[source + name]
-        return {'path': base + '/' + source + name, 'bytes': len(data), 'sha256': sha(data)}
+    def href(name):
+        path = 'source/hypher/' + name
+        data = hfiles[path]
+        return {'path': base + '/' + path, 'bytes': len(data), 'sha256': sha(data)}
 
-    files['notices.json'] = encode({'hyphenation': {'fi': {
-        'license': 'See per-pattern terms', 'licenses': ['See per-pattern terms'],
-        'licenseDeclaration': 'Original authorship and license terms are preserved in the included pattern source.',
-        'files': [ref(name) for name in (pattern, 'README.md', 'LICENSE-MIT', 'LICENSE-APACHE')]}}})
-    files['sources.json'] = encode({'hyphenation': {'fi': {
-        'provenance': 'source-snapshot',
-        'files': [ref(name) for name in (pattern, trie, 'packs.json', 'package_hyphenation_sd.py',
-                                        'package_hyphenation.py')]}}})
-    files['snapshot.json'] = encode({'revision': revision, 'status': 'source-snapshot',
-                                     'files': {base + '/' + k: sha(v) for k, v in files.items()}})
-    catalog = {'schema': 1, 'kind': 'hyphenation', 'channel': args.channel, 'revision': revision,
-               'format': 1, 'requires': 0, 'notices': 'notices.json', 'sources': 'sources.json',
-               'entries': [{'code': 'fi', 'bytes': len(payload), 'sha256': digest}]}
-    return catalog, {base + '/' + k: v for k, v in files.items()}
+    for code, info in sorted(packs.items()):
+        pack = payloads[code]
+        digest = sha(pack)
+        entries.append({'code': code, 'bytes': len(pack), 'sha256': digest})
+        pattern = info['pattern']
+        notice_names = [pattern, 'README.md', 'LICENSE-MIT', 'LICENSE-APACHE']
+        if code in ('ca', 'hr', 'is', 'sr', 'tr'):
+            notice_names.append('licenses/LPPL-1.3c.txt')
+        if code == 'ku':
+            notice_names.append('licenses/LPPL-1.3.txt')
+        notices[code] = {'license': 'See per-pattern terms', 'licenses': ['See per-pattern terms'],
+                         'licenseDeclaration': 'Original authorship and license terms are preserved in the included pattern source.',
+                         'files': [href(name) for name in notice_names]}
+        source_names = [pattern, f'tries/{code}.bin', 'packs.json',
+                        'package_hyphenation_sd.py', 'package_hyphenation.py']
+        if not finnish_only:
+            source_names.append('package_hyphenation_supplement.py')
+        sources[code] = {'provenance': 'source-snapshot', 'files': [href(name) for name in source_names]}
+    hfiles['notices.json'] = encode({'hyphenation': notices})
+    hfiles['sources.json'] = encode({'hyphenation': sources})
+    hfiles['snapshot.json'] = encode({'revision': revision, 'status': 'source-snapshot',
+                                     'files': {base + '/' + k: sha(v) for k, v in hfiles.items()}})
+    catalog = {'schema': 1 if finnish_only else 3, 'kind': 'hyphenation', 'channel': args.channel, 'revision': revision,
+               'format': 1, 'requires': 0, 'notices': 'notices.json', 'sources': 'sources.json', 'entries': entries}
+    return catalog, {base + '/' + k: v for k, v in hfiles.items()}
 
 
 def catalog_key(catalog):
     kind, channel = catalog.get('kind'), catalog.get('channel')
     if (kind not in ('translation', 'hyphenation') or channel not in ('stable', 'rc')
-            or catalog.get('schema') != 1 or catalog.get('format') != 1 or catalog.get('requires') != 0
+            or catalog.get('schema') not in ((1, 2, 3) if kind == 'hyphenation' else (1,))
+            or catalog.get('format') != 1 or catalog.get('requires') != 0
             or not re.fullmatch(r'[0-9a-f]{40}', catalog.get('revision', ''))):
         raise RuntimeError('invalid catalog identity')
     if kind == 'translation':
         if any(not re.fullmatch(r'[0-9a-f]{64}', catalog.get(k, '')) for k in ('source', 'keyset')):
             raise RuntimeError('invalid translation contract')
         return f"catalogs/{channel}/translation/{catalog['source']}/{catalog['keyset']}.json"
-    codes = {entry['code'] for entry in catalog['entries']}
-    if codes == {'fi'} and len(catalog['entries']) == 1:
-        return f'catalogs/{channel}/hyphenation/fi.json'
-    from package_hyphenation import CODES
-    if not codes <= set(CODES):
-        raise RuntimeError('invalid legacy hyphenation catalog codes')
-    return f'catalogs/{channel}/hyphenation.json'
+    if catalog['schema'] == 1:
+        from package_hyphenation import CODES
+        codes = [entry['code'] for entry in catalog['entries']]
+        if codes == ['fi']:
+            return f'catalogs/{channel}/hyphenation/fi.json'
+        if not set(codes) <= set(CODES):
+            raise RuntimeError('invalid legacy hyphenation catalog codes')
+    filename = {1: 'hyphenation.json', 2: 'hyphenation-v2.json', 3: 'hyphenation-supplement.json'}[catalog['schema']]
+    return f'catalogs/{channel}/{filename}'
 
 
 def previous_entries(catalog, previous):
@@ -341,7 +377,8 @@ def main():
     if args.assets in ('both', 'languages'):
         bundles.append(build_languages(version, commit))
     if args.assets in ('both', 'hyphenation'):
-        bundles.extend((build_hyphenation(), build_finnish_hyphenation()))
+        bundles.extend((build_hyphenation(), build_hyphenation(extended=True), build_supplemental_hyphenation(),
+                        build_supplemental_hyphenation(finnish_only=True)))
     output = root / '.local-language-publish' / args.channel
     output.mkdir(parents=True, exist_ok=True)
     print(f'Target: s3://{args.bucket}/{args.prefix}/catalogs/{args.channel}/', flush=True)
@@ -398,9 +435,16 @@ def main():
                         if scoped_data is None:
                             promote(legacy_contract_key, legacy_data, None, scoped_etag)
                         print('Preserving legacy translation catalog: ' + legacy_key, flush=True)
+            # Preserve published schema-1 pointers for released firmware.
+            if kind == 'hyphenation' and catalog['schema'] == 1 and old is not None:
+                dest = output / key
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(old)
+                print('Preserving legacy hyphenation catalog: ' + key, flush=True)
+                continue
             previous_entries(catalog, previous)
             catalog_data = encode(catalog)
-            limit = 9 if kind == 'hyphenation' else 48
+            limit = {1: 9, 2: 10, 3: 18}[catalog['schema']] if kind == 'hyphenation' else 48
             if not 0 < len(catalog['entries']) <= limit or len(catalog_data) > 8192:
                 raise RuntimeError(kind + ' catalog exceeds device limits')
             promote(key, catalog_data, old, etag)
@@ -428,7 +472,7 @@ def main():
         # Upload and read back every missing object before exposing any selected catalog.
         for files, missing in plans:
             for name in missing:
-                content_type = ('application/octet-stream' if name.endswith('.cphyph') else
+                content_type = ('application/octet-stream' if name.endswith(('.cphyph', '.bin')) else
                                 'application/json' if name.endswith('.json') else 'text/plain; charset=utf-8')
                 aws('put-object', '--bucket', args.bucket, '--key', args.prefix + '/' + name,
                     '--body', str(output / name), '--if-none-match', '*',

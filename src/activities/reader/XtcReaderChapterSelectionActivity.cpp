@@ -43,7 +43,7 @@ void XtcReaderChapterSelectionActivity::onEnter() {
   Activity::onEnter();
   {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
   ignoreInitialUpRelease = mappedInput.isPhysicalPressed(MappedInputManager::Button::Up);
   ignoreInitialDownRelease = mappedInput.isPhysicalPressed(MappedInputManager::Button::Down);
@@ -189,7 +189,6 @@ void XtcReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& sc
 
 void XtcReaderChapterSelectionActivity::render(RenderLock&&) {
   renderer.clearScreen();
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
   if (mappedInput.hasTouchHardware()) {

@@ -83,7 +83,7 @@ struct RecentBook {
 };
 struct Epub {
   Epub(const std::string&, const char*) {}
-  bool load(bool, bool) const { return true; }
+  bool loadCachedProgressMetadata() const { return true; }
   std::string getCachePath() const { return "/cache"; }
   float calculateProgress(int, float page) const { return page / 4; }
 };

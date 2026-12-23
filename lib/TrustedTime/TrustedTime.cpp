@@ -10,9 +10,11 @@
 // Suppress ESP-IDF's legacy inline aliases so the core-locked handoff below
 // can call the raw, synchronous lwIP sntp_stop rather than its queued wrapper.
 #define ESP_NETIF_COMPONENT_BUILD
+#include <esp_attr.h>
 #include <esp_netif.h>
 #include <esp_netif_sntp.h>
 #include <esp_sntp.h>
+#include <esp_system.h>
 #undef SNTP_OPMODE_POLL
 #include <lwip/apps/sntp.h>
 #include <lwip/dns.h>
@@ -59,6 +61,23 @@ std::mutex syncLock;
 int64_t ramFloor = 0;
 portMUX_TYPE ramFloorLock = portMUX_INITIALIZER_UNLOCKED;
 
+#ifndef SIMULATOR
+constexpr uint32_t kWallClockValid = 0xB90FBD53;
+RTC_NOINIT_ATTR uint32_t retainedWallClock;
+#endif
+
+bool plausibleEpoch(const int64_t now) { return now >= MIN_VALID_EPOCH && now < MAX_VALID_EPOCH; }
+
+void markWallClock(const bool valid) {
+#ifndef SIMULATOR
+  portENTER_CRITICAL(&ramFloorLock);
+  retainedWallClock = valid ? kWallClockValid : 0;
+  portEXIT_CRITICAL(&ramFloorLock);
+#else
+  (void)valid;
+#endif
+}
+
 // Raises the in-RAM floor to `value` if higher; returns the resulting floor.
 int64_t raiseFloor(const int64_t value) {
   portENTER_CRITICAL(&ramFloorLock);
@@ -91,7 +110,10 @@ void writeFloor(int64_t) {}
 #endif
 
 // SNTP sync callback (lwIP task context; Preferences/NVS is mutex-guarded).
-void onTimeSynced(struct timeval*) { note(); }
+void onTimeSynced(struct timeval* time) {
+  markWallClock(time && plausibleEpoch(time->tv_sec));
+  note();
+}
 
 #ifndef SIMULATOR
 esp_err_t clearDnsCache(void*) {
@@ -121,6 +143,24 @@ void configureSntp() {
 
 }  // namespace
 
+void initWallClock() {
+#ifndef SIMULATOR
+  const auto reason = esp_reset_reason();
+  if (reason != ESP_RST_DEEPSLEEP && reason != ESP_RST_SW) markWallClock(false);
+#endif
+}
+
+int64_t wallNow() {
+#ifndef SIMULATOR
+  portENTER_CRITICAL(&ramFloorLock);
+  const bool valid = retainedWallClock == kWallClockValid;
+  portEXIT_CRITICAL(&ramFloorLock);
+  if (!valid) return 0;
+#endif
+  const auto now = static_cast<int64_t>(time(nullptr));
+  return plausibleEpoch(now) ? now : 0;
+}
+
 void init() {
   std::lock_guard<std::mutex> lock(persistedFloorLock);
   sntp_set_time_sync_notification_cb(&onTimeSynced);
@@ -133,6 +173,8 @@ void init() {
     timeval tv = {static_cast<time_t>(floor), 0};
 #ifndef SIMULATOR
     settimeofday(&tv, nullptr);
+    // The floor protects expiry checks; it's not necessarily today's wall time.
+    markWallClock(false);
 #endif
     LOG_DBG("TIME", "Clock restored to persisted floor");
   }
@@ -166,6 +208,7 @@ void adopt(const int64_t epoch) {
   timeval tv = {static_cast<time_t>(candidate), 0};
 #ifndef SIMULATOR
   settimeofday(&tv, nullptr);
+  if (candidate == epoch) markWallClock(plausibleEpoch(epoch));
 #endif
   if (candidate - readFloor() >= MIN_ADVANCE_SECS) writeFloor(candidate);
 }

@@ -2,8 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 class GfxRenderer;
+namespace PluginLocations {
+struct Entry;
+}
 
 // Firmware event hooks for SD plugins.
 //
@@ -63,11 +67,15 @@ struct Var {
 // opened, web-server session ended).
 void refreshSubscriptions();
 
+// Reuse a scan already made by the caller instead of walking the plugin roots again.
+void refreshSubscriptions(const std::vector<PluginLocations::Entry>& entries);
+
 // Main-loop, throttled online delivery; caller holds RenderLock.
 void pollOnline();
 // Capture reader context before exit. Delivery may wait for a saved Wi-Fi network.
 void queueSleep(const char* book, int percent);
-void deliverSleepEvents();
+// Returns true if this call attempted to join saved Wi-Fi.
+bool deliverSleepEvents();
 
 // True when at least one plugin subscribes to `e` (a few string compares).
 bool anySubscriber(Event e);

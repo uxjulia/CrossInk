@@ -191,10 +191,12 @@ StatsStorage::BookFiles StatsStorage::bookFiles(const std::string& cachePath) {
       const char* tail = name + 5;
       unsigned version = 0;  // Unversioned stats.bin.
       if (strncasecmp(tail, "_v", 2) == 0) {
-        if (tail[2] < '0' || tail[2] > '9') continue;
-        version = tail[2] - '0';
-        if (!version || version >= std::size(result.slots)) continue;
-        tail += 3;
+        tail += 2;
+        if (*tail < '1' || *tail > '9') continue;
+        do {
+          version = version * 10 + (*tail++ - '0');
+        } while (version < std::size(result.slots) && *tail >= '0' && *tail <= '9');
+        if (version >= std::size(result.slots)) continue;
       }
       // Device-qualified filenames carry an origin between the stem and .bin.
       if (*tail == '_') tail = strchr(tail, '.');

@@ -28,4 +28,12 @@ class ReaderRefreshScope {
   const bool updatePanel;
 };
 
+// Word selection is still part of the reading page. Some drivers upgrade
+// FAST to a flashing clean refresh when a B/W UI frame follows text AA.
+// Keep reader mode for the transfer only; actual menus still get cleanup.
+inline void displayTextSelection(const GfxRenderer& renderer) {
+  const ReaderRefreshScope readerRefresh(renderer);
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+}
+
 }  // namespace ReaderUtils

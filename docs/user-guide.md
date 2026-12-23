@@ -216,7 +216,7 @@ device model and build.
 
 #### 3.6.1 Display
 
-- **Sleep Screen**: Opens a submenu with **Wallpaper** (the sleep screen mode), **Cover Mode**, **Cover Filter**, and **Quick Resume on Timeout**. Every mode and setting is explained in [Sleep Screen](#37-sleep-screen).
+- **Sleep Screen**: Opens a submenu with **Wallpaper** (the sleep screen mode), **Cover Mode**, **Cover Filter**, and **Quick Resume on Auto-Sleep**. Every mode and setting is explained in [Sleep Screen](#37-sleep-screen).
 
 - **Frontlight** (devices with a frontlight): Opens **Restore Light on Wake** and, on devices with a real-time clock, a daily **Frontlight Schedule**.
   - **Restore Light on Wake**: When on, a frontlight that was on before sleep turns back on when the device wakes. If the light was off before sleep, a complete schedule can still decide whether it turns on.
@@ -289,9 +289,9 @@ individual global changes. **Delete Book Cache** does not reset these choices.
 - **Page Layout**: Opens a submenu with these choices:
   - **Orientation**: How the screen is turned while reading: "Portrait" (default), "Landscape CW", "Portrait 180°", or "Landscape CCW".
   - **Screen Margins**: Opens **Top/Bottom** and **Left/Right** sliders. Each goes from 5 to 150 pixels with a live preview (default 5).
-  - **Paragraph Alignment**: "Justify" (default), "Left", "Center", "Right", or "Book's Style".
+  - **Paragraph Alignment**: "Justify", "Left", "Center", "Right", or "Book's Style" (default). In EPUBs with **Embedded Style** on, the first four choices set the alignment of prose without overriding headings, artwork, captions, or deliberately positioned blocks like centered verse. **Book's Style** leaves prose alignment to the book too. With **Embedded Style** off, the reader does not restore alignment from the publisher's CSS.
   - **Hyphenation**: Whether long words are split with a hyphen at the end of a line. The default is OFF. Korean text wraps at spaces when OFF; when ON, a Korean word may also split at a line end without a hyphen. **Hyphenation Packs** installs per-language rules from Wi-Fi or SD, including compatible packs outside the download catalog. See [Hyphenation packs](./languages.md#hyphenation-packs).
-  - **Extra Paragraph Spacing**: ON (default) adds vertical space between paragraphs. OFF removes it and shows the book's first-line indentation when it has one.
+  - **Extra Paragraph Spacing**: ON adds vertical space between paragraphs. OFF (default) removes it and shows the book's first-line indentation when it has one.
   - **Force Paragraph Indents**: Indents every paragraph, whatever the book's own formatting; see [Reader Features](./reader-features.md#force-paragraph-indents).
 
 - **Publisher Page Numbers**: Show page numbers supplied by the EPUB when the book includes them. This reserves 5 pixels of left margin for the numbers, which is only noticeable when your left/right margin is 5. If a page has no publisher page number, your margins may look uneven.
@@ -365,8 +365,8 @@ Which entries you see depends on your device. Button devices show **Front Button
 
 #### 3.6.4 System
 
-- **Device**: Opens a submenu with **Device Name**, **Time to Sleep**, **Custom Boot Screen**, **Language**, **Keyboard layouts**, and, on devices with a scalable-font reader, **UI Fallback Font**. Devices with a real-time clock also show **Clock Format**, **Clock UTC Offset**, **Date Format**, **Date Separator**, and **Sync Date/Time**.
-  - **Time to Sleep**: How long the device stays idle before it goes to sleep on its own, in minutes, or **Never**.
+- **Device**: Opens a submenu with **Device Name**, **Time to Auto-Sleep**, **Custom Boot Screen**, **Language**, **Keyboard layouts**, and, on devices with a scalable-font reader, **UI Fallback Font**. Devices with a real-time clock also show **Clock Format**, **Clock UTC Offset**, **Date Format**, **Date Separator**, and **Sync Date/Time**.
+  - **Time to Auto-Sleep**: How long the device stays idle before it goes to sleep on its own, in minutes, or **Never**.
   - **Custom Boot Screen**: On by default. When it is off, CrossInk shows the standard logo at startup and keeps the current sleep screen visible when you wake it with the Power button, even if a custom image or boot-screen folder is set up. Turning it off does not delete your image or folders; turn it back on to use them again. See [Boot Screen](#38-boot-screen).
   - **UI Fallback Font**: Fill characters missing from the built-in font throughout menus, filenames, and other interface text. Put one static regular `.ttf` or `.otf` font, plus optional bold, in a family folder under `/.crossink/languages/fonts/`. Supported characters and your reading font stay unchanged. See [UI fallback fonts](./languages.md#add-missing-characters-with-ui-fallback-font).
 
@@ -518,7 +518,7 @@ The sleep screen is what the display shows while the device sleeps. To change it
 | **Dashboard**      | A dashboard-style sleep screen based on the Dashboard theme.                                                                                           |
 | **Quick Resume**   | Keeps whatever was on the screen (a page or a menu) visible while the device sleeps.                                                                   |
 
-The same screen also has **Quick Resume on Timeout**. When it is on, the device uses **Quick Resume** whenever it falls asleep from inactivity (see **Time to Sleep** in [Settings > System > Device](#364-system)), whatever mode you chose above. Pressing Power to sleep still uses your chosen mode.
+The same screen also has **Quick Resume on Auto-Sleep**. When it is on, the device uses **Quick Resume** whenever it falls asleep from inactivity (see **Time to Auto-Sleep** in [Settings > System > Device](#364-system)), whatever mode you chose above. Pressing Power to sleep still uses your chosen mode.
 
 #### Cover settings
 
@@ -753,13 +753,15 @@ EPUB books use the same five icon tabs on touch and button devices:
 | **Layout** (text lines)  | Margins, Orientation, Alignment, Images, Hyphenation, Publisher Page Numbers, paragraph spacing and publisher styling                                           |
 | **More** (three dots)    | Word lookup, Select Chapter, Go to %, Go to Stable Page when available, Auto Page Turn, Footnotes; Reading Stats on button devices when tracking is enabled     |
 | **Bookmarks** (bookmark) | Add/remove and view bookmarks, create/view clippings, screenshot, position QR; Sync Book, Nearby Position Sync, and Send Nearby Book on button devices          |
-| **Settings** (gear)      | Status Bars, Controls, Book Dictionary, EPUB Render Mode, Indexing Method, finished status, Track Reading Stats, cache/stats resets, Reset Book Reader Settings |
+| **Settings** (gear)      | Status Bars, Controls, Book Dictionary, EPUB Render Mode, Indexing Method, finished status, Track Reading Stats, cache/stats resets, Reset Book Reader Settings, Set as Default Reader Settings |
 
 Some actions appear only when the book or device supports them. On touch
 screens, tap a tab and then an option. On button devices, **Left/Right** switch
 tabs, **Up/Down** select rows, and **Confirm** opens the selected option. Font,
 spacing, and margin changes have a live preview. Global settings use the same
 Left/Right tab and Up/Down row navigation.
+
+**Set as Default Reader Settings** appears when the open EPUB has custom reader settings. Confirm to make those choices, including any custom orientation, your defaults. The current page keeps its layout. Other books keep their own overrides and pick up the new defaults for everything they inherit. Render Mode, Safe Mode, Auto Page Turn, Dictionary Font, and Word Hold Action stay with the book.
 
 **Reset Book Reader Settings** restores the current EPUB's inherited global
 reader defaults without deleting progress, bookmarks, clippings, or stats.
@@ -820,6 +822,6 @@ For network, upload, and settings problems, see [Troubleshooting](./troubleshoot
 1. Press and release the **Reset** button.
 2. Right after, press and hold the **Back** button and the **Power** button. This skips reopening your last book and goes to the **Home** screen.
 
-**If the Home screen also fails**, the saved settings or cache may be damaged. Turn the device off, put the SD card in a computer, and delete the `.crosspoint` folder on the SD card. This resets settings, reading progress, bookmarks, and caches (see [Data and Cache](./data-cache.md)). To lose less, delete only `crossink-settings.json`, `settings.json`, `state.json`, or the `epub_*` folders inside `.crosspoint/`.
+**If the Home screen also fails**, back up the SD card on a computer. To reset settings, remove the affected settings file and its recovery copies from `.crosspoint/`. To rebuild a book’s pages, remove the `layout/` subfolder inside its `.crosspoint/epub_<hash>/` folder. See [Data and Cache](./data-cache.md).
 
 **If a firmware update went wrong:** Put a working `firmware.bin` on the root of the SD card, turn the device off, then hold **Power** and **Up** while turning it on (use **Down** instead of **Up** on X4 Pro and X4 Classic). CrossInk opens a screen where you pick the `.bin` file to install. You can also reflash over USB; see [Installation](./installation.md).

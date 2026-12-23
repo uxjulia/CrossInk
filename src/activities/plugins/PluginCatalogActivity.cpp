@@ -43,12 +43,14 @@
 #include "util/BookCacheUtils.h"
 #include "util/FirmwareIdentity.h"
 #include "util/PluginBundle.h"
+#include "util/PluginCatalogListPolicy.h"
 #include "util/PluginEvents.h"
 #include "util/PluginHttp.h"
 #include "util/PluginLocations.h"
 #include "util/PluginPickerLayout.h"
 #include "util/QrUtils.h"
 #include "util/StringUtils.h"
+#include "util/UrlUtils.h"
 
 namespace fui = freeink::ui;
 
@@ -70,6 +72,7 @@ constexpr size_t MAX_API_RESPONSE = 48 * 1024;
 constexpr char BROWSE_TMP_PATH[] = "/.pcat_tmp.json";
 constexpr size_t MAX_BROWSE_RESPONSE = 1024 * 1024;
 constexpr size_t MAX_BROWSE_LIST_INDEX_RESPONSE = 16 * 1024;
+constexpr size_t MAX_BROWSE_LISTS = 16;
 constexpr size_t MAX_ITEM_DETAILS_RESPONSE = 8 * 1024;
 constexpr auto DETAIL_DESCRIPTION = JsonListParser::F_URL;
 constexpr auto DETAIL_REPOSITORY = JsonListParser::F_BASE;
@@ -180,6 +183,7 @@ void readPluginMetadata(const std::string& path, PluginRef& ref, const bool clas
   JsonDocument filter;
   filter["title"] = true;
   filter["description"] = true;
+  filter["version"] = true;
   if (classifyDevice) {
     filter["browse"]["url"] = true;
     filter["events"] = true;
@@ -190,16 +194,21 @@ void readPluginMetadata(const std::string& path, PluginRef& ref, const bool clas
     ref.title = doc["title"].as<const char*>();
   if (doc["description"].is<const char*>() && strlen(doc["description"].as<const char*>()) <= 256)
     ref.description = doc["description"].as<const char*>();
+  if (ref.pickerValue.empty()) {
+    const auto version = PluginLocations::installedVersion(doc["version"] | "");
+    if (!version.empty()) {
+      ref.pickerValue = "v";
+      ref.pickerValue += version;
+    }
+  }
   if (classifyDevice) {
     const char* browseUrl = doc["browse"]["url"] | "";
     const bool hasEvents = !doc["events"].as<JsonObjectConst>().isNull() && doc["events"].size() > 0;
     ref.deviceKind = PluginLocations::classifyDeviceManifest(browseUrl[0] != '\0', hasEvents);
   }
 }
-}  // namespace
 
-std::vector<PluginRef> discoverPlugins() {
-  const auto entries = PluginLocations::scanPlugins();
+std::vector<PluginRef> discoverPlugins(const std::vector<PluginLocations::Entry>& entries) {
   std::vector<PluginRef> plugins;
   plugins.reserve(entries.size());
   for (const auto& e : entries) {
@@ -210,9 +219,13 @@ std::vector<PluginRef> discoverPlugins() {
     // Browser-only plugins (no device.json) stay listed so an install is
     // visibly installed, but carry no manifest to open (empty manifestPath).
     if (e.hasDevice) ref.manifestPath = e.dir + "/device.json";
-    // manifest.json first, then device.json overrides (on-device authority).
+    // device.json may override title and description, but only supplies a
+    // version when the install manifest has none.
     if (e.hasManifest) readPluginMetadata(e.dir + "/manifest.json", ref);
     if (e.hasDevice) readPluginMetadata(ref.manifestPath, ref, true);
+    if (ref.deviceKind == PluginLocations::DeviceKind::Catalog) {
+      ref.pickerValue += ref.pickerValue.empty() ? ">" : " >";
+    }
 
     plugins.push_back(std::move(ref));
   }
@@ -225,6 +238,7 @@ std::vector<PluginRef> discoverPlugins() {
   });
   return plugins;
 }
+}  // namespace
 
 bool PluginCatalogActivity::loadManifest() {
   std::string raw;
@@ -272,9 +286,19 @@ bool PluginCatalogActivity::loadManifest() {
   // Documented bounds: each row costs an Item (strings) and a screen slot.
   manifest.pageSize = std::clamp(manifest.pageSize, 1, MAX_PAGE_SIZE);
   manifest.browseListsUrl = browse["lists_url"] | "";
-  manifest.browseLists.reserve(browse["lists"].size());
+  pluginhttp::readHeaders(browse["lists_headers"], manifest.listsHeaders);
+  manifest.listsItemsPath = browse["lists_items"] | "lists";
+  const JsonVariantConst listFields = browse["lists_fields"];
+  manifest.listsTitlePath = listFields["title"] | "title";
+  manifest.listsUrlPath = listFields["url"] | "url";
+  manifest.listsIdPath = listFields["id"] | "id";
+  manifest.listsRequiresPath = listFields["requires"] | "requires";
+  manifest.browseLists.reserve(std::min(browse["lists"].size(), MAX_BROWSE_LISTS));
   for (JsonVariantConst l : browse["lists"].as<JsonArrayConst>()) {
+    if (manifest.browseLists.size() >= MAX_BROWSE_LISTS) break;
+    if (!plugincatalog::matchesListRequirements(l["requires"], firmwareidentity::PLUGIN_CAPABILITIES)) continue;
     Manifest::BrowseList entry;
+    entry.id = variantToString(l["id"]);
     entry.title = l["title"] | "";
     entry.url = l["url"] | "";
     entry.body = l["body"] | "";
@@ -285,6 +309,7 @@ bool PluginCatalogActivity::loadManifest() {
     entry.noticeCancel = notice["cancel"] | "";
     if (!entry.title.empty()) manifest.browseLists.push_back(std::move(entry));
   }
+  manifest.fixedListCount = manifest.browseLists.size();
   manifest.searchUrl = browse["search"]["url"] | "";
   manifest.searchBody = browse["search"]["body"] | "";
   manifest.xmlItem = browse["item"] | "";
@@ -331,48 +356,66 @@ bool PluginCatalogActivity::loadManifest() {
   return !manifest.browseReq.url.empty();
 }
 
-bool PluginCatalogActivity::loadBrowseListIndex() {
-  if (manifest.browseListsUrl.empty()) return true;
+bool PluginCatalogActivity::loadBrowseListIndex(int& status) {
+  status = 200;
+  if (manifest.browseListsUrl.empty() || manifest.fixedListCount >= MAX_BROWSE_LISTS) return true;
 
   String response;
-  const std::string url = substituted(manifest.browseListsUrl, nullptr);
-  const int status = pluginhttp::request(session.get(), url, "GET", "", {}, response, MAX_BROWSE_LIST_INDEX_RESPONSE);
+  std::string url;
+  const auto run = [&] {
+    url = substituted(manifest.browseListsUrl, nullptr);
+    return pluginhttp::request(session.get(), url, "GET", "", substitutedHeaders(manifest.listsHeaders, nullptr),
+                               response, MAX_BROWSE_LIST_INDEX_RESPONSE);
+  };
+  status = run();
+  if ((status == 401 || status == 403) && manifest.hasPasswordGrant()) {
+    response = String();
+    if (refreshCredentialToken()) status = run();
+  }
   if (status < 200 || status >= 300) {
-    LOG_ERR("PCAT", "browse list index fetch failed: status=%d %s", status, url.c_str());
+    LOG_ERR("PCAT", "browse list index fetch failed: status=%d", status);
     return false;
   }
 
   JsonDocument doc;
   if (deserializeJson(doc, response) != DeserializationError::Ok) {
-    LOG_ERR("PCAT", "browse list index parse failed: %s", url.c_str());
+    LOG_ERR("PCAT", "browse list index parse failed");
     return false;
   }
-  JsonArrayConst lists = doc["lists"].as<JsonArrayConst>();
+  response = String();
+  const JsonArrayConst lists = resolvePath(doc.as<JsonVariantConst>(), manifest.listsItemsPath).as<JsonArrayConst>();
   if (lists.isNull() || lists.size() == 0) {
-    LOG_ERR("PCAT", "browse list index has no lists: %s", url.c_str());
+    LOG_ERR("PCAT", "browse list index has no lists");
     return false;
   }
 
-  manifest.browseLists.clear();
-  manifest.browseLists.reserve(std::min<size_t>(lists.size(), 16));
+  manifest.browseLists.resize(manifest.fixedListCount);
+  manifest.browseLists.reserve(manifest.fixedListCount +
+                               std::min(lists.size(), MAX_BROWSE_LISTS - manifest.fixedListCount));
   for (JsonVariantConst l : lists) {
-    if (manifest.browseLists.size() == 16) break;
+    if (manifest.browseLists.size() >= MAX_BROWSE_LISTS) break;
+    if (!plugincatalog::matchesListRequirements(resolvePath(l, manifest.listsRequiresPath),
+                                                firmwareidentity::PLUGIN_CAPABILITIES))
+      continue;
     Manifest::BrowseList entry;
-    entry.title = l["title"] | "";
-    entry.url = l["url"] | "";
+    entry.title = variantToString(resolvePath(l, manifest.listsTitlePath));
+    entry.url = variantToString(resolvePath(l, manifest.listsUrlPath));
+    entry.id = variantToString(resolvePath(l, manifest.listsIdPath));
     entry.body = l["body"] | "";
+    // Remote views can paginate but cannot choose which local secrets to expand.
+    if (pluginhttp::usesSecretTemplate(entry.url) || pluginhttp::usesSecretTemplate(entry.body)) continue;
+    if (!entry.url.empty() && entry.url.front() == '/' && !UrlUtils::resolveServerPath(entry.url, url)) continue;
     JsonVariantConst notice = l["notice"];
     entry.noticeTitle = notice["title"] | "";
     entry.noticeMessage = notice["message"] | "";
     entry.noticeConfirm = notice["confirm"] | "";
     entry.noticeCancel = notice["cancel"] | "";
-    // Remote views can paginate but cannot choose which local secrets to expand.
-    if (pluginhttp::usesSecretTemplate(entry.url) || pluginhttp::usesSecretTemplate(entry.body)) continue;
     entry.fromIndex = true;
-    if (!entry.title.empty() && !entry.url.empty()) manifest.browseLists.push_back(std::move(entry));
+    if (!entry.title.empty() && (!entry.url.empty() || !entry.id.empty()))
+      manifest.browseLists.push_back(std::move(entry));
   }
-  if (manifest.browseLists.empty()) {
-    LOG_ERR("PCAT", "browse list index has no valid lists: %s", url.c_str());
+  if (manifest.browseLists.size() == manifest.fixedListCount) {
+    LOG_ERR("PCAT", "browse list index has no valid lists");
     return false;
   }
   return true;
@@ -401,7 +444,7 @@ pluginhttp::RequestSpec PluginCatalogActivity::substitutedRequest(const pluginht
   return {substituted(req.url, item), req.method, substituted(req.body, item), substitutedHeaders(req.headers, item)};
 }
 
-std::string PluginCatalogActivity::substituted(std::string tpl, const Item* item) const {
+std::string PluginCatalogActivity::substituted(std::string tpl, const Item* item, const bool includeListId) const {
   substituteAll(tpl, "{token}", token);
   for (const auto& kv : config) substituteAll(tpl, ("{cfg." + kv.first + "}").c_str(), kv.second);
   substituteAll(tpl, "{firmware_family}", firmwareidentity::FAMILY);
@@ -432,6 +475,13 @@ std::string PluginCatalogActivity::substituted(std::string tpl, const Item* item
     for (const auto& [key, value] : encoded) {
       if (tpl.find(key) != std::string::npos) substituteAll(tpl, key, urlEncodeQuery(*value));
     }
+  }
+  if (includeListId) {
+    static const std::string noList;
+    const auto& listId = currentList >= 0 && currentList < static_cast<int>(manifest.browseLists.size())
+                             ? manifest.browseLists[currentList].id
+                             : noList;
+    plugincatalog::substituteListId(tpl, listId, urlEncodeQuery);
   }
   return tpl;
 }
@@ -524,11 +574,15 @@ void PluginCatalogActivity::downloadItem(int index) {
 }
 
 void PluginCatalogActivity::enterPluginPicker() {
-  pluginevents::refreshSubscriptions();
-  Storage.remove(BROWSE_TMP_PATH);
-  pendingWork = Work::None;
-  closeRouting();
-  installedPlugins = discoverPlugins();
+  {
+    // Share the same installed directories between the picker and event subscriptions.
+    const auto entries = PluginLocations::scanPlugins();
+    pluginevents::refreshSubscriptions(entries);
+    Storage.remove(BROWSE_TMP_PATH);
+    pendingWork = Work::None;
+    closeRouting();
+    installedPlugins = discoverPlugins(entries);
+  }
   // Disclose which device events each plugin receives (and so what reading
   // activity it can send off the device). Events precede the optional summary.
   static constexpr StrId EVENT_LABELS[] = {StrId::STR_EVENT_BOOK_OPEN, StrId::STR_EVENT_BOOK_CLOSE,
@@ -711,7 +765,8 @@ void PluginCatalogActivity::onExit() {
 }
 
 void PluginCatalogActivity::startBrowseNow() {
-  const bool needsListAuth = (!manifest.browseListsUrl.empty() && manifest.browseLists.empty()) || wantsListPicker();
+  const bool needsListIndex = !manifest.browseListsUrl.empty() && !manifest.listIndexLoaded;
+  const bool needsListAuth = needsListIndex || wantsListPicker();
   if (needsListAuth) {
     // Dynamic list indexes and list pickers may both use {token}/{cfg.KEY}, so
     // resolve credentials before either path. Token-less catalogs skip the gate.
@@ -726,11 +781,20 @@ void PluginCatalogActivity::startBrowseNow() {
       return;
     }
   }
-  if (!manifest.browseListsUrl.empty() && manifest.browseLists.empty()) {
-    if (!loadBrowseListIndex()) {
-      fail(StrId::STR_FETCH_FEED_FAILED);
-      return;
+  if (needsListIndex) {
+    int status = 0;
+    if (!loadBrowseListIndex(status)) {
+      if (status == 401 || status == 403) {
+        state = State::NO_TOKEN;
+        requestUpdate();
+        return;
+      }
+      if (manifest.fixedListCount == 0) {
+        fail(StrId::STR_FETCH_FEED_FAILED);
+        return;
+      }
     }
+    manifest.listIndexLoaded = true;
   }
   // Browse lists apply to JSON catalogs; XML lists navigate by folder instead.
   if (wantsListPicker()) {
@@ -799,7 +863,7 @@ bool PluginCatalogActivity::fetchBrowseResponse() {
   const auto run = [&] {
     const std::string url = manifest.isXmlList() ? browseCurrentUrl : substituted(activeBrowseUrl(), nullptr);
     if ((manifest.isXmlList() || remoteList) &&
-        !pluginhttp::sameOrigin(substituted(manifest.browseReq.url, nullptr), url)) {
+        !pluginhttp::sameOrigin(substituted(manifest.browseReq.url, nullptr, false), url)) {
       LOG_ERR("PCAT", "Catalog link changed origin");
       return -1;
     }
@@ -832,13 +896,19 @@ void PluginCatalogActivity::clearItems() {
 bool PluginCatalogActivity::allocateItems(const size_t capacity) {
   clearItems();
   if (auto* fcm = renderer.getFontCacheManager()) fcm->releaseSdFontCaches();
-  // Reserve headroom for the bounded parser captures (24 KB), Expat, row
-  // labels and the UI. This is a preflight hint; the array itself is fallible.
+  // A JSON page has at most 16 rows and a 24 KiB capture budget. Leave another
+  // 24 KiB for parser state and the UI, but retain the existing XML margin
+  // for Expat and its larger row list.
+  const size_t headroom = manifest.isXmlList() ? 64 * 1024 : 48 * 1024;
   const size_t bytes = capacity * sizeof(Item);
-  if (ESP.getFreeHeap() < bytes + 64 * 1024 || ESP.getMaxAllocHeap() < bytes + 1024 ||
-      !(items = makeUniqueNoThrow<Item[]>(capacity))) {
+  const auto freeHeap = ESP.getFreeHeap();
+  const auto largestBlock = ESP.getMaxAllocHeap();
+  LOG_DBG("PCAT", "Allocate %u catalog rows (%u bytes; free=%u maxAlloc=%u headroom=%u)",
+          static_cast<unsigned>(capacity), static_cast<unsigned>(bytes), freeHeap, largestBlock,
+          static_cast<unsigned>(headroom));
+  if (freeHeap < bytes + headroom || largestBlock < bytes + 1024 || !(items = makeUniqueNoThrow<Item[]>(capacity))) {
     LOG_ERR("PCAT", "Insufficient heap for %u catalog rows (%u bytes; free=%u maxAlloc=%u)",
-            static_cast<unsigned>(capacity), static_cast<unsigned>(bytes), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+            static_cast<unsigned>(capacity), static_cast<unsigned>(bytes), freeHeap, largestBlock);
     fail(StrId::STR_MEMORY_ERROR);
     return false;
   }
@@ -920,7 +990,10 @@ plugincatalogpaging::Paging PluginCatalogActivity::browsePaging() const {
 
 void PluginCatalogActivity::fetchPageNow(const int newPage) {
   if (!manifest.isXmlList()) page = newPage;
-  if (!fetchBrowseResponse() || !parseBrowseResponse()) return;
+  LOG_DBG("PCAT", "Fetch page %d start free=%u maxAlloc=%u", newPage, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+  if (!fetchBrowseResponse()) return;
+  LOG_DBG("PCAT", "Fetch page %d downloaded free=%u maxAlloc=%u", newPage, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+  if (!parseBrowseResponse()) return;
   nav.reset();
   state = State::BROWSING;
   requestUpdate();
@@ -1009,8 +1082,8 @@ bool PluginCatalogActivity::parseBrowseResponse() {
   return true;
 }
 
-// Badge each item by comparing its catalog version to the installed copy's
-// manifest (located by folder id across the plugin roots). Only a newer
+// Badge each item by comparing its catalog version to installed metadata
+// across the plugin roots, in the same priority as the picker. Only a newer
 // catalog version is an update, so an older catalog never offers a downgrade.
 // Runs once per page.
 void PluginCatalogActivity::computeInstallStatus() {
@@ -1024,18 +1097,28 @@ void PluginCatalogActivity::computeInstallStatus() {
     // Locate the install across every plugin root (not just one), matching
     // the discovery the rest of the firmware uses.
     const std::string dir = PluginLocations::findPluginDir(item.id.c_str());
-    std::string raw;
-    if (dir.empty() || !Storage.readFileToString("PCAT", dir + "/manifest.json", MAX_MANIFEST_SIZE, raw)) {
-      // Not installed: show the available version so the row is not blank.
-      if (!item.version.empty()) item.status = "v" + item.version;
-      continue;
+    bool hasInstallMetadata = false;
+    bool updateAvailable = PluginLocations::isNewerVersion(item.version, {});
+    if (!dir.empty()) {
+      for (const auto* filename : {"/manifest.json", "/device.json"}) {
+        const auto path = dir + filename;
+        if (!Storage.exists(path.c_str())) continue;
+        hasInstallMetadata = true;
+        std::string raw;
+        if (!Storage.readFileToString("PCAT", path, MAX_MANIFEST_SIZE, raw)) continue;
+        JsonDocument doc;
+        if (deserializeJson(doc, raw, DeserializationOption::Filter(filter)) != DeserializationError::Ok) continue;
+        const auto version = PluginLocations::installedVersion(doc["version"] | "");
+        if (version.empty()) continue;
+        updateAvailable = PluginLocations::isNewerVersion(item.version, version);
+        break;
+      }
     }
-    JsonDocument doc;
-    std::string installed;
-    if (deserializeJson(doc, raw, DeserializationOption::Filter(filter)) == DeserializationError::Ok) {
-      installed = doc["version"] | "";
+    if (hasInstallMetadata) {
+      item.status = updateAvailable ? tr(STR_UPDATE) : tr(STR_INSTALLED);
+    } else if (!item.version.empty()) {
+      item.status = "v" + item.version;
     }
-    item.status = PluginLocations::isNewerVersion(item.version, installed) ? tr(STR_UPDATE) : tr(STR_INSTALLED);
   }
 }
 
@@ -1179,10 +1262,11 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBundle(const Item& 
 HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& item) {
   // Resolve the file URL: either the template itself, or one API hop away.
   std::string fileUrl;
+  bool sendDownloadCredentials = manifest.dlUrlPath.empty();
   // Resolve the configured origin without using values supplied by a feed item.
   const auto trustedTarget = [&](const std::string& url) {
-    return pluginhttp::trustedDownloadTarget(substituted(manifest.downloadReq.url, nullptr),
-                                             substituted(manifest.browseReq.url, nullptr), url);
+    return pluginhttp::trustedDownloadTarget(substituted(manifest.downloadReq.url, nullptr, false),
+                                             substituted(manifest.browseReq.url, nullptr, false), url);
   };
   if (!manifest.dlUrlPath.empty()) {
     String response;
@@ -1207,6 +1291,11 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
       return HttpDownloader::HTTP_ERROR;
     }
     fileUrl = variantToString(resolvePath(doc.as<JsonVariantConst>(), manifest.dlUrlPath));
+    if (!fileUrl.empty() && fileUrl.front() == '/') {
+      if (!UrlUtils::resolveServerPath(fileUrl, substituted(manifest.downloadReq.url, &item)))
+        return HttpDownloader::HTTP_ERROR;
+      sendDownloadCredentials = true;
+    }
   } else {
     fileUrl = substituted(manifest.downloadReq.url, &item);
   }
@@ -1242,11 +1331,11 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
     return HttpDownloader::FILE_ERROR;
   }
 
-  // url_path already authenticated the JSON hop; the resolved file URL must not
-  // inherit those headers (S3 pre-signed GETs reject a second Authorization).
+  // Forward credentials only to a trusted direct or server-relative target.
+  // An absolute URL returned by the JSON lookup may be pre-signed.
   const auto fetchFile = [&] {
-    const bool sendCredentials = manifest.dlUrlPath.empty() && trustedTarget(fileUrl);
-    if (manifest.dlUrlPath.empty() && !sendCredentials && pluginhttp::usesSecretTemplate(manifest.downloadReq.url))
+    const bool sendCredentials = sendDownloadCredentials && trustedTarget(fileUrl);
+    if (sendDownloadCredentials && !sendCredentials && pluginhttp::usesSecretTemplate(manifest.downloadReq.url))
       return HttpDownloader::HTTP_ERROR;
     const auto headers =
         sendCredentials ? substitutedHeaders(manifest.downloadReq.headers, &item) : pluginhttp::Headers{};
@@ -1257,9 +1346,8 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
   };
   session.reset();  // free browse TLS before the large file GET
   auto result = fetchFile();
-  // The direct GET carries the catalog's token templates (never a pre-signed
-  // url_path target): an expired password-grant token gets one mint-and-retry.
-  if (result == HttpDownloader::UNAUTHORIZED && manifest.dlUrlPath.empty() && manifest.hasPasswordGrant() &&
+  // An authenticated GET gets one retry with a fresh password-grant token.
+  if (result == HttpDownloader::UNAUTHORIZED && sendDownloadCredentials && manifest.hasPasswordGrant() &&
       refreshCredentialToken()) {
     result = fetchFile();
   }
@@ -1383,7 +1471,7 @@ bool PluginCatalogActivity::handleCustomInput() {
 void PluginCatalogActivity::retryBrowse() {
   if (state == State::NO_TOKEN && manifest.hasDeviceCode()) {
     beginAuth();
-  } else if ((!manifest.browseListsUrl.empty() && manifest.browseLists.empty()) || wantsListPicker()) {
+  } else if ((!manifest.browseListsUrl.empty() && !manifest.listIndexLoaded) || wantsListPicker()) {
     startBrowse();
   } else {
     beginLoading();
@@ -1573,10 +1661,14 @@ void PluginCatalogActivity::showItemDetails(const int itemIndex) {
   spec.title = item.title;
   if (!details.author.empty()) spec.author = details.author;
   if (!details.repository.empty()) spec.source = details.repository;
-  if (!details.detailsUrl.empty()) {
+  if (!details.detailsUrl.empty() && !pluginhttp::usesSecretTemplate(details.detailsUrl)) {
     String response;
-    const std::string url = substituted(details.detailsUrl, &item);
-    const int status = pluginhttp::request(session.get(), url, "GET", "", {}, response, MAX_ITEM_DETAILS_RESPONSE);
+    std::string url = substituted(details.detailsUrl, &item);
+    if (!url.empty() && url.front() == '/' &&
+        !UrlUtils::resolveServerPath(url, substituted(activeBrowseUrl(), nullptr)))
+      url.clear();
+    const int status =
+        url.empty() ? -1 : pluginhttp::request(session.get(), url, "GET", "", {}, response, MAX_ITEM_DETAILS_RESPONSE);
     const bool html = details.detailsFormat == "html";
     if (status < 200 || status >= 300 || response.length() == 0) {
       LOG_INF("PCAT", "item details fetch failed: HTTP %d", status);
@@ -1793,19 +1885,9 @@ void PluginCatalogActivity::rebuildRowItems() {
   if (state == State::PLUGIN_PICKER) {
     if (showPluginHubInstallRow) addRow(tr(STR_PLUGIN_HUB), tr(STR_PLUGIN_HUB_DESCRIPTION), ">");
     for (const auto& plugin : installedPlugins) {
-      // Only catalogs have an on-device action in this integration.
-      const char* subtitle = plugin.description.empty() ? nullptr : plugin.description.c_str();
-      switch (plugin.deviceKind) {
-        case PluginLocations::DeviceKind::None:
-          addRow(plugin.title.c_str(), tr(STR_PLUGIN_WEB_ONLY), nullptr);
-          break;
-        case PluginLocations::DeviceKind::Catalog:
-          addRow(plugin.title.c_str(), subtitle, ">");
-          break;
-        case PluginLocations::DeviceKind::Background:
-          addRow(plugin.title.c_str(), subtitle, nullptr);
-          break;
-      }
+      const char* subtitle =
+          plugin.deviceKind == PluginLocations::DeviceKind::None ? tr(STR_PLUGIN_WEB_ONLY) : plugin.description.c_str();
+      addRow(plugin.title.c_str(), subtitle, plugin.pickerValue.c_str());
     }
   } else if (state == State::LIST_PICKER) {
     for (const auto& list : manifest.browseLists) addRow(list.title.c_str());

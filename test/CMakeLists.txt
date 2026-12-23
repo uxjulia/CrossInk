@@ -24,6 +24,18 @@ FetchContent_MakeAvailable(googletest)
 
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
+# lib/OtShaper, the Indic shaping engine, for tests that shape.
+file(GLOB OT_SHAPER_SOURCES ${REPO_ROOT}/lib/OtShaper/*.cpp)
+set(OT_SHAPER_INCLUDE_DIR ${REPO_ROOT}/lib/OtShaper)
+
+# The full-display tests exercise the real shaper and its bounded host allocator.
+add_library(host_indic_shaper STATIC ${OT_SHAPER_SOURCES}
+  ${REPO_ROOT}/lib/EpdFont/ComplexShaper.cpp ${REPO_ROOT}/lib/EpdFont/FlashBlobCache.cpp
+  ${REPO_ROOT}/lib/Utf8/IndicReorder.cpp)
+target_include_directories(host_indic_shaper PRIVATE ${REPO_ROOT}/test/complex_shaper/stubs
+  ${REPO_ROOT}/lib/EpdFont ${REPO_ROOT}/lib/Utf8 ${REPO_ROOT}/lib/HalFlashPartition ${OT_SHAPER_INCLUDE_DIR})
+target_compile_definitions(host_indic_shaper PRIVATE ESP=indicHostEsp millis=indicHostMillis)
+
 add_library(crosspoint_test_common INTERFACE)
 target_include_directories(crosspoint_test_common INTERFACE
   ${REPO_ROOT}
@@ -66,6 +78,7 @@ add_subdirectory(section_persistence)
 add_subdirectory(compact_table_layout)
 add_subdirectory(quick_lock)
 add_subdirectory(frontlight_schedule)
+add_subdirectory(dark_mode_schedule)
 add_subdirectory(pinch_font_resize)
 add_subdirectory(font_catalog_index)
 add_subdirectory(ui_font_errors)
@@ -73,6 +86,7 @@ add_subdirectory(sd_card_font_intervals)
 add_subdirectory(reader_font_sizes)
 add_subdirectory(reader_status_bar_tap_target)
 add_subdirectory(reader_status_bar_config)
+add_subdirectory(font_manifest_reader)
 add_subdirectory(date_formatting)
 add_subdirectory(two_finger_swipe)
 add_subdirectory(edge_slide)
@@ -93,6 +107,7 @@ add_subdirectory(ligature_guard)
 add_subdirectory(chapter_html_slim_parser)
 add_subdirectory(korean_line_breaking)
 add_subdirectory(input_release_guard)
+add_subdirectory(usb_drive_unplug)
 add_subdirectory(release_suppression)
 add_subdirectory(bitmap_resample)
 add_subdirectory(png_tone_mapper)
@@ -105,6 +120,7 @@ add_subdirectory(ui_symbol_fallback)
 add_subdirectory(absolute_grayscale)
 add_subdirectory(buffered_file)
 add_subdirectory(ota_boot_switch)
+add_subdirectory(firmware_flash_integrity)
 add_subdirectory(http_redirect_policy)
 add_subdirectory(http_downloader)
 add_subdirectory(hal_file_stream)
@@ -113,6 +129,11 @@ add_subdirectory(fs_helpers)
 add_subdirectory(persistable_store_atomic)
 add_subdirectory(book_reading_stats_atomic)
 add_subdirectory(opds_parser)
+
+add_subdirectory(indic_text)
+add_subdirectory(ot_shaper)
+add_subdirectory(complex_shaper)
+add_subdirectory(flash_blob_cache)
 add_subdirectory(library_text)
 add_subdirectory(library_format)
 add_subdirectory(library_index_file)
@@ -173,6 +194,8 @@ add_test(NAME OptimizerCacheSeedRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_optimizer_cache_seed.py)
 add_test(NAME WifiAutoConnectRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_wifi_auto_connect.py)
+add_test(NAME WifiScanRetryRegression
+  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_wifi_scan_retry.py)
 add_subdirectory(book_loading_feedback)
 add_subdirectory(otf_fonts)
 add_subdirectory(asset_catalog)
@@ -205,6 +228,7 @@ add_subdirectory(plugin_details)
 add_subdirectory(reader_session)
 add_subdirectory(reader_plugin_events)
 add_subdirectory(plugin_event_outbox)
+add_subdirectory(plugin_event_budget)
 add_subdirectory(ipc_task_stack)
 add_subdirectory(hal_power_manager)
 add_subdirectory(hal_frontlight)
@@ -238,8 +262,11 @@ find_program(NODE_EXECUTABLE node)
 if(NODE_EXECUTABLE)
   add_test(NAME TransferWebSocketRegression
     COMMAND ${NODE_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_transfer_websocket.cjs)
+  add_test(NAME TransferBrowserRegression
+    COMMAND ${NODE_EXECUTABLE} --test ${REPO_ROOT}/scripts/test_web_files.cjs)
 endif()
 add_subdirectory(progress_sync)
+add_subdirectory(sleep_progress_policy)
 add_test(NAME WebDavCredentialsRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_webdav_credentials.py)
 add_test(NAME TlsFragmentConfigRegression

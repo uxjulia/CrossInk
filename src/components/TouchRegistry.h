@@ -11,7 +11,7 @@
 #if CROSSINK_APP_CAP_TOUCH
 class TouchRegistry {
  public:
-  enum Kind : uint8_t { Item = 0, Back = 1, Tab = 2, Cover = 3, Button = 4 };
+  enum Kind : uint8_t { Item = 0, Back = 1, Tab = 2, Cover = 3, Button = 4, Footnote = 5 };
 
   static TouchRegistry& getInstance();
 
@@ -48,13 +48,15 @@ class TouchRegistry {
 // removes every registration call from button-only images.
 class TouchRegistry {
  public:
-  enum Kind : uint8_t { Item = 0, Back = 1, Tab = 2, Cover = 3, Button = 4 };
+  enum Kind : uint8_t { Item = 0, Back = 1, Tab = 2, Cover = 3, Button = 4, Footnote = 5 };
 
   static TouchRegistry& getInstance() {
     static TouchRegistry instance;
     return instance;
   }
 
+  // Keep no-touch stubs as instance methods so the API matches touch builds.
+  // cppcheck-suppress-begin functionStatic
   constexpr void setEnabled(bool) {}
   constexpr bool isEnabled() const { return false; }
   constexpr void beginFrame() {}
@@ -62,5 +64,6 @@ class TouchRegistry {
   constexpr void publish() {}
   constexpr void clear() {}
   constexpr bool hitTest(int, int, Kind, int&) const { return false; }
+  // cppcheck-suppress-end functionStatic
 };
 #endif

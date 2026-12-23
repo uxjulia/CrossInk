@@ -49,91 +49,6 @@ h2 {
       height: 100%;
       background: black;
     }
-.setting-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 0;
-      border-bottom: 1px solid var(--border-color);
-    }
-.setting-row:last-child {
-      border-bottom: none;
-    }
-.setting-name {
-      font-weight: 500;
-      color: var(--label-color);
-      flex: 1;
-      min-width: 0;
-      padding-right: 12px;
-    }
-.setting-control {
-      flex-shrink: 0;
-    }
-.setting-control select,
-    .setting-control input[type="number"],
-    .setting-control input[type="text"],
-    .setting-control input[type="password"] {
-      padding: 8px 12px;
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-sm);
-      font-size: 0.95em;
-      background: var(--card-bg);
-      color: var(--font-color);
-      transition: border-color 0.15s, box-shadow 0.15s;
-    }
-.setting-control select:focus,
-    .setting-control input:focus {
-      outline: none;
-      border-color: var(--accent-color);
-      box-shadow: 0 0 0 3px var(--accent-soft);
-    }
-.setting-control select {
-      min-width: 160px;
-    }
-.setting-control input[type="text"],
-    .setting-control input[type="password"] {
-      width: 220px;
-    }
-.setting-control input[type="number"] {
-      width: 80px;
-    }
-/* Toggle switch */
-    .toggle-switch {
-      display: inline-block;
-      position: relative;
-      width: 48px;
-      height: 26px;
-    }
-.toggle-switch input {
-      opacity: 0;
-      width: 0;
-      height: 0;
-    }
-.toggle-slider {
-      position: absolute;
-      cursor: pointer;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background-color: var(--toggle-bg);
-      border-radius: 26px;
-      transition: 0.3s;
-    }
-.toggle-slider:before {
-      position: absolute;
-      content: "";
-      height: 20px;
-      width: 20px;
-      left: 3px;
-      bottom: 3px;
-      background-color: white;
-      border-radius: 50%;
-      transition: 0.3s;
-    }
-.toggle-switch input:checked + .toggle-slider {
-      background-color: var(--accent-color);
-    }
-.toggle-switch input:checked + .toggle-slider:before {
-      transform: translateX(22px);
-    }
 .save-container {
       text-align: center;
       margin: 20px 0;
@@ -243,16 +158,6 @@ h2 {
       .nav-links a {
         padding: 6px 12px;
         font-size: 0.9em;
-      }
-      .setting-row {
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-      .setting-control select,
-      .setting-control input[type="text"],
-      .setting-control input[type="password"] {
-        min-width: 0;
-        width: unset;
       }
     }
 

@@ -211,6 +211,29 @@ TEST(EmDashLineBreaking, NonBreakingHyphenRemainsUnbroken) {
   EXPECT_EQ(wordsOf(layout({"a", "foo‑bar"}, false, 60)), (std::vector<std::vector<std::string>>{{"a"}, {"foo‑bar"}}));
 }
 
+TEST(FocusReadingLayout, RoundsUpHalfOfLongerWordsAndCapsTheBoldPrefix) {
+  GfxRenderer renderer;
+  ParsedText text(false, false, false, true, false, 0, BlockStyle{});
+  for (const auto* word : {"a", "an", "owl", "read", "story", "écho", "characterization", "internationalization"}) {
+    text.addWord(word, EpdFontFamily::REGULAR);
+  }
+  int lines = 0;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 640, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
+    ASSERT_EQ(block->wordCount(), 8);
+    EXPECT_EQ(block->wordStyle(0), EpdFontFamily::BOLD);
+    EXPECT_EQ(block->focusBoundary(0), 0);
+    EXPECT_EQ(block->focusBoundary(1), 1);
+    EXPECT_EQ(block->focusBoundary(2), 1);
+    EXPECT_EQ(block->focusBoundary(3), 2);
+    EXPECT_EQ(block->focusBoundary(4), 3);
+    EXPECT_EQ(block->focusBoundary(5), 3);  // Two letters, three UTF-8 bytes.
+    EXPECT_EQ(block->focusBoundary(6), 8);
+    EXPECT_EQ(block->focusBoundary(7), 9);
+    ++lines;
+  }));
+  EXPECT_EQ(lines, 1);
+}
+
 TEST(EmDashLineBreaking, FocusReadingAndOffsetsSurviveTokenSplit) {
   GfxRenderer renderer;
   BlockStyle style;
@@ -244,6 +267,99 @@ TEST(EmDashLineBreaking, InlineStyleBoundaryAfterDashIsBreakable) {
     lines.emplace_back(block->wordText(0));
   }));
   EXPECT_EQ(lines, (std::vector<std::string>{"foo—", "bar"}));
+}
+
+TEST(EmDashLineBreaking, ClosingPunctuationStaysOnItsDash) {
+  for (const bool hyphenation : {false, true}) {
+    for (const char* token : {"foo—.", "foo—,", "foo—!", "foo—?", "foo—»", "foo—›", "foo——›", "foo-›"}) {
+      SCOPED_TRACE(token);
+      const auto lines = layout({"hola", token}, hyphenation, 75);
+      EXPECT_EQ(wordsOf(lines), (std::vector<std::vector<std::string>>{{"hola"}, {token}}));
+    }
+  }
+}
+
+TEST(EmDashLineBreaking, InlineTagAndFocusReadingKeepClosingPunctuationAttached) {
+  for (const bool focus : {false, true}) {
+    for (const bool hyphenation : {false, true}) {
+      for (const char* closing : {".", "›", "”"}) {
+        SCOPED_TRACE(closing);
+        GfxRenderer renderer;
+        BlockStyle style;
+        style.alignment = CssTextAlign::Justify;
+        style.textIndentDefined = true;
+        ParsedText text(false, false, hyphenation, focus, false, 0, style);
+        text.addWord("hola", EpdFontFamily::REGULAR);
+        text.addWord("foo—", EpdFontFamily::ITALIC);
+        text.addWord(closing, EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true);
+        std::vector<std::string> actual;
+        ASSERT_TRUE(
+            text.layoutAndExtractLines(renderer, 0, 70, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
+              auto& line = actual.emplace_back();
+              for (uint16_t i = 0; i < block->wordCount(); ++i) line += block->wordText(i);
+            }));
+        EXPECT_EQ(actual, (std::vector<std::string>{"hola", std::string("foo—") + closing}));
+      }
+    }
+  }
+}
+
+TEST(EmDashLineBreaking, AGaplessWrapHintCannotDetachClosingPunctuation) {
+  GfxRenderer renderer;
+  BlockStyle style;
+  style.textIndentDefined = true;
+  ParsedText text(false, false, false, false, false, 0, style);
+  text.addWord("hola", EpdFontFamily::REGULAR);
+  text.addWord("foo—", EpdFontFamily::ITALIC);
+  text.addWord(".", EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true, false, 0, 0, 0, 0,
+               /*noSpaceBefore=*/true);
+  std::vector<std::string> actual;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 70, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
+    auto& line = actual.emplace_back();
+    for (uint16_t i = 0; i < block->wordCount(); ++i) line += block->wordText(i);
+  }));
+  EXPECT_EQ(actual, (std::vector<std::string>{"hola", "foo—."}));
+}
+
+TEST(EmDashLineBreaking, FallbackHyphenationDoesNotDetachClosingPunctuation) {
+  Hyphenator::setPreferredLanguage("und");
+  const auto lines = layout({"ab—)xy"}, true, 32);
+  ASSERT_GE(lines.size(), 2u);
+  for (const auto& line : lines) {
+    ASSERT_FALSE(line.words.empty());
+    EXPECT_FALSE(line.words.front().starts_with(")"));
+  }
+}
+
+TEST(EmDashLineBreaking, EmergencySplitDoesNotDetachClosingPunctuation) {
+  Hyphenator::setPreferredLanguage("und");
+  const auto word = "ab—)" + std::string(140, 'x');
+  // The 24 px line could hold "ab—", but the dash and parenthesis must go to the next line together.
+  const auto lines = layout({word.c_str()}, true, 24);
+  ASSERT_GE(lines.size(), 2u);
+  EXPECT_EQ(lines[0].words, (std::vector<std::string>{"ab"}));
+  ASSERT_FALSE(lines[1].words.empty());
+  EXPECT_TRUE(lines[1].words.front().starts_with("—)"));
+}
+
+TEST(EmDashLineBreaking, FocusReadingDoesNotCreateABreakBeforeClosingGuillemet) {
+  GfxRenderer renderer;
+  BlockStyle style;
+  style.textIndentDefined = true;
+  ParsedText text(false, false, false, true, false, 0, style);
+  text.addWord("hola", EpdFontFamily::REGULAR);
+  text.addWord("foo—›", EpdFontFamily::REGULAR);
+  std::vector<std::string> actual;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 70, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
+    auto& line = actual.emplace_back();
+    for (uint16_t i = 0; i < block->wordCount(); ++i) line += block->wordText(i);
+  }));
+  EXPECT_EQ(actual, (std::vector<std::string>{"hola", "foo—›"}));
+}
+
+TEST(KoreanLineBreaking, SingleGuillemetsStayWithEnclosedCjk) {
+  const auto lines = layout({"中‹文›字"}, false, 26);
+  EXPECT_EQ(wordsOf(lines), (std::vector<std::vector<std::string>>{{"中"}, {"‹文›"}, {"字"}}));
 }
 
 TEST(EmDashLineBreaking, JustificationDoesNotStretchInsideCompound) {
@@ -294,4 +410,72 @@ TEST(KoreanLineBreaking, CombiningMarksAndCjkPunctuationStayAttached) {
   const auto lines = layout({"（中）文\xCC\x81字"}, false, 300);
   const std::vector<std::vector<std::string>> expected{{"（中）", "文\xCC\x81", "字"}};
   EXPECT_EQ(wordsOf(lines), expected);
+}
+
+TEST(EpubJustification, ExplicitSpaceBeforeOpeningQuoteStretches) {
+  for (const char* word : {"»du«", "›du‹", "«du»", "‹du›", "„du“", "“du”"}) {
+    SCOPED_TRACE(word);
+    const auto lines = layout({"Er", "sagt", word, "hier", "xxxxxxxxxxxxxxxx"}, false, 150);
+    ASSERT_GE(lines.size(), 2u);
+    ASSERT_EQ(lines[0].words.size(), 4u);
+    // The three explicit spaces each receive the same share of the spare width.
+    EXPECT_EQ(lines[0].xpos, (std::vector<int16_t>{0, 28, 72, 116}));
+  }
+}
+
+TEST(EpubJustification, NonBreakingSpaceDoesNotStretch) {
+  const auto firstLine = [](const CssTextAlign alignment) {
+    GfxRenderer renderer;
+    BlockStyle style;
+    style.alignment = alignment;
+    ParsedText text(false, false, false, false, false, 0, style);
+    text.addWord("Er", EpdFontFamily::REGULAR);
+    text.addWord("»", EpdFontFamily::REGULAR);
+    // Both nonbreaking spaces arrive from ChapterHtmlSlimParser as attached space tokens.
+    text.addWord(" ", EpdFontFamily::REGULAR, false, true);
+    text.addWord("du", EpdFontFamily::REGULAR, false, true);
+    text.addWord("hier", EpdFontFamily::REGULAR);
+    text.addWord("xxxxxxxxxxxxxxxx", EpdFontFamily::REGULAR);
+    std::vector<int16_t> positions;
+    EXPECT_TRUE(text.layoutAndExtractLines(renderer, 0, 124, [&](std::shared_ptr<TextBlock> line, uint32_t, uint32_t) {
+      if (!positions.empty()) return;
+      ASSERT_EQ(line->wordCount(), 5u);
+      for (size_t i = 0; i < line->wordCount(); ++i) positions.push_back(line->wordXpos(i));
+    }));
+    return positions;
+  };
+  const auto left = firstLine(CssTextAlign::Left);
+  const auto justified = firstLine(CssTextAlign::Justify);
+  ASSERT_EQ(left.size(), 5u);
+  ASSERT_EQ(justified.size(), 5u);
+  EXPECT_EQ(justified[3] - justified[2], left[3] - left[2]);
+  EXPECT_EQ(justified[2] - justified[1], left[2] - left[1]);
+  const int extra = justified[1] - left[1];
+  EXPECT_GT(extra, 0);
+  EXPECT_EQ(justified[4] - justified[3] - (left[4] - left[3]), extra);
+}
+
+TEST(EpubJustification, GuideDotsStayCenteredAroundGermanQuotes) {
+  GfxRenderer renderer;
+  BlockStyle style;
+  style.alignment = CssTextAlign::Justify;
+  ParsedText text(false, false, false, false, true, 0, style);
+  for (const char* word : {"Er", "sagt", "»du«", "hier", "xxxxxxxxxxxxxxxx"})
+    text.addWord(word, EpdFontFamily::REGULAR);
+  size_t lines = 0;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 170, [&](std::shared_ptr<TextBlock> line, uint32_t, uint32_t) {
+    if (lines++ != 0) return;
+    ASSERT_EQ(line->wordCount(), 4u);
+    const auto gap = [](const TextBlock& block, const size_t index) {
+      return block.wordXpos(index + 1) - block.wordXpos(index);
+    };
+    EXPECT_EQ(gap(*line, 1), gap(*line, 2));
+    for (size_t i = 0; i < 3; ++i) {
+      const int wordWidth = GfxRenderer::characters(line->wordText(i)) * 8;
+      const int dotOffset = line->guideDotXOffset(i);
+      EXPECT_GT(dotOffset, wordWidth);
+      EXPECT_EQ(dotOffset - wordWidth, gap(*line, i) - dotOffset - 8);
+    }
+  }));
+  EXPECT_GE(lines, 2u);
 }

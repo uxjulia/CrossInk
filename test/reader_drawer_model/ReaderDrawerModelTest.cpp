@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "AutoPageTurnInterval.h"
 #include "EpubReaderMenuModel.h"
 #include "FrontlightPanelModel.h"
 #include "PendingOverlayResume.h"
@@ -55,6 +56,20 @@ TEST(ReaderDrawerModel, FailedPreviewRestoresFontWithoutDiscardingOtherEdits) {
   EXPECT_EQ(draft.orientation, 3);
   EXPECT_EQ(draft.hyphenationEnabled, 1);
   EXPECT_EQ(draft.screenMarginHorizontal, 45);
+}
+
+TEST(ReaderDrawerModel, UnavailableSampleKeepsSizeInSameSdFamily) {
+  ReaderSettingsDraft previous;
+  std::strcpy(previous.sdFontFamilyName.data(), "LexendDeca-CG");
+  previous.readerFontPointSize = 14;
+  auto draft = previous;
+  draft.readerFontPointSize = 15;
+  restoreUnpreviewedSdFamily(draft, previous);
+  EXPECT_EQ(draft.readerFontPointSize, 15);
+  std::strcpy(draft.sdFontFamilyName.data(), "Another family");
+  restoreUnpreviewedSdFamily(draft, previous);
+  EXPECT_STREQ(draft.sdFontFamilyName.data(), "LexendDeca-CG");
+  EXPECT_EQ(draft.readerFontPointSize, 14);
 }
 
 TEST(ReaderDrawerModel, TapSlidersSnapArbitraryValuesToTheNearestFive) {
@@ -187,6 +202,23 @@ TEST(ReaderDrawerModel, StatsRowsFollowGlobalAndBookTrackingChoices) {
   for (uint8_t i = 0; i < globalOffSettings.count; ++i) {
     EXPECT_NE(globalOffSettings.items[i], ReaderDrawerCatalogItem::TrackBookStats);
     EXPECT_NE(globalOffSettings.items[i], ReaderDrawerCatalogItem::DeleteStats);
+  }
+}
+
+TEST(ReaderDrawerModel, PromotionAppearsAfterResetOnlyWhenTheBookHasOverrides) {
+  for (const bool buttonDevice : {false, true}) {
+    ReaderDrawerAvailability available{};
+    available.buttonDevice = buttonDevice;
+    available.showReadingPaceReset = true;
+    const auto inherited = makeReaderDrawerCatalog(available)[static_cast<size_t>(ReaderDrawerTab::Settings)];
+    ASSERT_GT(inherited.count, 0);
+    EXPECT_EQ(inherited.items[inherited.count - 1], ReaderDrawerCatalogItem::ResetBookReaderSettings);
+
+    available.hasBookReaderOverrides = true;
+    const auto customized = makeReaderDrawerCatalog(available)[static_cast<size_t>(ReaderDrawerTab::Settings)];
+    ASSERT_EQ(customized.count, inherited.count + 1);
+    EXPECT_EQ(customized.items[customized.count - 2], ReaderDrawerCatalogItem::ResetBookReaderSettings);
+    EXPECT_EQ(customized.items[customized.count - 1], ReaderDrawerCatalogItem::SetBookReaderSettingsAsDefault);
   }
 }
 
@@ -371,4 +403,19 @@ TEST(ReaderDrawerModelTest, CharacterSpacingReservesPreviewAndUsesSliderInput) {
   EXPECT_TRUE(readerDrawerShowsSamplePreview(ReaderDrawerPane::CharacterSpacing, ReaderDrawerTab::Font,
                                              ReaderDrawerCatalogItem::CharacterSpacing));
   EXPECT_TRUE(readerDrawerSliderPreviewsText(ReaderDrawerPane::CharacterSpacing));
+}
+
+TEST(ReaderDrawerModel, AutoPageTurnOffKeepsEveryExistingIntervalSelectable) {
+  using namespace autoPageTurnInterval;
+  EXPECT_EQ(slotFor(0), 0);
+  EXPECT_EQ(secondsFor(0), 0);
+  EXPECT_EQ(secondsFor(-1), 0);
+  EXPECT_EQ(secondsFor(1), MIN_SECONDS);
+  EXPECT_EQ(secondsFor(slotFor(MIN_SECONDS) - 1), 0);
+  for (uint16_t seconds = MIN_SECONDS; seconds <= MAX_SECONDS; ++seconds) {
+    EXPECT_GT(slotFor(seconds), 0);
+    EXPECT_EQ(secondsFor(slotFor(seconds)), seconds);
+  }
+  EXPECT_EQ(secondsFor(LAST_SLOT), MAX_SECONDS);
+  EXPECT_EQ(secondsFor(LAST_SLOT + 1), MAX_SECONDS);
 }

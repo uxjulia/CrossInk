@@ -16,6 +16,7 @@ constexpr uint8_t VERSION = 2;
 constexpr uint8_t VERSION_WITHOUT_SCOPES = 1;
 constexpr uint8_t FLAG_STATS_CAUGHT_UP = 1 << 0;
 constexpr uint8_t FLAG_CLIPPINGS_CAUGHT_UP = 1 << 1;
+constexpr uint8_t FLAG_FINISHED_METADATA_POLICY = 1 << 2;
 constexpr uint8_t SCOPE_PREPARED = 1 << 0;
 constexpr uint8_t SCOPE_STATS_CAUGHT_UP = 1 << 1;
 constexpr uint8_t SCOPE_CLIPPINGS_CAUGHT_UP = 1 << 2;
@@ -48,6 +49,7 @@ bool readHeader(SyncFiles::Reader& reader, SyncState& state, uint8_t& version) {
       !reader.pod(state.nextStampId)) {
     return false;
   }
+  state.finishedMetadataPolicy = flags & FLAG_FINISHED_METADATA_POLICY;
   state.statsCaughtUp = flags & FLAG_STATS_CAUGHT_UP;
   state.clippingsCaughtUp = flags & FLAG_CLIPPINGS_CAUGHT_UP;
   if (!state.nextStampId) state.nextStampId = randomStamp();
@@ -55,8 +57,9 @@ bool readHeader(SyncFiles::Reader& reader, SyncState& state, uint8_t& version) {
 }
 
 bool writeHeader(SyncFiles::Writer& writer, const SyncState& state) {
-  const uint8_t flags =
-      (state.statsCaughtUp ? FLAG_STATS_CAUGHT_UP : 0) | (state.clippingsCaughtUp ? FLAG_CLIPPINGS_CAUGHT_UP : 0);
+  const uint8_t flags = (state.statsCaughtUp ? FLAG_STATS_CAUGHT_UP : 0) |
+                        (state.clippingsCaughtUp ? FLAG_CLIPPINGS_CAUGHT_UP : 0) |
+                        (state.finishedMetadataPolicy ? FLAG_FINISHED_METADATA_POLICY : 0);
   return writer.pod(VERSION) && writer.string16(state.baseUrl) && writer.string16(state.username) &&
          writer.pod(flags) && writer.pod(state.statsCatchupId) && writer.pod(state.clippingsCatchupId) &&
          writer.pod(state.nextStampId);
@@ -282,6 +285,23 @@ void SyncState::restartCatchup(const bool stats) {
   rewrite.edit = clearScopeBits;
   rewrite.context = &which;
   rewriteState(rewrite);
+}
+
+bool SyncState::prepareFinishedMetadataCatchup(const bool enabled) {
+  SyncState state = load();
+  if (state.finishedMetadataPolicy == enabled) return true;
+  state.finishedMetadataPolicy = enabled;
+  if (!enabled) return state.save();
+  // Prior uploads may have recorded completion without sending the title.
+  // A fresh stamp rechecks old books; interruptions still resume normally.
+  state.statsCaughtUp = false;
+  state.statsCatchupId = 0;
+  uint8_t which = 1;
+  Rewrite rewrite;
+  rewrite.header = &state;
+  rewrite.edit = clearScopeBits;
+  rewrite.context = &which;
+  return rewriteState(rewrite);
 }
 
 void SyncState::resetForNewDocumentIds() {

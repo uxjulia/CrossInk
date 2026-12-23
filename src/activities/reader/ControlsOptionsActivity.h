@@ -46,7 +46,7 @@ class ControlsOptionsActivity final : public Activity {
   void openSubmenu(SettingAction action);
   void closeSubmenu();
   void moveSelection(bool forward);
-  bool currentSettingUsesOptionMenu(const SettingInfo& setting) const;
+  static bool currentSettingUsesOptionMenu(const SettingInfo& setting);
   void openEnumOptionPicker(const SettingInfo& setting);
   void toggleCurrentSetting();
   static void optionsScreen(UiApp::ScreenType& screen, void* user);
@@ -59,7 +59,6 @@ class ControlsOptionsActivity final : public Activity {
         uiTarget(makeUiTarget(renderer)),
         app(uiTarget, uiTarget.deviceContext()) {}
   void onEnter() override;
-  void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
   bool allowPowerAsConfirmInReaderMode() const override { return true; }

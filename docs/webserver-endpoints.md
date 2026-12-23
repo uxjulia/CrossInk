@@ -18,6 +18,9 @@ the IP address shown on the device screen.
 | `GET` | `/` | Home/status page |
 | `GET` | `/files` | File manager page |
 | `GET` | `/settings` | Web settings page |
+| `GET` | `/plugins` | Installed plugins and browser settings |
+| `GET` | `/plugins-run` | Plugin job runner (requires enabled plugins) |
+| `GET` | `/js/plugin-host.js` | CrossPoint-compatible plugin host; `/plugin-host.js` remains an alias |
 | `GET` | `/fonts` | SD-card font manager page |
 | `GET` | `/js/jszip.min.js` | JavaScript asset used by the file manager |
 
@@ -40,6 +43,7 @@ Response:
   "freeHeap": 123456,
   "uptime": 3600,
   "device": "X4",
+  "embeddedFonts": false,
   "serial": "Not found"
 }
 ```
@@ -52,7 +56,8 @@ Response:
 | `rssi` | number | Wi-Fi RSSI in dBm; `0` in AP mode |
 | `freeHeap` | number | Free heap in bytes |
 | `uptime` | number | Seconds since boot |
-| `device` | string | `"X3"` or `"X4"` hardware detection |
+| `device` | string | `"X3"` or `"X4"` hardware detection, or the board name |
+| `embeddedFonts` | boolean | Whether the firmware supports EPUB publisher fonts. File Manager keeps embedded fonts by default only when this is true; a remembered or manual upload choice takes precedence. |
 | `serial` | string | Device serial number from eFuse, or `"Not found"` when unavailable |
 
 ## File Management
@@ -514,6 +519,31 @@ The final field is the WebSocket upload port.
 
 Calibre Wireless starts the same web server in STA mode and displays setup
 instructions plus WebSocket upload progress on the device screen.
+
+## Browser plugin downloads
+
+### `POST /api/fetch`
+
+Requires Plugins to be enabled. The JSON request accepts
+`{plugin, url, dest, headers?, method?, body?, offset?, maxBytes?}`.
+`method` defaults to `GET`; `POST`, `PUT`, `PATCH`, and `DELETE` are
+also accepted. `body` is a string of at most 4 KiB. Only a bodyless `GET`
+supports Range resumption and redirects. Other requests run once, without
+following redirects or forwarding the request body to another origin.
+For a non-2xx one-shot response, the JSON result may include a bounded
+`body` excerpt from the upstream response.
+`offset` is the number of bytes already staged (zero starts a new download).
+`maxBytes`, when nonzero, limits a normal response segment to at most 4 MiB.
+A resumed request sends HTTP Range. If the source replies with HTTP 200 instead
+of honoring Range, the reader discards the staged prefix and streams that full
+response from byte zero, bypassing the segment limit for this request. That
+request can take longer than a normal segment.
+
+The JSON result contains `{status, bytes, complete, total?}` on success. When
+`complete` is false and there is no error, use `bytes` as the next `offset`.
+Check the JSON body for errors even if the HTTP response is 200: long requests
+may already have started a chunked response before a later failure. The existing
+destination stays intact until the complete staged download is published.
 
 ## Plugin protected-book support
 

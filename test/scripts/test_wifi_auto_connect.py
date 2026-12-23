@@ -19,6 +19,7 @@ def function(signature):
 
 
 methods = "\n".join(function(signature) for signature in (
+    "unsigned long WifiSelectionActivity::selectConnectionTimeout()",
     "bool WifiSelectionActivity::hasAttemptedAutoSsid(",
     "bool WifiSelectionActivity::tryAutoConnectCredential(",
     "bool WifiSelectionActivity::tryNextSavedNetworkFromScan()",
@@ -55,11 +56,16 @@ struct WifiSelectionActivity {
   bool radioReleased = false;
   size_t selectedNetworkIndex = 0;
   unsigned scans = 0;
+  static constexpr unsigned long CONNECTION_TIMEOUT_MS = 15000, AUTO_CONNECTION_TIMEOUT_MS = 7000;
+  bool usedFirstAutoConnectionTimeout = false;
+  std::vector<unsigned long> timeoutBudgets;
+  unsigned long selectConnectionTimeout();
   WifiSelectionState state = WifiSelectionState::SCANNING;
   void requestUpdate() {}
   void releaseWifiForNetworkList() { radioReleased = true; }
   void attemptConnection() {
     attempts.push_back(selectedSSID);
+    timeoutBudgets.push_back(selectConnectionTimeout());
     state = WifiSelectionState::AUTO_CONNECTING;
   }
   void startWifiScan(bool automatic) {
@@ -89,11 +95,13 @@ int main() {
   retry.networks = {{"home", true}, {"backup", true}, {"Add hidden network", false}};
   assert(retry.tryNextSavedNetworkFromScan());
   assert((retry.attempts == std::vector<std::string>{"home", "home"}));
+  assert((retry.timeoutBudgets == std::vector<unsigned long>{15000, 7000}));
   assert(retry.usedSavedPassword && retry.enteredPassword == home.password);
 
   // Repeated failure moves to another saved network, then stops at the picker.
   retry.handleAutoConnectFailure();
   assert((retry.attempts == std::vector<std::string>{"home", "home", "backup"}));
+  assert((retry.timeoutBudgets == std::vector<unsigned long>{15000, 7000, 7000}));
   retry.handleAutoConnectFailure();
   assert(retry.state == WifiSelectionState::NETWORK_LIST);
   assert(!retry.autoConnecting && retry.radioReleased && retry.scans == 1);
@@ -106,6 +114,7 @@ int main() {
   absent.networks = {{"guest", false}, {"backup", true}, {"Add hidden network", false}};
   assert(absent.tryNextSavedNetworkFromScan());
   assert((absent.attempts == std::vector<std::string>{"home", "backup"}));
+  assert((absent.timeoutBudgets == std::vector<unsigned long>{15000, 7000}));
   absent.handleAutoConnectFailure();
   assert(absent.state == WifiSelectionState::NETWORK_LIST && absent.scans == 1);
 
@@ -115,7 +124,7 @@ int main() {
   assert(scanFirst.tryNextSavedNetworkFromScan());
   scanFirst.handleAutoConnectFailure();
   assert(scanFirst.state == WifiSelectionState::NETWORK_LIST && scanFirst.scans == 0);
-  assert(scanFirst.attempts.size() == 1);
+  assert(scanFirst.attempts.size() == 1 && scanFirst.timeoutBudgets[0] == 15000);
 
   // No visible saved networks must not initiate a connection.
   WifiSelectionActivity noMatch;
@@ -133,6 +142,12 @@ int main() {
   assert(manual.state == WifiSelectionState::NETWORK_LIST);
   assert(manual.manualNetworkListRequested && manual.radioReleased);
   assert(manual.attempts.size() == 1);
+  assert(manual.selectConnectionTimeout() == 15000);
+  WifiSelectionActivity manualFirst;
+  assert(manualFirst.selectConnectionTimeout() == 15000);
+  assert(!manualFirst.usedFirstAutoConnectionTimeout);
+  assert(manualFirst.tryAutoConnectCredential(home));
+  assert(manualFirst.timeoutBudgets[0] == 15000);
 }
 '''
 

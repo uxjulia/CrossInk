@@ -32,10 +32,16 @@ import re
 import signal
 import sys
 import threading
+import time
 from collections import deque
 from datetime import datetime
 
 DEFAULT_BAUDRATE = 115200
+SCREENSHOT_TRAILER_TIMEOUT_S = 1.0
+SCREENSHOT_TRAILERS = (b"SCREENSHOT_END\n", b"SCREENSHOT_END\r\n")
+# Width, height, stride for the original X4 and X3 byte-count-only protocol.
+LEGACY_SCREENSHOT_GEOMETRY = {48000: (800, 480, 100), 52272: (792, 528, 99)}
+MAX_SCREENSHOT_BYTES = 2 * 1024 * 1024
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -247,6 +253,62 @@ def parse_memory_samples(line: str) -> list[tuple[str, tuple[int | None, int | N
     ]
 
 
+def parse_screenshot_header(line: str) -> tuple[int, tuple[int, int, int] | None]:
+    fields = line.removeprefix("SCREENSHOT_START:").split(":")
+    size = int(fields[0])
+    if not 0 < size <= MAX_SCREENSHOT_BYTES:
+        raise ValueError("invalid screenshot byte count")
+    if len(fields) == 1:
+        return size, LEGACY_SCREENSHOT_GEOMETRY.get(size)
+    if len(fields) != 4:
+        raise ValueError("incomplete screenshot geometry")
+    width, height, stride = map(int, fields[1:])
+    if not (1 <= width <= 4096 and 1 <= height <= 4096
+            and (width + 7) // 8 <= stride and stride * height == size):
+        raise ValueError("screenshot geometry does not match byte count")
+    return size, (width, height, stride)
+
+
+def save_screenshot(pixels: bytearray, geometry: tuple[int, int, int] | None) -> None:
+    if Image is not None and geometry is not None:
+        width, height, stride = geometry
+        img = Image.frombytes("1", (width, height), bytes(pixels), "raw", "1", stride, 1)
+        # Keep the existing portrait output for landscape framebuffers.
+        if width > height:
+            img = img.transpose(Image.ROTATE_270)
+        img.save("screenshot.bmp")
+        print(f"{Fore.GREEN}Screenshot saved to screenshot.bmp{Style.RESET_ALL}")
+    else:
+        with open("screenshot.raw", "wb") as stream:
+            stream.write(pixels)
+        reason = "unknown legacy geometry" if geometry is None else "PIL not available"
+        print(f"{Fore.GREEN}Screenshot saved to screenshot.raw ({reason}){Style.RESET_ALL}")
+
+
+def read_screenshot_frame(ser, size: int) -> bytearray | None:
+    # Budget for 8N1 at the configured baud rate, with time for short reads.
+    # The serial port has a finite read timeout; progress never resets this deadline.
+    deadline = time.monotonic() + max(10.0, size * 10 / ser.baudrate + 5.0)
+    pixels = bytearray()
+    while len(pixels) < size and not shutdown_event.is_set():
+        if time.monotonic() >= deadline:
+            return None
+        pixels.extend(ser.read(size - len(pixels)))
+
+    # Validate only the immediate trailer. Do not scan later logs for a match.
+    trailer_deadline = min(deadline, time.monotonic() + SCREENSHOT_TRAILER_TIMEOUT_S)
+    trailer = bytearray()
+    while not shutdown_event.is_set() and time.monotonic() < trailer_deadline:
+        trailer.extend(ser.read(1))
+        if time.monotonic() >= trailer_deadline:
+            return None
+        if trailer in SCREENSHOT_TRAILERS:
+            return pixels
+        if not any(expected.startswith(trailer) for expected in SCREENSHOT_TRAILERS):
+            return None
+    return None
+
+
 def serial_worker(ser, kwargs: dict[str, str]) -> None:
     """
     Runs in a background thread. Handles reading serial data, printing to console,
@@ -271,85 +333,67 @@ def serial_worker(ser, kwargs: dict[str, str]) -> None:
             f"{Fore.YELLOW}Suppressing lines containing: '{suppress}'{Style.RESET_ALL}"
         )
 
-    expecting_screenshot = False
-    screenshot_size = 0
-    screenshot_data = b""
-
     try:
         while not shutdown_event.is_set():
-            if expecting_screenshot:
-                data = ser.read(screenshot_size - len(screenshot_data))
-                if not data:
+            try:
+                raw_data = ser.readline().decode("utf-8", errors="replace")
+
+                if not raw_data:
                     continue
-                screenshot_data += data
-                if len(screenshot_data) == screenshot_size:
-                    if Image:
-                        img = Image.frombytes("1", (800, 480), screenshot_data)
-                        # We need to rotate the image because the raw data is in landscape mode
-                        img = img.transpose(Image.ROTATE_270)
-                        img.save("screenshot.bmp")
-                        print(
-                            f"{Fore.GREEN}Screenshot saved to screenshot.bmp{Style.RESET_ALL}"
-                        )
-                    else:
-                        with open("screenshot.raw", "wb") as f:
-                            f.write(screenshot_data)
-                        print(
-                            f"{Fore.GREEN}Screenshot saved to screenshot.raw (PIL not available){Style.RESET_ALL}"
-                        )
-                    expecting_screenshot = False
-                    screenshot_data = b""
-            else:
-                try:
-                    raw_data = ser.readline().decode("utf-8", errors="replace")
 
-                    if not raw_data:
+                clean_line = raw_data.strip()
+                if not clean_line:
+                    continue
+
+                if clean_line.startswith("SCREENSHOT_START:"):
+                    try:
+                        size, geometry = parse_screenshot_header(clean_line)
+                    except ValueError as error:
+                        print(f"{Fore.RED}Screenshot rejected: {error}.{Style.RESET_ALL}")
                         continue
-
-                    clean_line = raw_data.strip()
-                    if not clean_line:
+                    screenshot_data = read_screenshot_frame(ser, size)
+                    if screenshot_data is None:
+                        if not shutdown_event.is_set():
+                            print(f"{Fore.RED}Screenshot rejected: incomplete frame or invalid trailer.{Style.RESET_ALL}")
                         continue
+                    save_screenshot(screenshot_data, geometry)
+                    continue
+                if clean_line == "SCREENSHOT_END":
+                    continue
 
-                    if clean_line.startswith("SCREENSHOT_START:"):
-                        screenshot_size = int(clean_line.split(":")[1])
-                        expecting_screenshot = True
-                        continue
-                    elif clean_line == "SCREENSHOT_END":
-                        continue  # ignore
+                # Add PC timestamp
+                pc_time = datetime.now().strftime("%H:%M:%S")
+                formatted_line = re.sub(r"^\[\d+\]", f"[{pc_time}]", clean_line)
 
-                    # Add PC timestamp
-                    pc_time = datetime.now().strftime("%H:%M:%S")
-                    formatted_line = re.sub(r"^\[\d+\]", f"[{pc_time}]", clean_line)
+                # Check for Memory Line
+                if "[MEM]" in formatted_line:
+                    for pool, (free_val, total_val, max_alloc_val) in parse_memory_samples(formatted_line):
+                        if free_val is not None and total_val is not None:
+                            with data_lock:
+                                if pool == "psram":
+                                    psram_time_data.append(pc_time)
+                                    psram_free_mem_data.append(free_val / 1024)
+                                    psram_total_mem_data.append(total_val / 1024)
+                                    psram_max_alloc_data.append((max_alloc_val or 0) / 1024)
+                                else:
+                                    time_data.append(pc_time)
+                                    free_mem_data.append(free_val / 1024)
+                                    total_mem_data.append(total_val / 1024)
+                                    max_alloc_data.append((max_alloc_val or 0) / 1024)
+                # Apply filters
+                if filter_keyword and filter_keyword not in formatted_line.lower():
+                    continue
+                if suppress and suppress in formatted_line.lower():
+                    continue
+                # Print to console
+                line_color = get_color_for_line(formatted_line)
+                print(f"{line_color}{formatted_line}")
 
-                    # Check for Memory Line
-                    if "[MEM]" in formatted_line:
-                        for pool, (free_val, total_val, max_alloc_val) in parse_memory_samples(formatted_line):
-                            if free_val is not None and total_val is not None:
-                                with data_lock:
-                                    if pool == "psram":
-                                        psram_time_data.append(pc_time)
-                                        psram_free_mem_data.append(free_val / 1024)
-                                        psram_total_mem_data.append(total_val / 1024)
-                                        psram_max_alloc_data.append((max_alloc_val or 0) / 1024)
-                                    else:
-                                        time_data.append(pc_time)
-                                        free_mem_data.append(free_val / 1024)
-                                        total_mem_data.append(total_val / 1024)
-                                        max_alloc_data.append((max_alloc_val or 0) / 1024)
-                    # Apply filters
-                    if filter_keyword and filter_keyword not in formatted_line.lower():
-                        continue
-                    if suppress and suppress in formatted_line.lower():
-                        continue
-                    # Print to console
-                    line_color = get_color_for_line(formatted_line)
-                    print(f"{line_color}{formatted_line}")
-
-                except (OSError, UnicodeDecodeError):
-                    print(
-                        f"{Fore.RED}Device disconnected or data error.{Style.RESET_ALL}"
-                    )
-                    break
+            except (OSError, UnicodeDecodeError):
+                print(
+                    f"{Fore.RED}Device disconnected or data error.{Style.RESET_ALL}"
+                )
+                break
     except KeyboardInterrupt:
         # If thread is killed violently (e.g. main exit), silence errors
         pass

@@ -67,8 +67,9 @@ phone or computer. If a code expires, start sign-in again.
 1. Open **Home > File Transfer > Join a Network** on the reader.
 2. Connect your phone or computer to the same Wi-Fi network.
 3. Open the web address shown on the reader.
-4. Look for the plugin in **Settings** or **File Manager**, as directed by its
-   instructions. Plugin Hub's browser page also offers plugin management.
+4. Open **Plugins** on the web page to see what is installed and open its
+   browser settings. Plugins that work in **File Manager** still appear there.
+   Existing bookmarks to the web **Settings** page still work.
 
 Keep File Transfer and the browser page open while using a browser plugin.
 See [File Transfer](./webserver.md) for connection help. A **Web-only plugin**

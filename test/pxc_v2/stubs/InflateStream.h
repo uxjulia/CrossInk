@@ -5,7 +5,7 @@ class InflateStream {
  public:
   enum class Status { Done, Ok, Error };
   inline static unsigned initCalls = 0;
-  bool init(bool) {
+  bool init(bool, bool = false) {
     ++initCalls;
     return false;
   }

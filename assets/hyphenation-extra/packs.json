@@ -1,6 +1,13 @@
 {
   "hypherRevision": "d81cc506416bffef2a75ee2dc969d4b41bc36613",
   "packs": {
+    "be": {
+      "pattern": "patterns/hyph-be.tex",
+      "sha256": {
+        "patterns/hyph-be.tex": "ce0c69d86e03c40bdd0ab9f4535cee2503fe2894590380e45a99974f029cea6f",
+        "tries/be.bin": "125802ff7668f6a1cbe26867810403cabc11e12a409cf423f1c66c460561c4db"
+      }
+    },
     "bg": {
       "pattern": "patterns/hyph-bg.tex",
       "sha256": {
@@ -78,13 +85,12 @@
         "tries/lt.bin": "ec9248f34ce15a0c5e8489c883588880150010f4e2029211fccacadd58b7061e"
       }
     },
-    "nl": {
-      "pattern": "patterns/hyph-nl.tex",
+    "mn": {
+      "pattern": "patterns/hyph-mn.tex",
       "sha256": {
-        "patterns/hyph-nl.tex": "d21499bfbee53e4d50e867ef92a41fd28b65725d7c91c980e4f8f02889bf6b2a",
-        "tries/nl.bin": "1177ef126b31bbb30f080633680fc14cc4cd6f56d1597981c975389b861d978b"
-      },
-      "sourceRevision": "ecf976ab6995acb653d38ab1af0b9b9829ec0c77"
+        "patterns/hyph-mn.tex": "22903e12e25e5348d7c2285f8d3173215540296e1b47f38515936618993988fa",
+        "tries/mn.bin": "83e3fa15ac3475469c98616b3a50fe5abbe48c1c7e395fdf29b22ced4f04f089"
+      }
     },
     "no": {
       "pattern": "patterns/hyph-no.tex",
@@ -105,6 +111,20 @@
       "sha256": {
         "patterns/hyph-sq.tex": "632e3c5c02d0f2260b4195e7b6e9f6e348c2deb57c61d2a0dc832209a332ee9f",
         "tries/sq.bin": "fbeb999c0bef17c1db1e5df0084ff1a0b8344909148e8d43668b2f0bfa051735"
+      }
+    },
+    "sr": {
+      "pattern": "patterns/hyph-sh-cyrl.tex",
+      "sha256": {
+        "patterns/hyph-sh-cyrl.tex": "9b0f8f489868d3f98d4dec8a5d71f465ad5a70afde6857c6c2d79ec0344618fc",
+        "tries/sr.bin": "a76af6cded4c3a256f1cf1ed8484e9656588b8facd2cb8a7cc3d3b7a548bb9bc"
+      }
+    },
+    "tr": {
+      "pattern": "patterns/hyph-tr.tex",
+      "sha256": {
+        "patterns/hyph-tr.tex": "9243b6fc1426b07dae71c6136bd7d4a907e01a36ab6326f349ee6c310e6bb2b5",
+        "tries/tr.bin": "1661448a091060bdee0d923c5489f6b717dc3dd11f00e2eaed364c8e07889c13"
       }
     }
   }

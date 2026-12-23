@@ -12,6 +12,7 @@
 
 #include "ReaderFontSizeStep.h"
 #include "TiltSensitivity.h"
+#include "util/DarkModeSchedule.h"
 #include "util/ReaderStatusBarConfig.h"
 
 class CrossPointSettings : public PersistableStore<CrossPointSettings> {
@@ -463,6 +464,12 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Night mode: inverted output polarity, applied to every activity per render
   // by ActivityManager. Quick Resume preserves it; other sleep screens remain normal.
   uint8_t screenInverted = 0;
+  uint8_t darkModeScheduleEnabled = 0;
+  uint8_t darkModeOnSlot = DarkModeSchedule::kDefaultOn;
+  uint8_t darkModeOffSlot = DarkModeSchedule::kDefaultOff;
+  // Saved with screenInverted so an interrupted write cannot advance them independently.
+  uint64_t darkModeAppliedBoundary = 0;
+  bool slideSwitchControlsDarkMode() const;
   // Sleep screen cover mode settings
   uint8_t sleepScreenCoverMode = FIT;
   // Sleep screen cover filter
@@ -514,7 +521,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // time-only syncs do not unlock date display with stale RTC date registers.
   uint8_t clockDateHasBeenSynced = 0;
   // Text rendering settings
-  uint8_t extraParagraphSpacing = 1;
+  uint8_t extraParagraphSpacing = 0;
   uint8_t forceParagraphIndents = 0;
   uint8_t textAntiAliasing = 1;
   uint8_t twoToneTextAA = 0;
@@ -607,7 +614,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t lineHeightPercent = 100;
   uint8_t wordSpacing = 0;
   uint8_t characterSpacing = 5;  // 0..10 represents -5..+5; each step is half a pixel.
-  uint8_t paragraphAlignment = JUSTIFIED;
+  uint8_t paragraphAlignment = BOOK_STYLE;
   // Auto-sleep timeout setting (default 10 minutes). Legacy sleepTimeout enum values are migration-only.
   uint8_t sleepTimeoutMinutes = 10;
   // Quarter-dBm ceiling; 0 preserves the driver's default transmit power.
@@ -666,6 +673,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   char dictionarySdFontFamilyName[64] = "";
   // Zero follows the active reader size.
   uint8_t dictionaryFontPointSize = 0;
+  uint8_t batteryLogging = 0;
   uint8_t pluginsEnabled = 0;
   uint8_t pluginHubPromptHidden = 0;
   // Show hidden files/directories (starting with '.') in the file browser (0 = hidden, 1 = show)

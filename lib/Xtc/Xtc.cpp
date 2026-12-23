@@ -533,12 +533,13 @@ bool Xtc::generateThumbBmp(uint16_t height) const {
   return generateThumbBmp(width, height);
 }
 
-bool Xtc::generateThumbBmp(uint16_t width, uint16_t height) const {
+bool Xtc::generateThumbBmp(uint16_t width, uint16_t height, bool coverGrid) const {
   if (width == 0 || height == 0) {
     LOG_ERR("XTC", "Cannot generate thumb BMP with invalid dimensions: %ux%u", width, height);
     return false;
   }
-  const std::string thumbPath = getThumbBmpPath(width, height);
+  std::string thumbPath = getThumbBmpPath(width, height);
+  if (coverGrid) thumbPath = coverGridThumbnailPath(std::move(thumbPath));
   const bool thumbExists = Storage.exists(thumbPath.c_str());
   if (thumbExists) {
     if (thumbnailHasDimensions(thumbPath, width, height)) {
@@ -569,6 +570,9 @@ bool Xtc::generateThumbBmp(uint16_t width, uint16_t height) const {
   if (thumbExists) {
     Storage.remove(thumbPath.c_str());
   }
+
+  Atkinson1BitDitherer gridDither(coverGrid ? width : 0, MonoDither::PreserveTones);
+  if (coverGrid && !gridDither.isValid()) return false;
 
   const uint8_t bitDepth = parser->getBitDepth();
   const uint16_t THUMB_TARGET_WIDTH = width;
@@ -664,8 +668,10 @@ bool Xtc::generateThumbBmp(uint16_t width, uint16_t height) const {
         uint32_t hash = static_cast<uint32_t>(dstX) * 374761393u + static_cast<uint32_t>(dstY) * 668265263u;
         hash = (hash ^ (hash >> 13)) * 1274126177u;
         const int adjustedThreshold = 128 + ((static_cast<int>(hash >> 24) - 128) / 2);
-        if (avgGray < adjustedThreshold) outputRow[dstX / 8] &= static_cast<uint8_t>(~(1 << (7 - (dstX % 8))));
+        if (coverGrid ? !gridDither.processPixel(avgGray, dstX) : avgGray < adjustedThreshold)
+          outputRow[dstX / 8] &= static_cast<uint8_t>(~(1 << (7 - (dstX % 8))));
       }
+      if (coverGrid) gridDither.nextRow();
       success = success && writeExact(thumbBmp, outputRow.get(), rowSize);
       yieldDuringThumbnail(rowsSinceYield);
     }
@@ -773,7 +779,7 @@ bool Xtc::generateThumbBmp(uint16_t width, uint16_t height) const {
       hash = (hash ^ (hash >> 13)) * 1274126177u;
       const int threshold = static_cast<int>(hash >> 24);
       const int adjustedThreshold = 128 + ((threshold - 128) / 2);
-      uint8_t oneBit = (avgGray >= adjustedThreshold) ? 1 : 0;
+      uint8_t oneBit = coverGrid ? gridDither.processPixel(avgGray, dstX) : (avgGray >= adjustedThreshold);
       const size_t byteIndex = dstX / 8;
       const size_t bitOffset = 7 - (dstX % 8);
       if (byteIndex < rowSize) {
@@ -782,6 +788,7 @@ bool Xtc::generateThumbBmp(uint16_t width, uint16_t height) const {
         }
       }
     }
+    if (coverGrid) gridDither.nextRow();
     thumbBmp.write(rowBuffer, rowSize);
     yieldDuringThumbnail(rowsSinceYield);
   }

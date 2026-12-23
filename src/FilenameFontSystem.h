@@ -25,6 +25,8 @@ class FilenameFontSystem {
   FontLoadError lastError() const { return lastError_; }
 #endif
   static constexpr const char* FONT_DIR = "/.crossink/languages/fonts";
+  void enableOnDemand(GfxRenderer& renderer);
+  void refreshIfLoaded(GfxRenderer& renderer);
   bool ensureLoaded(GfxRenderer& renderer);
   void release(GfxRenderer& renderer);
   // File-transfer screens can replace fonts or hand the SD card to the host.

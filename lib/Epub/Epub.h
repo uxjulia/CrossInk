@@ -5,6 +5,7 @@
 #include <Print.h>
 #include <ZipDirectoryCache.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include "../GfxRenderer/ImageToneProfile.h"
 #include "Epub/BookMetadataCache.h"
+#include "Epub/EpubCancellation.h"
 #include "Epub/css/CssParser.h"
 #include "Epub/image/PxcV2.h"
 
@@ -28,6 +30,8 @@ class Epub {
   bool loadSyncMetadata(SyncMetadata& metadata);
 
  private:
+  const EpubCancellation* cancellation = nullptr;
+  bool cancelled() const { return cancellation && cancellation->isCancellationRequested(); }
   mutable std::unique_ptr<freeink::content::ContentDecryptor> decryptor;
   bool openProtection() const;
   mutable std::string protectionError;
@@ -47,6 +51,7 @@ class Epub {
   std::unique_ptr<BookMetadataCache> bookMetadataCache;
   // CSS parser for styling
   std::unique_ptr<CssParser> cssParser;
+  bool cssCacheReady = false;
   // CSS files
   std::vector<std::string> cssFiles;
   struct LocationSpineEntry {
@@ -63,6 +68,7 @@ class Epub {
   };
 
  public:
+  void setCancellation(const EpubCancellation* token) { cancellation = token; }
   bool ensureOptimizerImageIndex();
   enum class OpenFailure : uint8_t {
     None,
@@ -113,17 +119,18 @@ class Epub {
   enum class CssParseStatus : uint8_t {
     Failed,
     Partial,
+    RuleLimited,
     Complete,
   };
 
-  bool findContentOpfFile(std::string* contentOpfFile) const;
+  bool findContentOpfFile(std::string* contentOpfFile, ZipFile* sharedZip = nullptr) const;
   bool parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, bool writeSpineEntries = true,
                        bool collectCssFiles = true, bool metadataOnly = false, std::string* seriesIndex = nullptr,
-                       SyncMetadata* syncMetadata = nullptr);
-  bool parseTocNcxFile() const;
-  bool parseTocNavFile() const;
-  CssParseStatus parseCssFiles(bool forceRebuild = false) const;
-  void discoverCssFilesFromZip();
+                       SyncMetadata* syncMetadata = nullptr, ZipFile* sharedZip = nullptr);
+  bool parseTocNcxFile(ZipFile* sharedZip = nullptr) const;
+  bool parseTocNavFile(ZipFile* sharedZip = nullptr) const;
+  CssParseStatus parseCssFiles(bool forceRebuild = false, bool preserveExistingPartialOnFailure = false) const;
+  void discoverCssFilesFromZip(ZipFile* sharedZip = nullptr);
   void releaseCssFileList();
 
  public:
@@ -146,6 +153,9 @@ class Epub {
   std::string& getBasePath() { return contentBasePath; }
   bool load(bool buildIfMissing = true, bool skipLoadingCss = false,
             XLocationLoadMode xLocationLoadMode = XLocationLoadMode::Immediate, bool cacheCumulativeSpineSizes = false);
+  // On a fresh Epub, load only the data needed to calculate a saved percentage.
+  // Keep protection and location-based progress semantics without creating a CSS parser.
+  bool loadCachedProgressMetadata();
   // Title and author only, without building the spine/TOC/CSS/cover caches
   // load() does. Reuses an existing metadata cache when there is one unless
   // allowCachedMetadata is false. Cache invalidation is the caller's job, so
@@ -194,22 +204,37 @@ class Epub {
   // Called with two distinct, missing carousel sizes. False requests the single-size fallback.
   bool tryGenerateJpegThumbPair(int width, int height, int secondWidth, int secondHeight, const GfxRenderer& renderer,
                                 int readerFontId) const;
-  bool generateThumbBmpFromSource(int height, const GfxRenderer* renderer = nullptr, int readerFontId = 0);
-  bool generateThumbBmpFromSource(int width, int height, const GfxRenderer* renderer = nullptr, int readerFontId = 0);
+  bool generateCoverGridThumbnail(int width, int height, const GfxRenderer* renderer, int readerFontId);
   // Writes a thumbnail that can either crop-to-fill or contain unusual cover
   // ratios, depending on the source image dimensions.
   bool generateAdaptiveThumbBmp(int width, int height, const GfxRenderer* renderer = nullptr,
                                 int readerFontId = 0) const;
   uint8_t* readItemContentsToBytes(const std::string& itemHref, size_t* size = nullptr,
                                    bool trailingNullByte = false) const;
+  // Probes finish validating protected content. A cancelled extraction can stop
+  // immediately because its caller discards the incomplete output.
+  enum class StreamEarlyStop { Disabled, Probe, Immediate };
   bool readItemContentsToStream(const std::string& itemHref, Print& out, size_t chunkSize,
-                                bool allowEarlyStop = false) const;
+                                StreamEarlyStop earlyStop = StreamEarlyStop::Disabled) const;
   // Publisher-font access also reverses declared Adobe font obfuscation.
   bool readFontContentsToStream(const std::string& itemHref, Print& out, size_t chunkSize) const;
   bool extractItemToFile(const std::string& itemHref, const std::string& destPath, size_t chunkSize = 4096) const;
   // Transient image source, PSRAM only; an empty result uses the SD fallback.
   HeapByteBuffer readItemToPsram(const std::string& itemHref, size_t& size) const;
   bool getItemSize(const std::string& itemHref, size_t* size) const;
+  bool beginStagedChapter(const std::string& itemHref, ZipFileStreamReader& stream) const;
+  struct ItemIdentity {
+    uint32_t crc32 = 0;
+    uint32_t compressedSize = 0;
+    uint32_t uncompressedSize = 0;
+    bool encrypted = false;
+    bool adobeObfuscated = false;
+    std::array<uint8_t, 16> adobeKey{};
+  };
+  // ZIP identity lets callers reuse extracted, unencrypted resources across
+  // reader sessions. Protected resources must include their decryption key in
+  // cache identity, so callers should treat them as session-only.
+  bool getItemIdentity(const std::string& itemHref, ItemIdentity& identity) const;
   bool getOptimizerImageDimensions(const std::string& itemHref, uint16_t& width, uint16_t& height) const;
   // Seeds the normal local cache from an exact optimizer sidecar, or streams a
   // bounded nearest-neighbour resize into that cache when the device differs.
@@ -250,11 +275,15 @@ class Epub {
                                  uint16_t sourceSiblingIndex, int& currentSpineIndex,
                                  uint16_t& currentSiblingIndex) const;
   CssParser* getCssParser() const { return cssParser.get(); }
+  // Load or build the CSS rule cache on demand when the reader enables
+  // publisher styles after opening a book with CSS loading skipped.
+  bool ensureCssCache();
   int resolveHrefToSpineIndex(const std::string& href) const;
 
  private:
   std::string getCachedCoverImagePath(const std::string& coverImageHref) const;
   bool ensureCachedCoverImage(const std::string& coverImageHref, std::string& outPath) const;
   bool generateThumbBmpInternal(int width, int height, bool adaptiveContain, const GfxRenderer* renderer,
-                                int readerFontId, const std::string* coverHrefOverride = nullptr) const;
+                                int readerFontId, const std::string* coverHrefOverride = nullptr,
+                                MonoDither monoDither = MonoDither::Atkinson) const;
 };

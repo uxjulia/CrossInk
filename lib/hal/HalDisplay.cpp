@@ -3,6 +3,8 @@
 #include <Logging.h>
 #include <XteinkDetect.h>
 
+#include <cstring>
+
 #include "HalSpiBus.h"
 
 namespace {
@@ -94,6 +96,13 @@ void HalDisplay::begin(bool seamless) {
   }
 }
 
+#if FREEINK_DEVICE_EEGO_A4
+uint8_t HalDisplay::calibrateVcom() {
+  HalSpiBus::Lock spiLock;
+  return einkDisplay.calibrateVcom();
+}
+#endif
+
 void HalDisplay::clearScreen(uint8_t color) const { einkDisplay.clearScreen(color); }
 
 void HalDisplay::drawImage(const uint8_t* imageData, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
@@ -126,14 +135,38 @@ void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen)
   }
 
   einkDisplay.displayBuffer(convertRefreshMode(mode), turnOffScreen);
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  lastPaintWasPlainUi = !readerRefresh && !turnOffScreen && !einkDisplay.isInverted() && einkDisplay.displayCommitted();
+#endif
+}
+
+void HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t width, uint16_t height, bool turnOffScreen) {
+  rejectPlainUiBaseline();
+  HalSpiBus::Lock spiLock;
+  einkDisplay.displayWindow(x, y, width, height, turnOffScreen);
+}
+
+bool HalDisplay::supportsBoundedMonochromeWindow() const {
+  const auto* controller = getControllerName();
+  return !gpio.deviceIsX3() && !isInverted() && controller && std::strcmp(controller, "UC8279") == 0;
+}
+
+bool HalDisplay::canUpdateGrayscaleWindow() const { return einkDisplay.canUpdateGrayscaleWindow(); }
+
+bool HalDisplay::displayGrayscaleWindow(uint16_t x, uint16_t y, uint16_t width, uint16_t height) {
+  rejectPlainUiBaseline();
+  HalSpiBus::Lock spiLock;
+  return einkDisplay.displayGrayscaleWindow(x, y, width, height);
 }
 
 void HalDisplay::setInverted(bool inverted) {
   HalSpiBus::Lock spiLock;
+  if (einkDisplay.isInverted() != inverted) rejectPlainUiBaseline();
   einkDisplay.setInverted(inverted);
 }
 
 bool HalDisplay::restoreVisibleFrame() {
+  rejectPlainUiBaseline();
 #ifdef SIMULATOR
   return false;
 #else
@@ -143,6 +176,7 @@ bool HalDisplay::restoreVisibleFrame() {
 }
 
 void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
+  rejectPlainUiBaseline();
   if (gpio.deviceIsX3() && mode == RefreshMode::HALF_REFRESH) {
     einkDisplay.requestResync(1);
   }
@@ -164,12 +198,14 @@ HalDisplay::GrayscaleCapabilities HalDisplay::grayscaleCapabilities(GrayscaleMod
 bool HalDisplay::supportsAsyncGrayscaleBase() const { return grayscaleCapabilities().asyncBase; }
 
 bool HalDisplay::displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, bool turnOffScreen) {
+  rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
   if (gpio.deviceIsX3() && fallback == HALF_REFRESH) einkDisplay.requestResync(1);
   return einkDisplay.displayGrayscaleBase(mode, convertRefreshMode(fallback), turnOffScreen);
 }
 
 void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen) {
+  rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
 
   if (gpio.deviceIsX3() && mode == RefreshMode::HALF_REFRESH) {
@@ -179,7 +215,27 @@ void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen
   einkDisplay.refreshDisplay(convertRefreshMode(mode), turnOffScreen);
 }
 
+void HalDisplay::rejectPlainUiBaseline() {
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  lastPaintWasPlainUi = false;
+#endif
+}
+
+bool HalDisplay::hasPlainUiBaselineForReaderEntry() {
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  HalSpiBus::Lock spiLock;
+  const char* controller = getControllerName();
+  return lastPaintWasPlainUi && controller && std::strcmp(controller, "UC8179") == 0 && !einkDisplay.isInverted() &&
+         einkDisplay.supportsAsyncRefresh() && !einkDisplay.refreshBusy();
+#else
+  return false;
+#endif
+}
+
 void HalDisplay::setReaderRefresh(bool reading) {
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  readerRefresh = reading;
+#endif
 #ifndef SIMULATOR
   // Drivers without reader-specific waveforms ignore the hint.
   setReaderRefreshIfSupported(einkDisplay, reading);
@@ -192,6 +248,7 @@ void HalDisplay::setOverlayFullTone(bool fullTone) { einkDisplay.setOverlayFullT
 
 bool HalDisplay::displayRetainedGrayscaleOverlay(uint16_t x, uint16_t y, uint16_t width, uint16_t height,
                                                  bool restore) {
+  rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
   return retainedGrayscaleOverlayIfSupported(einkDisplay, x, y, width, height, restore);
 }
@@ -199,6 +256,7 @@ bool HalDisplay::displayRetainedGrayscaleOverlay(uint16_t x, uint16_t y, uint16_
 bool HalDisplay::isInverted() const { return einkDisplay.isInverted(); }
 
 void HalDisplay::deepSleep() {
+  rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
   einkDisplay.deepSleep();
 }
@@ -214,6 +272,7 @@ void HalDisplay::copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* m
 }
 
 void HalDisplay::displayGrayscaleBase(RefreshMode fallback, bool turnOffScreen) {
+  rejectPlainUiBaseline();
   // X3: a HALF or FULL fallback means the caller wants a clean base (e.g. the
   // sleep cover, a full-screen swap from arbitrary prior content). Without
   // this, the X3 grayscale base takes its gentle differential happy path and
@@ -240,6 +299,7 @@ void HalDisplay::copyGrayscaleMsbBuffers(const uint8_t* msbBuffer) { einkDisplay
 void HalDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) { einkDisplay.cleanupGrayscaleBuffers(bwBuffer); }
 
 void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
+  rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
   einkDisplay.displayGrayBuffer(turnOffScreen);
 }
@@ -281,6 +341,7 @@ bool HalDisplay::supportsDeferredGrayscaleBase() const {
 }
 
 bool HalDisplay::displayGrayscaleBaseAsync(RefreshMode fallback) {
+  rejectPlainUiBaseline();
 #ifdef SIMULATOR
   displayGrayscaleBase(fallback);
   return false;

@@ -1,5 +1,7 @@
 add_executable(ReaderSessionTest
   ReaderSessionTest.cpp
+  IdleTtfLookaheadTest.cpp
+
   ${REPO_ROOT}/src/activities/reader/ReaderSession.cpp
 )
 

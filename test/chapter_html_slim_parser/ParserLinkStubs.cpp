@@ -27,7 +27,8 @@ TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<in
                      const std::vector<uint16_t>&, const std::vector<uint16_t>&, const std::vector<uint8_t>& wordFlags,
                      const std::vector<bool>&, const BlockStyle& blockStyle, std::vector<std::string> rubyTexts,
                      const std::vector<uint8_t>& wordSizes, const char*, int8_t characterSpacing,
-                     const std::vector<uint32_t>& fontFamilies, const std::vector<SourceRange>& sourceRanges)
+                     const std::vector<uint32_t>& fontFamilies, const std::vector<SourceRange>& sourceRanges,
+                     const std::vector<std::string>&)
     : blockStyle(blockStyle),
       characterSpacing(characterSpacing),
       numWords(static_cast<uint16_t>(words.size())),
@@ -38,8 +39,23 @@ TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<in
   }
   if (wordXpos.empty()) return;
   const size_t sourceBytes = sourceRanges.size() * sizeof(SourceRange);
-  arena = std::make_unique<uint8_t[]>(sourceBytes + wordXpos.size() * sizeof(int16_t) + wordFlags.size() +
-                                      wordSizes.size());
+  const size_t positionBytes = wordXpos.size() * sizeof(int16_t);
+  const size_t offsetBytes = words.size() * sizeof(uint16_t);
+  const size_t flagBytes = wordFlags.size() + wordSizes.size();
+  size_t textBytes = 0;
+  for (const auto& word : words) textBytes += word.size() + 1;
+  arena = std::make_unique<uint8_t[]>(sourceBytes + positionBytes + offsetBytes + flagBytes + textBytes);
+  auto* offsets = reinterpret_cast<uint16_t*>(arena.get() + sourceBytes + positionBytes);
+  auto* text = reinterpret_cast<char*>(arena.get() + sourceBytes + positionBytes + offsetBytes + flagBytes);
+  size_t textIndex = 0;
+  for (size_t i = 0; i < words.size(); ++i) {
+    offsets[i] = static_cast<uint16_t>(textIndex);
+    std::memcpy(text + textIndex, words[i].c_str(), words[i].size() + 1);
+    textIndex += words[i].size() + 1;
+  }
+  textArr = text;
+  textOffArr = offsets;
+  this->textBytes = static_cast<uint16_t>(textBytes);
   if (sourceBytes) {
     sourceRangesArr = reinterpret_cast<const SourceRange*>(arena.get());
     std::memcpy(arena.get(), sourceRanges.data(), sourceBytes);
@@ -49,13 +65,13 @@ TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<in
   std::copy(wordXpos.begin(), wordXpos.end(), positions);
   xposArr = positions;
   if (!wordSizes.empty()) {
-    auto* sizes = arena.get() + sourceBytes + wordXpos.size() * sizeof(int16_t) + wordFlags.size();
+    auto* sizes = arena.get() + sourceBytes + positionBytes + offsetBytes + wordFlags.size();
     std::copy(wordSizes.begin(), wordSizes.end(), sizes);
     wordSizesArr = sizes;
     wordSizesPresent = true;
   }
   if (!wordFlags.empty()) {
-    auto* flags = arena.get() + sourceBytes + wordXpos.size() * sizeof(int16_t);
+    auto* flags = arena.get() + sourceBytes + positionBytes + offsetBytes;
     std::copy(wordFlags.begin(), wordFlags.end(), flags);
     wordFlagsArr = flags;
     wordFlagsPresent = true;
@@ -94,18 +110,27 @@ PreviewBlockLocator::~PreviewBlockLocator() = default;
 bool PreviewBlockLocator::feed(const char*, int, bool) { return false; }
 
 CompactTableLayout::CompactTableLayout(GfxRenderer& renderer, int, uint16_t, uint16_t, uint16_t, uint8_t,
-                                       BlockStyle tableStyle, int8_t characterSpacing)
-    : renderer_(renderer), tableStyle_(tableStyle), characterSpacing_(characterSpacing) {}
+                                       BlockStyle tableStyle, int8_t characterSpacing,
+                                       TableColumnLayout::Plan columnPlan)
+    : renderer_(renderer), characterSpacing_(characterSpacing), tableStyle_(tableStyle), columnPlan_(columnPlan) {
+  buffer_ = makeUniqueNoThrow<char[]>(INITIAL_ROW_TEXT_BYTES);
+  if (buffer_) {
+    bufferCapacity_ = INITIAL_ROW_TEXT_BYTES;
+  } else {
+    fatal_ = true;
+  }
+}
 bool CompactTableLayout::beginRow() { return true; }
 bool CompactTableLayout::beginCell(bool, uint8_t, uint32_t, const BlockStyle&) { return true; }
 bool CompactTableLayout::appendWord(std::string_view, EpdFontFamily::Style, bool, bool, uint8_t, uint32_t, bool, bool) {
   return true;
 }
 bool CompactTableLayout::endCell(const std::vector<std::pair<int, FootnoteEntry>>&) { return true; }
-CompactTableLayout::RowResult CompactTableLayout::finishRow(TableFragmentRow&, std::vector<std::shared_ptr<TextBlock>>&,
-                                                            std::vector<FootnoteEntry>&, uint32_t&) {
+bool CompactTableLayout::visitCapturedParagraphs(ParagraphVisitor, void*) { return true; }
+CompactTableLayout::RowResult CompactTableLayout::finishRow(TableFragmentRow&, std::vector<FootnoteEntry>&, uint32_t&) {
   return RowResult::Ok;
 }
+CompactTableLayout::RowResult CompactTableLayout::finishRow(TableFragmentRow&, uint32_t&) { return RowResult::Ok; }
 
 void PageLine::render(GfxRenderer&, int, int, int, bool) {}
 bool PageLine::serialize(Print&) { return false; }

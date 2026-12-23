@@ -75,6 +75,30 @@ TEST(OpdsParserTest, MultipleAuthorsKeepFirstAuthor) {
   EXPECT_EQ(parser.getEntry(0)->author, "Main Author Name");
 }
 
+TEST(OpdsParserTest, EntrySearchLinksNeverBecomeNavigationTargets) {
+  constexpr char feed[] = R"(<feed xmlns="http://www.w3.org/2005/Atom">
+    <link rel="search" type="application/atom+xml" href="/catalog?q={searchTerms}"/>
+    <entry><title>Search only</title>
+      <link rel="search" type="application/atom+xml" href="/search?q={searchTerms}"/>
+    </entry>
+    <entry><title>Books</title>
+      <link rel="subsection" type="application/atom+xml" href="/books"/>
+      <link rel="search" type="application/atom+xml" href="/books?q={searchTerms}"/>
+    </entry>
+    <entry><title>Authors</title>
+      <link rel="search" type="application/atom+xml" href="/authors?q={searchTerms}"/>
+      <link type="application/atom+xml" href="/authors"/>
+    </entry>
+  </feed>)";
+  OpdsEntry entries[3];
+  OpdsParser parser(entries, 3);
+  ASSERT_TRUE(parser.parse(feed, sizeof(feed) - 1));
+  EXPECT_EQ(parser.getSearchTemplate(), "/catalog?q={searchTerms}");
+  ASSERT_EQ(parser.getEntryCount(), 2u);
+  EXPECT_EQ(entries[0].href, "/books");
+  EXPECT_EQ(entries[1].href, "/authors");
+}
+
 TEST(OpdsParserTest, NavigationCountFromSummary) {
   OpdsEntry entries[MAX_OPDS_FEED_ENTRIES];
   OpdsParser parser(entries);

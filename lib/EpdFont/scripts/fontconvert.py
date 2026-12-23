@@ -26,11 +26,24 @@ parser.add_argument("--zopfli", dest="zopfli", action="store_true", help="Use Zo
 parser.add_argument("--force-autohint", dest="force_autohint", action="store_true", help="Force FreeType auto-hinter instead of native font hinting. Improves stem width consistency for fonts with weak or no native TrueType hints.")
 parser.add_argument("--pnum", dest="pnum", action="store_true", help="Use proportional numerals (pnum OpenType feature) instead of default tabular figures. Reduces visual gaps between digits in running prose.")
 parser.add_argument("--darken-aa", dest="darken_aa", action="store_true", help="Use darker 2-bit anti-aliasing thresholds for reader fonts.")
+parser.add_argument("--mono-cutoff", type=int, choices=range(1, 16), default=2,
+                    help="Coverage cutoff out of 15 for 1-bit bitmaps (default: 2).")
+parser.add_argument("--mono-primary", action="store_true",
+                    help="Render the primary face in FreeType's 1-bit monochrome mode; keep the usual cutoff for fallbacks.")
+parser.add_argument("--inter-small-eight", action="store_true",
+                    help="Use the pixel-aligned numeral 8 in the 8 pt Inter Regular UI face.")
 parser.add_argument("--no-default-intervals", action="store_true", help="Export only explicitly requested intervals, without default characters or controls.")
 args = parser.parse_args()
+if args.mono_primary and args.is2Bit:
+    parser.error("--mono-primary requires 1-bit output")
+
+if args.inter_small_eight and (args.size != 8 or not args.mono_primary):
+    parser.error("--inter-small-eight requires 8 pt monochrome primary rendering")
 
 import freetype
 from fontTools.ttLib import TTFont
+
+from font_kerning import extract_raw_kerning
 
 GlyphProps = namedtuple("GlyphProps", ["width", "height", "advance_x", "left", "top", "data_length", "data_offset", "code_point"])
 
@@ -299,10 +312,24 @@ def load_glyph(code_point):
         if glyph_index is None:
             glyph_index = face.get_char_index(code_point)
         if glyph_index > 0:
-            face.load_glyph(glyph_index, load_flags)
+            flags = load_flags
+            if args.mono_primary and face_index == 0:
+                flags |= freetype.FT_LOAD_TARGET_MONO
+            face.load_glyph(glyph_index, flags)
             return face
         face_index += 1
     return None
+
+def pack_mono_bitmap(bitmap):
+    # FreeType pads each row to a byte boundary; EpdFont packs across rows.
+    source = bitmap.buffer
+    packed = bytearray((bitmap.width * bitmap.rows + 7) // 8)
+    for y in range(bitmap.rows):
+        for x in range(bitmap.width):
+            if source[y * bitmap.pitch + x // 8] & (0x80 >> (x % 8)):
+                pixel = y * bitmap.width + x
+                packed[pixel // 8] |= 0x80 >> (pixel % 8)
+    return packed
 
 unmerged_intervals = sorted(([] if args.no_default_intervals else intervals) + add_ints)
 intervals = []
@@ -365,22 +392,21 @@ for i_start, i_end in intervals:
 
         # Build out 4-bit greyscale bitmap
         pixels4g = []
-        px = 0
-        for i, v in enumerate(bitmap.buffer):
-            y = i / bitmap.width
-            x = i % bitmap.width
-            if x % 2 == 0:
-                px = (v >> 4)
-            else:
-                px = px | (v & 0xF0)
-                pixels4g.append(px);
-                px = 0
-            # eol
-            if x == bitmap.width - 1 and bitmap.width % 2 > 0:
-                pixels4g.append(px)
-                px = 0
+        is_mono = args.mono_primary and bitmap.pixel_mode == freetype.FT_PIXEL_MODE_MONO
+        if not is_mono:
+            px = 0
+            for i, v in enumerate(bitmap.buffer):
+                x = i % bitmap.width
+                if x % 2 == 0:
+                    px = v >> 4
+                else:
+                    pixels4g.append(px | (v & 0xF0))
+                if x == bitmap.width - 1 and bitmap.width % 2 > 0:
+                    pixels4g.append(px)
 
-        if is2Bit:
+        if is_mono:
+            pixels = pack_mono_bitmap(bitmap)
+        elif is2Bit:
             # Default: 0-3 white, 4-7 light grey, 8-11 dark grey, 12-15 black.
             # --darken-aa lowers the cutoffs to push edge pixels one shade darker.
             # Downsample to 2-bit bitmap
@@ -406,6 +432,7 @@ for i_start, i_end in intervals:
             if (bitmap.width * bitmap.rows) % 4 != 0:
                 px = px << (4 - (bitmap.width * bitmap.rows) % 4) * 2
                 pixels2b.append(px)
+            pixels = pixels2b
 
             # for y in range(bitmap.rows):
             #     line = ''
@@ -417,7 +444,7 @@ for i_start, i_end in intervals:
             #     print(line)
             # print('')
         else:
-            # Downsample to 1-bit bitmap - treat any 2+ as black
+            # Downsample to a 1-bit bitmap using the selected coverage cutoff.
             pixelsbw = []
             px = 0
             pitch = (bitmap.width // 2) + (bitmap.width % 2)
@@ -425,7 +452,7 @@ for i_start, i_end in intervals:
                 for x in range(bitmap.width):
                     px = px << 1
                     bm = pixels4g[y * pitch + (x // 2)]
-                    px += 1 if ((x & 1) == 0 and bm & 0xE > 0) or ((x & 1) == 1 and bm & 0xE0 > 0) else 0
+                    px += int(((bm >> ((x & 1) * 4)) & 0xF) >= args.mono_cutoff)
 
                     if (y * bitmap.width + x) % 8 == 7:
                         pixelsbw.append(px)
@@ -433,6 +460,7 @@ for i_start, i_end in intervals:
             if (bitmap.width * bitmap.rows) % 8 != 0:
                 px = px << (8 - (bitmap.width * bitmap.rows) % 8)
                 pixelsbw.append(px)
+            pixels = pixelsbw
 
             # for y in range(bitmap.rows):
             #     line = ''
@@ -444,7 +472,28 @@ for i_start, i_end in intervals:
             #     print(line)
             # print('')
 
-        pixels = pixels2b if is2Bit else pixelsbw
+        if args.inter_small_eight and code_point == ord('8'):
+            # The monochrome auto-hinter shifts the small upper loop to the right.
+            # Align its center with the lower loop without moving the glyph or
+            # changing its advance, baseline, or byte count.
+            if (bitmap.width, bitmap.rows, face.glyph.bitmap_left, face.glyph.bitmap_top) != (9, 12, 1, 12):
+                raise ValueError("Unexpected dimensions for the Inter Small numeral 8")
+            rows = (
+                "..#####..",
+                ".#######.",
+                ".##...##.",
+                ".##...##.",
+                ".##...##.",
+                "..#####..",
+                ".#######.",
+                "###...###",
+                "##.....##",
+                "###...###",
+                ".#######.",
+                "..#####..",
+            )
+            bits = "".join(rows).replace("#", "1").replace(".", "0")
+            pixels = int(bits.ljust((len(bits) + 7) // 8 * 8, "0"), 2).to_bytes((len(bits) + 7) // 8, "big")
 
         # Build output data
         packed = bytes(pixels)
@@ -499,47 +548,6 @@ face_idx_cps = {}
 for cp, fi in cp_to_face_idx.items():
     face_idx_cps.setdefault(fi, set()).add(cp)
 
-def _extract_pairpos_subtable(subtable, glyph_to_cp, raw_kern):
-    """Extract kerning from a PairPos subtable (Format 1 or 2)."""
-    if subtable.Format == 1:
-        # Individual pairs
-        for i, coverage_glyph in enumerate(subtable.Coverage.glyphs):
-            if coverage_glyph not in glyph_to_cp:
-                continue
-            pair_set = subtable.PairSet[i]
-            for pvr in pair_set.PairValueRecord:
-                if pvr.SecondGlyph not in glyph_to_cp:
-                    continue
-                xa = 0
-                if hasattr(pvr, 'Value1') and pvr.Value1:
-                    xa = getattr(pvr.Value1, 'XAdvance', 0) or 0
-                if xa != 0:
-                    key = (coverage_glyph, pvr.SecondGlyph)
-                    raw_kern[key] = raw_kern.get(key, 0) + xa
-    elif subtable.Format == 2:
-        # Class-based pairs
-        class_def1 = subtable.ClassDef1.classDefs if subtable.ClassDef1 else {}
-        class_def2 = subtable.ClassDef2.classDefs if subtable.ClassDef2 else {}
-        coverage_set = set(subtable.Coverage.glyphs)
-        for left_glyph in glyph_to_cp:
-            if left_glyph not in coverage_set:
-                continue
-            c1 = class_def1.get(left_glyph, 0)
-            if c1 >= len(subtable.Class1Record):
-                continue
-            class1_rec = subtable.Class1Record[c1]
-            for right_glyph in glyph_to_cp:
-                c2 = class_def2.get(right_glyph, 0)
-                if c2 >= len(class1_rec.Class2Record):
-                    continue
-                c2_rec = class1_rec.Class2Record[c2]
-                xa = 0
-                if hasattr(c2_rec, 'Value1') and c2_rec.Value1:
-                    xa = getattr(c2_rec.Value1, 'XAdvance', 0) or 0
-                if xa != 0:
-                    key = (left_glyph, right_glyph)
-                    raw_kern[key] = raw_kern.get(key, 0) + xa
-
 def extract_kerning_fonttools(font_path, codepoints, ppem, pnum_subs=None):
     """Extract kerning pairs from a font file using fonttools.
 
@@ -565,35 +573,7 @@ def extract_kerning_fonttools(font_path, codepoints, ppem, pnum_subs=None):
             if pnum_subs and gname in pnum_subs:
                 glyph_to_cp[pnum_subs[gname]] = cp
 
-    # Collect raw kerning values in font design units
-    raw_kern = {}  # (left_glyph_name, right_glyph_name) -> design_units
-
-    # 1. Legacy kern table
-    if 'kern' in font:
-        for subtable in font['kern'].kernTables:
-            if hasattr(subtable, 'kernTable'):
-                for (lg, rg), val in subtable.kernTable.items():
-                    if lg in glyph_to_cp and rg in glyph_to_cp:
-                        raw_kern[(lg, rg)] = raw_kern.get((lg, rg), 0) + val
-
-    # 2. GPOS 'kern' feature
-    if 'GPOS' in font:
-        gpos = font['GPOS'].table
-        kern_lookup_indices = set()
-        if gpos.FeatureList:
-            for fr in gpos.FeatureList.FeatureRecord:
-                if fr.FeatureTag == 'kern':
-                    kern_lookup_indices.update(fr.Feature.LookupListIndex)
-        for li in kern_lookup_indices:
-            lookup = gpos.LookupList.Lookup[li]
-            for st in lookup.SubTable:
-                actual = st
-                # Unwrap Extension (lookup type 9) wrappers
-                if lookup.LookupType == 9 and hasattr(st, 'ExtSubTable'):
-                    actual = st.ExtSubTable
-                if hasattr(actual, 'Format'):
-                    _extract_pairpos_subtable(actual, glyph_to_cp, raw_kern)
-
+    raw_kern = extract_raw_kerning(font, glyph_to_cp)
     font.close()
 
     # Scale design-unit kerning values to 4.4 fixed-point pixels.

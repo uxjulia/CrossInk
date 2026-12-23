@@ -26,6 +26,9 @@ enum class SettingAction {
   CustomiseStatusBar,
   DisplayStatusBar,
   ScreenCalibration,
+#if FREEINK_DEVICE_EEGO_A4
+  EegoDisplayCalibration,
+#endif
   KOReaderSync,
   OPDSBrowser,
   Plugins,
@@ -44,6 +47,7 @@ enum class SettingAction {
   ControlsEdgeGestures,
   ReleaseNotes,
   About,
+  PrepareBooksCharging,
   SystemDevice,
   SystemAdvanced,
   SystemFilesCache,
@@ -176,7 +180,7 @@ struct SettingInfo {
     return s;
   }
 
-  static SettingInfo String(StrId nameId, char* ptr, size_t maxLen, const char* key = nullptr,
+  static SettingInfo String(StrId nameId, const char* ptr, size_t maxLen, const char* key = nullptr,
                             StrId category = StrId::STR_NONE_OPT) {
     SettingInfo s;
     s.nameId = nameId;
@@ -296,6 +300,9 @@ class SettingsActivity final : public Activity {
   SettingAction parentSubmenu = SettingAction::None;
 
   OptionPopup optionPopup;
+#if FREEINK_DEVICE_EEGO_A4
+  bool eegoDisplayCalibrationPending = false;
+#endif
   HeapObject<I18n::Catalog> languageCatalog;
   I18n::Option pendingLanguage;
   bool languageDownloadsOpen = false;

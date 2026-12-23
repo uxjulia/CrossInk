@@ -14,6 +14,7 @@ enum class BidiBaseDir : signed char { AUTO = -1, LTR = 0, RTL = 1 };
 }  // namespace BidiUtils
 
 class FontCacheManager;
+class DropCapStrikeCache;
 class SdCardFont;
 
 #include <array>
@@ -32,6 +33,10 @@ namespace glyphBitmap {
 struct Frame;
 }
 
+#if defined(CROSSINK_MEMORY_TEST) || (defined(ENABLE_SERIAL_LOG) && defined(LOG_LEVEL) && LOG_LEVEL >= 2)
+#define CROSSINK_GFX_BUFFER_DIAGNOSTICS
+#endif
+
 // Color representation: uint8_t mapped to 4x4 Bayer matrix dithering levels
 // 0 = transparent, 1-16 = gray levels (white to black)
 enum Color : uint8_t { Clear = 0x00, White = 0x01, LightGray = 0x05, DarkGray = 0x0A, Black = 0x10 };
@@ -41,6 +46,25 @@ class GfxRenderer {
   friend struct UpstreamFeatureSmokeTest;
 #endif
  public:
+#ifdef CROSSINK_GFX_BUFFER_DIAGNOSTICS
+  struct BwBufferSnapshotStats {
+    uint32_t storeAttempts = 0;
+    uint32_t storeFailures = 0;
+    uint32_t restoreAttempts = 0;
+    uint32_t restoreFailures = 0;
+    uint32_t lastStoreMicros = 0;
+    uint32_t lastRestoreMicros = 0;
+    uint32_t lastStoredBytes = 0;
+    uint32_t lastRestoredBytes = 0;
+  };
+#endif
+
+#ifdef CROSSINK_MEMORY_TEST
+  using BwBufferAllocateForTest = uint8_t* (*)(size_t);
+  using BwBufferFreeForTest = void (*)(void*);
+  static void setBwBufferAllocatorForTest(BwBufferAllocateForTest allocate, BwBufferFreeForTest release);
+#endif
+
   enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
 
   // Logical screen orientation from the perspective of callers
@@ -55,10 +79,17 @@ class GfxRenderer {
   ScreenInsets viewableInsets;
   static constexpr size_t BW_BUFFER_CHUNK_SIZE = 8000;  // 8KB chunks to allow for non-contiguous memory
 
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  bool darkImageFrameActive_ = false;
+#endif
   HalDisplay& display;
   RenderMode renderMode;
   uint8_t textDarkness_ = 0;
   mutable bool absoluteGrayPlanes = false;
+  bool scaledGlyphGrayscaleBase_ = false;
+#if !CROSSINK_SCALABLE_FONTS
+  DropCapStrikeCache* dropCapStrikes_ = nullptr;
+#endif
   Orientation orientation;
   bool fadingFix;
   uint8_t* frameBuffer = nullptr;
@@ -68,6 +99,9 @@ class GfxRenderer {
   uint16_t panelWidthBytes = HalDisplay::DISPLAY_WIDTH_BYTES;
   uint32_t frameBufferSize = HalDisplay::BUFFER_SIZE;
   std::vector<uint8_t*> bwBufferChunks;
+#ifdef CROSSINK_GFX_BUFFER_DIAGNOSTICS
+  BwBufferSnapshotStats bwBufferSnapshotStats_;
+#endif
   std::map<int, EpdFontFamily> fontMap;
   struct BitmapTextSize {
     int sourceId;
@@ -90,7 +124,7 @@ class GfxRenderer {
   static constexpr BitmapTextSize bitmapTextSize(int fontId) { return {fontId}; }
 #endif
   void* bookFontContext_ = nullptr;
-  int (*bookFontResolver_)(void*, uint32_t, uint8_t) = nullptr;
+  int (*bookFontResolver_)(void*, uint32_t, uint8_t, int) = nullptr;
   uint32_t (*bookFontUsage_)(void*) = nullptr;
   uint32_t (*bookFontLoaded_)(void*) = nullptr;
   uint32_t (*bookFontSignature_)(void*, uint32_t) = nullptr;
@@ -107,6 +141,9 @@ class GfxRenderer {
   // operate on a caller-owned scratch holding one horizontal band of physical
   // rows [_stripY0, _stripY0 + _stripRows) instead of the shared framebuffer.
   mutable uint8_t* _stripBuf = nullptr;
+#if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
+  mutable uint8_t* grayPairMsb_ = nullptr;
+#endif
   mutable int _stripY0 = 0;
   mutable int _stripRows = 0;
   mutable bool _stripActive = false;
@@ -149,6 +186,11 @@ class GfxRenderer {
 
   // Explicit filename-only font ids, with built-in glyphs as the primary face.
   std::map<int, int> filenameFontMap_;
+#if CROSSINK_SCALABLE_FONTS
+  void (*filenameFontPrepare_)(GfxRenderer&, int, const char*, uint32_t, EpdFontFamily::Style) = nullptr;
+  GfxRenderer* filenameFontOwner_ = nullptr;
+#endif
+  void prepareFilenameText(int fontId, const char* text, EpdFontFamily::Style style, uint32_t cp = 0) const;
 
   void renderChar(const EpdFontFamily& fontFamily, uint32_t cp, int* x, int* y, bool pixelState,
                   EpdFontFamily::Style style) const;
@@ -175,7 +217,7 @@ class GfxRenderer {
         orientation(Portrait),
         fadingFix(false),
         bitmapScratchMutex_(xSemaphoreCreateMutex()) {
-    assert(bitmapScratchMutex_ != nullptr && "Failed to create GfxRenderer bitmap scratch mutex");
+    assert(bitmapScratchMutex_ != nullptr);
   }
   GfxRenderer(const GfxRenderer&) = delete;
   GfxRenderer& operator=(const GfxRenderer&) = delete;
@@ -198,10 +240,21 @@ class GfxRenderer {
   // Coupled to avoid dangling SdCardFont* in sdCardFonts_ when callers free
   // the underlying SdCardFont and forget the SD-side unregister.
   void removeFont(int fontId);
+  void setPublisherGlyphFallback(int fontId, int fallbackId);
   void setFontCacheManager(FontCacheManager* m) { fontCacheManager_ = m; }
   FontCacheManager* getFontCacheManager() const { return fontCacheManager_; }
   bool isFontCacheScanning() const;
   const std::map<int, EpdFontFamily>& getFontMap() const { return fontMap; }
+  bool hasComplexShapingSource(int fontId) const {
+    const auto font = fontMap.find(fontId);
+    if (font == fontMap.end()) return false;
+    for (auto style :
+         {EpdFontFamily::REGULAR, EpdFontFamily::BOLD, EpdFontFamily::ITALIC, EpdFontFamily::BOLD_ITALIC}) {
+      const auto* data = font->second.shapingData(style);
+      if (data && data->shapeHandler) return true;
+    }
+    return false;
+  }
   void registerSdCardFont(int fontId, SdCardFont* font) {
     ruledFontCached_ = false;
     sdCardFonts_[fontId] = font;
@@ -218,6 +271,12 @@ class GfxRenderer {
   int filenameFontId(int primaryFontId) const;
   bool setFilenameFallback(int primaryFontId, int compositeFontId, const EpdFont* regular, const EpdFont* bold);
   void clearFilenameFallbacks();
+#if CROSSINK_SCALABLE_FONTS
+  void setFilenameFallbackPreparation(void (*prepare)(GfxRenderer&, int, const char*, uint32_t, EpdFontFamily::Style)) {
+    filenameFontOwner_ = this;
+    filenameFontPrepare_ = prepare;
+  }
+#endif
   // Ensure SD card font glyph data is loaded for the given text. Called from layout code
   // (which holds a const GfxRenderer&) before measuring word widths. Safe to call on non-SD fonts (no-op).
   // styleMask: bitmask of styles to prepare (bit 0=regular, 1=bold, 2=italic, 3=bold-italic).
@@ -232,6 +291,9 @@ class GfxRenderer {
   bool collectSdCardFontShapedRtlCodepoints(const char* utf8Text, uint32_t* codepoints, uint16_t& cpCount,
                                             uint16_t capacity, std::string& tokenScratch,
                                             std::string& visualScratch) const;
+  // Safe between scan/draw operations, when no caller holds a glyph pointer.
+  // Leaves live shapers and layout advances alone; reports actual eviction.
+  bool releaseSdCardFontBitmapsForLowMemory(int fontId) const;
   bool releaseSdCardFontForLowMemory(int fontId, bool preserveAdvanceTable = false) const;
 
   // Orientation control (affects logical width/height and coordinate transforms)
@@ -261,8 +323,10 @@ class GfxRenderer {
   bool supportsDeferredGrayscaleBase() const;
   bool displayGrayscaleBaseAsync(HalDisplay::RefreshMode fallback) const;
   void copyGrayscalePlanes(const uint8_t* lsb, const uint8_t* msb) const;
-  // EXPERIMENTAL: Windowed update - display only a rectangular region
-  // void displayWindow(int x, int y, int width, int height) const;
+  // Repaint a logical rectangle. Grayscale pages require a driver that can preserve the rest of the image.
+  bool canUpdateGrayscaleWindow() const;
+  bool displayWindow(int x, int y, int width, int height, bool preserveGrayscale) const;
+  bool supportsBoundedMonochromeWindow() const;
   void invertScreen() const;
   void invertRect(int x, int y, int width, int height) const;
   void clearScreen(uint8_t color = 0xFF) const;
@@ -273,6 +337,12 @@ class GfxRenderer {
   }
 
   void beginStripTarget(uint8_t* scratch, int stripY0, int stripRows) const;
+#if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
+  // Overlay masks only. Images and absolute gray use ordinary strip targets.
+  void beginGrayPairTarget(uint8_t* lsb, uint8_t* msb) const;
+  bool isGrayPairTargetActive() const { return grayPairMsb_ != nullptr; }
+  void drawGrayPairFontPixel(int x, int y, uint8_t coverage) const;
+#endif
   void endStripTarget() const;
   bool glyphIntersectsStrip(int x0, int y0, int x1, int y1) const;
   // One immutable page replay, under the renderer's RenderLock. Bounds must not
@@ -286,6 +356,37 @@ class GfxRenderer {
     TextCullingScope(const TextCullingScope&) = delete;
     TextCullingScope& operator=(const TextCullingScope&) = delete;
   };
+  // An AA overlay expects all nonzero edge coverage to have a matching
+  // foreground pixel in the B/W base. Standalone monochrome draws instead
+  // use the original half-coverage threshold.
+  class ScaledGlyphAntialiasScope {
+    GfxRenderer& renderer_;
+    const bool previous_;
+
+   public:
+    explicit ScaledGlyphAntialiasScope(GfxRenderer& renderer, bool enabled)
+        : renderer_(renderer), previous_(renderer.scaledGlyphGrayscaleBase_) {
+      renderer_.scaledGlyphGrayscaleBase_ = enabled;
+    }
+    ~ScaledGlyphAntialiasScope() { renderer_.scaledGlyphGrayscaleBase_ = previous_; }
+    ScaledGlyphAntialiasScope(const ScaledGlyphAntialiasScope&) = delete;
+    ScaledGlyphAntialiasScope& operator=(const ScaledGlyphAntialiasScope&) = delete;
+  };
+#if !CROSSINK_SCALABLE_FONTS
+  class DropCapStrikeScope {
+    GfxRenderer& renderer_;
+    DropCapStrikeCache* previous_;
+
+   public:
+    DropCapStrikeScope(GfxRenderer& renderer, DropCapStrikeCache& cache)
+        : renderer_(renderer), previous_(renderer.dropCapStrikes_) {
+      renderer_.dropCapStrikes_ = &cache;
+    }
+    ~DropCapStrikeScope() { renderer_.dropCapStrikes_ = previous_; }
+    DropCapStrikeScope(const DropCapStrikeScope&) = delete;
+    DropCapStrikeScope& operator=(const DropCapStrikeScope&) = delete;
+  };
+#endif
   uint64_t textCullGeneration() const { return _stripActive ? textCullGeneration_ : 0; }
   void beginTextBounds(int* bounds) const;
   void endTextBounds() const;
@@ -327,6 +428,25 @@ class GfxRenderer {
   bool drawBitmap(const Bitmap& bitmap, int x, int y, int maxWidth, int maxHeight, float cropX = 0, float cropY = 0,
                   bool monochromeMask = false) const;
   bool drawBitmap1Bit(const Bitmap& bitmap, int x, int y, int maxWidth, int maxHeight) const;
+#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+  // Keep the reader's logical black-on-white drawing convention while an
+  // absolute image pass submits a physical dark frame to the display.
+  class DarkImageFrameScope {
+   public:
+    explicit DarkImageFrameScope(GfxRenderer& renderer) : renderer(renderer) {}
+    ~DarkImageFrameScope() { end(); }
+    DarkImageFrameScope(const DarkImageFrameScope&) = delete;
+    DarkImageFrameScope& operator=(const DarkImageFrameScope&) = delete;
+    bool begin();
+    void setPhysical(bool physical);
+    void end();
+
+   private:
+    GfxRenderer& renderer;
+    bool active = false;
+    bool physical = false;
+  };
+#endif
   // Counter-invert content images in the logical framebuffer so output-level
   // Dark Mode leaves their original polarity unchanged.
   void preserveImagePolarity(int x, int y, int width, int height) const;
@@ -377,7 +497,7 @@ class GfxRenderer {
   mutable TextVerticalBounds latinBody_{}, latinExtent_{};
   void drawOrMeasureText(int fontId, int x, int y, const char* text, bool black, EpdFontFamily::Style style,
                          BidiUtils::BidiBaseDir baseDir, int8_t spacing, TextVerticalBounds* bounds,
-                         LetterInk* letters = nullptr) const;
+                         const char* display, LetterInk* letters = nullptr) const;
 
  public:
   // Regular ascender-to-baseline band and ordinary ink extents, relative to the text origin.
@@ -386,7 +506,7 @@ class GfxRenderer {
   TextVerticalBounds getTextVerticalBounds(int fontId, const char* text,
                                            EpdFontFamily::Style style = EpdFontFamily::REGULAR,
                                            BidiUtils::BidiBaseDir baseDir = BidiUtils::BidiBaseDir::AUTO,
-                                           int8_t spacing = 0) const;
+                                           int8_t spacing = 0, const char* display = nullptr) const;
   int getTextWidth(int fontId, const char* text, EpdFontFamily::Style style = EpdFontFamily::REGULAR,
                    BidiUtils::BidiBaseDir baseDir = BidiUtils::BidiBaseDir::AUTO, int8_t characterSpacing = 0) const;
   void drawCenteredText(int fontId, int y, const char* text, bool black = true,
@@ -394,7 +514,8 @@ class GfxRenderer {
                         BidiUtils::BidiBaseDir baseDir = BidiUtils::BidiBaseDir::AUTO) const;
   void drawText(int fontId, int x, int y, const char* text, bool black = true,
                 EpdFontFamily::Style style = EpdFontFamily::REGULAR,
-                BidiUtils::BidiBaseDir baseDir = BidiUtils::BidiBaseDir::AUTO, int8_t characterSpacing = 0) const;
+                BidiUtils::BidiBaseDir baseDir = BidiUtils::BidiBaseDir::AUTO, int8_t characterSpacing = 0,
+                const char* display = nullptr) const;
   // Guard text/background pixels while a table cell is rendered. The guard is
   // intentionally single-level and scoped by the caller; nested use is a
   // programming error caught in debug builds.
@@ -411,8 +532,19 @@ class GfxRenderer {
   /// Returns the rendered advance of \p text. When \p followingCp is supplied,
   /// includes its kerning with the final glyph in the same fixed-point rounding
   /// step that drawText() uses, without drawing or consuming that codepoint.
+  class ShapingMemoScope {
+    bool enabled_;
+
+   public:
+    explicit ShapingMemoScope(bool enabled);
+    ~ShapingMemoScope();
+    ShapingMemoScope(const ShapingMemoScope&) = delete;
+    ShapingMemoScope& operator=(const ShapingMemoScope&) = delete;
+  };
+  bool resolveForDisplay(int fontId, const char* text, EpdFontFamily::Style style, BidiUtils::BidiBaseDir dir,
+                         std::string& out) const;
   int getTextAdvanceX(int fontId, const char* text, EpdFontFamily::Style style, uint32_t followingCp = 0,
-                      int8_t characterSpacing = 0) const;
+                      int8_t characterSpacing = 0, const char* display = nullptr) const;
   bool getCodepointMetrics(int fontId, uint32_t cp, EpdFontFamily::Style style, int32_t& advanceFP, int& top) const;
   int drawScaledCodepoint(int fontId, uint32_t cp, EpdFontFamily::Style style, int x, int baselineY, int scale256,
                           bool pixelState = true) const;
@@ -421,8 +553,9 @@ class GfxRenderer {
   // Zero means the font has no reader point-size registration.
   uint8_t getFontPointSize(int fontId) const;
   int getFontIdForSize(int fontId, uint8_t points) const;
-  void setBookFontResolver(void* context, int (*resolve)(void*, uint32_t, uint8_t), uint32_t (*usage)(void*) = nullptr,
-                           uint32_t (*loaded)(void*) = nullptr, uint32_t (*signature)(void*, uint32_t) = nullptr,
+  void setBookFontResolver(void* context, int (*resolve)(void*, uint32_t, uint8_t, int),
+                           uint32_t (*usage)(void*) = nullptr, uint32_t (*loaded)(void*) = nullptr,
+                           uint32_t (*signature)(void*, uint32_t) = nullptr,
                            bool (*restore)(void*, uint32_t, uint32_t, uint32_t) = nullptr) {
     bookFontContext_ = context;
     bookFontResolver_ = resolve;
@@ -442,8 +575,9 @@ class GfxRenderer {
   }
   int resolveBookFont(int readerFontId, uint32_t family, uint8_t points = 0) const {
     if (!points) points = getFontPointSize(readerFontId);
-    const int id = family && bookFontResolver_ ? bookFontResolver_(bookFontContext_, family, points) : 0;
-    return id ? id : getFontIdForSize(readerFontId, points);
+    const int fallbackId = getFontIdForSize(readerFontId, points);
+    const int id = family && bookFontResolver_ ? bookFontResolver_(bookFontContext_, family, points, fallbackId) : 0;
+    return id ? id : fallbackId;
   }
   std::string truncatedText(int fontId, const char* text, int maxWidth,
                             EpdFontFamily::Style style = EpdFontFamily::REGULAR) const;
@@ -508,10 +642,13 @@ class GfxRenderer {
   bool supportsStripGrayscale() const;
   bool storeBwBuffer();    // Returns true if buffer was stored successfully
   void restoreBwBuffer();  // Restore and free the stored buffer
+#ifdef CROSSINK_GFX_BUFFER_DIAGNOSTICS
+  const BwBufferSnapshotStats& getBwBufferSnapshotStats() const { return bwBufferSnapshotStats_; }
+#endif
   void cleanupGrayscaleWithFrameBuffer() const;
 
   // Font helpers
-  const uint8_t* getGlyphBitmap(const EpdFontData* fontData, const EpdGlyph* glyph) const;
+  const uint8_t* getGlyphBitmap(const EpdFontFamily::GlyphData& resolved) const;
 
   // Lend the 48 KB framebuffer's bytes to a memory-hungry phase (chapter
   // builds) WITHOUT freeing the allocation, so it never moves and repeated

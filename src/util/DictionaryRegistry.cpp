@@ -198,10 +198,10 @@ void DictionaryRegistry::clear() {
 
 int DictionaryRegistry::indexOf(const std::string& basePath) const {
   if (basePath.empty()) return -1;
-  for (size_t i = 0; i < entries_.size(); i++) {
-    if (entries_[i].basePath == basePath) return static_cast<int>(i);
-  }
-  return -1;
+  const auto entry = std::find_if(entries_.begin(), entries_.end(), [&basePath](const DictionaryEntry& candidate) {
+    return candidate.basePath == basePath;
+  });
+  return entry == entries_.end() ? -1 : static_cast<int>(entry - entries_.begin());
 }
 
 void DictionaryRegistry::maybeAutoSelectDefaultDictionary() const {

@@ -29,7 +29,11 @@ TEST(OtaStagingGuard, ValidatesBoardTaggedImageBeforeFlashCanStart) {
   ASSERT_NE(rejection, std::string::npos);
   ASSERT_NE(flash, std::string::npos);
   EXPECT_LT(validation, rejection);
-  EXPECT_LT(rejection, flash);
+  const size_t manifest = source.find("!sha256Matches(image.sha256, otaSha256.c_str())");
+  ASSERT_NE(manifest, std::string::npos);
+  EXPECT_LT(rejection, manifest);
+  EXPECT_LT(manifest, flash);
+  ASSERT_NE(source.substr(flash).find("stagedFile, image,"), std::string::npos);
 
   // The shared open-file path must not reopen by pathname after validation;
   // otherwise a staged file could be replaced before its first erase/write.

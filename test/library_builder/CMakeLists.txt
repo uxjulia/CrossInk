@@ -42,3 +42,15 @@ target_include_directories(BookCacheUtilsTest PRIVATE
 target_compile_definitions(BookCacheUtilsTest PRIVATE SIMULATOR)
 target_link_libraries(BookCacheUtilsTest PRIVATE crosspoint_test_common GTest::gtest_main)
 gtest_discover_tests(BookCacheUtilsTest)
+
+add_executable(NextBookFinderTest
+  NextBookFinderTest.cpp
+  ${REPO_ROOT}/src/util/NextBookFinder.cpp
+)
+target_include_directories(NextBookFinderTest PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+  ${REPO_ROOT}/lib/LibraryIndex
+  ${REPO_ROOT}/src/util
+)
+target_link_libraries(NextBookFinderTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(NextBookFinderTest)

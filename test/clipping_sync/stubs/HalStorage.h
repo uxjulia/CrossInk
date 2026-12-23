@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <string>
@@ -14,6 +15,7 @@ inline bool failBookmarkSync = false;
 inline bool failBookmarkClose = false;
 inline int maxBookmarkWriteBytes = -1;
 inline std::string failBookmarkRenameFrom;
+inline std::string failBookmarkRemove;
 
 constexpr int O_WRONLY = 1, O_CREAT = 2, O_TRUNC = 4, O_APPEND = 8;
 class FsFile {
@@ -49,12 +51,13 @@ class FsFile {
   bool close() {
     const bool ok = !data || !writer || !failBookmarkClose;
     if (data && !writer) --openBookmarkReaders;
+    directory = nullptr;
     data = nullptr;
     bookmarkMockWriting = false;
     return ok;
   }
 
-  explicit operator bool() const { return data != nullptr; }
+  explicit operator bool() const { return data || directory; }
   size_t position() const { return offset; }
   size_t fileSize() const { return data ? data->size() : 0; }
   size_t size() const { return fileSize(); }
@@ -65,9 +68,23 @@ class FsFile {
   }
   bool seekSet(size_t pos) { return seek(pos); }
   bool seekCur(size_t n) { return seek(offset + n); }
-  bool isDirectory() const { return false; }
-  FsFile openNextFile() { return {}; }
-  size_t getName(char*, size_t) { return 0; }
+  std::map<std::string, std::string>* directory = nullptr;
+  std::string name, lastPath;
+  bool allocationFailed() const { return false; }
+  bool iterationFailed() const { return false; }
+  bool isDirectory() const { return directory != nullptr; }
+  FsFile openNextFile() {
+    FsFile file;
+    if (!directory) return file;
+    auto it = lastPath.empty() ? directory->lower_bound(name) : directory->upper_bound(lastPath);
+    if (it != directory->end() && it->first.starts_with(name)) {
+      lastPath = it->first;
+      file.name = lastPath.substr(name.size());
+      file.attach(&it->second, false);
+    }
+    return file;
+  }
+  size_t getName(char* out, size_t length) const { return std::snprintf(out, length, "%s", name.c_str()); }
 
  private:
   std::string* data = nullptr;
@@ -87,7 +104,7 @@ class HalStorage {
   }
   bool ensureDirectoryExists(const char*) { return true; }
   bool mkdir(const char*, bool = true) { return true; }
-  bool remove(const char* path) { return files.erase(path) != 0; }
+  bool remove(const char* path) { return failBookmarkRemove != path && files.erase(path) != 0; }
   bool rename(const char* from, const char* to) {
     if (failBookmarkRenameFrom == from) return false;
     if (!files.contains(from) || files.contains(to)) return false;
@@ -102,7 +119,10 @@ class HalStorage {
       if (!failBookmarkWriteOpen) file.attach(&files[path], true);
     } else if (mode)
       openFileForWrite("test", path, file);
-    else
+    else if (!files.contains(path) && exists(path)) {
+      file.directory = &files;
+      file.name = std::string(path) + "/";
+    } else
       openFileForRead("test", path, file);
     return file;
   }

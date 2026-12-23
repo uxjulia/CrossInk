@@ -6,6 +6,7 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <mbedtls/sha256.h>
+#include <sdkconfig.h>
 #include <spi_flash_mmap.h>
 
 #include <algorithm>
@@ -69,34 +70,88 @@ const char* resultName(Result r) {
   return "?";
 }
 
-uint16_t runningPartitionChipId() {
-  // Reading SPI flash is relatively expensive; the running image is immutable,
-  // so cache its chip ID once per boot.
-  static const uint16_t cached = [] {
-    const esp_partition_t* running = esp_ota_get_running_partition();
-    if (running == nullptr) return static_cast<uint16_t>(0xFFFF);
+namespace {
+// The update target is the MCU this binary actually executes on, not bytes on
+// flash that a vendor bootloader or a past build might have patched.
+constexpr uint16_t TARGET_CHIP = CONFIG_IDF_FIRMWARE_CHIP_ID;
 
-    uint16_t chipId = 0xFFFF;
-    if (esp_partition_read(running, 12, &chipId, sizeof(chipId)) != ESP_OK) {
-      return static_cast<uint16_t>(0xFFFF);
-    }
-    return chipId;
-  }();
-  return cached;
+void logRunningHeaderIfUnexpected() {
+  const auto* running = esp_ota_get_running_partition();
+  uint8_t header[14];
+  if (!running || esp_partition_read(running, 0, header, sizeof(header)) != ESP_OK) {
+    LOG_ERR("FLASH", "Installed header unreadable; target chip=0x%04X", TARGET_CHIP);
+    return;
+  }
+  const uint16_t installedChip = header[12] | (static_cast<uint16_t>(header[13]) << 8);
+  if (header[0] != ESP_IMAGE_MAGIC || installedChip != TARGET_CHIP) {
+    LOG_ERR("FLASH", "Installed header magic=0x%02X chip=0x%04X differs from target=0x%04X", header[0], installedChip,
+            TARGET_CHIP);
+  }
 }
 
-namespace {
+class Sha256 {
+ public:
+  Sha256() { mbedtls_sha256_init(&ctx); }
+  ~Sha256() { mbedtls_sha256_free(&ctx); }
+  Sha256(const Sha256&) = delete;
+  Sha256& operator=(const Sha256&) = delete;
+  bool begin() { return mbedtls_sha256_starts(&ctx, 0) == 0; }
+  bool add(const uint8_t* p, size_t len) { return mbedtls_sha256_update(&ctx, p, len) == 0; }
+  bool finish(uint8_t* out) { return mbedtls_sha256_finish(&ctx, out) == 0; }
+  bool prefixDigest(uint8_t* out) const {
+    Sha256 copy;
+    mbedtls_sha256_clone(&copy.ctx, &ctx);
+    return copy.finish(out);
+  }
+
+ private:
+  mbedtls_sha256_context ctx;
+};
+
+bool overlaps(const esp_partition_t* a, const esp_partition_t* b) {
+  // Subtraction rather than rounding a 32-bit end address through zero.
+  return a->address <= b->address ? b->address - a->address < a->size : a->address - b->address < b->size;
+}
+
+// Our vendor-compatible selector uses (sequence - 1) % 2. Require two real
+// OTA slots and leave single-slot / factory-recovery-only layouts alone.
+const esp_partition_t* safeDestination() {
+  const auto* running = esp_ota_get_running_partition();
+  const auto* boot = esp_ota_get_boot_partition();
+  const auto* dest = esp_ota_get_next_update_partition(nullptr);
+  const auto* a = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
+  const auto* b = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
+  const auto* data = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, nullptr);
+  if (!running || !boot || boot->address != running->address || !dest || !a || !b || !data ||
+      (dest != a && dest != b) || esp_ota_get_app_partition_count() != 2 || data->size < 2 * SEC ||
+      data->address % SEC != 0 || dest->address % SEC != 0 || dest->size % SEC != 0 || overlaps(a, b) ||
+      overlaps(running, dest) || overlaps(data, running) || overlaps(data, dest)) {
+    return nullptr;
+  }
+  // The inactive app is the rollback image until the first healthy boot is
+  // confirmed. A vendor bootloader may leave NEW or lack a state record.
+  if (running == a || running == b) {
+    esp_ota_img_states_t state;
+    const auto rc = esp_ota_get_state_partition(running, &state);
+    if ((rc != ESP_OK && rc != ESP_ERR_NOT_FOUND) || (rc == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY)) {
+      LOG_ERR("FLASH", "Running OTA slot not cleared for another install");
+      return nullptr;
+    }
+  }
+  return dest;
+}
+
 // Stream `length` bytes from `file` starting at the current read offset, feeding them through
 // both the XOR-checksum and SHA256 accumulators. Used by validateImageFile so the whole image
 // is verified end-to-end without holding it in RAM (ESP32-C3 only has ~380 KB).
-Result feedHashAndChecksum(HalFile& file, size_t length, uint8_t* xorAccum, mbedtls_sha256_context* sha, uint8_t* buf,
+Result feedHashAndChecksum(HalFile& file, size_t length, uint8_t* xorAccum, Sha256& sha, uint8_t* buf,
                            board_tag::Scanner* tagScanner) {
   size_t remaining = length;
   while (remaining > 0) {
     const size_t want = std::min<size_t>(CHUNK, remaining);
     const int got = file.read(buf, want);
     if (got <= 0 || static_cast<size_t>(got) != want) return Result::READ_FAIL;
-    if (sha) mbedtls_sha256_update(sha, buf, want);
+    if (!sha.add(buf, want)) return Result::BAD_SHA;
     if (tagScanner) tagScanner->feed(buf, want);
     if (xorAccum) {
       uint8_t acc = *xorAccum;
@@ -109,7 +164,8 @@ Result feedHashAndChecksum(HalFile& file, size_t length, uint8_t* xorAccum, mbed
 }
 }  // namespace
 
-Result validateOpenImageFile(HalFile& file, size_t partitionSize) {
+Result validateOpenImageFile(HalFile& file, size_t partitionSize, ValidatedImage& image) {
+  image = {};
   if (!file.seek(0)) {
     LOG_ERR("FLASH", "validate: seek failed");
     return Result::READ_FAIL;
@@ -136,12 +192,13 @@ Result validateOpenImageFile(HalFile& file, size_t partitionSize) {
   }
   uint16_t imageChipId;
   std::memcpy(&imageChipId, header + 12, sizeof(imageChipId));
-  const uint16_t runningChipId = runningPartitionChipId();
-  if (runningChipId != 0xFFFF && imageChipId != runningChipId) {
-    LOG_ERR("FLASH", "validate: wrong chip: image=0x%04X device=0x%04X", imageChipId, runningChipId);
+  logRunningHeaderIfUnexpected();
+  if (imageChipId != TARGET_CHIP) {
+    LOG_ERR("FLASH", "validate: wrong chip: candidate=0x%04X target=0x%04X", imageChipId, TARGET_CHIP);
     return Result::BAD_CHIP;
   }
   const uint8_t segCount = header[1];
+  if (segCount == 0 || segCount > 16) return Result::BAD_SEGMENTS;
   const bool hashAppended = header[23] != 0;
 
   auto buf = std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[CHUNK]);
@@ -149,10 +206,8 @@ Result validateOpenImageFile(HalFile& file, size_t partitionSize) {
     return Result::OOM;
   }
 
-  mbedtls_sha256_context shaCtx;
-  mbedtls_sha256_init(&shaCtx);
-  mbedtls_sha256_starts(&shaCtx, /*is224=*/0);
-  mbedtls_sha256_update(&shaCtx, header, HEADER_SIZE);
+  Sha256 sha;
+  if (!sha.begin() || !sha.add(header, HEADER_SIZE)) return Result::BAD_SHA;
 
   uint8_t xorAccum = CHECKSUM_SEED;
   size_t pos = HEADER_SIZE;
@@ -161,31 +216,27 @@ Result validateOpenImageFile(HalFile& file, size_t partitionSize) {
   board_tag::Scanner tagScanner;
 
   for (uint8_t i = 0; i < segCount; i++) {
-    if (pos + SEG_HEADER_SIZE > fileSize) {
+    if (SEG_HEADER_SIZE > fileSize - pos) {
       LOG_ERR("FLASH", "validate: seg %u header overruns EOF at %u", i, static_cast<unsigned>(pos));
-      mbedtls_sha256_free(&shaCtx);
       return Result::BAD_SEGMENTS;
     }
     uint8_t segHdr[SEG_HEADER_SIZE];
     if (file.read(segHdr, SEG_HEADER_SIZE) != static_cast<int>(SEG_HEADER_SIZE)) {
-      mbedtls_sha256_free(&shaCtx);
       return Result::READ_FAIL;
     }
-    mbedtls_sha256_update(&shaCtx, segHdr, SEG_HEADER_SIZE);
+    if (!sha.add(segHdr, SEG_HEADER_SIZE)) return Result::BAD_SHA;
     pos += SEG_HEADER_SIZE;
 
     uint32_t dataLen;
     std::memcpy(&dataLen, segHdr + 4, sizeof(dataLen));
-    if (pos + dataLen > fileSize) {
+    if (dataLen > fileSize - pos) {
       LOG_ERR("FLASH", "validate: seg %u data overruns EOF (%u + %u > %u)", i, static_cast<unsigned>(pos),
               static_cast<unsigned>(dataLen), static_cast<unsigned>(fileSize));
-      mbedtls_sha256_free(&shaCtx);
       return Result::BAD_SEGMENTS;
     }
 
-    const Result feedRes = feedHashAndChecksum(file, dataLen, &xorAccum, &shaCtx, buf.get(), &tagScanner);
+    const Result feedRes = feedHashAndChecksum(file, dataLen, &xorAccum, sha, buf.get(), &tagScanner);
     if (feedRes != Result::OK) {
-      mbedtls_sha256_free(&shaCtx);
       return feedRes;
     }
     pos += dataLen;
@@ -194,61 +245,46 @@ Result validateOpenImageFile(HalFile& file, size_t partitionSize) {
   if (tagScanner.mismatch()) {
     LOG_ERR("FLASH", "validate: wrong board: image=%s device=%.*s", tagScanner.foundName(),
             static_cast<int>(board_tag::boardNameLen()), board_tag::boardName());
-    mbedtls_sha256_free(&shaCtx);
     return Result::WRONG_BOARD;
   }
 
-  // pad_end is the 16-byte aligned offset at which the checksum byte sits at pad_end - 1.
-  const size_t padEnd = (pos + 16) & ~static_cast<size_t>(15);
-  const size_t expectedTotal = padEnd + (hashAppended ? SHA_TRAILER : 0);
-  if (expectedTotal != fileSize) {
-    LOG_ERR("FLASH", "validate: size mismatch body+pad=%u sha=%u expected=%u actual=%u", static_cast<unsigned>(padEnd),
-            static_cast<unsigned>(hashAppended ? SHA_TRAILER : 0), static_cast<unsigned>(expectedTotal),
-            static_cast<unsigned>(fileSize));
-    mbedtls_sha256_free(&shaCtx);
+  // At least one padding byte is needed for the checksum, even at an aligned offset.
+  const size_t padLen = 16 - pos % 16;
+  if (fileSize - pos != padLen + (hashAppended ? SHA_TRAILER : 0)) {
+    LOG_ERR("FLASH", "validate: payload and trailer size mismatch");
     return Result::BAD_SIZE;
   }
-
-  // Read the padding bytes (which include the stored checksum at the last byte) into the SHA stream.
-  const size_t padLen = padEnd - pos;
   uint8_t padBuf[16];
-  if (padLen > sizeof(padBuf)) {
-    mbedtls_sha256_free(&shaCtx);
-    return Result::BAD_SIZE;
-  }
-  if (padLen > 0 && file.read(padBuf, padLen) != static_cast<int>(padLen)) {
-    mbedtls_sha256_free(&shaCtx);
+  if (file.read(padBuf, padLen) != static_cast<int>(padLen)) {
     return Result::READ_FAIL;
   }
-  mbedtls_sha256_update(&shaCtx, padBuf, padLen);
+  if (!sha.add(padBuf, padLen)) return Result::BAD_SHA;
 
   const uint8_t storedChecksum = padBuf[padLen - 1];
   if ((xorAccum & 0xFF) != storedChecksum) {
     LOG_ERR("FLASH", "validate: checksum mismatch computed=0x%02X stored=0x%02X", xorAccum, storedChecksum);
-    mbedtls_sha256_free(&shaCtx);
     return Result::BAD_CHECKSUM;
   }
 
   if (hashAppended) {
     uint8_t computed[SHA_TRAILER];
-    mbedtls_sha256_finish(&shaCtx, computed);
+    if (!sha.prefixDigest(computed)) return Result::BAD_SHA;
     uint8_t stored[SHA_TRAILER];
     if (file.read(stored, SHA_TRAILER) != static_cast<int>(SHA_TRAILER)) {
-      mbedtls_sha256_free(&shaCtx);
       return Result::READ_FAIL;
     }
-    if (std::memcmp(computed, stored, SHA_TRAILER) != 0) {
+    if (std::memcmp(computed, stored, SHA_TRAILER) != 0 || !sha.add(stored, SHA_TRAILER)) {
       LOG_ERR("FLASH", "validate: SHA256 mismatch");
-      mbedtls_sha256_free(&shaCtx);
       return Result::BAD_SHA;
     }
   }
 
-  mbedtls_sha256_free(&shaCtx);
   if (!file.seek(0)) {
     LOG_ERR("FLASH", "validate: rewind failed");
     return Result::READ_FAIL;
   }
+  if (!sha.finish(image.sha256)) return Result::BAD_SHA;
+  image.size = fileSize;
   return Result::OK;
 }
 
@@ -258,19 +294,22 @@ Result validateImageFile(const char* sdPath, size_t partitionSize) {
     LOG_ERR("FLASH", "validate: open failed: %s", sdPath);
     return Result::OPEN_FAIL;
   }
-  const Result result = validateOpenImageFile(file, partitionSize);
+  ValidatedImage image;
+  const Result result = validateOpenImageFile(file, partitionSize, image);
   file.close();
   return result;
 }
 
-Result flashValidatedFile(HalFile& file, ProgressCb onProgress, void* ctx) {
-  const esp_partition_t* dest = esp_ota_get_next_update_partition(nullptr);
-  if (!dest || dest == esp_ota_get_running_partition()) {
-    LOG_ERR("FLASH", "no next-update partition");
+Result flashValidatedFile(HalFile& file, const ValidatedImage& image, ProgressCb onProgress, void* ctx) {
+  const esp_partition_t* dest = safeDestination();
+  if (!dest) {
+    LOG_ERR("FLASH", "No safe inactive OTA destination");
     return Result::NO_PARTITION;
   }
 
   const size_t firmwareSize = file.fileSize();
+  if (image.size < MIN_FIRMWARE_SIZE || firmwareSize != image.size) return Result::BAD_SIZE;
+  if (firmwareSize > dest->size) return Result::TOO_LARGE;
   LOG_INF("FLASH", "open image size=%u dest=%s @0x%x partsize=%u", static_cast<unsigned>(firmwareSize), dest->label,
           static_cast<unsigned>(dest->address), static_cast<unsigned>(dest->size));
   if (!file.seek(0)) {
@@ -315,6 +354,25 @@ Result flashValidatedFile(HalFile& file, ProgressCb onProgress, void* ctx) {
     if (onProgress) onProgress(streamPos, firmwareSize, ctx);
     delay(1);
   }
+  // Verify what persisted, not the source buffer that was handed to write().
+  // Keep the running image selected until the entire inactive image matches.
+  Sha256 readback;
+  if (!readback.begin()) return Result::BAD_SHA;
+  for (size_t offset = 0; offset < firmwareSize;) {
+    const size_t count = std::min(CHUNK, firmwareSize - offset);
+    if (esp_partition_read(dest, offset, buffer.get(), count) != ESP_OK) {
+      LOG_ERR("FLASH", "Flash readback failed at %u", static_cast<unsigned>(offset));
+      return Result::READ_FAIL;
+    }
+    if (!readback.add(buffer.get(), count)) return Result::BAD_SHA;
+    offset += count;
+    if (offset % BLK == 0) delay(1);
+  }
+  uint8_t digest[SHA_TRAILER];
+  if (!readback.finish(digest) || std::memcmp(digest, image.sha256, sizeof(digest)) != 0) {
+    LOG_ERR("FLASH", "Flash readback did not match the validated image; boot selection unchanged");
+    return Result::BAD_SHA;
+  }
   if (!ota_boot::switchTo(dest)) {
     LOG_ERR("FLASH", "otadata switch failed");
     return Result::OTADATA_FAIL;
@@ -325,9 +383,9 @@ Result flashValidatedFile(HalFile& file, ProgressCb onProgress, void* ctx) {
 Result flashFromSdPath(const char* sdPath, ProgressCb onProgress, void* ctx) {
   // Resolve destination first so validation can enforce the OTA partition
   // limit before the same open file is used for the write pass.
-  const esp_partition_t* dest = esp_ota_get_next_update_partition(nullptr);
-  if (!dest || dest == esp_ota_get_running_partition()) {
-    LOG_ERR("FLASH", "no next-update partition");
+  const esp_partition_t* dest = safeDestination();
+  if (!dest) {
+    LOG_ERR("FLASH", "No safe inactive OTA destination");
     return Result::NO_PARTITION;
   }
 
@@ -337,13 +395,14 @@ Result flashFromSdPath(const char* sdPath, ProgressCb onProgress, void* ctx) {
     return Result::OPEN_FAIL;
   }
 
-  const Result validateRes = validateOpenImageFile(file, dest->size);
+  ValidatedImage image;
+  const Result validateRes = validateOpenImageFile(file, dest->size, image);
   if (validateRes != Result::OK) {
     LOG_ERR("FLASH", "image validation failed: %s", resultName(validateRes));
     file.close();
     return validateRes;
   }
-  const Result result = flashValidatedFile(file, onProgress, ctx);
+  const Result result = flashValidatedFile(file, image, onProgress, ctx);
   file.close();
   return result;
 }

@@ -19,6 +19,8 @@ add_executable(EpubTextGrayscaleTest EpubTextGrayscaleTest.cpp FontRenderingTest
   ${REPO_ROOT}/lib/EpdFont/FontDecompressor.cpp
   ${REPO_ROOT}/lib/EpdFont/SdCardFont.cpp
   ${REPO_ROOT}/lib/Epub/Epub/blocks/TextBlock.cpp
+  ${REPO_ROOT}/src/activities/reader/FootnoteLinkTargets.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/Page.cpp
   ${REPO_ROOT}/lib/Epub/Epub/RuledLineLayout.cpp
   ${REPO_ROOT}/lib/Epub/Epub/hyphenation/HyphenationCommon.cpp
   ${REPO_ROOT}/lib/Memory/BuildScratch.cpp
@@ -71,3 +73,6 @@ target_include_directories(IdleTextScanTest PRIVATE scalable_stubs ${idle_text_i
 target_compile_definitions(IdleTextScanTest PRIVATE ${idle_text_definitions} CROSSINK_SCALABLE_FONTS=1)
 target_link_libraries(IdleTextScanTest PRIVATE crosspoint_test_common GTest::gtest_main)
 gtest_discover_tests(IdleTextScanTest)
+
+target_link_libraries(EpubTextGrayscaleTest PRIVATE host_indic_shaper)
+target_link_libraries(IdleTextScanTest PRIVATE host_indic_shaper)

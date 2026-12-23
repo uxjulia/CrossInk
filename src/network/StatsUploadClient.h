@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 
 // App-facing transport for the CrossPoint stats snapshot API.
@@ -17,11 +18,17 @@ class StatsUploadClient {
                    char* response, size_t capacity, const char* outputPath);
     char response[256]{};
   };
-  explicit StatsUploadClient(Relay* relay = nullptr);
+  using Cancel = bool (*)(void*);
+  static constexpr uint32_t FOREGROUND_TIMEOUT_MS = 15000;
+  static constexpr uint32_t SLEEP_TIMEOUT_MS = 4000;
+  explicit StatsUploadClient(Relay* relay = nullptr, Cancel cancel = nullptr, void* context = nullptr,
+                             uint32_t timeoutMs = FOREGROUND_TIMEOUT_MS);
+
   ~StatsUploadClient();
   void close();
-  // Zero for non-book requests; otherwise require acknowledgment of every book.
-  Result put(const char* endpoint, const char* payload, unsigned bookCount, bool daily = false,
+  uint64_t acknowledgedAt() const { return uploadAcknowledgedAt; }
+  // Nonzero book and daily counts require acknowledgment of every submitted item.
+  Result put(const char* endpoint, const char* payload, unsigned bookCount, unsigned dailyCount = 0,
              const char* sessionId = nullptr);
   // Stream a staged JSON file when supported by the SDK; otherwise buffer in
   // PSRAM or internal RAM only when the normal TLS headroom can be retained.
@@ -51,12 +58,17 @@ class StatsUploadClient {
   static bool deviceId(char* out, size_t capacity);
 
  private:
-  Result putBody(const char* endpoint, const char* payload, unsigned bookCount, bool daily, const char* sessionId,
-                 const char* filePath);
-  Result acceptUpload(const char* endpoint, unsigned bookCount, bool daily, const char* sessionId, int status,
+  Result putBody(const char* endpoint, const char* payload, unsigned bookCount, unsigned dailyCount,
+                 const char* sessionId, const char* filePath);
+  Result acceptUpload(const char* endpoint, unsigned bookCount, unsigned dailyCount, const char* sessionId, int status,
                       bool complete, const char* response);
   Result acceptStreak(int status, bool complete, const char* response);
   Relay* relay;
+  Cancel cancel;
+  void* cancelContext;
+  uint32_t timeoutMs;
+  uint64_t uploadAcknowledgedAt = 0;
+  bool cancelled() const { return cancel && cancel(cancelContext); }
   struct Impl;
   std::unique_ptr<Impl> impl;
 };

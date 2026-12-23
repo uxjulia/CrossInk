@@ -68,10 +68,14 @@ Good to know:
 
 ## Hyphenation packs
 
-English hyphenation is included. **Hyphenation Packs** shows what your firmware
-can download. You can also install compatible packs from SD, even if they are
-not in the download catalog. Finnish is available both over Wi-Fi and in the
-release ZIP.
+English hyphenation is included. In addition to the legacy downloadable packs,
+supported firmware offers Albanian, Belarusian, Bulgarian, Catalan, Croatian,
+Czech, Danish, Dutch, Finnish, Galician, Icelandic, Kurmanji, Latin, Lithuanian,
+Mongolian (Cyrillic), Norwegian, Serbian (Cyrillic), Slovenian, and Turkish.
+Norwegian uses `no` (not `nb` or `nn`), and the Kurmanji pack uses `ku`.
+Catalan words containing a middle dot (`l·l`) do not use pattern hyphenation.
+
+The matching language ZIP includes the same packs for SD installation.
 
 A book uses the pack for its own language, regardless of your menu language.
 If a downloadable pack is missing, CrossInk offers once per reading session to open
@@ -102,15 +106,8 @@ replaced. English is always available and cannot be removed.
 The [CrossPoint hyphenation asset archive](https://github.com/crosspoint-reader/crosspoint-assets/releases/expanded_assets/hyphenation-v1-d81cc50)
 also has compatible [Danish](https://github.com/crosspoint-reader/crosspoint-assets/releases/download/hyphenation-v1-d81cc50/hyph-da.cphyph)
 and [Finnish](https://github.com/crosspoint-reader/crosspoint-assets/releases/download/hyphenation-v1-d81cc50/hyph-fi.cphyph) packs.
-Not every pack in that archive is compatible. Use the CrossInk release ZIP
-first; its extra packs are for SD installation and do not appear in Wi-Fi
-downloads. The extra packs cover Albanian, Bulgarian, Catalan, Croatian,
-Czech, Danish, Dutch, Galician, Icelandic, Kurmanji, Latin,
-Lithuanian, Norwegian, and Slovenian.
-
-The Kurmanji pack matches `ku` and the Norwegian pack matches `no`, not
-`nb` or `nn`. Catalan words containing a middle dot (`l·l`) do not use
-pattern hyphenation.
+Use the matching CrossInk release ZIP first, as compatibility varies across
+packs in the CrossPoint archive.
 
 You can copy a compatible community or self-made pack to
 `/.crossink/hyphenation/hyph-xx.cphyph`. Replace `xx` with the lowercase
@@ -177,17 +174,25 @@ Copy the result to the SD card and install it as described above. Try it
 with an EPUB tagged for that language. If you share your pack, include
 the original pattern source and any license notices required by its terms.
 
-Keep the SD copies if you switch firmware versions. Older builds still read
-their supported installed packs, but do not show local-only packs. If you change
-any installed packs on an older build, reinstall your local-only packs from SD
-when you return to a build that supports them.
-
 Turn **Hyphenation** on under **Settings > Reader > Page Layout** to use automatic
 hyphenation. Turning it off does not remove your packs. Hyphens already present
 in a book's text still appear.
 
 Books adjust automatically after a pack changes. You do not need to clear the
 book cache, and your bookmarks and reading position are kept.
+
+Before downgrading to firmware without Dutch support, delete the installed
+Dutch pack in **Hyphenation Packs** and let the reader restart. This keeps your
+other installed packs visible to the older firmware. If you already
+downgraded and some packs are missing, reinstall them from their SD files or
+download them again. The older firmware may only see an earlier set of packs,
+or none, if its newest stored sets contain Dutch.
+
+Keep your SD copies when switching versions. If an older build drops supplemental
+or community packs while updating its installed packs, reinstall them from SD
+when you return to a build that supports them.
+
+Release maintainers: see [Hyphenation download catalog compatibility](./hyphenation-catalogs.md).
 
 ## Create or edit a translation
 

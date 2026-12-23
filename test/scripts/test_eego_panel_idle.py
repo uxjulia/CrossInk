@@ -7,7 +7,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / 'src/main.cpp').read_text()
 start = source.index('static void idleDisplayWhileAwake(')
-end = source.index('\nvoid loop()', start)
+end = source.index('\n}', start) + 2
 production = source[start:end]
 loop = source[source.index('\nvoid loop()'):]
 # USB work must run before its idle check, even though it skips the normal loop.
@@ -22,8 +22,10 @@ normal = loop[usb_end:]
 assert normal.index('halTiltSensor.update(') < normal.index('const bool userInputReceived')
 input_start = normal.index('const bool userInputReceived')
 input_end = normal.index(';', input_start)
-for event in ('gpio.wasAnyPressed()', 'gpio.wasAnyReleased()', 'gpio.wasTouchActivity()',
-              'halTiltSensor.hadActivity()'):
+helper = source[source.index('static bool buttonOrTouchActivity()'):source.index('static void loopIsolatedBoot()')]
+for event in ('gpio.wasAnyPressed()', 'gpio.wasAnyReleased()', 'gpio.wasTouchActivity()'):
+    assert event in helper
+for event in ('buttonOrTouchActivity()', 'halTiltSensor.hadActivity()'):
     assert event in normal[input_start:input_end]
 assert input_end < normal.index('idleDisplayWhileAwake();')
 assert normal.index('idleDisplayWhileAwake();') < normal.index('if (wakePowerReleasePending')

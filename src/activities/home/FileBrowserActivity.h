@@ -3,6 +3,7 @@
 #include <FileIndex.h>
 #include <FreeInkApp.h>
 #include <FreeInkUIGfxRenderer.h>
+#include <I18n.h>
 
 #include <array>
 #include <atomic>
@@ -17,10 +18,12 @@
 #include "components/SwipeDeleteRow.h"
 #include "util/ButtonNavigator.h"
 
+struct Rect;
+
 class FileBrowserActivity final : public Activity {
  public:
   // Picker modes return their selected path via ActivityResult.
-  enum class Mode { Books, PickFirmware, PickDirectory };
+  enum class Mode { Books, PickFirmware, PickDirectory, PickRecoveryFirmware };
 
  private:
   // FreeInkApp hosts the file list (themed rows, icons, touch routing); the
@@ -43,9 +46,7 @@ class FileBrowserActivity final : public Activity {
   bool isPinnedBootFavorite(const std::string& fullPath) const;
   PendingOverlayResume syncReturnResume() const;
   void showFileActionMenu(const std::string& entry, bool ignoreInitialConfirmRelease = false);
-  void startRenameFile(const std::string& fullPath, const std::string& entry);
-  void renameFile(const std::string& oldPath, const std::string& oldEntry, const std::string& newStem,
-                  const std::string& extension);
+  void startRenameFile(const std::string& fullPath);
 
   ButtonNavigator buttonNavigator;
 
@@ -63,6 +64,10 @@ class FileBrowserActivity final : public Activity {
   bool lockNextConfirmRelease = false;
 
   Mode mode = Mode::Books;
+  StrId directoryPickerTitle;
+  bool picksFirmware() const { return mode == Mode::PickFirmware || mode == Mode::PickRecoveryFirmware; }
+  size_t recoveryOffset = 0;
+  bool recoveryMore = false;
 
   // Files state
   static constexpr size_t INDEX_ROW_CACHE_SIZE = 32;
@@ -105,6 +110,8 @@ class FileBrowserActivity final : public Activity {
   static void onSettingsEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onSelectDirectoryEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiApp::ScreenType& screen);
+  bool showsSideButtonHints() const;
+  Rect listHeaderRect() const;
   void selectDirectory();
   void activateSelected();
   void navigateBack();
@@ -134,7 +141,10 @@ class FileBrowserActivity final : public Activity {
   freeink::ui::Rect simulatorDirectorySelectRect() const { return directorySelectRect; }
 #endif
   explicit FileBrowserActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string initialPath = "/",
-                               Mode mode = Mode::Books);
+                               Mode mode = Mode::Books, StrId directoryPickerTitle = StrId::STR_SELECT_RECEIVE_FOLDER);
+  bool isUsableBootScreen() const override {
+    return mode == Mode::PickRecoveryFirmware && fileNameBuffer && !fileListMemoryLimited && !fileListReadFailed;
+  }
   bool handleFrontlightPanelResult(const FrontlightPanelResult& result) override;
   void onFrontlightPanelClosed() override;
   void onEnter() override;

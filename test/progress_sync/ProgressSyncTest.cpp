@@ -168,6 +168,60 @@ TEST_F(ProgressSync, SingleProgressUsesSameStagedAndCompleteResponseRules) {
   testHttp.replies = {{"{\"percentage\":0.5}", 200, false}};
   EXPECT_EQ(Client::getProgress(DOCUMENT, progress), Client::NETWORK_ERROR);
 }
+TEST_F(ProgressSync, NormalizesLegacyAndRichEpubLocatorsOnBothDownloadPaths) {
+  const std::string position = R"("percentage":0.5,"progress":"/body[1]/DocFragment[2]/body/p[1]/text()[1].3",)"
+                               R"("position":{"pctQ":500000,"xpath":"/body/DocFragment[2]/body[1]/p[1]/text()[1].3"})";
+  constexpr const char* canonical = "/body/DocFragment[2]/body/p[1]/text()[1].3";
+  KOReaderProgress progress;
+  testHttp.replies = {{"{" + position + "}"}};
+  ASSERT_EQ(Client::getProgress(DOCUMENT, progress), Client::OK);
+  ASSERT_TRUE(progress.position.has_value());
+  EXPECT_EQ(progress.progress, canonical);
+  EXPECT_EQ(progress.position->xpath, canonical);
+  testHttp = {};
+  testHttp.replies = {{R"({"cursor":101,"more":false,"changes":[{"document":")" + DOCUMENT + "\"," + position + "}]}"}};
+  ASSERT_EQ(pull(), Client::OK);
+  ASSERT_EQ(changes.size(), 1u);
+  ASSERT_TRUE(changes.front().position.has_value());
+  EXPECT_EQ(changes.front().progress, canonical);
+  EXPECT_EQ(changes.front().position->xpath, canonical);
+}
+
+TEST_F(ProgressSync, UnattendedGetDistinguishesMissingFromUnknownOrMalformedRemote) {
+  KOReaderProgress progress{};
+  const auto notCancelled = [](void*) { return false; };
+  for (const auto* json : {R"({"progress":"/body/p[1]"})", R"({"wrong":true})", R"({"percentage":1.3})",
+                           R"({"percentage":"0.4"})", "[]", "{} trailing data"}) {
+    testHttp = {};
+    testHttp.replies = {{json}};
+    EXPECT_EQ(Client::getProgress(DOCUMENT, progress, notCancelled), Client::JSON_ERROR) << json;
+  }
+  testHttp = {};
+  testHttp.replies = {{" { } "}};
+  EXPECT_EQ(Client::getProgress(DOCUMENT, progress, notCancelled), Client::NOT_FOUND);
+  testHttp = {};
+  testHttp.replies = {{R"({"percentage":1})"}};
+  EXPECT_EQ(Client::getProgress(DOCUMENT, progress, notCancelled), Client::OK);
+  EXPECT_EQ(progress.percentage, 1.0f);
+  EXPECT_EQ(testHttp.timeout, 4000U);
+}
+
+TEST_F(ProgressSync, UnattendedGetAndPutAbortDuringTransport) {
+  KOReaderProgress progress{};
+  progress.document = DOCUMENT;
+  const auto abortDuringTransport = [](void* calls) { return ++*static_cast<unsigned*>(calls) >= 3; };
+  unsigned calls = 0;
+  testHttp.replies = {{std::string(8000, 'x')}};
+  EXPECT_EQ(Client::getProgress(DOCUMENT, progress, abortDuringTransport, &calls), Client::NETWORK_ERROR);
+  EXPECT_LT(testHttp.streamedBytes, 128U);
+  testHttp = {};
+  testHttp.replies = {{std::string(8000, 'x')}};
+  calls = 0;
+  EXPECT_EQ(Client::updateProgress(progress, abortDuringTransport, &calls), Client::NETWORK_ERROR);
+  EXPECT_EQ(testHttp.timeout, 4000U);
+  EXPECT_LT(testHttp.streamedBytes, 128U);
+}
+
 TEST_F(ProgressSync, BoundsIgnoredPutReplyAndRejectsIncompleteAcknowledgement) {
   KOReaderProgress progress{};
   progress.document = DOCUMENT;

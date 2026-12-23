@@ -58,14 +58,15 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
 
   // First open: building the spine/TOC index (book.bin) takes a couple of seconds. Show the
   // indexing popup so it isn't a silent wait on the home screen. The cachePath/hash is known at
-  // construction, so this check is valid before load(); a cached open loads in a blink -> no popup.
+  // construction, so this check is valid before load().
   const bool uncached = !Storage.exists((epub->getCachePath() + "/book.bin").c_str());
   if (uncached) {
     // The popup replaces the restored Quick Resume frame, so the reader must clean it.
     allowFastInitialRefresh = false;
     openingFeedback.showIndexing(renderer);
+  } else if (openingFeedback.showCachedEpubLoading(renderer)) {
+    allowFastInitialRefresh = false;
   }
-  if (openingFeedback.showIfPending(renderer)) allowFastInitialRefresh = false;
   // Lend the framebuffer's 48 KB for every EPUB load: even a cached book may
   // rebuild stale/missing CSS and need miniz's ~43 KB streaming workspace. The
   // panel keeps showing its last image, and the next activity redraws fully.
@@ -75,7 +76,11 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
       Epub::XLocationLoadMode::Immediate, true);
   if (loaded) epub->ensureOptimizerImageIndex();
   loan.end();
-  if (loaded && openingFeedback.showIfPending(renderer)) allowFastInitialRefresh = false;
+  // The framebuffer is available again. Don't leave a slow cached metadata
+  // open silent while the reader resolves and loads its first layout.
+  if (loaded && !uncached && openingFeedback.showCachedEpubLoading(renderer)) {
+    allowFastInitialRefresh = false;
+  }
   // The reader applies its settings on entry; failed opens return to the original UI.
   renderer.setOrientation(previousOrientation);
   if (loaded) {
@@ -157,7 +162,7 @@ void ReaderActivity::onGoToEpubReader(std::unique_ptr<Epub> epub,
   const bool skipRecentBookUpdateOnEntry = allowFastInitialRefresh;
   activityManager.replaceActivity(std::make_unique<EpubReaderActivity>(
       renderer, mappedInput, std::move(epub), std::move(readerSettings), initialRefreshCountdown(),
-      cleanImageBaseOnEntry, skipRecentBookUpdateOnEntry, openingFeedback));
+      cleanImageBaseOnEntry, skipRecentBookUpdateOnEntry, openingFeedback, fromBookSelection));
 }
 
 void ReaderActivity::onGoToBmpViewer(const std::string& path) {
@@ -190,9 +195,6 @@ void ReaderActivity::onEnter() {
     return;
   }
 
-  // Quick Resume already shows the book page. A loading notice would blank it.
-  if (!keepWakeFrame) openingFeedback.start();
-
   if (isImagePreviewFile(initialBookPath)) {
     GUI.drawPopup(renderer, tr(STR_LOADING));
     onGoToBmpViewer(initialBookPath);
@@ -201,6 +203,7 @@ void ReaderActivity::onEnter() {
 
   currentBookPath = initialBookPath;
   if (isXtcFile(initialBookPath)) {
+    openingFeedback.start(notice);
     auto xtc = loadXtc(initialBookPath);
     if (!xtc) {
       onGoBack();
@@ -208,6 +211,7 @@ void ReaderActivity::onEnter() {
     }
     onGoToXtcReader(std::move(xtc));
   } else if (isTxtFile(initialBookPath)) {
+    openingFeedback.start(notice);
     auto txt = loadTxt(initialBookPath);
     if (!txt) {
       onGoBack();
@@ -215,12 +219,26 @@ void ReaderActivity::onEnter() {
     }
     onGoToTxtReader(std::move(txt));
   } else {
+    // Prefer one opening notice: Loading for slow cached work, Indexing for rebuilds.
+#ifdef SIMULATOR
+    const bool usablePsram = ESP.getPsramSize() > 0;
+#else
+    const bool usablePsram = psramHeapAvailable();
+#endif
+    // A cached wake already has a readable Quick Resume frame. Keep real
+    // indexing feedback available if the saved layout cannot be reused.
+    openingFeedback.start(usablePsram ? ReaderOpeningNotice::DelayedIndexing : ReaderOpeningNotice::IndexingOnly,
+                          notice == ReaderOpeningNotice::Disabled);
+#if LOG_LEVEL >= 2
+    const auto epubOpenStarted = millis();
+#endif
     auto result = loadEpub(initialBookPath);
     if (!result.epub) {
       queueEpubOpenAlert(result.failure);
       onGoBack();
       return;
     }
+    LOG_DBG("OPEN", "EPUB metadata and opener work: %lu ms", millis() - epubOpenStarted);
     onGoToEpubReader(std::move(result.epub), std::move(result.readerSettings));
   }
 }

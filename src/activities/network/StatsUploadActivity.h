@@ -132,9 +132,6 @@ class StatsUploadActivity final : public Activity {
   uint32_t progressDone = 0;
   uint32_t progressTotal = 0;
   std::string currentBook;  // shown under the progress text
-  // What the last uploadBookExtras() call failed to send (SyncPending bits).
-  uint8_t extrasFailedParts = 0;
-  std::string extrasFailureReason;  // and why (a translated message)
   uint32_t statsUploaded = 0;
   uint32_t clippingsUploaded = 0;
   uint32_t statsFailed = 0;
@@ -142,6 +139,7 @@ class StatsUploadActivity final : public Activity {
   // ReadingStats scope: one request carries several books (fixed buffer, this action only).
   std::unique_ptr<char[]> batchBuffer;
   StatsUploadPayload::BookBatch batch{nullptr, 0};
+  uint8_t batchFinishedWork[StatsUploadPayload::BookBatch::MAX_ITEMS]{};
   std::vector<std::string> batchPaths;  // books in the queued request, cleared/stamped on success
   Phase phase = Phase::Done;
   uint32_t catchupStamp = 0;  // this catch-up's id while phase is CatchUp
@@ -222,11 +220,10 @@ class StatsUploadActivity final : public Activity {
   // Sends the queued positions; marks each book uploaded or failed.
   void flushProgressBatch();
   void bookDone(const std::string& bookPath);
-  bool hasSyncableExtras(const std::string& bookPath) const;
   // False only when the book definitely has no usable saved position.
   static bool hasUsableSavedPosition(const std::string& bookPath);
   static bool collectChange(const KOReaderProgressChange& change, void* context);
-  bool uploadBookExtras(const std::string& bookPath, bool* sentAny = nullptr);
+  void syncBookWithoutPosition(const std::string& bookPath);
   void leave();
   void recordExtras(bool statsOk, bool clippingsOk, bool statsError, bool clippingsError);
   void fail(const char* text);

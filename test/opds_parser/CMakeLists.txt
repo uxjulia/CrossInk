@@ -41,3 +41,6 @@ add_test(NAME OpdsFeedRecoveryRegression
 
 add_test(NAME UpstreamConfirmationRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_upstream_confirmations.py)
+
+add_test(NAME OpdsProgressRefreshRegression
+  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_opds_progress_refresh.py)

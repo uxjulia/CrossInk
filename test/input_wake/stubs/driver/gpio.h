@@ -32,6 +32,10 @@ inline int gpio_isr_handler_remove(int pin) {
   wakeHandlers[pin].handler = nullptr;
   return ESP_OK;
 }
+inline int gpio_get_level(gpio_num_t pin) {
+  if (beforeInputRead) beforeInputRead();
+  return gpioLevels[pin];
+}
 inline int gpio_intr_disable(int) { return ESP_OK; }
 inline void gpio_hold_dis(int) {}
 inline void gpio_hold_en(int) {}

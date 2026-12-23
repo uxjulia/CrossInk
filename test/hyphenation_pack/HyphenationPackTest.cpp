@@ -23,6 +23,9 @@ bool supported(const char* code, uint8_t prefix, uint8_t suffix) {
     if (!std::strcmp(candidate, code)) return prefix == 2 && suffix == 2;
   return false;
 }
+bool extended(const char* code, uint8_t prefix, uint8_t suffix) {
+  return supported(code, prefix, suffix) || (!std::strcmp(code, "nl") && prefix == 2 && suffix == 2);
+}
 struct Device {
   std::vector<uint8_t> bytes = std::vector<uint8_t>(PARTITION_SIZE, 0xff);
   int failAt = -1;
@@ -91,15 +94,46 @@ bool locallySupported(const char* code, uint8_t prefix, uint8_t suffix) {
          (!std::strcmp(code, "cs") || !std::strcmp(code, "fi") || !std::strcmp(code, "tr"));
 }
 
-Store boot(Device& device) {
+Store boot(Device& device, Supported compatibility = supported) {
   Store store;
-  assert(store.begin(device.flash(), supported) == Result::Ok);
+  assert(store.begin(device.flash(), compatibility) == Result::Ok);
   return store;
+}
+void downgradeCompatibility() {
+  Device device;
+  Entry entry;
+  auto german = pack("de");
+  auto dutch = pack("nl");
+  auto french = pack("fr");
+  auto current = boot(device, extended);
+  assert(current.install(input(german)) == Result::Ok);
+  current = boot(device, extended);
+  assert(current.install(input(dutch)) == Result::Ok);
+  current = boot(device, extended);
+  assert(current.find("nl", entry));
+  // One older bank without Dutch is still readable by legacy firmware.
+  auto old = boot(device);
+  assert(old.count() == 1 && old.find("de", entry));
+  assert(old.install(input(dutch)) == Result::Unsupported);
+
+  // The next write makes both banks contain Dutch. Legacy firmware now
+  // skips both banks rather than reinterpreting a pack it cannot use.
+  assert(current.install(input(french)) == Result::Ok);
+  current = boot(device, extended);
+  assert(current.count() == 3);
+  assert(boot(device).count() == 0);
+
+  // Removing Dutch on the new firmware before downgrade republishes a bank
+  // containing all the other installed packs in the unchanged store format.
+  assert(current.remove("nl") == Result::Ok);
+  old = boot(device);
+  assert(old.count() == 2 && old.find("de", entry) && old.find("fr", entry) && !old.find("nl", entry));
+  device.checkUi();
 }
 
 Store bootWithLocal(Device& device) {
   Store store;
-  assert(store.begin(device.flash(), supported, locallySupported) == Result::Ok);
+  assert(store.begin(device.flash(), supported, 0, locallySupported) == Result::Ok);
   return store;
 }
 
@@ -167,6 +201,25 @@ void sourceValidation() {
   broken.read = [](void*, size_t, void*, size_t) { return false; };
   assert(validate(broken, supported, entry) == Result::Io);
   assert(validate({}, supported, entry) == Result::Invalid);
+}
+void reservedTailTests() {
+  Device device;
+  Store store;
+  const size_t reserved = CAPACITY / 2 - 2 * SECTOR_SIZE;
+  assert(store.begin(device.flash(), supported, reserved) == Result::Ok);
+  assert(store.availablePayloadBytes("de") == SECTOR_SIZE);
+  auto large = pack("de", SECTOR_SIZE + 1);
+  assert(store.install(input(large)) == Result::NoSpace);
+  assert(device.mutations == 0);
+  auto small = pack("de", 1000);
+  assert(store.install(input(small)) == Result::Ok);
+  Store rebooted;
+  assert(rebooted.begin(device.flash(), supported, reserved) == Result::Ok);
+  Entry entry;
+  assert(rebooted.find("de", entry));
+  assert(rebooted.availablePayloadBytes("fr") == SECTOR_SIZE - 1000);
+  assert(tailAvailable(device.flash(), CAPACITY / 2, CAPACITY / 2, reserved));
+  device.checkUi();
 }
 void storageTests() {
   assert(crc32("123456789", 9) == 0xcbf43926u);
@@ -299,12 +352,37 @@ void localOnlyBankDoesNotResurrectRemovedPacks() {
   device.checkUi();
 }
 
+void releasedDutchExtensionRemainsReadableOnRollback() {
+  Device device;
+  const auto local = [](const char* code, uint8_t prefix, uint8_t suffix) {
+    return prefix == 2 && suffix == 2 && (!std::strcmp(code, "nl") || locallySupported(code, prefix, suffix));
+  };
+  auto german = pack("de");
+  auto dutch = validLocalPack("nl");
+  auto czech = validLocalPack("cs");
+  assert(boot(device).install(input(german)) == Result::Ok);
+  Store release;
+  assert(release.begin(device.flash(), supported, 0, local) == Result::Ok);
+  assert(release.install(input(dutch)) == Result::Ok);
+  Store upgrade;
+  assert(upgrade.begin(device.flash(), extended, 0, local) == Result::Ok);
+  Entry entry;
+  assert(upgrade.find("nl", entry));
+  const auto original = identity(entry);
+  assert(upgrade.install(input(czech)) == Result::Ok);
+  Store rolledBack;
+  assert(rolledBack.begin(device.flash(), supported, 0, local) == Result::Ok);
+  assert(rolledBack.count() == 3 && rolledBack.find("nl", entry) && identity(entry) == original);
+  assert(boot(device).count() == 1);
+  device.checkUi();
+}
+
 void localTailReservationTests() {
   Device device;
   const size_t reserve = CAPACITY / 2 - 2 * SECTOR_SIZE;
   auto bootReserved = [&] {
     Store store;
-    assert(store.begin(device.flash(), supported, locallySupported, reserve) == Result::Ok);
+    assert(store.begin(device.flash(), supported, reserve, locallySupported) == Result::Ok);
     return store;
   };
   auto german = pack("de", SECTOR_SIZE - 4);
@@ -320,9 +398,9 @@ void localTailReservationTests() {
   assert(store.install(input(french)) == Result::NoSpace);
   assert(device.mutations == 0);
   assert(store.remove("cs") == Result::Ok);
-  // No extension: retain legacy ability to install into the remaining bank.
-  assert(bootReserved().install(input(french)) == Result::Ok);
-  assert(boot(device).count() == 2);
+  // The development shaping reservation also applies without an extension.
+  assert(bootReserved().install(input(french)) == Result::NoSpace);
+  assert(boot(device).count() == 1);
   device.checkUi();
 }
 
@@ -436,42 +514,40 @@ void localDiscoveryStorageTests() {
 int main(int argc, char** argv) {
   sourceValidation();
   storageTests();
+  reservedTailTests();
+  downgradeCompatibility();
   localDiscoveryStorageTests();
   localOnlyBankDoesNotResurrectRemovedPacks();
   localTailReservationTests();
-  // SD-only packs are installed individually; the reader has a 10-pack
-  // bank limit, so do not assume every pack in the release ZIP fits at once.
-  if (argc > 1 && std::strcmp(argv[1], "--sd-packs") == 0) {
+  releasedDutchExtensionRemainsReadableOnRollback();
+  if (argc > 1 && std::strcmp(argv[1], "--supplemental") == 0) {
+    const auto compatible = [](const char* code, uint8_t left, uint8_t right) {
+      return std::strcmp(code, "en") != 0 && left == 2 && right == 2;
+    };
     for (int i = 2; i < argc; ++i) {
       std::ifstream stream(argv[i], std::ios::binary);
       assert(stream);
       std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(stream)), {});
-      Entry entry;
-      const auto local = [](const char* code, uint8_t prefix, uint8_t suffix) {
-        return code && code[0] >= 'a' && code[0] <= 'z' && code[1] >= 'a' && code[1] <= 'z' && !code[2] &&
-               std::strcmp(code, "en") && prefix == 2 && suffix == 2;
-      };
-      const auto valid = validate(input(bytes), local, entry);
-      if (valid != Result::Ok) std::fprintf(stderr, "%s: %s\n", argv[i], resultName(valid));
-      assert(valid == Result::Ok);
-      assert(!supported(entry.code, entry.minPrefix, entry.minSuffix));
-      char code[3];
-      std::memcpy(code, entry.code, sizeof(code));
-      const uint32_t packId = identity(entry);
+      Entry checked;
+      assert(validate(input(bytes), compatible, checked) == Result::Ok);
+      assert(!extended(checked.code, checked.minPrefix, checked.minSuffix));
       Device flash;
+      auto dutch = pack("nl");
+      assert(boot(flash, extended).install(input(dutch)) == Result::Ok);
       Store store;
-      constexpr size_t C3_RESERVED_TAIL = 384 * 1024;
-      assert(store.begin(flash.flash(), supported, local, C3_RESERVED_TAIL) == Result::Ok);
+      assert(store.begin(flash.flash(), extended, 384 * 1024, compatible) == Result::Ok);
       assert(store.install(input(bytes)) == Result::Ok);
-      Store restarted;
-      assert(restarted.begin(flash.flash(), supported, local, C3_RESERVED_TAIL) == Result::Ok);
-      assert(restarted.count() == 1 && restarted.find(code, entry) && identity(entry) == packId);
-      assert(boot(flash).count() == 0);
+      Store reopened;
+      assert(reopened.begin(flash.flash(), extended, 384 * 1024, compatible) == Result::Ok);
+      Entry result;
+      assert(reopened.count() == 2 && reopened.find("nl", result));
+      assert(reopened.find(checked.code, result) && identity(result) == identity(checked));
+      const auto older = boot(flash, extended);
+      assert(older.count() == 1 && older.find("nl", result) && !older.find(checked.code, result));
       flash.checkUi();
     }
     return 0;
   }
-
   // Exercise release-generated real dictionaries through the production loader.
   Device device;
   for (int i = 1; i < argc; ++i) {
@@ -486,17 +562,17 @@ int main(int argc, char** argv) {
       ++*static_cast<size_t*>(context);
       return true;
     };
-    assert(validate(input(bytes), supported, checked, options) == Result::Ok);
+    assert(validate(input(bytes), extended, checked, options) == Result::Ok);
     // A yielding callback must not run once per trie node/edge. This bound
     // catches the previous hundreds of thousands of calls for the German pack.
     assert(polls <= bytes.size() / 16 + 64);
     polls = 0;
     options.continueWork = [](void* context) { return ++*static_cast<size_t*>(context) < 3; };
-    assert(validate(input(bytes), supported, checked, options) == Result::Cancelled);
+    assert(validate(input(bytes), extended, checked, options) == Result::Cancelled);
     assert(polls == 3 && !checked.code[0]);
-    auto store = boot(device);
+    auto store = boot(device, extended);
     assert(store.install(input(bytes)) == Result::Ok);
     device.checkUi();
   }
-  if (argc > 1) assert(boot(device).count() == static_cast<size_t>(argc - 1));
+  if (argc > 1) assert(boot(device, extended).count() == static_cast<size_t>(argc - 1));
 }

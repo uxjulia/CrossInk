@@ -24,12 +24,10 @@ struct PluginRef {
   std::string dir;           // exact discovered installation directory
   std::string title;         // from device.json or manifest.json (falls back to name)
   std::string description;   // one-line summary, if provided
+  std::string pickerValue;   // installed version (if valid) and optional chevron
   std::string manifestPath;  // device.json path, "" for a web-only plugin
   PluginLocations::DeviceKind deviceKind = PluginLocations::DeviceKind::None;
 };
-
-// Rescan plugin roots on demand; metadata is owned by the picker.
-std::vector<PluginRef> discoverPlugins();
 
 // Manifest-driven picker, catalog, download, and sign-in screens.
 // See docs/sd-plugins.md for the device.json schema.
@@ -84,14 +82,18 @@ class PluginCatalogActivity final : public CatalogActivity {
     int pageSize = 8;
     // Named JSON views override the browse URL/body; Back returns to their picker.
     struct BrowseList {
-      std::string title, url, body;
+      std::string title, url, body, id;
       std::string noticeTitle, noticeMessage, noticeConfirm, noticeCancel;
       bool fromIndex = false;
       bool hasNotice() const { return !noticeMessage.empty(); }
     };
     std::vector<BrowseList> browseLists;
-    // Optional remote index that supplies the named JSON views dynamically.
+    // Optional remote index appended to the fixed lists for this catalog visit.
     std::string browseListsUrl;
+    pluginhttp::Headers listsHeaders;
+    std::string listsItemsPath, listsTitlePath, listsUrlPath, listsIdPath, listsRequiresPath;
+    size_t fixedListCount = 0;
+    bool listIndexLoaded = false;
     // JSON search overrides URL/body independently; empty fields reuse browse.
     std::string searchUrl, searchBody;
     bool hasSearch() const { return (!searchUrl.empty() || !searchBody.empty()) && browseFormat != "xml"; }
@@ -184,7 +186,7 @@ class PluginCatalogActivity final : public CatalogActivity {
   bool wantsListPicker() const;
   void openList(int index);
   bool loadManifest();
-  bool loadBrowseListIndex();
+  bool loadBrowseListIndex(int& status);
   bool loadToken();
   void loadConfig();
   bool saveToken(const std::string& value);
@@ -247,7 +249,7 @@ class PluginCatalogActivity final : public CatalogActivity {
   bool fetchBrowseResponse();
   int apiRequest(const pluginhttp::RequestSpec& req, String& out);
   pluginhttp::RequestSpec substitutedRequest(const pluginhttp::RequestSpec& req, const Item* item = nullptr) const;
-  std::string substituted(std::string tpl, const Item* item) const;
+  std::string substituted(std::string tpl, const Item* item, bool includeListId = true) const;
   // Where downloads land: a "dest_dir" in the plugin's config.json (its web
   // card can offer the setting), else the manifest's download.dest_dir.
   std::string downloadDir() const;

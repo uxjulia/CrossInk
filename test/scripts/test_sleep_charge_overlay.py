@@ -7,7 +7,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / "src/main.cpp").read_text()
 start = source.index("struct SleepChargeOverlay {")
-end = source.index("\n#endif\n\nvoid enterDeepSleep", start)
+hold = source.index("static bool holdSleepWhileUsbPowered(", start)
+end = source.index("\n}\n#endif", hold) + 2
 production = source[start:end]
 harness = r'''
 
@@ -84,6 +85,8 @@ struct { bool ready() const { return true; } } Storage;
 #endif
 namespace BatteryDiagnosticLog {
   std::vector<int> observed;
+  bool loggingEnabled = true;
+  bool enabled() { return loggingEnabled; }
   void pollChargeComplete(const char*, const int* painted, const HalPowerManager::ChargerStatus*) { observed.push_back(*painted); }
 }
 struct PowerManager {
@@ -104,6 +107,7 @@ struct PowerManager {
 checks = r'''
 void reset() {
   BatteryDiagnosticLog::observed.clear();
+  BatteryDiagnosticLog::loggingEnabled = true;
   renderer.frame.fill(0xa5);
   allocationFails = locked = wake = restoreFails = false;
   usb = retainedSupported = true;
@@ -120,6 +124,9 @@ int main() {
 #else
   assert(BatteryDiagnosticLog::observed.empty());
 #endif
+  reset(); BatteryDiagnosticLog::loggingEnabled = false;
+  assert(!holdSleepWhileUsbPowered());
+  assert(callbacks == 2 && paints == 2 && BatteryDiagnosticLog::observed.empty());
   // Sleep can be entered while ActivityManager already owns its non-recursive lock.
   // Both painting and restoring must preserve that ownership without reacquiring.
   reset(); callerOwnsLock = true;

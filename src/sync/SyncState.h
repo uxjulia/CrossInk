@@ -32,6 +32,9 @@ struct SyncState {
 
   std::string baseUrl;
   std::string username;
+  // Once per account, repeat stats catch-up when the metadata protocol is enabled.
+  bool finishedMetadataPolicy = false;
+  static bool prepareFinishedMetadataCatchup(bool enabled);
   // Whole-card catch-ups: every book's saved stats / clippings were sent at
   // least once with that data's What to Sync toggle on.
   bool statsCaughtUp = false;

@@ -75,12 +75,16 @@ class OpdsBookBrowserActivity final : public Activity {
   std::vector<std::string> navigationHistory;
   std::string currentPath;
   std::string searchTemplate;
-  std::string searchBaseUrl;  // Final feed/descriptor URL; templates remain unencoded until expansion.
+  std::string searchDescriptionUrl;  // Resolved against the feed, fetched only when searching.
+  std::string searchBaseUrl;         // Final feed/descriptor URL; templates remain unencoded until expansion.
   int selectorIndex = 0;
   std::string errorMessage;
   std::string statusMessage;
   size_t downloadProgress = 0;
   size_t downloadTotal = 0;
+  freeink::ui::Rect downloadProgressRect{};
+  freeink::ui::Rect lastDownloadProgressRect{};
+  GfxRenderer::Orientation lastDownloadOrientation{};
 
   OpdsCatalogClient catalogClient;
   OpdsServer server;  // Copied at construction — safe even if the store changes during browsing
@@ -140,6 +144,8 @@ class OpdsBookBrowserActivity final : public Activity {
   void downloadBook(DownloadRequest request, const std::string& approvedPath = "");
   void finishDownload(DownloadRequest request, HttpDownloader::DownloadError result, const std::string& resolvedPath);
   void restoreCatalogAfterDownload();
+  bool hasSearch() const { return !searchTemplate.empty() || !searchDescriptionUrl.empty(); }
+  bool ensureSearchTemplate();
   void launchSearch();
   void performSearch(const std::string& query);
   bool preventAutoSleep() override;

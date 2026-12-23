@@ -145,7 +145,7 @@ struct Progress {
   unsigned visibleTextOffset = 12;
 } saved;
 bool valid = true;
-bool loadProgress(Epub&, Progress& progress) {
+bool loadProgressForReader(Epub&, Progress& progress) {
   progress = saved;
   return valid;
 }
@@ -163,6 +163,7 @@ struct Reader {
   float pendingSpineProgress = -1;
   uint16_t pendingParagraphIndex = UINT16_MAX, pendingClippingIndex = UINT16_MAX;
   bool pendingPercentJump = false, pendingRelayoutReposition = false;
+  bool pendingSavedPositionResume = false, resumePageBuildAfterRestart = false;
   int cachedChapterPageNumber = -1, cachedChapterTotalPageCount = -1;
   unsigned cachedVisibleTextOffset = 0;
   void restore();

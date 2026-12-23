@@ -15,6 +15,7 @@ size_t lastSize;
 // backend, so this fails if Print& silently falls back to byte-wise writes.
 HalFile::HalFile() = default;
 HalFile::~HalFile() = default;
+void HalFile::flush() {}
 void HalFile::ImplDeleter::operator()(Impl*) const {}
 size_t HalFile::write(const void* data, size_t size) {
   ++bulkCalls;

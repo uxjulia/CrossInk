@@ -13,6 +13,9 @@ for device in X4PRO X4CLASSIC STICKY X4 X3; do
   for scenario in normal shared-service signal-failure service-failure partial-attach-failure partial-type-failure touch-attach-failure other-touch-controller toggle timeout-wrap; do
     "$BUILD_DIR/test_$device" "$scenario"
   done
+  case "$device" in
+    X3|X4|X4PRO) "$BUILD_DIR/test_$device" capture-backend ;;
+  esac
 done
 for mode in native esp32; do
   flags="-DESP_PLATFORM=1"

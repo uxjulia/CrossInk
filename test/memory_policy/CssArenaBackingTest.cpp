@@ -3,6 +3,8 @@
 #include <HalStorage.h>
 #include <gtest/gtest.h>
 
+#include <limits>
+
 struct CssArenaBackingTest : testing::Test {
   void SetUp() override {
     fakeheap::reset();
@@ -66,6 +68,359 @@ TEST_F(CssArenaBackingTest, IdenticalStylesForDefaultExternalAndDiskFallback) {
     EXPECT_EQ(css.ruleCount(), 0u);
   }
 }
+
+TEST_F(CssArenaBackingTest, IncrementalLargeTableUsesExactDiskRulesOnlyWithoutPsram) {
+  for (bool hasPsram : {false, true}) {
+    fakeheap::reset(hasPsram);
+    std::string text;
+    for (unsigned i = 0; i < 345; ++i) {
+      text += ".rule" + std::to_string(i) + "{text-align:center;font-weight:bold;}";
+    }
+    text += "div .rule344 { font-style: italic; }";
+    Storage.put("input.css", {text.begin(), text.end()});
+    FsFile file;
+    ASSERT_TRUE(Storage.openFileForRead("test", "input.css", file));
+    CssParser writer("book");
+    ASSERT_TRUE(writer.loadFromStream(file));
+    ASSERT_TRUE(file.close());
+    ASSERT_TRUE(writer.saveToCache());
+    writer.clear();
+
+    CssParser css("book");
+    fakeheap::internal.free = fakeheap::internal.largest = 180 * 1024;
+    ASSERT_TRUE(css.loadFromCache(CssParser::CacheLoadMode::PrioritizeLayoutHeap));
+    EXPECT_EQ(css.ruleCount(), 345u);
+    const auto style = css.resolveStyle("p", "rule344", {{0, "div", ""}});
+    EXPECT_EQ(style.textAlign, CssTextAlign::Center);
+    EXPECT_EQ(style.fontWeight, CssFontWeight::Bold);
+    EXPECT_EQ(style.fontStyle, CssFontStyle::Italic);
+    EXPECT_FALSE(css.hasCacheLookupFailure());
+    if (hasPsram) {
+      ASSERT_EQ(fakeheap::live.size(), 1u);
+      EXPECT_TRUE(fakeheap::live.begin()->second.external);
+    } else {
+      EXPECT_TRUE(fakeheap::live.empty());
+    }
+    css.clear();
+  }
+}
+
+TEST_F(CssArenaBackingTest, IncrementalSmallTableStillHydrates) {
+  fakeheap::reset(false);
+
+  createCache();
+  CssParser css("book");
+  fakeheap::internal.free = fakeheap::internal.largest = 128 * 1024;
+  ASSERT_TRUE(css.loadFromCache(CssParser::CacheLoadMode::PrioritizeLayoutHeap));
+  ASSERT_EQ(fakeheap::live.size(), 1u);
+  checkStyle(css);
+}
+
+TEST_F(CssArenaBackingTest, LowHeapDiskCompilationRetainsLateRulesAndExactCascade) {
+  fakeheap::reset(false);
+
+  auto load = [](CssParser& css, const std::string& text) {
+    Storage.put("input.css", {text.begin(), text.end()});
+    FsFile file;
+    if (!Storage.openFileForRead("test", "input.css", file)) return false;
+    const bool ok = css.loadFromStream(file);
+    return file.close() && ok;
+  };
+  CssParser writer("book");
+  writer.allowDiskCompilation();
+  std::string css =
+      ".Repeat { text-align:center; font-weight:bold; color:black; }"
+      "div .repeat { font-style:italic; }";
+  for (unsigned i = 0; i < 345; ++i) css += ".style" + std::to_string(i) + "{margin-left:2px;}";
+  ASSERT_TRUE(load(writer, css));
+  fakeheap::internal.free = 60 * 1024;
+  fakeheap::internal.largest = 16 * 1024;
+  css = ".early { display:none; } .REPEAT { text-align:right; font-size:150%; }";
+  for (unsigned i = 345; i < 720; ++i) css += ".style" + std::to_string(i) + "{margin-left:3px;}";
+  // Merging the first selector again after hundreds of later rules must not
+  // disturb neighboring records or earlier surviving properties.
+  css += ".repeat { margin-top:7px; font-variant:small-caps; }";
+  ASSERT_TRUE(load(writer, css));
+  EXPECT_TRUE(Storage.exists("book/css_rules.stage"));
+  EXPECT_EQ(writer.ruleCount(), 722u);
+  ASSERT_TRUE(writer.saveToCache());
+  writer.clear();
+  EXPECT_FALSE(Storage.exists("book/css_rules.stage"));
+
+  CssParser reader("book");
+  ASSERT_EQ(reader.inspectCache(), CssParser::CacheStatus::Complete);
+  ASSERT_TRUE(reader.loadFromCache());
+  EXPECT_EQ(reader.ruleCount(), 722u);
+  const auto merged = reader.resolveStyle("p", "repeat", {{0, "div", "", ""}});
+  EXPECT_EQ(merged.textAlign, CssTextAlign::Right);
+  EXPECT_EQ(merged.fontWeight, CssFontWeight::Bold);
+  EXPECT_EQ(merged.fontStyle, CssFontStyle::Italic);
+  EXPECT_EQ(merged.fontSize.value(), 150);
+  EXPECT_EQ(merged.marginTop.value(), 7);
+  EXPECT_EQ(merged.fontVariantCaps, CssFontVariantCaps::SmallCaps);
+  EXPECT_EQ(reader.resolveStyle("p", "early").display, CssDisplay::None);
+  EXPECT_EQ(reader.resolveStyle("p", "style344").marginLeft.value(), 2);
+  EXPECT_EQ(reader.resolveStyle("p", "style719").marginLeft.value(), 3);
+  EXPECT_FALSE(reader.hasCacheLookupFailure());
+}
+
+TEST_F(CssArenaBackingTest, NextStylesheetPreflightCanSpillAlreadyParsedRules) {
+  fakeheap::reset(false);
+  auto load = [](CssParser& css, const std::string& text) {
+    Storage.put("input.css", {text.begin(), text.end()});
+    FsFile file;
+    if (!Storage.openFileForRead("test", "input.css", file)) return false;
+    const bool ok = css.loadFromStream(file);
+    return file.close() && ok;
+  };
+  CssParser writer("book");
+  writer.allowDiskCompilation();
+  EXPECT_FALSE(writer.spillParsedRulesForHeap());  // No map to reclaim.
+  ASSERT_TRUE(load(writer, "p { text-align:center; font-weight:bold; }"));
+  fakeheap::internal.free = 40 * 1024;  // Not enough for temporary stage index + existing reserve.
+  fakeheap::internal.largest = 16 * 1024;
+  EXPECT_FALSE(writer.spillParsedRulesForHeap());
+  EXPECT_EQ(writer.ruleCount(), 1u);
+  EXPECT_FALSE(Storage.exists("book/css_rules.stage"));
+  fakeheap::internal.free = 60 * 1024;  // Next stylesheet preflight is below its 64 KiB floor.
+  ASSERT_TRUE(writer.spillParsedRulesForHeap());
+  EXPECT_FALSE(writer.spillParsedRulesForHeap());  // Never allocate another stage.
+  EXPECT_EQ(writer.ruleCount(), 1u);
+  ASSERT_TRUE(load(writer, "P { text-align:right; } .later { display:none; }"));
+  ASSERT_TRUE(writer.saveToCache());
+  writer.clear();
+
+  CssParser reader("book");
+  ASSERT_TRUE(reader.loadFromCache());
+  const auto style = reader.resolveStyle("p", "");
+  EXPECT_EQ(style.textAlign, CssTextAlign::Right);
+  EXPECT_EQ(style.fontWeight, CssFontWeight::Bold);
+  EXPECT_EQ(reader.resolveStyle("p", "later").display, CssDisplay::None);
+}
+
+TEST_F(CssArenaBackingTest, DamagedDiskStageNeverReplacesPublishedCss) {
+  fakeheap::reset(false);
+
+  createCache();
+  const auto originalCache = Storage.bytes("book/css_rules.cache");
+  {
+    auto load = [](CssParser& css, const std::string& text) {
+      Storage.put("input.css", {text.begin(), text.end()});
+      FsFile file;
+      if (!Storage.openFileForRead("test", "input.css", file)) return false;
+      const bool ok = css.loadFromStream(file);
+      return file.close() && ok;
+    };
+    CssParser writer("book");
+    writer.allowDiskCompilation();
+    ASSERT_TRUE(load(writer, ".foo {display:none;}"));
+    fakeheap::internal.free = 60 * 1024;
+    fakeheap::internal.largest = 16 * 1024;
+    ASSERT_TRUE(load(writer, ".bar {font-weight:bold;}"));
+    ASSERT_TRUE(Storage.exists("book/css_rules.stage"));
+    // Fail the overwrite of the earlier selector in the staged file.
+    Storage.failWritesAt("book/css_rules.stage", 7);
+    EXPECT_FALSE(load(writer, ".foo {margin-top:2px;}"));
+    EXPECT_FALSE(writer.saveToCache(false));
+    EXPECT_EQ(Storage.bytes("book/css_rules.cache"), originalCache);
+  }
+  EXPECT_FALSE(Storage.exists("book/css_rules.stage"));
+  EXPECT_EQ(Storage.bytes("book/css_rules.cache"), originalCache);
+}
+
+TEST_F(CssArenaBackingTest, LowHeapDemotionKeepsHydratedCssStylesExact) {
+  fakeheap::reset(false);
+  createCache();
+  CssParser css("book");
+  fakeheap::internal.free = 128 * 1024;
+  fakeheap::internal.largest = 128 * 1024;
+  ASSERT_TRUE(css.loadFromCache());
+  ASSERT_EQ(fakeheap::live.size(), 1u);
+  const size_t hydratedArenaBytes = fakeheap::live.begin()->second.bytes;
+  checkStyle(css);
+
+  // Model the text-layout guard crossing after the CSS arena was materialized.
+  fakeheap::internal.free = 43 * 1024;
+  fakeheap::internal.largest = 32 * 1024;
+  const size_t freeBeforeDemotion = fakeheap::internal.free;
+  ASSERT_TRUE(css.demoteHydratedRulesForLowMemory());
+  EXPECT_EQ(fakeheap::internal.free, freeBeforeDemotion + hydratedArenaBytes);
+  EXPECT_GE(ESP.getFreeHeap(), 44U * 1024U);
+  EXPECT_TRUE(fakeheap::live.empty());
+  EXPECT_FALSE(css.hasCacheLookupFailure());
+  checkStyle(css);
+}
+
+TEST_F(CssArenaBackingTest, FailedDemotionReadKeepsHydratedCssAndCanRetry) {
+  fakeheap::reset(false);
+  createCache();
+  CssParser css("book");
+  fakeheap::internal.free = 128 * 1024;
+  fakeheap::internal.largest = 128 * 1024;
+  ASSERT_TRUE(css.loadFromCache());
+  ASSERT_FALSE(fakeheap::live.empty());
+  const size_t allocationsBeforeDemotion = fakeheap::live.size();
+
+  fakeheap::internal.free = 43 * 1024;
+  fakeheap::internal.largest = 32 * 1024;
+  Storage.data("book/css_rules.cache").readFailAt = 8;  // Fail the bulk selector-index read.
+  EXPECT_FALSE(css.demoteHydratedRulesForLowMemory());
+  EXPECT_EQ(fakeheap::live.size(), allocationsBeforeDemotion);
+  EXPECT_FALSE(css.hasCacheLookupFailure());
+  checkStyle(css);
+
+  Storage.data("book/css_rules.cache").readFailAt = std::numeric_limits<size_t>::max();
+  ASSERT_TRUE(css.demoteHydratedRulesForLowMemory());
+  EXPECT_FALSE(css.hasCacheLookupFailure());
+  checkStyle(css);
+}
+
+TEST_F(CssArenaBackingTest, CorruptIndexPresentAtHydrationCannotDemoteStyles) {
+  fakeheap::reset(false);
+  createCache();
+  // Keep the cache header and rule count intact, but change one serialized
+  // selector offset. Hydration reads the rule records themselves, so only the
+  // record-derived CRC can catch this before switching to disk lookup.
+  Storage.data("book/css_rules.cache").bytes[8 + sizeof(uint32_t)] ^= 1;
+
+  CssParser css("book");
+  fakeheap::internal.free = 128 * 1024;
+  fakeheap::internal.largest = 128 * 1024;
+  ASSERT_TRUE(css.loadFromCache());
+  ASSERT_EQ(fakeheap::live.size(), 1u);
+  fakeheap::internal.free = 43 * 1024;
+  fakeheap::internal.largest = 32 * 1024;
+
+  EXPECT_FALSE(css.demoteHydratedRulesForLowMemory());
+  ASSERT_EQ(fakeheap::live.size(), 1u);
+  EXPECT_FALSE(css.hasCacheLookupFailure());
+  checkStyle(css);
+  css.clear();
+}
+
+TEST_F(CssArenaBackingTest, ValidEmptyStylesheetCacheLoadsAsNoCss) {
+  CssParser writer("empty-book");
+  ASSERT_TRUE(writer.saveToCache());
+  CssParser css("empty-book");
+  ASSERT_TRUE(css.loadFromCache());
+  EXPECT_TRUE(css.empty());
+  EXPECT_EQ(css.ruleCount(), 0u);
+  EXPECT_EQ(css.inspectCache(), CssParser::CacheStatus::Complete);
+}
+
+TEST_F(CssArenaBackingTest, FailedHydrationClearsPartialRulesAndKeepsCacheForRetry) {
+  const std::string text = ".good { display: none; }";
+  Storage.put("input.css", {text.begin(), text.end()});
+  FsFile source;
+  ASSERT_TRUE(Storage.openFileForRead("test", "input.css", source));
+  CssParser writer("book");
+  ASSERT_TRUE(writer.loadFromStream(source));
+  source.close();
+  ASSERT_TRUE(writer.saveToCache());
+  writer.clear();
+
+  const auto original = Storage.data("book/css_rules.cache").bytes;
+  // The simple-rule payload starts after the 8-byte header and one 8-byte
+  // selector-index entry. Stop partway through its selector text to exercise
+  // rollback after cache hydration has begun.
+  Storage.data("book/css_rules.cache").readFailAt = 8 + sizeof(uint32_t) * 2 + 3;
+  CssParser css("book");
+  EXPECT_FALSE(css.loadFromCache());
+  EXPECT_TRUE(css.empty());
+  EXPECT_EQ(css.ruleCount(), 0u);
+  EXPECT_EQ(Storage.data("book/css_rules.cache").bytes, original);
+  EXPECT_TRUE(fakeheap::live.empty());
+
+  Storage.data("book/css_rules.cache").readFailAt = std::numeric_limits<size_t>::max();
+  ASSERT_TRUE(css.loadFromCache());
+  EXPECT_EQ(css.resolveStyle("div", "good").display, CssDisplay::None);
+}
+
+TEST_F(CssArenaBackingTest, DiskRuleReadFailureIsReportedAndCanBeRetried) {
+  fakeheap::reset(false);
+  createCache();
+  const auto originalCache = Storage.data("book/css_rules.cache").bytes;
+  fakeheap::internal.free = 40 * 1024;  // Force the bounded SD-index fallback on a C3-like heap.
+
+  CssParser css("book");
+  ASSERT_TRUE(css.loadFromCache());
+  EXPECT_FALSE(css.hasCacheLookupFailure());
+
+  Storage.data("book/css_rules.cache").readFailAt = 0;
+  const auto failedStyle = css.resolveStyle("ol", "plain");
+  EXPECT_FALSE(failedStyle.hasListStyleType());
+  EXPECT_TRUE(css.hasCacheLookupFailure());
+
+  Storage.data("book/css_rules.cache").readFailAt = std::numeric_limits<size_t>::max();
+  css.clear();
+  ASSERT_TRUE(css.loadFromCache());
+  EXPECT_FALSE(css.hasCacheLookupFailure());
+  const auto recoveredStyle = css.resolveStyle("ol", "plain");
+  EXPECT_TRUE(recoveredStyle.hasListStyleType());
+  EXPECT_EQ(recoveredStyle.listStyleType, CssListStyleType::None);
+
+  css.clear();
+  ASSERT_TRUE(css.loadFromCache());  // Start with an empty disk memo for the open-failure case.
+  ASSERT_TRUE(Storage.remove("book/css_rules.cache"));
+  EXPECT_FALSE(css.resolveStyle("ol", "plain").hasListStyleType());
+  EXPECT_TRUE(css.hasCacheLookupFailure());
+
+  Storage.put("book/css_rules.cache", originalCache);
+  css.clear();
+  ASSERT_TRUE(css.loadFromCache());
+  EXPECT_EQ(css.resolveStyle("ol", "plain").listStyleType, CssListStyleType::None);
+}
+
+TEST_F(CssArenaBackingTest, CachedDescendantSpecificityAndSourceOrderStayStable) {
+  const std::string text = "section p { margin-top: 10px; } section.chapter p { margin-top: 20px; }";
+  Storage.put("input.css", {text.begin(), text.end()});
+  FsFile source;
+  ASSERT_TRUE(Storage.openFileForRead("test", "input.css", source));
+  CssParser css("book");
+  ASSERT_TRUE(css.loadFromStream(source));
+  source.close();
+  const auto ancestors = std::vector<CssAncestorEntry>{{0, "section", "chapter"}};
+  auto style = css.resolveStyle("p", "", ancestors);
+  ASSERT_TRUE(style.hasMarginTop());
+  EXPECT_EQ(style.marginTop.value(), 20);
+  ASSERT_TRUE(css.saveToCache());
+
+  css.clear();
+  ASSERT_TRUE(css.loadFromCache());
+  style = css.resolveStyle("p", "", ancestors);
+  ASSERT_TRUE(style.hasMarginTop());
+  EXPECT_EQ(style.marginTop.value(), 20);
+}
+TEST_F(CssArenaBackingTest, PreservesViewportUnitsAndExplicitAutomaticDimensionsThroughCache) {
+  const std::string text =
+      "img { height: 20px; width: 100%; } .chapter img { height: 90vh; width: auto; } "
+      ".cover img { height: auto; width: 50vw; }";
+  Storage.put("input.css", {text.begin(), text.end()});
+  FsFile source;
+  ASSERT_TRUE(Storage.openFileForRead("test", "input.css", source));
+  CssParser css("book");
+  ASSERT_TRUE(css.loadFromStream(source));
+  source.close();
+  ASSERT_TRUE(css.saveToCache());
+  css.clear();
+  ASSERT_TRUE(css.loadFromCache());
+
+  const auto chapter = css.resolveStyle("img", "", {{0, "section", "chapter"}});
+  ASSERT_TRUE(chapter.hasImageHeight());
+  EXPECT_FLOAT_EQ(chapter.imageHeight.toImagePixels(16, 800, 480, 800), 720);
+  EXPECT_FALSE(chapter.hasImageWidth());
+
+  auto cover = css.resolveStyle("img", "", {{0, "section", "cover"}});
+  ASSERT_TRUE(cover.hasImageWidth());
+  EXPECT_FLOAT_EQ(cover.imageWidth.toImagePixels(16, 400, 480, 800), 240);
+  EXPECT_FALSE(cover.hasImageHeight());
+
+  cover.applyOver(CssParser::parseInlineStyle("width: AUTO; height: 25px"));
+  EXPECT_FALSE(cover.hasImageWidth());
+  ASSERT_TRUE(cover.hasImageHeight());
+  EXPECT_FLOAT_EQ(cover.imageHeight.toImagePixels(16, 800, 480, 800), 25);
+}
+
 TEST_F(CssArenaBackingTest, ExternalHydrationPreservesInternalAndExternalReserves) {
   createCache();
   for (bool internalPressure : {false, true}) {
@@ -117,6 +472,25 @@ TEST_F(CssArenaBackingTest, PreviousCacheVersionIsInvalidated) {
   bytes[4] = CssParser::CSS_CACHE_VERSION - 1;
   Storage.put("book/css_rules.cache", bytes);
   EXPECT_EQ(css.inspectCache(), CssParser::CacheStatus::Invalid);
+}
+
+TEST_F(CssArenaBackingTest, TransientCacheInspectionFailuresAreNotClassifiedAsInvalid) {
+  createCache();
+  const auto original = Storage.data("book/css_rules.cache").bytes;
+  auto& cachedFile = Storage.data("book/css_rules.cache");
+
+  cachedFile.openFail = true;
+  CssParser css("book");
+  EXPECT_EQ(css.inspectCache(), CssParser::CacheStatus::ReadError);
+  EXPECT_EQ(cachedFile.bytes, original);
+
+  cachedFile.openFail = false;
+  cachedFile.readFailAt = 0;
+  EXPECT_EQ(css.inspectCache(), CssParser::CacheStatus::ReadError);
+  EXPECT_EQ(cachedFile.bytes, original);
+
+  cachedFile.readFailAt = std::numeric_limits<size_t>::max();
+  EXPECT_EQ(css.inspectCache(), CssParser::CacheStatus::Complete);
 }
 
 TEST_F(CssArenaBackingTest, PsramParsingMergesSelectorsAndReleasesAllSlabs) {
@@ -476,7 +850,10 @@ TEST_F(CssArenaBackingTest, DiskMemoDoesNotCacheReadFailuresOrCrossBooks) {
   ASSERT_TRUE(css.loadFromCache());
   Storage.data("book/css_rules.cache").readFailAt = 0;
   EXPECT_FALSE(css.resolveStyle("p", "").hasFontSize());
+  EXPECT_TRUE(css.hasCacheLookupFailure());
   Storage.data("book/css_rules.cache").readFailAt = std::numeric_limits<size_t>::max();
+  css.clear();
+  ASSERT_TRUE(css.loadFromCache());
   EXPECT_EQ(css.resolveStyle("p", "").fontSize.value(), 150);
   CssParser other("other");
   EXPECT_FALSE(other.loadFromCache());
@@ -567,4 +944,49 @@ TEST_F(CssArenaBackingTest, TerminalFlagWithoutPartialIsMalformed) {
   CssParser css("book");
   EXPECT_EQ(css.inspectCache(), CssParser::CacheStatus::Invalid);
   EXPECT_FALSE(css.loadFromCache());
+}
+
+TEST_F(CssArenaBackingTest, SubjectPrefilterPreservesComplexCascadeAfterCacheLoad) {
+  const std::string text =
+      "div p.note#start { font-weight: light; } "
+      "div.chapter p.note#start { font-weight: bold; } "
+      "section.chapter p.note#start { font-weight: normal; } "
+      "*#start { font-style: italic; } "
+      "div.chapter > p.note.secondary#start { text-align: center; } "
+      "p#other.note { margin-top: 1px; } "
+      "p.note#missing { margin-bottom: 2px; } "
+      "p.note.secondary { text-decoration: underline; } "
+      "p.note::first-letter { initial-letter: 2; }";
+  Storage.put("subject-prefilter.css", {text.begin(), text.end()});
+  FsFile source;
+  ASSERT_TRUE(Storage.openFileForRead("test", "subject-prefilter.css", source));
+  CssParser writer("subject-prefilter-book");
+  ASSERT_TRUE(writer.loadFromStream(source));
+  source.close();
+  const std::vector<CssAncestorEntry> ancestors{{0, "section", "chapter", ""}, {1, "div", "chapter", ""}};
+  const auto parsed = writer.resolveStyle("P", "NOTE secondary", ancestors, "START");
+  EXPECT_EQ(parsed.fontWeight, CssFontWeight::Normal);
+  EXPECT_EQ(parsed.textAlign, CssTextAlign::Center);
+  EXPECT_FALSE(parsed.defined.initialLetter);
+  ASSERT_TRUE(writer.saveToCache());
+
+  CssParser loaded("subject-prefilter-book");
+  ASSERT_TRUE(loaded.loadFromCache());
+  const auto style = loaded.resolveStyle("P", "NOTE secondary", ancestors, "START");
+  EXPECT_EQ(style.fontWeight, CssFontWeight::Normal);  // Equal specificity keeps later source order.
+  EXPECT_EQ(style.fontStyle, CssFontStyle::Italic);    // Wildcard tag with an exact ID still reaches full match.
+  EXPECT_EQ(style.textAlign, CssTextAlign::Center);
+  EXPECT_EQ(style.textDecoration, CssTextDecoration::Underline);
+  EXPECT_FALSE(style.hasMarginTop());
+  EXPECT_FALSE(style.hasMarginBottom());
+  EXPECT_FALSE(style.defined.initialLetter);  // First-letter rules stay isolated from the element.
+
+  const auto firstLetter = loaded.resolveStyle("P", "NOTE secondary", ancestors, "START", true);
+  EXPECT_EQ(firstLetter.initialLetter, 2);
+
+  const std::vector<CssAncestorEntry> unrelatedAncestors{{0, "article", "chapter", ""}};
+  const auto unrelated = loaded.resolveStyle("P", "NOTE secondary", unrelatedAncestors, "START");
+  EXPECT_FALSE(unrelated.hasFontWeight());
+  EXPECT_TRUE(unrelated.hasFontStyle());  // The ancestor-free wildcard ID rule still applies.
+  EXPECT_TRUE(unrelated.hasTextDecoration());
 }

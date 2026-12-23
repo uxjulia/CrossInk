@@ -1,6 +1,10 @@
 #pragma once
 
 #include "activities/Activity.h"
+
+#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+#include "UsbDriveUnplugDetector.h"
+#endif
 #include "activities/ScreenTransitionRefresh.h"
 
 class UsbDriveActivity final : public Activity {
@@ -36,5 +40,16 @@ class UsbDriveActivity final : public Activity {
   unsigned long hostWaitStartedAt = 0;
   unsigned long startFailureStartedAt = 0;
   unsigned long forcedDisconnectRequestedAt = 0;
+#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+  UsbDriveUnplugDetector unplugDetector;
+#endif
+#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+  bool canRequestManualDisconnect() const;
+  void attemptManualDisconnect();
+  bool confirmManualDisconnect = false;
+  bool manualDisconnectPending = false;
+  bool manualDisconnectDraining = false;
+  unsigned long manualDisconnectAttemptAt = 0;
+#endif
   ScreenTransitionRefresh screenTransitionRefresh;
 };

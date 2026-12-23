@@ -39,10 +39,8 @@
 // last percentage painted by its overlay, or empty when it has not painted one.
 // Logging never advances the estimator or adds periodic writes.
 //
-// Enable with -DCROSSINK_BATTERY_DIAG_LOG=1. The debug environment carries a
-// commented opt-in flag; no shipping environment enables it. Firmware only -
-// the simulator's stand-in HAL has no battery backend to sample, so the flag
-// must stay off there.
+// Enable in Settings > System > Advanced > Battery Logging. The simulator
+// stand-in has no battery backend to sample.
 namespace BatteryDiagnosticLog {
 
 // The device sleeps through most of a discharge, and the X3 cuts the SD rail
@@ -56,6 +54,7 @@ enum class Event : uint8_t {
 };
 
 #if CROSSINK_BATTERY_DIAG_LOG
+bool enabled();
 // Appends one sample. Never fatal: every failure logs and returns, because a
 // diagnostic must not be able to take down the boot or sleep path it sits in.
 // deviceName is the runtime board profile name. wakeRoute applies only to a
@@ -73,6 +72,7 @@ void pollChargeComplete(const char* deviceName, const int* sleepDisplayPercent =
                         const HalPowerManager::ChargerStatus* observed = nullptr);
 #endif
 #else
+inline bool enabled() { return false; }
 inline void record(Event, const char* = nullptr, const char* = nullptr) {}
 #endif
 

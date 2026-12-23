@@ -70,8 +70,9 @@ class XtcParser {
                              size_t chunkSize = 1024);
 
   // Get title/author from metadata
-  std::string getTitle() const { return m_title; }
-  std::string getAuthor() const { return m_author; }
+  // Returned references are parser-owned and remain valid until close() or the next open().
+  const std::string& getTitle() const { return m_title; }
+  const std::string& getAuthor() const { return m_author; }
 
   bool hasChapters() const { return m_hasChapters; }
   size_t getChapterCount();

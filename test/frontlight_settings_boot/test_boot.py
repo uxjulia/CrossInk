@@ -35,6 +35,10 @@ def harness():
     # The early USB wake branch returns to sleep before a normal settings boot.
     startup = re.sub(r'case HalGPIO::WakeupReason::AfterUSBPower:.*?(?=case HalGPIO::WakeupReason::)',
                      '', startup, count=1, flags=re.S)
+    # Recovery initializes its own dark picker and returns before normal boot.
+    recovery = function(startup, 'if (recoveryFirmwareMode) {')
+    assert 'finishBootInput();' in recovery and 'return;' in recovery
+    startup = startup.replace(recovery, '')
     calls = re.findall(r'\b(?:Frontlight\.(?:initializeHardware|begin)|SETTINGS\.loadFromFile)\([^;]*\);', startup)
     # Use the real ordering, so moving detection below load reproduces the loss.
     assert sum('SETTINGS.loadFromFile' in call for call in calls) == 1
@@ -95,13 +99,14 @@ int main(int argc, char** argv) {
   frontlight_test::fitted = mode != "absent";
   frontlight_test::warmChannel = mode != "mono";
   SETTINGS.path = argv[2];
-  const bool restoreLightOn = std::string(argv[3]) == "on";
+  const bool cablePreparation = std::string(argv[3]) == "charging";
+  const bool restoreLightOn = std::string(argv[3]) != "off";
 ''' + '\n'.join(calls) + r'''
   assert(frontlight_test::begins == 1);  // Applying settings must not reinitialize the driver.
   assert(Frontlight.present() == frontlight_test::fitted);
   assert(Frontlight.hasColorTemperature() == (frontlight_test::fitted && frontlight_test::warmChannel));
-  assert(Frontlight.isOn() == (restoreLightOn && frontlight_test::fitted));
-  assert(frontlight_test::brightness == (restoreLightOn && frontlight_test::fitted ? 73 : 0));
+  assert(Frontlight.isOn() == (restoreLightOn && !cablePreparation && frontlight_test::fitted));
+  assert(frontlight_test::brightness == (restoreLightOn && !cablePreparation && frontlight_test::fitted ? 73 : 0));
   if (frontlight_test::fitted) {
     assert(Frontlight.brightness() == 73 && Frontlight.warmth() == 42);
     Frontlight.setOn(false);
@@ -141,7 +146,7 @@ def run(cxx, arduinojson):
         two_keys = ['twoFingerSwipeUp', 'twoFingerSwipeDown', 'twoFingerSwipeLeft', 'twoFingerSwipeRight']
         boots = 0
         for mode in ('i2c', 'pwm', 'mono', 'absent'):
-            for light in ('on', 'off'):
+            for light in ('on', 'off', 'charging'):
                 for values in fixtures:
                     saved = dict(zip(edge_keys, values))
                     saved.update(zip(two_keys, fixtures[0]))

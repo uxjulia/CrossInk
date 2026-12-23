@@ -40,6 +40,7 @@
 #include <cctype>
 #include <cstring>
 #include <iterator>
+#include <string_view>
 
 #include "AppVersion.h"
 #include "CrossPointSettings.h"
@@ -67,6 +68,7 @@
 #include "util/BookMoveUtils.h"
 #include "util/FontFamilyLabel.h"
 #include "util/OpdsDownloadFolder.h"
+#include "util/PluginLocations.h"
 #include "util/ReaderStatusBarJson.h"
 #include "util/StringUtils.h"
 
@@ -150,6 +152,10 @@ uint8_t enumDisplayIndexForWeb(const SettingInfo& setting, uint8_t rawValue) {
 
 bool isWebSettingAvailable(const SettingInfo& setting) {
   if (isTiltPageTurnSetting(setting) && !QuickActions::supportsTiltPageTurn()) return false;
+  // The on-device time picker presents clock times, not raw half-hour indices.
+  if (setting.nameId == StrId::STR_DARK_MODE_SCHEDULE || setting.nameId == StrId::STR_DARK_MODE_ON_AT ||
+      setting.nameId == StrId::STR_DARK_MODE_OFF_AT)
+    return false;
 
   if (setting.category == StrId::STR_STATUS_BARS || setting.nameId == StrId::STR_HIDE_CLOCK ||
       settingKeyIs(setting, "displayStatusBarTextSize")) {
@@ -395,6 +401,28 @@ bool isProtectedPath(const String& path) {
 
   return false;
 }
+
+// The existing Protected Content plugin reads these files through the web File Manager.
+// Scope the hidden-path exception to its installed folder and legacy storage location.
+std::string_view protectedContentActivationFilename(const std::string_view directory) {
+  constexpr char PLUGIN_NAME[] = "protected-content";
+  constexpr std::string_view LEGACY_DIRECTORY = "/.crosspoint";
+  const size_t slash = directory.rfind('/');
+  if (directory != LEGACY_DIRECTORY &&
+      (slash == std::string_view::npos || directory.substr(slash + 1) != PLUGIN_NAME)) {
+    return {};
+  }
+
+  const auto pluginDirectory = PluginLocations::findPluginDir(PLUGIN_NAME);
+  if (pluginDirectory.empty() || !Storage.exists((pluginDirectory + "/plugin.js").c_str())) return {};
+  if (directory == LEGACY_DIRECTORY) return "content-activation.json";
+  if (directory == pluginDirectory) return "activation.json";
+  return {};
+}
+
+bool isProtectedContentStateFile(const std::string_view name, const std::string_view activationFilename) {
+  return !activationFilename.empty() && (name == "content.key" || name == activationFilename);
+}
 }  // namespace
 
 namespace webtransfer {
@@ -479,10 +507,13 @@ void CrossPointWebServer::begin() {
   server->on("/style.css", HTTP_GET, [this] { handleStyleCss(); });
   server->on("/logo.png", HTTP_GET, [this] { handleLogo(); });
 
-  server->on("/plugin-host.js", HTTP_GET, [this] {
+  const auto servePluginHost = [this] {
     server->sendHeader("Content-Encoding", "gzip");
     server->send_P(200, "application/javascript", PluginHostJs, PluginHostJsCompressedSize);
-  });
+  };
+  server->on("/js/plugin-host.js", HTTP_GET, servePluginHost);
+  server->on("/plugin-host.js", HTTP_GET, servePluginHost);  // legacy CrossInk web clients
+  server->on("/plugins", HTTP_GET, [this] { handlePluginsPage(); });
   server->on("/api/plugins", HTTP_GET, [this] { handlePluginList(); });
   server->on("/plugin", HTTP_GET, [this] { handlePluginFile(); });
   server->on("/plugins-run", HTTP_GET, [this] { handlePluginRunnerPage(); });
@@ -855,6 +886,11 @@ void CrossPointWebServer::handleStatus() const {
   doc["version"] = AppVersion::version();
   doc["firmwareFamily"] = firmwareidentity::FAMILY;
   doc["pluginApi"] = firmwareidentity::PLUGIN_API_VERSION;
+#if CROSSINK_SCALABLE_FONTS
+  doc["embeddedFonts"] = true;
+#else
+  doc["embeddedFonts"] = false;
+#endif
   doc["pluginCapabilities"] = firmwareidentity::PLUGIN_CAPABILITIES;
   doc["ip"] = ipAddr;
   doc["mode"] = apMode ? "AP" : "STA";
@@ -991,9 +1027,15 @@ void CrossPointWebServer::handleFileListData() const {
     currentPath = normalizeWebPath(server->arg("path"));
   }
 
+  std::string_view activationFilename;
   if (isProtectedPath(currentPath)) {
-    server->send(403, "application/json", "[]");
-    return;
+    if (!protectedpaths::isSensitivePath(currentPath.c_str())) {
+      activationFilename = protectedContentActivationFilename(currentPath.c_str());
+    }
+    if (activationFilename.empty()) {
+      server->send(403, "application/json", "[]");
+      return;
+    }
   }
 
   // This response runs on the web-server task, so a TCP-sized heap buffer is
@@ -1021,8 +1063,9 @@ void CrossPointWebServer::handleFileListData() const {
     size_t batchLen;
     char* output;
     JsonDocument* doc;
+    std::string_view activationFilename;
     bool seenFirst;
-  } context{server.get(), batch.get(), 0, output, &doc, false};
+  } context{server.get(), batch.get(), 0, output, &doc, activationFilename, false};
 
   if (batch) {
     batch[context.batchLen++] = '[';
@@ -1035,6 +1078,10 @@ void CrossPointWebServer::handleFileListData() const {
       currentPath.c_str(),
       [](const FileInfo& info, void* rawContext) {
         auto& context = *static_cast<FileListContext*>(rawContext);
+        if (!context.activationFilename.empty() &&
+            (info.isDirectory || !isProtectedContentStateFile(info.name.c_str(), context.activationFilename))) {
+          return;
+        }
         context.doc->clear();
         (*context.doc)["name"] = info.name;
         (*context.doc)["size"] = info.size;
@@ -1098,8 +1145,14 @@ void CrossPointWebServer::handleDownload() const {
   }
 
   if (isProtectedPath(itemPath)) {
-    server->send(403, "text/plain", "Access denied to protected path");
-    return;
+    const std::string_view path(itemPath.c_str(), itemPath.length());
+    const size_t slash = path.rfind('/');
+    if (protectedpaths::isSensitivePath(itemPath.c_str()) ||
+        !isProtectedContentStateFile(path.substr(slash + 1),
+                                     protectedContentActivationFilename(path.substr(0, slash)))) {
+      server->send(403, "text/plain", "Access denied to protected path");
+      return;
+    }
   }
 
   if (!Storage.exists(itemPath.c_str())) {
@@ -1777,6 +1830,13 @@ void CrossPointWebServer::handleGetStatusBars() const {
   const auto combined = [](const char* first, const char* second) { return std::string(first) + " (" + second + ")"; };
   addOption(ReaderStatusBarItem::TimeLeftBook, combined(tr(STR_TIME_LEFT), tr(STR_BOOK)).c_str());
   addOption(ReaderStatusBarItem::TimeLeftChapter, combined(tr(STR_TIME_LEFT), tr(STR_CHAPTER)).c_str());
+  addOption(ReaderStatusBarItem::SessionWpm, tr(STR_STATUS_BAR_SESSION_WPM));
+  addOption(ReaderStatusBarItem::BookWpm, tr(STR_STATUS_BAR_BOOK_WPM));
+  char wpmPreview[48];
+  snprintf(wpmPreview, sizeof(wpmPreview), tr(STR_STATUS_BAR_WPM_FORMAT), 245UL);
+  doc["wpmPreview"] = wpmPreview;
+  snprintf(wpmPreview, sizeof(wpmPreview), tr(STR_STATUS_BAR_WPM_FORMAT), 220UL);
+  doc["bookWpmPreview"] = wpmPreview;
   addOption(ReaderStatusBarItem::ChapterPageCount, tr(STR_CHAPTER_PAGE_COUNT));
   addOption(ReaderStatusBarItem::StablePageNumber, tr(STR_STABLE_PAGE_NUMBERS));
   addOption(ReaderStatusBarItem::BookProgressPercentage, tr(STR_BOOK_PROGRESS_PERCENTAGE));

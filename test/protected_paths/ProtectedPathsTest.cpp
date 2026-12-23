@@ -49,6 +49,7 @@ TEST(ProtectedPaths, PluginPathRules) {
 }
 
 TEST(ProtectedPaths, LegacyStoresAndDirectoryMutationsStayProtected) {
+  EXPECT_TRUE(isSensitivePath("/.crossink/wifi.bin.bak"));
   EXPECT_TRUE(isSensitivePath("/.crosspoint/wifi.bin.bak"));
   EXPECT_TRUE(isSensitivePath("/.crosspoint/plugin-install.txt.part"));
   EXPECT_FALSE(isSensitivePath("/.crosspoint"));  // still browse other hidden files

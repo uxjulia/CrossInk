@@ -27,7 +27,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env', default='x4-pro-simulator')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--versions-only', action='store_true', help='Stop after checking picker versions and Hub badges')
     args = parser.parse_args()
+    program = Path(os.environ.get("PLATFORMIO_BUILD_DIR", ROOT / ".pio/build")).resolve() / args.env / "program"
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='crossink-plugin-smoke-') as directory:
         work = Path(directory)
@@ -65,12 +67,29 @@ def main():
         event_attempts = []
         encoded_downloads = set()
         forbidden_requests = []
+        catalog_requests = set()
+        one_shot_fetches = []
         class Fixture(http.server.BaseHTTPRequestHandler):
             protocol_version = 'HTTP/1.1'
             def log_message(self, *args):
                 pass
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                if self.path.startswith('/fetch-one-shot/'):
+                    one_shot_fetches.append((self.path, body, self.headers.get('Range')))
+                    if self.path.endswith('/redirect'):
+                        self.send_response(307)
+                        self.send_header('Location', '/fetch-one-shot/replayed')
+                        self.send_header('Content-Length', '0')
+                        self.end_headers()
+                    else:
+                        error = self.path.endswith('/error')
+                        payload = ('x' * 511 + 'é trailing').encode() if error else body
+                        self.send_response(403 if error else 200)
+                        self.send_header('Content-Length', str(len(payload)))
+                        self.end_headers()
+                        self.wfile.write(payload)
+                    return
                 if self.path.startswith('/forbidden'):
                     forbidden_requests.append(self.path)
                 if self.path == '/events':
@@ -97,7 +116,8 @@ def main():
                 if self.path == '/signed':
                     assert self.headers.get('Authorization') == 'Bearer signed-in'
                     data = json.dumps([{'title': 'Signed-in library', 'url': url + '/book'}]).encode()
-                elif self.path == '/json':
+                elif urllib.parse.urlsplit(self.path).path == '/json':
+                    catalog_requests.add(self.path)
                     # A filtered row shares the title, but has a different ID/version.
                     # Its large details must neither match nor exhaust a retained-row budget.
                     rows = [{'title': 'Fixture', 'id': 'wrong', 'version': '0',
@@ -107,13 +127,19 @@ def main():
                     rows += [{'title': title, 'id': str(i), 'version': '1', 'url': url + '/book/Café stories',
                               'description': 'selected' + 'x' * 1890, 'author': 'a' * 1900,
                               'repository': 'r' * 1900,
-                              'details': {'url': url + '/details', 'format': 'html'}}
+                              'details': {'url': '/details', 'format': 'html'}}
                              for i, title in enumerate(['Fixture', 'Second book', 'Café stories'])]
                     data = json.dumps(rows).encode()
                 elif self.path == '/details':
+                    catalog_requests.add(self.path)
                     data = ('<h1>Fixture details</h1><p>Café &amp; catalog</p>' + '<p>Long description for paging.</p>' * 60).encode()
                 elif self.path == '/lists':
-                    data = json.dumps({'lists': [{'title': 'Books', 'url': url + '/json'}]}).encode()
+                    catalog_requests.add(self.path)
+                    data = json.dumps({'catalog': {'sections': [
+                        {'label': 'Filtered section', 'view': {'href': '/forbidden-list'}, 'needs': ['not-supported']},
+                        {'label': 'Books', 'view': {'href': '/json?section={list_id_enc}', 'id': 'Fiction & essays'},
+                         'needs': ['catalog.list_index_mapping', 'catalog.server_paths']},
+                    ]}}).encode()
                 elif self.path == '/xml':
                     data = ('<files>' + ''.join(f'<file url="{url}/book/{i}" title="Book {i:03}"/>'
                                                 for i in range(200)) + '</files>').encode()
@@ -125,13 +151,17 @@ def main():
                 elif self.path in ('/book/Caf%C3%A9%20stories', '/bundle/Caf%C3%A9%20scripts/plugin.js'):
                     encoded_downloads.add(self.path)
                     data = b'fixture book contents\n'
+                elif self.path in ('/ignore-range', '/ignore-range-empty'):
+                    data = (b'' if self.path == '/ignore-range-empty' and self.headers.get('Range')
+                            else b'full body from byte zero\n' if self.headers.get('Range')
+                            else b'old staged prefix differs\n')
                 elif self.path == '/echo':
                     data = json.dumps({'authorization': self.headers.get('Authorization')}).encode()
                 else:
                     data = b'fixture book contents\n'
                 status = 200
                 total = len(data)
-                if self.headers.get('Range'):
+                if self.headers.get('Range') and self.path not in ('/ignore-range', '/ignore-range-empty'):
                     offset = int(self.headers['Range'].split('=')[1].split('-')[0])
                     data = data[offset:]
                     status = 206
@@ -159,14 +189,18 @@ def main():
             body = ('book.downloaded:{event.id}:{event.path}:{event.plugin}' if name == 'book.downloaded'
                     else '{event.id}:{event.book}:{event.ts}')
             subscriptions[name] = {'connect': name == 'reader.exit', 'request': {'url': origin + '/events', 'body': body}}
-        write('/plugins/events/device.json', {'title': 'Event fixture', 'events': subscriptions})
-        write('/plugins/json/device.json', {'title': 'Library catalog', 'browse': {'url': origin + '/json',
+        write('/plugins/events/device.json', {'title': 'Event fixture', 'version': 'V2.3.4', 'events': subscriptions})
+        write('/plugins/json/manifest.json', {'version': '1.2.3'})
+        write('/plugins/json/device.json', {'title': 'Library catalog', 'version': '9.9.9', 'browse': {'url': origin + '/json',
               'fields': {'title': 'title', 'id': 'id', 'version': 'version', 'url': 'url',
                          'description': 'description', 'detail_author': 'author', 'repository': 'repository',
                          'details_url': 'details.url', 'details_format': 'details.format'}, 'lists_url': origin + '/lists',
+              'lists_items': 'catalog.sections', 'lists_fields': {'title': 'label', 'url': 'view.href',
+                  'id': 'view.id', 'requires': 'needs'},
               'compatibility': {'requires': 'requires'}},
               'download': {'url': '{url}', 'filename': '{title}.txt', 'dest_dir': '/Books'}})
-        write('/plugins/auth/device.json', {'title': 'Sign-in catalog',
+        write('/plugins/auth/manifest.json', {'version': 'invalid'})
+        write('/plugins/auth/device.json', {'title': 'Sign-in catalog', 'version': '4.5.6',
               'token': {'file': 'token.json', 'path': 'access_token'},
               'browse': {'url': origin + '/signed', 'headers': {'Authorization': 'Bearer {token}'},
                          'fields': {'title': 'title', 'url': 'url'}},
@@ -179,19 +213,26 @@ def main():
         write('/plugins/bundles/device.json', {'title': 'Plugin catalog', 'browse': {'url': origin + '/bundles',
               'fields': {'title': 'title', 'id': 'id'}}, 'download': {'dest_dir': '/.crosspoint/plugins',
               'bundle': {'base': 'base', 'files': 'files', 'subdir': '{id}'}}})
-        write('/plugins/installed/manifest.json', {'title': 'Browser tools'})
+        write('/plugins/installed/manifest.json', {'title': 'Browser tools', 'version': '3.4.5'})
         write('/plugins/installed/plugin.js', 'old')
         write('/plugins/installed/.config.json', {'keep': True})
         write('/plugins/installed/.secrets/value', 'preserve')
+        content_plugin_dir = '/.crosspoint/plugins/protected-content'
+        write(content_plugin_dir + '/plugin.js', 'CrossPoint.registerPlugin(() => {});')
+        write(content_plugin_dir + '/other.json', {'unrelated': True})
+        write('/.crosspoint/content.key', 'legacy fixture')
+        write('/.hidden/content.key', 'unrelated fixture')
         write('/.crosspoint/wifi.json', {'private': True})
         with socket.socket() as port_probe:
             port_probe.bind(('127.0.0.1', 0)); port = port_probe.getsockname()[1]
         env = os.environ | {'SDL_VIDEODRIVER': 'dummy', 'CROSSINK_SIMULATOR_SMOKE_TEST': '1',
             'CROSSINK_SIMULATOR_SMOKE_PLUGINS': '1', 'CROSSINK_PLUGIN_CAPTURES': str(args.output.resolve()),
             'CROSSPOINT_SIM_HTTP_PORT': str(port)}
+        if args.versions_only:
+            env['CROSSINK_PLUGIN_VERSIONS_ONLY'] = '1'
         log = args.output / 'plugin-smoke.log'
         with log.open('w') as output:
-            process = subprocess.Popen([str(ROOT / '.pio/build' / args.env / 'program')], cwd=work, env=env,
+            process = subprocess.Popen([str(program)], cwd=work, env=env,
                                        stdout=output, stderr=subprocess.STDOUT)
             base = f'http://127.0.0.1:{port}'
             def request(path, body=None, expected=200, headers=None):
@@ -208,6 +249,11 @@ def main():
                 if response.headers.get('Content-Encoding') == 'gzip': result = gzip.decompress(result)
                 return result, response.headers
             try:
+                if args.versions_only:
+                    assert process.wait(timeout=90) == 0, log.read_text()[-5000:]
+                    assert 'Installed version picker and Hub badge assertions passed' in log.read_text()
+                    print(f'Plugin version smoke passed. Screenshot and log: {args.output.resolve()}')
+                    return
                 deadline = time.monotonic() + 90
                 while True:
                     if process.poll() is not None: raise RuntimeError(log.read_text()[-5000:])
@@ -247,7 +293,11 @@ def main():
                     settings = {row['key']: row for row in json.loads(settings_body)}
                     assert settings['tiltSensitivity']['value'] == 2
                 assert len(event_attempts) >= 6 and event_attempts[0] == event_attempts[1], event_attempts
-                assert any(p['name'] == 'json' for p in json.loads(plugins))
+                installed = {plugin['name']: plugin for plugin in json.loads(plugins)}
+                assert installed['json']['hasPluginJs'] is True
+                assert installed['json']['title'] == 'Library catalog'
+                assert installed['events']['hasPluginJs'] is False
+                assert installed['events']['title'] == 'Event fixture'
                 script, script_headers = request('/plugin?name=json&file=plugin.js')
                 assert b'registerPlugin' in script
                 etag = script_headers['ETag']
@@ -263,8 +313,13 @@ def main():
                                                    headers={'If-None-Match': etag})
                 assert changed == updated and changed_headers['ETag'] != etag
                 write('/plugins/json/plugin.js', script.decode())
-                host, _ = request('/plugin-host.js'); assert b'registerPlugin' in host
-                runner, _ = request('/plugins-run'); assert b'plugin-host.js' in runner
+                host, host_headers = request('/js/plugin-host.js')
+                legacy_host, legacy_headers = request('/plugin-host.js')
+                assert b'registerPlugin' in host and host == legacy_host
+                assert host_headers['Content-Type'] == legacy_headers['Content-Type'] == 'application/javascript'
+                for page in ('/plugins-run', '/plugins', '/settings', '/files'):
+                    markup, _ = request(page)
+                    assert b'src="/js/plugin-host.js"' in markup, page
                 relay, headers = request('/api/relay', {'plugin': 'json', 'url': origin + '/echo',
                                          'headers': {'Authorization': 'Bearer fixture'}})
                 assert headers['X-Relay-Status'] == '200'
@@ -278,7 +333,44 @@ def main():
                 assert len((sd / 'Books/protected256.epub.key').read_bytes()) == 74
 
                 request('/api/fetch', {'url': origin + '/book', 'dest': '/.crosspoint/wifi.json'}, expected=400)
+                # Upstream #4202: a body-bearing request streams exactly once
+                # without Range or a redirect replay, preserving binary bytes.
+                oneshot = {'method': 'post', 'body': 'fixture\0request', 'dest': '/Books/one-shot.txt'}
+                result, _ = request('/api/fetch', oneshot | {'url': origin + '/fetch-one-shot/ok'})
+                assert json.loads(result)['complete'] and (sd / 'Books/one-shot.txt').read_bytes() == b'fixture\0request'
+                result, _ = request('/api/fetch', oneshot | {'url': origin + '/fetch-one-shot/redirect'})
+                assert json.loads(result)['status'] == 307 and not json.loads(result)['complete']
+                result, _ = request('/api/fetch', oneshot | {'url': origin + '/fetch-one-shot/error'})
+                assert json.loads(result)['status'] == 403 and json.loads(result)['body'] == 'x' * 511
+                assert (sd / 'Books/one-shot.txt').read_bytes() == b'fixture\0request'
+                for invalid in ({'offset': 1}, {'maxBytes': 1}, {'body': 'b' * 4097}, {'body': []},
+                                {'method': False}, {'method': 'HEAD'}, {'method': 'POST\0GET'}):
+                    request('/api/fetch', oneshot | {'url': origin + '/fetch-one-shot/invalid'} | invalid,
+                            expected=400)
+                assert one_shot_fetches == [(f'/fetch-one-shot/{action}', b'fixture\0request', None)
+                                            for action in ('ok', 'redirect', 'error')]
                 request('/download?path=/.crosspoint/wifi.json', expected=403)
+                # Match the plugin's two-step read with Show Hidden Files off.
+                body, _ = request('/api/files?path=/')
+                assert '.crosspoint' not in {row['name'] for row in json.loads(body)}
+                body, _ = request(f'/api/files?path={content_plugin_dir}')
+                assert json.loads(body) == []
+                body, _ = request('/api/files?path=/.crosspoint')
+                assert {row['name'] for row in json.loads(body)} == {'content.key'}
+                body, _ = request('/download?path=/.crosspoint/content.key')
+                assert body == b'legacy fixture'
+                for name in ('content.key', 'activation.json'):
+                    write(f'{content_plugin_dir}/{name}', 'current fixture')
+                    body, _ = request(f'/download?path={content_plugin_dir}/{name}')
+                    assert body == b'current fixture'
+                body, _ = request(f'/api/files?path={content_plugin_dir}')
+                assert {row['name'] for row in json.loads(body)} == {'content.key', 'activation.json'}
+                request(f'/download?path={content_plugin_dir}/other.json', expected=403)
+                request('/api/files?path=/.hidden', expected=403)
+                request('/download?path=/.hidden/content.key', expected=403)
+                write(content_plugin_dir + '/.installing', '')
+                request('/download?path=/.crosspoint/content.key', expected=403)
+                (sd / (content_plugin_dir + '/.installing').lstrip('/')).unlink()
                 write('/Books/browser.txt', 'old book')
                 offset = 0
                 for _ in range(20):
@@ -315,6 +407,23 @@ def main():
                 result, _ = request('/api/fetch', {'url': origin + '/missing', 'dest': '/Books/browser.txt'})
                 assert json.loads(result).get('error') or not json.loads(result)['complete']
                 assert (sd / 'Books/browser.txt').read_bytes() == b'fixture book contents\n'
+                for endpoint, succeeds in [('ignore-range', True), ('ignore-range-empty', False)]:
+                    dest = '/Books/range-fallback.txt'
+                    published = sd / dest.lstrip('/')
+                    write(dest, 'original installed book')
+                    fetch_args = {'url': f'{origin}/{endpoint}', 'dest': dest, 'maxBytes': 5}
+                    body, _ = request('/api/fetch', fetch_args)
+                    first = json.loads(body)
+                    assert not first['complete'] and first['bytes'] == 5, first
+                    assert published.read_bytes() == b'original installed book'
+                    fetch_args['offset'] = first['bytes']
+                    body, _ = request('/api/fetch', fetch_args, expected=200 if succeeds else 502)
+                    result = json.loads(body)
+                    assert result['complete'] == succeeds, result
+                    assert published.read_bytes() == (b'full body from byte zero\n' if succeeds
+                                                      else b'original installed book')
+                    if succeeds:
+                        assert result['status'] == 200 and result['bytes'] == len(published.read_bytes()), result
                 boundary = 'plugin-test-boundary'
                 multipart = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="file"\r\n'
                              'Content-Type: application/octet-stream\r\n\r\nupdated\r\n'
@@ -331,12 +440,13 @@ def main():
                 write('/plugin-web-done', 'done')
                 assert process.wait(timeout=10) == 0
                 assert not forbidden_requests, forbidden_requests
+                assert {'/lists', '/json?section=Fiction%20%26%20essays', '/details'} <= catalog_requests, catalog_requests
                 assert encoded_downloads == {
                     "/book/Caf%C3%A9%20stories", "/bundle/Caf%C3%A9%20scripts/plugin.js"
                 }, encoded_downloads
                 other_env = env | {'CROSSINK_VERIFY_COPIED_KEYS': '1',
                                    'CROSSINK_DEVICE_SECRET_PATH': str(work / 'second-device-secret')}
-                copied = subprocess.run([str(ROOT / '.pio/build' / args.env / 'program')], cwd=work,
+                copied = subprocess.run([str(program)], cwd=work,
                                         env=other_env, stdout=output, stderr=subprocess.STDOUT, timeout=30)
                 assert copied.returncode == 0, 'Copied key accepted or second-device test failed'
 

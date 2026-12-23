@@ -13,6 +13,10 @@
 #include "blocks/ImageBlock.h"
 #include "blocks/TextBlock.h"
 
+namespace PageDeserializationBudget {
+class HeapBudget;
+}
+
 enum PageElementTag : uint8_t {
   TAG_PageLine = 1,
   TAG_PageImage = 2,  // New tag
@@ -52,10 +56,12 @@ class PageLine final : public PageElement {
 class PageImage final : public PageElement {
   std::unique_ptr<ImageBlock> imageBlock;
   bool inlineImage = false;
+  uint8_t linkId = 0;
 
  public:
-  PageImage(std::unique_ptr<ImageBlock> block, const int16_t xPos, const int16_t yPos, const bool inlineImage = false)
-      : PageElement(xPos, yPos), imageBlock(std::move(block)), inlineImage(inlineImage) {}
+  PageImage(std::unique_ptr<ImageBlock> block, const int16_t xPos, const int16_t yPos, const bool inlineImage = false,
+            const uint8_t linkId = 0)
+      : PageElement(xPos, yPos), imageBlock(std::move(block)), inlineImage(inlineImage), linkId(linkId) {}
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, bool foregroundBlack = true) override;
   bool render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, bool foregroundBlack, bool imageGrayscale);
   void renderPlaceholder(GfxRenderer& renderer, int xOffset, int yOffset, bool foregroundBlack) const;
@@ -64,6 +70,7 @@ class PageImage final : public PageElement {
   static std::unique_ptr<PageImage> deserialize(FsFile& file);
   const ImageBlock& getImageBlock() const { return *imageBlock; }
   bool isInlineImage() const { return inlineImage; }
+  uint8_t getLinkId() const { return linkId; }
 };
 
 class PageHorizontalRule final : public PageElement {
@@ -130,10 +137,13 @@ struct TableFragmentCell {
   static constexpr uint8_t MAX_SERIALIZED_LINES = 64;
   bool isHeader = false;
   uint8_t colSpan = 1;
+  // Fits the implicit alignment padding before the vector. Zero = legacy grid.
+  uint16_t rightEdge = 0;
   std::vector<std::shared_ptr<TextBlock>> lines;
 
   bool serialize(Print& file) const;
-  static bool deserialize(FsFile& file, TableFragmentCell& outCell);
+  static bool deserialize(FsFile& file, TableFragmentCell& outCell,
+                          PageDeserializationBudget::HeapBudget* heapBudget = nullptr);
 };
 
 struct TableFragmentRow {
@@ -143,7 +153,8 @@ struct TableFragmentRow {
   std::vector<TableFragmentCell> cells;
 
   bool serialize(Print& file) const;
-  static bool deserialize(FsFile& file, TableFragmentRow& outRow);
+  static bool deserialize(FsFile& file, TableFragmentRow& outRow,
+                          PageDeserializationBudget::HeapBudget* heapBudget = nullptr);
 };
 
 struct PageTextLine {
@@ -190,7 +201,8 @@ class PageTableFragment final : public PageElement {
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, bool foregroundBlack = true) override;
   bool serialize(Print& file) override;
   PageElementTag getTag() const override { return TAG_PageTableFragment; }
-  static std::unique_ptr<PageTableFragment> deserialize(FsFile& file);
+  static std::unique_ptr<PageTableFragment> deserialize(FsFile& file,
+                                                        PageDeserializationBudget::HeapBudget* heapBudget = nullptr);
   uint16_t getHeight() const;
 };
 
@@ -255,6 +267,7 @@ class Page {
                                     bool foregroundBlack = true, bool renderCachedImages = true,
                                     bool imageGrayscale = true) const;
   bool forEachTextLine(PageTextLineVisitor visitor, void* context) const;
+  bool hasRecoverableUnshapedText(const GfxRenderer& renderer, int fontId) const;
   bool serialize(Print& file) const;
   static std::unique_ptr<Page> deserialize(FsFile& file);
 

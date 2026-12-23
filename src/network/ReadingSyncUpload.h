@@ -17,7 +17,8 @@ struct Saved;
 namespace ReadingSyncUpload {
 // Only saved, mappable EPUB positions qualify. Never invent progress for an unread book.
 // localUnavailable distinguishes missing/stale pagination from mapping or I/O failure.
-bool prepareProgress(const std::string& path, KOReaderProgress& progress, bool* localUnavailable = nullptr);
+bool prepareProgress(const std::string& path, KOReaderProgress& progress, bool* localUnavailable = nullptr,
+                     bool cachedOnly = false);
 bool stageProgress(const std::string& path);
 bool loadPreparedProgress(const std::string& path, KOReaderProgress& progress,
                           PreparedProgress::Saved* saved = nullptr);
@@ -26,6 +27,9 @@ struct ExtrasResult {
   StatsUploadClient::Result clippings = StatsUploadClient::Result::Skipped;
   int statsHttpCode = 0;
   int clippingsHttpCode = 0;
+  bool syncedAny() const {
+    return stats == StatsUploadClient::Result::Ok || clippings == StatsUploadClient::Result::Ok;
+  }
   bool success() const { return !StatsUploadClient::failed(stats) && !StatsUploadClient::failed(clippings); }
 };
 enum class GlobalStatsStep : uint8_t { None, Setup, Totals, Daily, Sessions, Streak };
@@ -34,11 +38,24 @@ StatsUploadClient::Result globalStats(GlobalStatsStep* failedStep = nullptr, Sta
 // Reuse the explicit stats activity's existing buffer/client rather than allocating a second pair.
 StatsUploadClient::Result globalStats(StatsUploadClient& client, char* payload, size_t capacity, const char* deviceId,
                                       GlobalStatsStep* failedStep = nullptr);
+// One sleep-time totals upload, with at most the two most recent local days.
+StatsUploadClient::Result sleepReadingTime(StatsUploadClient::Cancel cancel, void* context);
+// Bounded session-outbox pass, preserving the original IDs and exact acknowledgment.
+StatsUploadClient::Result sessions(size_t maxRecords, bool (*cancel)(void*) = nullptr, void* context = nullptr);
 StatsUploadClient::Result stats(const std::string& path, const std::string& document,
-                                StatsUploadClient::Relay* relay = nullptr);
+                                StatsUploadClient::Relay* relay = nullptr, StatsUploadClient::Cancel cancel = nullptr,
+                                void* context = nullptr, uint32_t timeoutMs = StatsUploadClient::FOREGROUND_TIMEOUT_MS,
+                                bool includeFinishedMetadata = false, uint64_t serverUtc = 0);
+// Send a completed book's identity without writing or requiring a reading position.
+bool canSendFinishedMetadata();
+StatsUploadClient::Result finishedMetadata(const std::string& path, const std::string& document);
+// Assign a date to an older completed record once the device has a valid clock.
+void resolveFinishedDate(const std::string& path, BookReadingStats& stats);
 // A book's saved stats when there are any to send (stats tracking on for it).
 // Only a stats-file existence check and one small read; never loads the book.
 bool loadBookStats(const std::string& path, BookReadingStats& stats);
+// Saved stats or clippings eligible for a book sync when there is no position.
+bool hasSyncableExtras(const std::string& path, bool* completed = nullptr);
 // Targeted upload actions appear only with credentials, a server confirmed to
 // accept stats and clippings (an unknown custom server waits for Authenticate
 // or a first upload), and the matching What to Sync toggle on.

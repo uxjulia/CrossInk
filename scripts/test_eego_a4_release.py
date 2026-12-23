@@ -113,5 +113,11 @@ class EegoA4ReleaseTest(unittest.TestCase):
         self.assertIn('--firmware "release-firmware/firmware-eego_a4-v${{ env.RELEASE_VERSION }}.bin"', release)
 
 
+    def test_release_provenance_visibility(self):
+        release = (ROOT / '.github/workflows/release.yml').read_text()
+        self.assertIn('.bin.provenance.json', release.split('Create GitHub Release', 1)[0])
+        self.assertNotIn('.bin.provenance.json', release.split('Create GitHub Release', 1)[1])
+
+
 if __name__ == '__main__':
     unittest.main()

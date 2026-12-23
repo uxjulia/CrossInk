@@ -4,12 +4,14 @@
 #include <GfxRenderer.h>
 #include <HalScreenCalibration.h>
 #include <I18n.h>
+#include <ImageToneProfile.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <utility>
 
 #include "MappedInputManager.h"
+#include "TouchRegistry.h"
 #include "UITheme.h"
 #include "components/icons/listIcons.h"
 
@@ -43,10 +45,10 @@ void CoverGridHomeUi::refreshCoverPaths() {
 void CoverGridHomeUi::refreshCoverPath(size_t index) {
   if (index >= books->size() || index >= coverPaths.size()) return;
   coverCache.invalidate(index);
-  coverPaths[index] =
-      thumbWidths[index] > 0 && thumbHeights[index] > 0
-          ? UITheme::getCoverThumbPath((*books)[index].coverBmpPath, thumbWidths[index], thumbHeights[index], false)
-          : std::string();
+  coverPaths[index] = thumbWidths[index] > 0 && thumbHeights[index] > 0
+                          ? coverGridThumbnailPath(UITheme::getCoverThumbPath(
+                                (*books)[index].coverBmpPath, thumbWidths[index], thumbHeights[index], false))
+                          : std::string();
 }
 
 int CoverGridHomeUi::thumbWidthFor(size_t index) const {
@@ -81,6 +83,13 @@ int CoverGridHomeUi::selectedAction(const MappedInputManager& input) {
   pending = -1;
   fui::ActionEvent event{};
   return routeTouch(input, event) ? pending : -1;
+}
+
+void CoverGridHomeUi::cancelTouch() {
+  fui::InputSnapshot release{};
+  release.touchReleased = true;
+  release.touchX = release.touchY = -1;
+  app.route(release);
 }
 
 void CoverGridHomeUi::screenFn(UiScreen& screen, void* user) { static_cast<CoverGridHomeUi*>(user)->draw(screen); }
@@ -189,7 +198,6 @@ void CoverGridHomeUi::drawCurrent(UiScreen& screen, fui::Rect rect, const int co
   const int maxCoverWidth = rect.width / GRID_COLUMNS - 2 * COVER_CELL_INSET;
   card.coverSize.height = std::max(1, std::min(std::min<int>(rect.height, coverRowHeight) - 12, maxCoverWidth * 3 / 2));
   card.coverSize.width = std::max(1, card.coverSize.height * 2 / 3);
-  noteThumbSize(0, card.coverSize.width, card.coverSize.height);
   gridBounds = layoutGrid(screen.body());
   rect.x = gridBounds.x;
   rect.width = gridBounds.width;
@@ -232,7 +240,6 @@ void CoverGridHomeUi::drawGrid(UiScreen& screen) {
   grid.cellStyles = card.styles;
   grid.labelHeight = 0;
   grid.labelGap = 0;
-  for (size_t i = 1; i < thumbHeights.size(); ++i) noteThumbSize(i, grid.coverSize.width, grid.coverSize.height);
   grid.scrollIndicator = false;
   grid.itemProvider = [](uint16_t index, void*) { return fui::coverGridItem(nullptr, index + 1); };
   grid.coverPainterUserData = this;
@@ -277,6 +284,9 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
 }
 
 bool CoverGridHomeUi::paintFramedCover(fui::DrawTarget& target, fui::Rect rect, size_t index) {
+  noteThumbSize(index, rect.width, rect.height);
+  TouchRegistry::getInstance().add(Rect{rect.x, rect.y, rect.width, rect.height}, static_cast<int>(index),
+                                   TouchRegistry::Cover);
   constexpr int16_t SHADOW_OFFSET = 2;
   const auto ink = fui::Paint::solid(fui::Color::Black);
   target.fill(fui::Rect{rect.right(), static_cast<int16_t>(rect.y + SHADOW_OFFSET), SHADOW_OFFSET, rect.height}, ink);

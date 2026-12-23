@@ -91,18 +91,21 @@ bool wasTapped(const MappedInputManager& input, const GfxRenderer& renderer) {
   return wasTapped(input, headerRect(renderer, input));
 }
 
-bool wasTapped(const MappedInputManager& input, const GfxRenderer& renderer, const char* title) {
-  int x = 0;
-  int y = 0;
-  if (!input.hasTouchHardware() || !input.wasScreenTapped(x, y)) return false;
-  const Rect header = headerRect(renderer, input);
+Rect titleTouchRect(const GfxRenderer& renderer, const Rect& header, const char* title) {
   const Layout back = layout(header);
   constexpr int titleEndPadding = 12;
   const int titleWidth = renderer.getTextWidth(uiScaleSpec().titleFontId, title, EpdFontFamily::BOLD);
   const int touchWidth =
       std::min(header.width, std::max(back.touchRect.width, back.titleX - header.x + titleWidth + titleEndPadding));
-  return x >= back.touchRect.x && x < back.touchRect.x + touchWidth && y >= back.touchRect.y &&
-         y < back.touchRect.y + back.touchRect.height;
+  return Rect{back.touchRect.x, back.touchRect.y, touchWidth, back.touchRect.height};
+}
+
+bool wasTapped(const MappedInputManager& input, const GfxRenderer& renderer, const char* title) {
+  int x = 0;
+  int y = 0;
+  if (!input.hasTouchHardware() || !input.wasScreenTapped(x, y)) return false;
+  const Rect target = titleTouchRect(renderer, headerRect(renderer, input), title);
+  return x >= target.x && x < target.x + target.width && y >= target.y && y < target.y + target.height;
 }
 
 void draw(GfxRenderer& renderer, const Rect& header, const char* title, const bool readerContext,
@@ -111,7 +114,7 @@ void draw(GfxRenderer& renderer, const Rect& header, const char* title, const bo
   draw(renderer, target, header, title, readerContext, rightReserve, subtitle, verticalOffset, showStatus);
 }
 
-void draw(GfxRenderer& renderer, fui::GfxRendererTarget& target, const Rect& header, const char* title,
+void draw(const GfxRenderer& renderer, fui::GfxRendererTarget& target, const Rect& header, const char* title,
           const bool readerContext, const int rightReserve, const char* subtitle, const int verticalOffset,
           const bool showStatus) {
   Layout back = layout(header);

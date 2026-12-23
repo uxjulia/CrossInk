@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -79,6 +80,43 @@ def prepare_fs(temp_root: Path, book: Path) -> str:
     return f"/books/{book.name}"
 
 
+def prepare_css_retry_fixtures(temp_root: Path, book: Path) -> tuple[Path, Path, str]:
+    """Make a source-read failure fixture and its repaired version for partial CSS retries."""
+    with zipfile.ZipFile(book) as source:
+        css_names = [name for name in source.namelist() if name.lower().endswith(".css")]
+        opf_names = [name for name in source.namelist() if name.lower().endswith(".opf")]
+        if not css_names or not opf_names:
+            raise ValueError("--css-toggle needs an EPUB with a stylesheet and package document")
+        opf_name = opf_names[0]
+        css_href = "styles/smoke-retry-extra.css"
+        css_path = (Path(opf_name).parent / css_href).as_posix()
+        package = source.read(opf_name).decode("utf-8")
+        if "</manifest>" not in package:
+            raise ValueError("--css-toggle package document has no manifest")
+        package = package.replace(
+            "</manifest>",
+            f'<item id="smoke-retry-extra" href="{css_href}" media-type="text/css"/>\n  </manifest>',
+            1,
+        ).encode("utf-8")
+        extra_rules = "".join(
+            f".smoke-retry-{index:04d} {{ font-size: 12px; }}\n" for index in range(900)
+        ).encode("ascii")
+
+        def write_fixture(path: Path, include_extra_css: bool) -> None:
+            with zipfile.ZipFile(path, "w") as target:
+                for info in source.infolist():
+                    payload = package if info.filename == opf_name else source.read(info.filename)
+                    target.writestr(copy.copy(info), payload)
+                if include_extra_css:
+                    target.writestr(css_path, extra_rules)
+
+        failed_path = temp_root / "css-retry-failed.epub"
+        repaired_path = temp_root / "css-retry-repaired.epub"
+        write_fixture(failed_path, include_extra_css=False)
+        write_fixture(repaired_path, include_extra_css=True)
+    return failed_path, repaired_path, css_path
+
+
 def prepare_asset_mock(temp_root: Path, snapshot: str | None, hyphenation_only: bool = False) -> Path:
     """Copy immutable producer bytes into a disposable mock, or make local fixtures.
 
@@ -96,8 +134,17 @@ def prepare_asset_mock(temp_root: Path, snapshot: str | None, hyphenation_only: 
             raise ValueError("--asset-snapshot must name one snapshot directory or snapshot.json")
         kinds = (("hyphenation", "cphyph"),) if hyphenation_only else (("hyphenation", "cphyph"), ("translation", "yaml"))
         for kind, extension in kinds:
-            catalog_file = source / "catalogs" / "stable" / f"{kind}.json"
-            catalog = json.loads(catalog_file.read_bytes())
+            filename = "hyphenation-v2.json" if kind == "hyphenation" else f"{kind}.json"
+            catalog_file = source / "catalogs" / "stable" / filename
+            if kind == "hyphenation" and not catalog_file.is_file():
+                # Archived fixtures predate extended catalog discovery. Adapt
+                # protocol version only; leave their payloads and digests intact.
+                catalog_file = catalog_file.with_name("hyphenation.json")
+            catalog_data = catalog_file.read_bytes()
+            catalog = json.loads(catalog_data)
+            if kind == "hyphenation" and catalog_file.name == "hyphenation.json":
+                catalog["schema"] = 2
+                catalog_data = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode()
             for entry in catalog["entries"]:
                 if not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) or not 0 < entry["bytes"] <= 262144:
                     raise ValueError("Snapshot contains an invalid digest or payload size")
@@ -108,7 +155,7 @@ def prepare_asset_mock(temp_root: Path, snapshot: str | None, hyphenation_only: 
                 destination = mock / "snapshots" / catalog["revision"] / kind / payload.name
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(payload, destination)
-            shutil.copy2(catalog_file, mock / catalog_file.name)
+            (mock / filename).write_bytes(catalog_data)
         # Derive each recipient closure from both exact indexes, including
         # opaque source archives. This fixture validator never approves a release.
         indexes = {}
@@ -118,7 +165,8 @@ def prepare_asset_mock(temp_root: Path, snapshot: str | None, hyphenation_only: 
                 raise ValueError("Companion index exceeds bound")
             indexes[name] = json.loads(raw)
         for kind, _ in kinds:
-            catalog = json.loads((mock / f"{kind}.json").read_bytes())
+            filename = "hyphenation-v2.json" if kind == "hyphenation" else f"{kind}.json"
+            catalog = json.loads((mock / filename).read_bytes())
             prefix = f"snapshots/{catalog['revision']}/"
             for name in indexes:
                 target = mock / prefix / name
@@ -161,14 +209,15 @@ def prepare_asset_mock(temp_root: Path, snapshot: str | None, hyphenation_only: 
         print(f"Asset smoke uses copied, unpublished snapshot and complete indexed companions: {source}", flush=True)
     else:
         from generate_language_template import generate
-        from package_hyphenation import CODES, pack_bytes
+        from package_hyphenation_v2 import CODES, artifacts as hyphenation_artifacts
+        packs = hyphenation_artifacts()
         generated = generate("simulator-local-fixture")
         contract = json.loads(generated["language-template.json"])
         common = {"schema": 1, "channel": "stable", "revision": contract["sourceCommit"],
                   "format": 1, "requires": 0, "notices": "notices.json", "sources": "sources.json"}
-        hyphenation = dict(common, kind="hyphenation", entries=[])
+        hyphenation = dict(common, schema=2, kind="hyphenation", entries=[])
         for code in CODES:
-            data = pack_bytes(code)
+            data = packs[f".crossink/hyphenation/hyph-{code}.cphyph"]
             digest = hashlib.sha256(data).hexdigest()
             (mock / f"{digest}.cphyph").write_bytes(data)
             hyphenation["entries"].append({"code": code, "bytes": len(data), "sha256": digest})
@@ -183,7 +232,8 @@ def prepare_asset_mock(temp_root: Path, snapshot: str | None, hyphenation_only: 
             translation["entries"].append({"code": language["code"], "name": language["name"],
                                             "bytes": len(data), "sha256": reference["sha256"]})
         for kind, catalog in (("hyphenation", hyphenation), ("translation", translation)):
-            (mock / f"{kind}.json").write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")))
+            filename = "hyphenation-v2.json" if kind == "hyphenation" else f"{kind}.json"
+            (mock / filename).write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")))
         revision = common["revision"]
         prefix = f"snapshots/{revision}/"
         notice = b"TEST-ONLY functional fixture; not a distributable source/license arrangement.\n"
@@ -228,6 +278,49 @@ def run_smoke(args: argparse.Namespace) -> int:
         print(f"Smoke test book not found: {book}", file=sys.stderr)
         return 2
 
+    key_change_book = Path(args.publisher_font_key_change_book).resolve() if args.publisher_font_key_change_book else None
+    if key_change_book:
+        if not args.publisher_fonts:
+            print("--publisher-font-key-change-book requires --publisher-fonts", file=sys.stderr)
+            return 2
+        if not key_change_book.is_file():
+            print(f"Publisher font key-change fixture not found: {key_change_book}", file=sys.stderr)
+            return 2
+        with zipfile.ZipFile(book) as original, zipfile.ZipFile(key_change_book) as changed:
+            original_info = original.getinfo("OEBPS/body.ttf")
+            changed_info = changed.getinfo("OEBPS/body.ttf")
+            if (original_info.CRC, original_info.compress_size, original_info.file_size) != (
+                    changed_info.CRC, changed_info.compress_size, changed_info.file_size):
+                print("Adobe key-change fixtures must keep the body font ZIP member identical", file=sys.stderr)
+                return 2
+            if original.read("OEBPS/body.ttf") != changed.read("OEBPS/body.ttf"):
+                print("Adobe key-change fixtures contain different body font bytes", file=sys.stderr)
+                return 2
+            if original.read("OEBPS/content.opf") == changed.read("OEBPS/content.opf"):
+                print("Adobe key-change fixtures must have different package identifiers", file=sys.stderr)
+                return 2
+
+    recovery_initial = (Path(args.publisher_font_recovery_initial_book).resolve()
+                        if args.publisher_font_recovery_initial_book else None)
+    recovery_book = Path(args.publisher_font_recovery_book).resolve() if args.publisher_font_recovery_book else None
+    if bool(recovery_initial) != bool(recovery_book):
+        print("Publisher font recovery requires both initial and repaired EPUBs", file=sys.stderr)
+        return 2
+    if recovery_initial:
+        if not args.publisher_fonts:
+            print("Publisher font recovery requires --publisher-fonts", file=sys.stderr)
+            return 2
+        if not recovery_initial.is_file() or not recovery_book.is_file():
+            print("Publisher font recovery fixture not found", file=sys.stderr)
+            return 2
+        with zipfile.ZipFile(recovery_initial) as initial, zipfile.ZipFile(recovery_book) as repaired:
+            if (initial.read("OEBPS/content.opf") != repaired.read("OEBPS/content.opf") or
+                    initial.read("OEBPS/style.css") != repaired.read("OEBPS/style.css") or
+                    initial.read("OEBPS/body-bold.ttf") != repaired.read("OEBPS/body-bold.ttf") or
+                    initial.read("OEBPS/body.ttf") == repaired.read("OEBPS/body.ttf")):
+                print("Publisher recovery fixtures must only repair the regular body font", file=sys.stderr)
+                return 2
+
     if args.build:
         build_simulator(args.env)
 
@@ -239,7 +332,29 @@ def run_smoke(args: argparse.Namespace) -> int:
 
     with tempfile.TemporaryDirectory(prefix="crossink-sim-smoke-") as temp_dir_name:
         temp_root = Path(temp_dir_name)
-        simulator_book_path = prepare_fs(temp_root, book)
+        repaired_css_retry_book = None
+        if args.css_toggle:
+            simulator_book, repaired_css_retry_book, css_retry_member = prepare_css_retry_fixtures(temp_root, book)
+        elif args.reading_speed and book == DEFAULT_BOOK:
+            # The rendering matrix starts with short pages. Give the timer a
+            # continuous run of prose for warm-up, interruption and reopen.
+            simulator_book = temp_root / "reading-speed.epub"
+            paragraph = (b"<p>It was a fine clear morning. The first train pulled out of the station and we set off "
+                         b"on a journey to the far end of the valley. We watched the mountains rise behind the hills "
+                         b"and saw little boats on the lake.</p>")
+            with zipfile.ZipFile(book) as source, zipfile.ZipFile(simulator_book, "w") as destination:
+                for entry in source.infolist():
+                    data = source.read(entry)
+                    if entry.filename == "OEBPS/chapter1.xhtml":
+                        data = (b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Reading</title></head>'
+                                b'<body>' + paragraph * 100 + b'</body></html>')
+                    destination.writestr(entry, data)
+        else:
+            simulator_book = book
+        simulator_book_path = prepare_fs(temp_root, simulator_book)
+        repaired_css_retry_book_path = (
+            prepare_fs(temp_root, repaired_css_retry_book) if repaired_css_retry_book else None
+        )
 
         if args.custom_sleep_images:
             # Small square with black/white halves: Fit needs centered margins,
@@ -248,11 +363,22 @@ def run_smoke(args: argparse.Namespace) -> int:
             pixels = b"".join(bytes([0 if x < size // 2 else 255]) * 3 for x in range(size)) * size
             header = struct.pack("<2sIHHIIIIHHIIIIII", b"BM", 54 + len(pixels), 0, 0, 54, 40,
                                  size, size, 1, 24, 0, len(pixels), 0, 0, 0, 0)
+            (temp_root / "fs_" / "sleep-gray.bmp").write_bytes(header + bytes([128]) * len(pixels))
             (temp_root / "fs_" / "sleep-test.bmp").write_bytes(header + pixels)
             (temp_root / "fs_" / "sleep-replacement.bmp").write_bytes(header + bytes(255 - b for b in pixels))
         if args.font_dir:
             shutil.copytree(Path(args.font_dir), temp_root / "fs_" / "fonts", dirs_exist_ok=True)
         env = os.environ.copy()
+        if args.publisher_fonts:
+            env["CROSSINK_SIMULATOR_SMOKE_PUBLISHER_FONTS"] = "1"
+        if args.css_toggle:
+            env["CROSSINK_SIMULATOR_SMOKE_CSS_TOGGLE"] = "1"
+            env["CROSSINK_SIMULATOR_SMOKE_CSS_RETRY_REPAIRED_BOOK"] = repaired_css_retry_book_path
+        if key_change_book:
+            env["CROSSINK_SIMULATOR_SMOKE_ADOBE_KEY_CHANGE_BOOK"] = str(key_change_book)
+        if recovery_initial:
+            env["CROSSINK_SIMULATOR_SMOKE_PUBLISHER_RECOVERY_INITIAL_BOOK"] = str(recovery_initial)
+            env["CROSSINK_SIMULATOR_SMOKE_PUBLISHER_RECOVERY_BOOK"] = str(recovery_book)
         if args.ruled_lines:
             env["CROSSINK_SIMULATOR_SMOKE_RULED_LINES"] = "1"
         if args.text_darkness:
@@ -297,7 +423,7 @@ def run_smoke(args: argparse.Namespace) -> int:
                 env["CROSSINK_ASSET_SMOKE_EXPECT_TRANSLATION_REJECTION"] = "1"
             env["CROSSINK_SIM_HTTP_MOCK_ROOT"] = str(prepare_asset_mock(temp_root, args.asset_snapshot, args.asset_hyphenation_only))
             if args.asset_empty_catalog:
-                catalog_path = Path(env["CROSSINK_SIM_HTTP_MOCK_ROOT"]) / "hyphenation.json"
+                catalog_path = Path(env["CROSSINK_SIM_HTTP_MOCK_ROOT"]) / "hyphenation-v2.json"
                 catalog = json.loads(catalog_path.read_bytes())
                 catalog["entries"] = []
                 catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")))
@@ -348,6 +474,8 @@ def run_smoke(args: argparse.Namespace) -> int:
             data = pack_bytes("de")
             (packs / "hyph-de.cphyph").write_bytes(data)
             (packs / "hyph-fr.cphyph").write_bytes(data)  # mismatched header identity
+            (packs / "hyph-zz.cphyph").write_bytes(data[:5] + b"zz" + data[7:])
+            (packs / "hyph-zy.cphyph").write_bytes(data)  # mismatched community pack
             env["CROSSINK_SIMULATOR_SMOKE_HYPHENATION"] = "1"
             env["CROSSINK_HYPHENATION_SMOKE_UI"] = code if args.language_file else "EN"
         if args.hyphenation_captures:
@@ -459,6 +587,60 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.font_recovery:
             env["CROSSINK_SIMULATOR_SMOKE_FONT_RECOVERY"] = "1"
         env["CROSSINK_SIMULATOR_SMOKE_TEST"] = "1"
+        if args.recent_books:
+            env["CROSSINK_SIMULATOR_SMOKE_RECENTS"] = "truncated" if args.truncate_recents else "full"
+            root = temp_root / "fs_"
+            (root / ".crosspoint").mkdir(exist_ok=True)
+            with (root / ".crosspoint" / "recent.bin").open("wb") as recent:
+                recent.write(bytes((args.recent_books, 24)))
+                for index in range(24):
+                    # Exercise both discovered and stored metadata in v2.
+                    name = f"legacy-{index}." + ("dat" if args.recent_books == 2 and index % 2 else "txt")
+                    (root / name).touch()
+                    fields = ["/" + name]
+                    if args.recent_books >= 2:
+                        fields.extend([name, "Author"])
+                    if args.recent_books == 3:
+                        fields.append("")
+                    for field in fields:
+                        recent.write(struct.pack("<I", len(field)) + field.encode())
+                    if args.truncate_recents and index == 2:
+                        recent.truncate(recent.tell() - 1)
+                        break
+        if args.charge_preparation or args.charge_preparation_small_stack:
+            env["CROSSINK_SIMULATOR_SMOKE_CHARGE_PREPARATION"] = "1"
+        if args.charge_preparation_small_stack:
+            env["CROSSINK_SIMULATOR_SMOKE_CHARGE_PREPARATION_SMALL_STACK"] = "1"
+        if args.charge_preparation:
+            charging_folder = temp_root / "fs_" / "charging-partial"
+            charging_folder.mkdir()
+            shutil.copy2(ROOT / "test" / "epubs" / "font-prewarm-benchmark.epub", charging_folder / "book.epub")
+            with zipfile.ZipFile(temp_root / "fs_" / "charging-image.epub", "w") as archive:
+                archive.writestr("mimetype", "application/epub+zip")
+                archive.writestr("META-INF/container.xml",
+                                 '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0">'
+                                 '<rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/>'
+                                 '</rootfiles></container>')
+                archive.writestr("book.opf",
+                                 '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
+                                 '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                                 '<dc:identifier id="id">charging-image</dc:identifier><dc:title>Charging Image</dc:title>'
+                                 '<dc:language>en</dc:language></metadata>'
+                                 '<manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>'
+                                 '<item id="image" href="pixel.gif" media-type="image/gif"/></manifest>'
+                                 '<spine><itemref idref="chapter"/></spine></package>')
+                archive.writestr("chapter.xhtml",
+                                 '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Image</title></head>'
+                                 '<body><p>Before</p><img src="pixel.gif" alt="Unavailable image"/><p>After</p></body></html>')
+                archive.writestr("pixel.gif", bytes.fromhex(
+                    "47494638396101000100800000000000ffffff21f90401000000002c000000000100010000020144003b"))
+            with zipfile.ZipFile(temp_root / "fs_" / "charging-image.epub") as src, \
+                    zipfile.ZipFile(temp_root / "fs_" / "replacement.epub", "w") as dst:
+                for member in src.infolist():
+                    data = src.read(member)
+                    if member.filename == "chapter.xhtml":
+                        data = data.replace(b"Before", b"Second")
+                    dst.writestr(member, data)
         if args.wifi_transmit_power:
             env["CROSSINK_SIMULATOR_SMOKE_WIFI_POWER"] = "1"
         if args.image_display:
@@ -470,6 +652,10 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.receive_folder_captures:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.receive_folder_captures).resolve())
         env["CROSSINK_SIMULATOR_SMOKE_BOOK"] = simulator_book_path
+        if args.reading_speed:
+            env["CROSSINK_SIMULATOR_SMOKE_READING_SPEED"] = "1"
+        if args.next_chapter_prefetch:
+            env["CROSSINK_SIMULATOR_SMOKE_NEXT_CHAPTER_PREFETCH"] = "1"
         env["CROSSINK_SIMULATOR_SMOKE_PAGE_TURNS"] = str(args.page_turns)
         if args.context_menu_sync_return:
             env["CROSSINK_SIMULATOR_SMOKE_CONTEXT_MENU_SYNC_RETURN"] = args.context_menu_sync_return
@@ -511,6 +697,8 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_MENU_ORIENTATION"] = "1"
         if args.home_swipe:
             env["CROSSINK_SIMULATOR_SMOKE_HOME_SWIPE"] = "1"
+        if args.home_cover_menus:
+            env["CROSSINK_SIMULATOR_SMOKE_HOME_COVER_MENUS"] = "1"
         if args.home_themes:
             env["CROSSINK_SIMULATOR_SMOKE_HOME_THEMES"] = "1"
         if args.theme:
@@ -538,6 +726,33 @@ def run_smoke(args: argparse.Namespace) -> int:
         print(f"Simulator smoke test failed with exit code {proc.returncode}", file=sys.stderr)
         return proc.returncode
 
+    if args.charge_preparation_small_stack and "Simulator smoke test passed: charging skips the small render stack" not in proc.stdout:
+        print("Simulator did not exercise charging sleep on the small render stack", file=sys.stderr)
+        return 2
+    if args.charge_preparation and (
+        "Simulator smoke test passed: charging preparation" not in proc.stdout
+        or "Reused prepared layout for " not in proc.stdout
+    ):
+        print("Simulator did not complete charging preparation and reuse checks", file=sys.stderr)
+        return 2
+
+    if args.publisher_fonts and "Simulator smoke test passed: publisher fonts" not in proc.stdout:
+        print("Simulator did not complete publisher-font checks", file=sys.stderr)
+        return 2
+
+    if args.css_toggle and "Simulator smoke test passed: CSS toggle" not in proc.stdout:
+        print("Simulator did not complete CSS-toggle checks", file=sys.stderr)
+        return 2
+    if args.css_toggle and f"Could not read CSS file: {css_retry_member}" not in proc.stdout:
+        print("Simulator did not exercise the injected stylesheet read failure", file=sys.stderr)
+        return 2
+    if args.css_toggle and "CSS completion retry stopped; keeping the existing partial rules cache" not in proc.stdout:
+        print("Simulator did not exercise a failed warm CSS completion retry", file=sys.stderr)
+        return 2
+    if args.css_toggle and "Partial CSS retry preserved cache/layout bytes" not in proc.stdout:
+        print("Simulator did not verify CSS cache/layout preservation and completion", file=sys.stderr)
+        return 2
+
     if args.language_file and f"Mapped {code} " not in proc.stdout:
         print(f"Simulator did not boot with cached language {code}", file=sys.stderr)
         return 2
@@ -549,6 +764,18 @@ def run_smoke(args: argparse.Namespace) -> int:
 
     if "Simulator smoke test passed" not in proc.stdout:
         print("Simulator smoke test did not print its success marker", file=sys.stderr)
+        return 2
+
+    if args.recent_books and "Simulator smoke test passed: recent books" not in proc.stdout:
+        print("Simulator did not complete Recents checks", file=sys.stderr)
+        return 2
+
+    if args.reading_speed and "Simulator smoke test passed: cumulative EPUB reading speed after sleep" not in proc.stdout:
+        print("Simulator did not complete reading speed checks", file=sys.stderr)
+        return 2
+
+    if args.next_chapter_prefetch and "Simulator smoke test passed: next chapter prefetch" not in proc.stdout:
+        print("Simulator did not complete next chapter prefetch checks", file=sys.stderr)
         return 2
 
     if args.text_darkness and "Simulator smoke test passed: text darkness" not in proc.stdout:
@@ -643,9 +870,31 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--factory-flash", action="store_true",
                         help="Use the reported 80 KiB factory partition; verify it remains unchanged (S3 profiles)")
     parser.add_argument("--book", default=str(DEFAULT_BOOK), help="EPUB fixture to copy into the isolated simulator fs_")
+    parser.add_argument("--reading-speed", action="store_true", help="Check EPUB session and book WPM across menu pauses, reopening and sleep")
+    parser.add_argument("--truncate-recents", action="store_true",
+                        help="Interrupt the third --recent-books record to check partial reads")
+    parser.add_argument("--recent-books", type=int, choices=(1, 2, 3),
+                        help="Check oversized recent.bin migration and deferred finished-book removal")
+    parser.add_argument("--next-chapter-prefetch", action="store_true",
+                        help="Verify PSRAM chapter prefetch yields to input and reuses its saved pages on a turn")
+    parser.add_argument("--publisher-fonts", action="store_true",
+                        help="Run publisher-font cache, registration and extraction checks")
+    parser.add_argument("--css-toggle", action="store_true",
+                        help="Build CSS and full/incremental sections, then verify partial-cache retry preservation")
+    parser.add_argument("--publisher-font-key-change-book",
+                        help="Second Adobe-obfuscated EPUB with the same font member and a changed UUID")
+    parser.add_argument("--publisher-font-recovery-initial-book",
+                        help="Bold-only EPUB whose regular body face initially fails to load")
+    parser.add_argument("--publisher-font-recovery-book",
+                        help="Same EPUB after repairing the regular body face")
     parser.add_argument("--env", choices=("simulator", "simulator-X3", "x4-classic-simulator", "sticky-simulator", "x4-pro-simulator"), default="simulator",
                         help="PlatformIO simulator environment to build and run")
     parser.add_argument("--status-bar-lifecycle", action="store_true", help="Exercise reader settings return and reflow")
+    charging = parser.add_mutually_exclusive_group()
+    charging.add_argument("--charge-preparation", action="store_true",
+                          help="Check the System picker and charging sleep EPUB caches")
+    charging.add_argument("--charge-preparation-small-stack", action="store_true",
+                          help="Check charging sleep with the C3 network render stack budget")
     parser.add_argument("--wifi-transmit-power", action="store_true", help="Check Wi-Fi power defaults, device picker and persistence")
     parser.add_argument("--image-display", action="store_true", help="Check combined image choices and saved preference compatibility")
     parser.add_argument("--tilt-settings", action="store_true", help="Check tilt preference visibility, device editing and persistence")
@@ -692,7 +941,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--timeout", type=int, help="Seconds before the simulator run is treated as hung (default: 120; 180 for about, support export or filename fonts; 300 for frontlight layout or asset downloads)")
     parser.add_argument("--page-turns", type=int, default=2, help="Number of EPUB page-forward taps to run")
     parser.add_argument("--theme", choices=sorted(THEMES), help="UI theme to use during the smoke test")
-    parser.add_argument("--context-menu-sync-return", choices=["file-browser", "library"], help="Check context-menu sync return across network reboots")
+    parser.add_argument("--context-menu-sync-return", choices=["file-browser", "library", "home", "home-drawer", "reader-drawer"], help="Check book sync return across network reboots")
     parser.add_argument("--file-browser-sync-return", action="store_true", help="Check browser sync return across network reboots")
     parser.add_argument("--reader-top-drawer", action="store_true", help="Check capability-based reader top drawer, details/light controls, dismissal, bottom menu and Home action")
     parser.add_argument("--frontlight-sync", action="store_true", help="Check frontlight sync outside the reader with stats enabled and disabled (X4 Pro)")
@@ -710,11 +959,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--interval-layout", action="store_true", help="Check interval picker spacing and touch targets in all rotations and UI scales; captures via --about-captures")
     parser.add_argument("--menu-orientation", action="store_true", help="Check physical menu labels/actions in all rotations independently of reader preferences; captures via --about-captures")
     parser.add_argument("--home-swipe", action="store_true", help="Check bottom-edge Home swipes, ordinary list swipes, and reader menu gestures on touch devices")
+    parser.add_argument("--home-cover-menus", action="store_true", help="Check long-pressing Home covers in all themes (X4 Pro)")
     parser.add_argument("--home-themes", action="store_true", help="Compare drawer theme changes with fresh Home renders (X4 Pro)")
     parser.add_argument("--no-build", dest="build", action="store_false", help="Run the existing simulator binary")
     parser.add_argument("--window", dest="headless", action="store_false", help="Show the SDL window instead of using dummy video")
     parser.set_defaults(build=True, headless=True)
     args = parser.parse_args()
+    if args.truncate_recents and not args.recent_books:
+        parser.error("--truncate-recents requires --recent-books")
+    if args.next_chapter_prefetch and args.book == str(DEFAULT_BOOK):
+        args.book = str(ROOT / "test" / "epubs" / "font-prewarm-benchmark.epub")
     if args.touch_availability and args.env not in ("sticky-simulator", "x4-pro-simulator"):
         parser.error("--touch-availability requires a touch simulator")
     if args.settings_back and args.env not in ("x4-pro-simulator", "sticky-simulator"):

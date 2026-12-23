@@ -14,13 +14,13 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
-#include <numeric>
 #include <optional>
 
 #include "../settings/DictionarySelectActivity.h"
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "Memory.h"
+#include "ReaderRefreshScope.h"
 #include "SdCardFontSystem.h"
 #include "components/UITheme.h"
 #if CROSSINK_APP_CAP_TOUCH
@@ -852,19 +852,6 @@ void DictionaryDefinitionActivity::collectLineSink(void* ctx, const DictLayout::
 }
 
 // ---------------------------------------------------------------------------
-// Shared helper: measure text width accounting for mixed IPA/non-IPA runs
-// ---------------------------------------------------------------------------
-
-int DictionaryDefinitionActivity::getMixedWidth(std::vector<IpaTextSpan>& ipaRuns, const char* text,
-                                                EpdFontFamily::Style style) {
-  ipaRuns.clear();
-  splitIpaRuns(text, ipaRuns);
-  return std::accumulate(ipaRuns.begin(), ipaRuns.end(), 0, [&](int sum, const IpaTextSpan& run) {
-    return sum + renderer.getTextWidth(getDefinitionFontId(run.isIpa), run.text.c_str(), style);
-  });
-}
-
-// ---------------------------------------------------------------------------
 // HTML path: run DictHtmlRenderer, lay out spans into LayoutLines
 // ---------------------------------------------------------------------------
 
@@ -1501,7 +1488,7 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
         // Full panel push — matches DictionaryWordSelectActivity. Windowed refresh is not
         // wired up because the SDK's experimental path produces alternating black→white
         // failures on consecutive partial refreshes. Savings come from skipping page->render.
-        renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+        ReaderUtils::displayTextSelection(renderer);
         prevHighlightIdx_ = currIdx;
         return;
       }
@@ -1756,8 +1743,9 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
     const int currIdx = navigator.getCurrentFlatIndex();
     bool snapshotPrimed = false;
     if (currIdx >= 0) {
-      auto setup = navigator.renderHighlightDifferential(renderer, lineHeight, /*prevWordIdx=*/-1, currIdx, true);
-      snapshotPrimed = setup.has_value();
+      const auto highlight =
+          navigator.renderHighlightDifferential(renderer, lineHeight, /*prevWordIdx=*/-1, currIdx, true);
+      snapshotPrimed = highlight.has_value();
     }
     if (!snapshotPrimed) {
       navigator.renderHighlight(renderer, lineHeight, true);
@@ -1765,7 +1753,11 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
 
     DictUtils::drawWordSelectButtonHints(renderer, mappedInput, navigator);
     wordSelectHintsVisible_ = true;
-    displayModalBuffer();
+    if (modalCleanRefreshNeeded_) {
+      displayModalBuffer();
+    } else {
+      ReaderUtils::displayTextSelection(renderer);
+    }
 
     prevHighlightIdx_ = currIdx;
     nextRenderMode_ = snapshotPrimed ? RenderMode::Differential : RenderMode::FullPage;

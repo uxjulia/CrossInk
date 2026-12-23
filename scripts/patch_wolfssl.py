@@ -34,28 +34,38 @@ def patch_user_settings(path: Path) -> None:
     print(f"Patched wolfSSL settings: {path.relative_to(PROJECT_DIR)}")
 
 
-# wolfSSL grows its input buffer to fit each record larger than the static
-# buffer, then frees it again as soon as the record is consumed. A server that
-# ignores max_fragment_length sends 16 KB records, so a large download on a
-# PSRAM-less C3 needs a fresh ~17 KB contiguous block for every record, and
-# fails with MEMORY_E once fragmentation leaves none. Keep the grown buffer
-# until the connection is freed, reusing it for records that fit. A later,
-# larger record can still require growth; release a consumed buffer first so
-# growth does not require both the old and new allocations simultaneously.
+# Keep only SecureClient's explicit full-record reservation (CrossPoint #4576).
+# Other buffers follow wolfSSL's normal shrink rules, so consumed handshake
+# records do not keep competing with the handshake's crypto working set.
 SHRINK_MARKER = "/* CrossInk: keep a grown input buffer until the connection is freed */"
 SHRINK_ORIGINAL = """    if (!forcedFree && (usedLength > STATIC_BUFFER_LEN ||
             ssl->buffers.clearOutputBuffer.length > 0))
         return;
 """
-# The source lives in PlatformIO's dependency cache. Keep the original branch
-# available so reverting this script also disables retention in an already
-# patched dependency, without requiring users to delete their package cache.
-SHRINK_PATCHED = f"""    {SHRINK_MARKER}
+# Validate the entire old hunk before replacing it in existing build caches.
+SHRINK_LEGACY = f"""    {SHRINK_MARKER}
 #if defined(FREEINK_WOLFSSL_RETAIN_INPUT_BUFFER)
     if (!forcedFree)
         return;
 #else
 {SHRINK_ORIGINAL}#endif
+"""
+SHRINK_PATCHED = f"""{SHRINK_ORIGINAL}
+    {SHRINK_MARKER}
+#if defined(FREEINK_WOLFSSL_RETAIN_INPUT_BUFFER)
+    /* This capacity must match SecureClient::kFullRecordCapacity. Only reuse
+       an empty buffer after the handshake; the original guard above protects
+       pending plaintext even when all ciphertext has been consumed. */
+    if (!forcedFree && usedLength == 0 &&
+            ssl->options.handShakeState == HANDSHAKE_DONE &&
+            ssl->buffers.inputBuffer.bufferSize == MAX_RECORD_SIZE + 256 + 64) {{
+        ForceZero(ssl->buffers.inputBuffer.buffer,
+            ssl->buffers.inputBuffer.length);
+        ssl->buffers.inputBuffer.idx = 0;
+        ssl->buffers.inputBuffer.length = 0;
+        return;
+    }}
+#endif
 """
 env.Append(CPPDEFINES=["FREEINK_WOLFSSL_RETAIN_INPUT_BUFFER", "FREEINK_WOLFSSL_RELEASE_EMPTY_INPUT_BUFFER"])
 
@@ -63,12 +73,16 @@ env.Append(CPPDEFINES=["FREEINK_WOLFSSL_RETAIN_INPUT_BUFFER", "FREEINK_WOLFSSL_R
 def patch_input_buffer_shrink(path: Path) -> None:
     text = path.read_text()
     if SHRINK_MARKER in text:
-        if text.count(SHRINK_PATCHED) != 1:
+        if text.count(SHRINK_MARKER) == 1 and text.count(SHRINK_PATCHED) == 1:
+            return
+        if text.count(SHRINK_MARKER) != 1 or text.count(SHRINK_LEGACY) != 1:
             raise RuntimeError(f"Corrupt wolfSSL input buffer patch in {path}")
-        return
-    if text.count(SHRINK_ORIGINAL) != 1:
+        text = text.replace(SHRINK_LEGACY, SHRINK_PATCHED)
+    elif text.count(SHRINK_ORIGINAL) == 1:
+        text = text.replace(SHRINK_ORIGINAL, SHRINK_PATCHED)
+    else:
         raise RuntimeError(f"Unsupported wolfSSL ShrinkInputBuffer in {path}; refusing an unverified patch")
-    path.write_text(text.replace(SHRINK_ORIGINAL, SHRINK_PATCHED, 1))
+    path.write_text(text)
     print(f"Patched wolfSSL input buffer: {path.relative_to(PROJECT_DIR)}")
 
 

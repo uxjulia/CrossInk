@@ -52,8 +52,8 @@ class FilenameUiFontScope {
 // are minimum distances from the screen, so count each physical edge only once.
 template <size_t MaxInteractions>
 inline void setUiContentMargin(freeink::ui::Screen<MaxInteractions>& screen, const GfxRenderer& renderer,
-                               freeink::ui::Insets margins) {
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+                               freeink::ui::Insets margins, bool hasSideButtonHints = false) {
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, hasSideButtonHints);
   margins.top = std::max<int>(margins.top, safe.y);
   margins.right = std::max<int>(margins.right, renderer.getScreenWidth() - safe.x - safe.width);
   margins.bottom = std::max<int>(margins.bottom, renderer.getScreenHeight() - safe.y - safe.height);

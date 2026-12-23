@@ -9,6 +9,7 @@
 #include <SdCardFontSystem.h>
 
 #include <algorithm>
+#include <iterator>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -81,11 +82,9 @@ void BmpViewerActivity::loadSiblingImages() {
 
   FsHelpers::sortFileList(siblingImages);
 
-  for (size_t i = 0; i < siblingImages.size(); ++i) {
-    if (siblingImages[i] == fileName) {
-      currentImageIndex = static_cast<int>(i);
-      break;
-    }
+  const auto currentImage = std::find(siblingImages.begin(), siblingImages.end(), fileName);
+  if (currentImage != siblingImages.end()) {
+    currentImageIndex = static_cast<int>(std::distance(siblingImages.begin(), currentImage));
   }
 }
 

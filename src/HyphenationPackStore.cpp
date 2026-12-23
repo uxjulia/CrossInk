@@ -3,9 +3,7 @@
 #include <Arduino.h>
 #include <AssetCacheReadSession.h>
 #include <AssetCacheStorage.h>
-#if defined(ESP_PLATFORM)
-#include <BoardConfig.h>
-#endif
+#include <AssetFlashLayout.h>
 #include <HalStorage.h>
 #include <LanguageCache.h>
 #include <Logging.h>
@@ -35,11 +33,11 @@ bool writeFlash(void*, size_t offset, const void* bytes, size_t size) {
 bool eraseFlash(void*, size_t offset, size_t size) { return contains(offset, size) && flash.erase(offset, size); }
 bool supported(const char* code, uint8_t prefix, uint8_t suffix) {
   const auto* language = findLanguageEntry(code);
-  // Finnish already shipped as a local SD pack. Keep its extended bank
-  // identity stable when adding it to the downloadable language list.
-  return language && !language->hyphenator && std::strcmp(code, "fi") && prefix == 2 && suffix == 2;
+  return language && !language->hyphenator && !isSupplementalHyphenationCode(code) && prefix == 2 && suffix == 2;
 }
 bool localSupported(const char* code, uint8_t prefix, uint8_t suffix) {
+  // Read community packs written by release as well, so an unknown pack
+  // cannot make the other entries from that release bank disappear.
   return code && code[0] >= 'a' && code[0] <= 'z' && code[1] >= 'a' && code[1] <= 'z' && !code[2] &&
          std::strcmp(code, "en") && prefix == 2 && suffix == 2;
 }
@@ -53,21 +51,22 @@ bool initialize(bool create) {
     LOG_ERR("HYPH", "Cannot read installed pack cache");
     return false;
   }
-  const size_t regionSize = capacity();
-  size_t localReservedTail = 0;
-#if defined(ESP_PLATFORM) && FREEINK_MCU_C3
-  // Development's C3 Indic cache can claim the end of bank 1 when the
-  // legacy prefix fits below it. Keep optional data out of that tail on
-  // release so switching to existing development can't overwrite it.
-  constexpr size_t C3ShapingBytes = 384 * 1024;
-  if (!flash.usesSd() && regionSize >= 4 * C3ShapingBytes) localReservedTail = C3ShapingBytes;
+  const hyphenation_pack::Flash region{nullptr, capacity(), readFlash, writeFlash, eraseFlash, [] { delay(1); }};
+  size_t reservedTail = 0;
+#if CROSSINK_SHAPING_FLASH_CACHE
+  const size_t proposedReserve = asset_flash_layout::shapingReserve(capacity());
+  // An older full bank stays editable until its next rewrite frees the tail.
+  // FlashBlobCache makes the same check and refuses that occupied region.
+  if (!flash.usesSd() && proposedReserve &&
+      hyphenation_pack::tailAvailable(region, capacity() / 2, capacity() / 2, proposedReserve))
+    reservedTail = proposedReserve;
 #endif
-  const auto result = store.begin({nullptr, regionSize, readFlash, writeFlash, eraseFlash, [] { delay(1); }}, supported,
-                                  localSupported, localReservedTail);
+  const auto result = store.begin(region, supported, reservedTail, localSupported);
   if (result != hyphenation_pack::Result::Ok && result != hyphenation_pack::Result::Unchanged) {
     LOG_ERR("HYPH", "%s", hyphenation_pack::resultName(result));
     return false;
   }
+  asset_flash_layout::confirmShapingReservation(store.reservedTailBytes());
   if (store.count() && !flash.map(store.bankOffset(), store.usedBytes(), mapping)) {
     LOG_ERR("HYPH", "Cannot map installed patterns");
     return false;
@@ -112,14 +111,19 @@ bool hasSource(const char* code) {
   if (!sourcePath(code, path)) return false;
   if (supported(code, 2, 2)) return Storage.exists(path);
   auto file = Storage.open(path);
-  return file && !file.isDirectory() && compatibleSource(file, code);
+  if (!file) return false;
+  const bool compatible = !file.isDirectory() && compatibleSource(file, code);
+  file.close();
+  return compatible;
 }
 size_t listLocalPacks(LocalPack* out, size_t capacity) {
   if (!out || !capacity) return 0;
   size_t count = 0;
   if (initialized) {
-    for (hyphenation_pack::Entry entry; count < capacity && store.entryAt(count, entry); ++count) {
-      out[count] = {{entry.code[0], entry.code[1], 0}, false, true};
+    for (size_t i = 0; i < store.count() && count < capacity; ++i) {
+      hyphenation_pack::Entry entry;
+      if (store.entryAt(i, entry) && !findLanguageEntry(entry.code))
+        out[count++] = {{entry.code[0], entry.code[1], 0}, true};
     }
   }
   auto dir = Storage.open(DIRECTORY);
@@ -127,25 +131,24 @@ size_t listLocalPacks(LocalPack* out, size_t capacity) {
     // The menu has a fixed-size result. Cap filesystem work as well, even on
     // cards with large unrelated directories.
     constexpr size_t MAX_DIRECTORY_ENTRIES = 512;
-    for (size_t seen = 0; seen < MAX_DIRECTORY_ENTRIES; ++seen) {
+    for (size_t seen = 0; seen < MAX_DIRECTORY_ENTRIES && count < capacity; ++seen) {
       if (seen && !(seen % 32)) delay(1);
       auto file = dir.openNextFile();
       if (!file) break;
       char name[32] = {};
       // Require the exact canonical filename including case and extension.
-      if (file.isDirectory() || file.getName(name, sizeof(name)) != 14 || std::strncmp(name, "hyph-", 5) ||
-          std::strcmp(name + 7, ".cphyph"))
-        continue;
+      const bool canonicalName = !file.isDirectory() && file.getName(name, sizeof(name)) == 14 &&
+                                 !std::strncmp(name, "hyph-", 5) && !std::strcmp(name + 7, ".cphyph");
       const char code[3] = {name[5], name[6], 0};
-      if (!localSupported(code, 2, 2) || !compatibleSource(file, code)) continue;
-      auto* const existing =
-          std::find_if(out, out + count, [&](const LocalPack& pack) { return !std::strcmp(pack.code, code); });
-      if (existing != out + count)
-        existing->hasSource = true;
-      else if (count < capacity)
-        out[count++] = {{code[0], code[1], 0}, true, false};
+      if (canonicalName && localSupported(code, 2, 2) && !findLanguageEntry(code) &&
+          std::none_of(out, out + count, [&](const LocalPack& pack) { return !std::strcmp(pack.code, code); }) &&
+          compatibleSource(file, code)) {
+        out[count++] = {{code[0], code[1], 0}, false};
+      }
+      file.close();
     }
   }
+  if (dir) dir.close();
   std::sort(out, out + count, [](const LocalPack& a, const LocalPack& b) {
     return a.installed != b.installed ? a.installed : std::strcmp(a.code, b.code) < 0;
   });

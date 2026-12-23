@@ -31,6 +31,7 @@ source = r'''
 #include <vector>
 #include <Utf8.h>
 #include <EpdFontData.h>
+#include <ShapingTokens.h>
 #define LOG_ERR(...) ((void)0)
 class KeyboardEntryActivity {
  public:
@@ -75,12 +76,22 @@ struct EpdFontFamily {
   int getKerning(uint32_t, uint32_t, Style) const { return kern; }
 };
 struct SdCardFont {
+  struct LayoutMetrics {
+    uint16_t advanceX;
+    uint8_t leftClass;
+    uint8_t rightClass;
+  };
   int advance = 17;
+  int8_t layoutKern = 0;
   bool hasAdvanceTable() const { return true; }
+  LayoutMetrics getLayoutMetrics(uint32_t, uint8_t) const { return {static_cast<uint16_t>(advance), 1, 1}; }
+  int8_t getLayoutKerning(uint8_t, uint8_t left, uint8_t right) const { return left && right ? layoutKern : 0; }
 };
 uint8_t resolveSdCardStyle(const SdCardFont&, EpdFontFamily::Style) { return 0; }
-int32_t resolveSdCardAdvanceFP(const SdCardFont& font, const EpdFontFamily&, uint32_t, EpdFontFamily::Style, uint8_t) {
-  return font.advance;
+int32_t resolveSdCardAdvanceFP(const SdCardFont& font, const EpdFontFamily&, uint32_t cp, EpdFontFamily::Style,
+                              uint8_t style, SdCardFont::LayoutMetrics* metrics) {
+  *metrics = font.getLayoutMetrics(cp, style);
+  return metrics->advanceX;
 }
 bool isSmallCapsLowercase(EpdFontFamily::Style style, uint32_t cp) { return (style & EpdFontFamily::SMALL_CAPS) && cp >= 'a' && cp <= 'z'; }
 uint32_t smallCapsUppercaseCodepoint(uint32_t cp) { return cp - 'a' + 'A'; }
@@ -94,10 +105,13 @@ end = gfx.index('\n  const auto fontIt = fontMap.find(resolvedFontId);', start +
 source += function(gfx_header, 'struct BitmapTextSize {') + ';\n'
 source += r'''
 int measure(const char* text, int advance = 17, EpdFontFamily::Style style = EpdFontFamily::REGULAR,
-            int8_t characterSpacing = 0, uint32_t followingCp = 0, int kern = 0, int points = 10) {
+            int8_t characterSpacing = 0, uint32_t followingCp = 0, int kern = 0, int points = 10, bool shaped = false,
+            int8_t layoutKern = 0) {
   const BitmapTextSize size{1, 10, points};
   const int resolvedFontId = size.sourceId;
-  SdCardFont sd{advance};
+  const struct { bool shaped; } resolved{shaped};
+  shaping::PendingGlyph position;
+  SdCardFont sd{advance, layoutKern};
   std::map<int, SdCardFont*> sdCardFonts_{{1, &sd}};
   std::map<int, EpdFontFamily> fontMap{{1, EpdFontFamily{kern}}};
 '''+lookup+'\n'+gfx[start:end]+r'''
@@ -134,8 +148,12 @@ int main() {
   assert(session.calls.size() == 2);
   session.calls.clear(); session.connectOk = true;
   assert(openClient(&session, temporary, "https://x", headers, 42, [] {return true;}) == nullptr);
-  assert(session.calls.size() == 2);
+  assert(session.calls.empty());
+  int abortChecks = 0;
+  assert(openClient(&session, temporary, "https://x", headers, 42, [&] {return ++abortChecks == 3;}) == nullptr);
+  assert((session.calls == std::vector<std::string>{"begin", "connect"}));
   assert(measure("aaaaaaaaaa") == 10); // Previously rounds 170/16 once, giving 11.
+  assert(measure("ab", 17, EpdFontFamily::REGULAR, 0, 'c', 0, 10, false, 7) == 4);
   assert(measure("aaaaaaaaaa", 17, EpdFontFamily::REGULAR, 0, 0, 0, 15) == 15);
   assert(measure("a\u0301\ufe0fb\u05b0c") == 3);
   assert(measure("abc", 23, EpdFontFamily::SUP) == 3);
@@ -145,6 +163,9 @@ int main() {
     assert(measure("abcd", 17, EpdFontFamily::REGULAR, level, 'e', 7) == 3 + fp4::toPixel(24) + fp4::toPixel(4*level*8));
   }
   assert(measure("") == 0);
+  constexpr auto shapedText = "\U000fe020\U000f0001\U000fe030\U000f0002";
+  assert(measure(shapedText, 0, EpdFontFamily::REGULAR, 2, 0, 0, 10, true) == 5);
+  assert(measure(shapedText, 0, EpdFontFamily::REGULAR, 2, 0, 0, 15, true) == 8);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='crossink-upstream-ports-') as directory:

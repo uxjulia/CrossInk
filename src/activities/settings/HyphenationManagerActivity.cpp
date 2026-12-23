@@ -20,7 +20,7 @@ HyphenationManagerActivity::HyphenationManagerActivity(GfxRenderer& renderer, Ma
 void HyphenationManagerActivity::onEnter() {
   Activity::onEnter();
   mappedInput.setReaderTouchscreenOverride(true);
-  // Allocate once per activity: labels outlive popup renders, but need not
+  // Allocate labels once per activity. They outlive popup renders but need not
   // consume permanent RAM or the small C3 main-task stack.
   catalog_ = makeUniqueNoThrow<Catalog>();
   if (!catalog_) {
@@ -39,52 +39,30 @@ void HyphenationManagerActivity::onExit() {
 void HyphenationManagerActivity::showLanguages() {
   RenderLock lock(*this);
   const auto languages = getLanguageEntries();
-  if (languages.size > KNOWN_CAPACITY) {
+  if (languages.size > HYPHENATION_LANGUAGE_COUNT) {
     LOG_ERR("HYPH", "Language list exceeds catalog capacity");
     finish();
     return;
   }
-  catalog_->count = 0;
   int builtInIndex = -1;
-  const auto appendRow = [&](const char* code, const char* status, int onlineIndex) {
-    const size_t i = catalog_->count++;
-    auto& row = catalog_->rows[i];
-    std::memcpy(row.code, code, sizeof(row.code));
-    row.onlineIndex = onlineIndex;
-    const char uiCode[] = {static_cast<char>(code[0] - 'a' + 'A'), static_cast<char>(code[1] - 'a' + 'A'), '\0'};
-    const auto language = I18n::languageFromCode(uiCode);
-    // Unknown UI language codes fall back to English; use the pack code instead.
-    if (language == Language::EN && std::strcmp(code, "en") != 0) {
-      std::snprintf(row.label, sizeof(row.label), "%s: %s", code, status);
-    } else {
-      std::snprintf(row.label, sizeof(row.label), "%s (%s): %s", I18N.getLanguageName(language), code, status);
-    }
-    if (!std::strcmp(wanted_, code)) selected_ = static_cast<int>(i);
-  };
   for (size_t i = 0; i < languages.size; ++i) {
     const auto& entry = languages.data[i];
+    catalog_->installed[i] = HyphenationPackStore::isInstalled(entry.primaryTag);
     if (entry.hyphenator) builtInIndex = static_cast<int>(i);
-    appendRow(entry.primaryTag,
-              entry.hyphenator                                      ? tr(STR_HYPHENATION_BUILT_IN)
-              : HyphenationPackStore::isInstalled(entry.primaryTag) ? tr(STR_INSTALLED)
-                                                                    : tr(STR_HYPHENATION_INSTALL_ACTION),
-              entry.hyphenator ? -1 : static_cast<int>(i));
+    if (!std::strcmp(wanted_, entry.primaryTag)) selected_ = static_cast<int>(i);
   }
-  // Catalog languages can also be present in the SD/cache union. Leave room
-  // for them so they do not count against the local-only row limit.
-  HyphenationPackStore::LocalPack local[KNOWN_CAPACITY + LOCAL_CAPACITY];
-  const size_t count = HyphenationPackStore::listLocalPacks(local, KNOWN_CAPACITY + LOCAL_CAPACITY);
-  for (size_t i = 0; i < count && catalog_->count < languages.size + LOCAL_CAPACITY; ++i) {
-    if (findLanguageEntry(local[i].code)) continue;
-    appendRow(local[i].code, local[i].installed ? tr(STR_INSTALLED) : tr(STR_HYPHENATION_INSTALL_ACTION), -1);
+  catalog_->localCount = HyphenationPackStore::listLocalPacks(catalog_->local, LOCAL_CAPACITY);
+  for (size_t i = 0; i < catalog_->localCount; ++i) {
+    if (!std::strcmp(wanted_, catalog_->local[i].code)) selected_ = static_cast<int>(languages.size + i);
   }
-  if (selected_ < 0 || size_t(selected_) >= catalog_->count) selected_ = 0;
+  if (selected_ < 0 || size_t(selected_) >= languages.size + catalog_->localCount) selected_ = 0;
   wanted_[0] = '\0';
   popup_.showBorrowed(
       StrId::STR_HYPHENATION_PACKS,
-      OptionLabels(
-          catalog_.get(), catalog_->count,
-          [](const void* context, size_t index) { return static_cast<const Catalog*>(context)->rows[index].label; }),
+      OptionLabels(this, languages.size + catalog_->localCount,
+                   [](const void* context, size_t index) {
+                     return static_cast<const HyphenationManagerActivity*>(context)->labelAt(index);
+                   }),
       selected_,
       [this](int index) {
         selected_ = index;
@@ -95,18 +73,48 @@ void HyphenationManagerActivity::showLanguages() {
   popup_.setCancelCallback([this] { finish(); });
   requestUpdate();
 }
-const HyphenationManagerActivity::Row* HyphenationManagerActivity::selectedRow() const {
-  if (selected_ < 0 || size_t(selected_) >= catalog_->count) return nullptr;
-  const auto& row = catalog_->rows[selected_];
-  const auto* entry = findLanguageEntry(row.code);
-  return entry && entry->hyphenator ? nullptr : &row;
+const char* HyphenationManagerActivity::codeAt(size_t index) const {
+  const auto languages = getLanguageEntries();
+  if (index < languages.size) return languages.data[index].primaryTag;
+  index -= languages.size;
+  return index < catalog_->localCount ? catalog_->local[index].code : nullptr;
+}
+const char* HyphenationManagerActivity::nameAt(size_t index) const {
+  const char* code = codeAt(index);
+  if (!code) return "";
+  const auto* entry = findLanguageEntry(code);
+  if (entry && entry->displayName) return entry->displayName;
+  const char uiCode[] = {static_cast<char>(code[0] - 'a' + 'A'), static_cast<char>(code[1] - 'a' + 'A'), '\0'};
+  const auto language = I18n::languageFromCode(uiCode);
+  return language == Language::EN && std::strcmp(code, "en") ? code : I18N.getLanguageName(language);
+}
+const char* HyphenationManagerActivity::labelAt(size_t index) const {
+  const char* code = codeAt(index);
+  if (!code) return "";
+  const auto languages = getLanguageEntries();
+  const bool builtIn = index < languages.size && languages.data[index].hyphenator;
+  const bool installed =
+      index < languages.size ? catalog_->installed[index] : catalog_->local[index - languages.size].installed;
+  const char* status = builtIn     ? tr(STR_HYPHENATION_BUILT_IN)
+                       : installed ? tr(STR_INSTALLED)
+                                   : tr(STR_HYPHENATION_INSTALL_ACTION);
+  // This is a normal borrowed list, not a paired action popup. It measures
+  // and draws each label immediately under the activity's render lock.
+  const char* name = nameAt(index);
+  if (std::strcmp(name, code))
+    std::snprintf(label_, sizeof(label_), "%s (%s): %s", name, code, status);
+  else
+    std::snprintf(label_, sizeof(label_), "%s: %s", code, status);
+  return label_;
 }
 void HyphenationManagerActivity::select() {
-  const auto* row = selectedRow();
-  if (!row) return;
-  const bool localOnly = row->onlineIndex < 0;
-  const bool hasSource = HyphenationPackStore::hasSource(row->code);
-  if (!HyphenationPackStore::isInstalled(row->code)) {
+  const char* code = selected_ < 0 ? nullptr : codeAt(size_t(selected_));
+  const auto* entry = findLanguageEntry(code);
+  if (!code || (entry && entry->hyphenator)) return;
+  const bool localOnly = !entry;
+  const bool hasSource = HyphenationPackStore::hasSource(code);
+  if (!HyphenationPackStore::isInstalled(code)) {
+    // An SD copy installs offline; otherwise the Wi-Fi screen downloads and installs it.
     if (hasSource)
       apply(false);
     else if (localOnly)
@@ -120,7 +128,7 @@ void HyphenationManagerActivity::select() {
   const char* options[] = {tr(STR_UPDATE), tr(STR_DELETE), tr(STR_CANCEL)};
   const int firstOption = canUpdate ? 0 : 1;
   popup_.show(
-      row->label, options + firstOption, 3 - firstOption, 2 - firstOption,
+      nameAt(size_t(selected_)), options + firstOption, 3 - firstOption, 2 - firstOption,
       [this, firstOption, localOnly](int index) {
         switch (index + firstOption) {
           case 0:
@@ -139,13 +147,12 @@ void HyphenationManagerActivity::select() {
   requestUpdate();
 }
 void HyphenationManagerActivity::connect() {
-  const auto* row = selectedRow();
-  if (!row || row->onlineIndex < 0) return;
+  if (selected_ < 0 || size_t(selected_) >= getLanguageEntries().size) return;
   APP_STATE.pendingOverlayResume.clear();
   if (APP_STATE.saveToFile() && SETTINGS.saveToFile()) {
     RenderLock restartLock(*this);
     silentRestartToNetwork(NetworkBootTarget::DOWNLOAD_ASSETS,
-                           AssetDownloadActivity::bootPayload(AssetCatalog::Kind::Hyphenation, row->onlineIndex));
+                           AssetDownloadActivity::bootPayload(AssetCatalog::Kind::Hyphenation, selected_));
     return;
   }
   LOG_ERR("ASSET", "Cannot save state before network restart");
@@ -153,9 +160,9 @@ void HyphenationManagerActivity::connect() {
 }
 void HyphenationManagerActivity::apply(bool remove) {
   RenderLock lock(*this);
-  const auto* row = selectedRow();
-  if (!row) return;
-  const char* code = row->code;
+  const char* code = selected_ < 0 ? nullptr : codeAt(size_t(selected_));
+  const auto* entry = findLanguageEntry(code);
+  if (!code || (entry && entry->hyphenator)) return;
   popup_.clear();
   GUI.drawPopup(renderer, tr(STR_LOADING), true);
   // Do not commit a pack if SD state cannot be saved for the following restart.

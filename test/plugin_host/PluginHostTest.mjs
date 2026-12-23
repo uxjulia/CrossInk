@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const context = vm.createContext({TextDecoder, Uint8Array, Blob, FormData, atob, setInterval: () => 1});
+const context = vm.createContext({
+  TextDecoder, Uint8Array, Blob, FormData, atob, setInterval: () => 1,
+  setTimeout, clearTimeout, console: {warn() {}}
+});
 context.window = context;
 vm.runInContext(fs.readFileSync(new URL('../../web/assets/plugin-host.js', import.meta.url), 'utf8'), context);
 const host = context.CrossPoint;
@@ -24,27 +27,61 @@ for (const reply of [
   replies = [reply];
   await assert.rejects(() => host.fetchToSd('fixture', 'https://example.test/book', '/book'));
 }
-// Plugin and action names must never resolve inherited Object.prototype methods.
-host.registerAction('__proto__', 'refresh', () => ({updated: true}));
+replies = [{status: 200, bytes: 4, complete: true}];
+await host.fetchToSd('fixture', 'https://example.test/book', '/book', {}, {method: 'post', body: 'data'});
+assert.deepEqual(calls.at(-1).body, {
+  plugin: 'fixture', url: 'https://example.test/book', dest: '/book', headers: {}, method: 'POST', body: 'data'
+});
+replies = [{status: 400, complete: false, body: 'reason'}];
+await assert.rejects(
+  () => host.fetchToSd('fixture', 'https://example.test/book', '/book', {}, {method: 'POST'}),
+  error => error.result.body === 'reason'
+);
+// Unknown action names must never resolve inherited methods, and an
+// unserializable result must not leave all later jobs stuck behind it.
+host.registerAction('__proto__', 'refresh', () => { const cyclic = {}; cyclic.self = cyclic; return cyclic; });
 assert.equal(Object.getPrototypeOf(host._actions), null);
 assert.equal(Object.getPrototypeOf(host._actions.__proto__), null);
-replies = [{id: 3, claim: 9, action: 'toString', args: {}}, {ok: true}];
-await host._pollJobs();
-assert.equal(calls.at(-1).body.ok, false);
-assert.equal(calls.at(-1).body.claim, 9);
-// An async renderer failure must be visible without an unhandled rejection.
-const container = {appendChild() {}, replaceChildren(...children) { this.children = children; }};
+for (const action of ['toString', 'refresh']) {
+  replies = [{id: 3, claim: 9, action, args: {}}, {ok: true}];
+  await host._pollJobs();
+  assert.equal(calls.at(-1).body.ok, false);
+  assert.equal(calls.at(-1).body.claim, 9);
+  assert.match(calls.at(-1).body.result.error, /unknown action|not JSON-serializable/);
+}
+assert.equal(host._pendingCompletion, null);
+// The embedded runner must not fetch a device-only plugin. A slow or failed
+// browser renderer must not prevent the remaining plugins from starting.
+const create = () => ({
+  style: {}, children: [], appendChild(value) { this.children.push(value); },
+  replaceChildren(...children) { this.children = children; }
+});
+const container = create();
+const loadedScripts = [];
 context.document = {
   getElementById: () => container,
-  createElement: (kind) => kind === 'script' ? {} : {style: {}, replaceChildren: container.replaceChildren},
+  createElement: kind => kind === 'script' ? {} : create(),
   body: {appendChild(script) {
-    host.registerPlugin(async () => { throw new Error('fixture rejection'); });
+    const name = new URL(script.src, 'https://fixture.invalid').searchParams.get('name');
+    loadedScripts.push(name);
+    context.document.currentScript = script;
+    if (name === 'slow') host.registerPlugin(() => new Promise(() => {}));
+    else host.registerPlugin(async () => { throw new Error('fixture rejection'); });
+    context.document.currentScript = null;
     script.onload();
   }}
 };
-let rendered;
-container.appendChild = value => { rendered = value; };
-replies = [[{name: 'fixture', title: 'Fixture'}]];
-await context.loadPlugins('settings');
-assert.equal(rendered.children[1].textContent, 'Failed to load plugin.');
-console.log('Plugin host tests passed: staged fetch errors, progress, action isolation, async renderer failures.');
+replies = [[{name: 'native', hasPluginJs: false}, {name: 'slow'}, {name: 'fixture'}]];
+assert.equal(await context.loadPlugins(null), true);
+assert.deepEqual(loadedScripts, ['slow', 'fixture']);
+assert.equal(container.children[1].children[1].textContent, 'Failed to load plugin.');
+replies = [{error: 'out of memory'}];
+assert.equal(await context.loadPlugins(null), false);
+// Companion apps use the upstream URL; old CrossInk clients keep their alias.
+// The HTTP smoke test additionally verifies that both serve identical bytes.
+const routes = fs.readFileSync(new URL('../../src/network/CrossPointWebServer.cpp', import.meta.url), 'utf8');
+assert.match(routes, /on\("\/js\/plugin-host\.js", HTTP_GET, servePluginHost\)/);
+assert.match(routes, /on\("\/plugin-host\.js", HTTP_GET, servePluginHost\)/);
+const webBuild = fs.readFileSync(new URL('../../scripts/build_web.py', import.meta.url), 'utf8');
+assert.match(webBuild, /<script src="\/js\/plugin-host\.js"><\/script>/);
+console.log('Plugin host contract tests passed.');

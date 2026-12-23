@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <string_view>
 
 namespace {
 constexpr uint8_t LEGACY_VERSION = 2;
@@ -31,6 +32,14 @@ const atomic_file::Operations BOOKMARK_FILE_OPS{
     [](void*, const char* from, const char* to) { return Storage.rename(from, to); },
 };
 
+bool onPage(const Bookmark& bookmark, uint16_t spine, float start, int count) {
+  if (count <= 0 || bookmark.spineIndex != spine || bookmark.progress < start) return false;
+  // Sync can return the chapter endpoint. Compare page starts directly so
+  // rounding start + slice down cannot exclude it from the last page.
+  if (bookmark.progress == 1.0f) return start >= static_cast<float>(count - 1) / count;
+  return bookmark.progress < start + 1.0f / count;
+}
+
 bool bookmarkSiblingPath(const std::string& path, const char* suffix, char (&out)[BOOKMARK_STORE_PATH_BYTES]) {
   const int size = snprintf(out, sizeof(out), "%s%s", path.c_str(), suffix);
   if (size >= 0 && static_cast<size_t>(size) < sizeof(out)) return true;
@@ -49,6 +58,47 @@ bool recoverBookmarkFile(const std::string& path) {
   if (atomic_file::recover(BOOKMARK_FILE_OPS, path.c_str(), backup)) return true;
   LOG_ERR("BKS", "Failed to recover bookmark backup: %s", path.c_str());
   return false;
+}
+
+bool conflictingSyncLedgers(const std::string& source, const std::string& destination) {
+  if (!hasBookmarkFile(source) || !hasBookmarkFile(destination)) return false;
+  LOG_ERR("BKS", "Refusing to merge independent bookmark sync ledgers");
+  return true;
+}
+
+std::string syncMoveGuard(const std::string& ledger) { return ledger + ".moving"; }
+
+bool stageSyncMoveGuard(const std::string& ledger) {
+  const auto guard = syncMoveGuard(ledger);
+  if (Storage.exists(guard.c_str())) return false;
+  FsFile file;
+  if (!Storage.openFileForWrite("BKS", guard, file)) return false;
+  const uint8_t pending = 1;
+  const bool saved = file.write(&pending, sizeof(pending)) == sizeof(pending) && file.sync();
+  const bool closed = file.close();
+  return saved && closed && Storage.exists(guard.c_str());
+}
+
+// A different account/match method will reject the old ledger at read time.
+// Never remove the guard until both durable ledger copies have transferred.
+bool moveBookmarkSyncState(const std::string& source, const std::string& destination) {
+  if (source.empty() || destination.empty() || source == destination || !hasBookmarkFile(source) ||
+      hasBookmarkFile(destination))
+    return false;
+  char sourceBackup[BOOKMARK_STORE_PATH_BYTES], destinationBackup[BOOKMARK_STORE_PATH_BYTES];
+  if (!bookmarkSiblingPath(source, ".bak", sourceBackup) ||
+      !bookmarkSiblingPath(destination, ".bak", destinationBackup))
+    return false;
+  const bool hasBackup = Storage.exists(sourceBackup);
+  const bool hasMain = Storage.exists(source.c_str());
+  if (hasBackup && !Storage.rename(sourceBackup, destinationBackup)) return false;
+  if (hasMain && !Storage.rename(source.c_str(), destination.c_str())) {
+    if (hasBackup && !Storage.rename(destinationBackup, sourceBackup))
+      LOG_ERR("BKS", "Bookmark sync backup remains at guarded destination");
+    LOG_ERR("BKS", "Cannot move bookmark sync state; source retained");
+    return false;
+  }
+  return (!hasMain || Storage.exists(destination.c_str())) && (!hasBackup || Storage.exists(destinationBackup));
 }
 
 std::string bookmarkScanPath(const char* name) {
@@ -148,6 +198,19 @@ bool deleteBookmarkStorePath(const std::string& path, const std::string& reasonT
   return true;
 }
 
+// A path no longer protected by its ledger must have no surviving bookmark
+// snapshot, including backups that an ordinary load could restore.
+bool removeMovedBookmarkSource(const std::string& path) {
+  bool removed = true;
+  for (const char* suffix : {"", ".bak", ".tmp", ".rename.bak"}) {
+    char target[BOOKMARK_STORE_PATH_BYTES];
+    removed = (bookmarkSiblingPath(path, suffix, target) && deleteBookmarkStorePath(target, "moved source") &&
+               !Storage.exists(target)) &&
+              removed;
+  }
+  return removed;
+}
+
 std::string fileNameFromPath(const std::string& path) {
   const size_t lastSlash = path.rfind('/');
   return (lastSlash != std::string::npos) ? path.substr(lastSlash + 1) : path;
@@ -231,48 +294,40 @@ bool readBookmarkHeaderString(FsFile& file, std::string& value) {
   return length == 0 || file.read(value.data(), length) == static_cast<int>(length);
 }
 
-bool readBookmarkFileHeader(const std::string& fullPath, const char* name, BookmarkFileHeader& header) {
-  if (!recoverBookmarkFile(fullPath)) return false;
-  FsFile f;
-  if (!Storage.openFileForRead("BKS", fullPath, f)) {
-    return false;
+// Stream past empty sync snapshots without allocating a filename list or
+// counting them against the Saved Items limit. Home only needs a nonzero count.
+bool nextBookmarkHeader(FsFile& dir, BookmarkFileHeader* header) {
+  for (FsFile file = dir.openNextFile(); file; file = dir.openNextFile()) {
+    char name[BOOKMARK_STORE_PATH_BYTES]{};
+    uint8_t version;
+    uint16_t count;
+    if (file.isDirectory() || !file.getName(name, sizeof(name)) || !serialization::tryReadPod(file, version) ||
+        !readBookmarkCount(file, version, count) || (!header && !count)) {
+      file.close();
+      continue;
+    }
+    const auto path = bookmarkScanPath(name);
+    const bool backup = std::string_view(name).ends_with(".bak");
+    // Atomic recovery prefers the backup over an interrupted replacement.
+    if (path.empty() || (!backup && Storage.exists((path + ".bak").c_str()))) {
+      file.close();
+      continue;
+    }
+    if (!header) {
+      file.close();
+      return true;
+    }
+    const bool valid = readBookmarkHeaderString(file, header->title) &&
+                       readBookmarkHeaderString(file, header->author) && readBookmarkHeaderString(file, header->path);
+    file.close();
+    if (!valid || (backup && !recoverBookmarkFile(path))) continue;
+    header->count = count;
+    const std::string_view filename(name);
+    const auto split = filename.find('_');
+    header->bookType = split == std::string_view::npos ? "epub" : filename.substr(0, split);
+    return true;
   }
-
-  if (f.available() < static_cast<int>(sizeof(uint8_t))) {
-    f.close();
-    return false;
-  }
-  uint8_t version;
-  serialization::readPod(f, version);
-  if (version != LEGACY_VERSION && version != COUNT_U16_VERSION && version != PARAGRAPH_ANCHOR_VERSION &&
-      version != VERSION) {
-    f.close();
-    return false;
-  }
-
-  if (f.available() < static_cast<int>(version == LEGACY_VERSION ? sizeof(uint8_t) : sizeof(uint16_t))) {
-    f.close();
-    return false;
-  }
-  if (!readBookmarkCount(f, version, header.count)) {
-    f.close();
-    return false;
-  }
-
-  if (!readBookmarkHeaderString(f, header.title) || !readBookmarkHeaderString(f, header.author) ||
-      !readBookmarkHeaderString(f, header.path)) {
-    f.close();
-    return false;
-  }
-  f.close();
-
-  header.bookType = "epub";
-  const std::string nameStr = name ? name : "";
-  const size_t underscorePos = nameStr.find('_');
-  if (underscorePos != std::string::npos) {
-    header.bookType = nameStr.substr(0, underscorePos);
-  }
-  return true;
+  return false;
 }
 }  // namespace
 
@@ -299,12 +354,13 @@ bool BookmarkStore::loadForBook(const std::string& filePath, const std::string& 
 
   if (!hasCurrentFile && !hasLegacyFile) {
     if (bookType == "epub" && isInReadFolder(filePath) && Storage.exists(BOOKMARKS_DIR)) {
-      for (const auto& name : Storage.listFiles(BOOKMARKS_DIR)) {
-        BookmarkFileHeader header;
-        const std::string fullPath = bookmarkScanPath(name.c_str());
-        if (fullPath.empty()) continue;
-        if (!readBookmarkFileHeader(fullPath, name.c_str(), header)) continue;
-        if (header.bookType != bookType || header.count == 0 || Storage.exists(header.path.c_str())) continue;
+      FsFile dir = Storage.open(BOOKMARKS_DIR);
+      if (!dir) return false;
+      BookmarkFileHeader header;
+      while (nextBookmarkHeader(dir, &header)) {
+        if (header.bookType != bookType || header.path.empty() || Storage.exists(header.path.c_str())) continue;
+        // An empty synced snapshot can still have a last deletion to send.
+        if (header.count == 0 && !hasBookmarkFile(syncStatePath(header.path))) continue;
         if (!title.empty() && !header.title.empty() && header.title != title) continue;
         if (!author.empty() && !header.author.empty() && header.author != author) continue;
 
@@ -313,9 +369,13 @@ bool BookmarkStore::loadForBook(const std::string& filePath, const std::string& 
           continue;
         }
 
+        dir.close();
         if (!migrateForFilePath(header.path, filePath, title, author, bookType)) return false;
         return loadForBook(filePath, title, author, bookType);
       }
+      const bool failed = dir.allocationFailed() || dir.iterationFailed();
+      dir.close();
+      if (failed) return false;
     }
 
     writable = true;
@@ -389,10 +449,7 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
     LOG_ERR("BKS", "Cannot add bookmarks after an unsuccessful load");
     return AddResult::Unavailable;
   }
-  const auto matchesPage = [&](const Bookmark& b) {
-    return pageCount > 0 && b.spineIndex == spineIndex && b.progress >= progress &&
-           b.progress < progress + 1.0f / static_cast<float>(pageCount);
-  };
+  const auto matchesPage = [&](const Bookmark& b) { return onPage(b, spineIndex, progress, pageCount); };
   const size_t kept = bookmarks.size() - std::count_if(bookmarks.begin(), bookmarks.end(), matchesPage);
   if (kept >= MAX_BOOKMARKS) {
     LOG_ERR("BKS", "Bookmark limit (%u) reached", MAX_BOOKMARKS);
@@ -428,13 +485,8 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
 
 void BookmarkStore::removeBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount) {
   if (!writable || pageCount <= 0) return;
-  float pageSlice = 1.0f / static_cast<float>(pageCount);
-  float pageStart = pageProgress;
-  float pageEnd = pageProgress + pageSlice;
-
-  auto it = std::find_if(bookmarks.begin(), bookmarks.end(), [&](const Bookmark& b) {
-    return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-  });
+  auto it = std::find_if(bookmarks.begin(), bookmarks.end(),
+                         [&](const Bookmark& b) { return onPage(b, spineIndex, pageProgress, pageCount); });
   if (it == bookmarks.end()) return;
 
   bookmarks.erase(it);
@@ -453,13 +505,45 @@ bool BookmarkStore::removeBookmarkAt(size_t index) {
 
 bool BookmarkStore::hasBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount) {
   if (pageCount <= 0) return false;
-  float pageSlice = 1.0f / static_cast<float>(pageCount);
-  float pageStart = pageProgress;
-  float pageEnd = pageProgress + pageSlice;
+  return std::any_of(bookmarks.begin(), bookmarks.end(),
+                     [&](const Bookmark& b) { return onPage(b, spineIndex, pageProgress, pageCount); });
+}
 
-  return std::any_of(bookmarks.begin(), bookmarks.end(), [&](const Bookmark& b) {
-    return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-  });
+bool BookmarkStore::applySyncedBookmark(const Bookmark& bookmark) {
+  if (!writable || bookmarks.size() >= MAX_BOOKMARKS) return false;
+  if (bookmarks.size() == bookmarks.capacity() &&
+      !bookmarks.reserve(std::min<size_t>(MAX_BOOKMARKS, std::max<size_t>(8, bookmarks.capacity() * 2))))
+    return false;
+  if (!bookmarks.push_back(bookmark)) return false;
+  dirty = true;
+  return true;
+}
+
+void BookmarkStore::updateSyncedSnippet(size_t index, const char* snippet) {
+  if (!writable || index >= bookmarks.size() || !snippet) return;
+  auto& current = bookmarks[index].snippet;
+  if (strncmp(current, snippet, sizeof(current) - 1) == 0) return;
+  memset(current, 0, sizeof(current));
+  snprintf(current, sizeof(current), "%s", snippet);
+  dirty = true;
+}
+
+bool BookmarkStore::flushSyncChanges() {
+  saveToFile();
+  return writable && !dirty;
+}
+
+std::string BookmarkStore::syncStatePath(const std::string& filePath) {
+  const auto crc = uzlib_crc32(filePath.data(), static_cast<unsigned int>(filePath.size()), 0);
+  return "/.crosspoint/bookmark-sync/" + std::to_string(crc);
+}
+
+bool BookmarkStore::syncBlockedByMove(const std::string& filePath) {
+  return Storage.exists(syncMoveGuard(syncStatePath(filePath)).c_str());
+}
+
+bool BookmarkStore::hasDurableSyncSnapshot() const {
+  return writable && !storeFilePath.empty() && hasBookmarkFile(storeFilePath);
 }
 
 void BookmarkStore::saveToFile() {
@@ -474,6 +558,14 @@ void BookmarkStore::saveToFile() {
 void BookmarkStore::clearAll() {
   if (!writable) {
     LOG_ERR("BKS", "Cannot clear bookmarks after an unsuccessful load");
+    return;
+  }
+  // Keep a valid, empty bookmark file when an existing sync ledger can refer
+  // to deleted entries. A suddenly missing or unreadable file is not delete-all.
+  if (!storeFilePath.empty() && storeFilePath.find("/epub_") != std::string::npos &&
+      hasBookmarkFile(syncStatePath(bookFilePath))) {
+    bookmarks.clear();
+    dirty = !writeToFile();
     return;
   }
   if (!storeFilePath.empty()) {
@@ -605,10 +697,19 @@ bool BookmarkStore::writeToFile() const {
 void BookmarkStore::deleteForFilePath(const std::string& filePath, const std::string& bookType) {
   const std::string currentPath = currentStoreFilePathForBook(filePath, bookType);
   const std::string legacyPath = legacyStoreFilePathForBook(filePath, bookType);
+  bool removed = true;
   for (const auto& path : {currentPath, legacyPath}) {
     for (const char* suffix : {"", ".bak", ".tmp"}) {
       char target[BOOKMARK_STORE_PATH_BYTES];
-      if (bookmarkSiblingPath(path, suffix, target)) deleteBookmarkStorePath(target, "deleted");
+      removed = (bookmarkSiblingPath(path, suffix, target) && deleteBookmarkStorePath(target, "deleted")) && removed;
+    }
+  }
+  // Never drop scope protection while any old local records remain.
+  if (removed && bookType == "epub") {
+    const auto ledger = syncStatePath(filePath);
+    for (const char* suffix : {"", ".bak", ".tmp", ".moving"}) {
+      char target[BOOKMARK_STORE_PATH_BYTES];
+      if (bookmarkSiblingPath(ledger, suffix, target)) deleteBookmarkStorePath(target, "sync ledger");
     }
   }
 }
@@ -623,6 +724,10 @@ bool BookmarkStore::migrateForFilePath(const std::string& oldFilePath, const std
   if (oldFilePath.empty() || newFilePath.empty() || oldFilePath == newFilePath) {
     return true;
   }
+
+  if (bookType == "epub" && (syncBlockedByMove(oldFilePath) || syncBlockedByMove(newFilePath) ||
+                             conflictingSyncLedgers(syncStatePath(oldFilePath), syncStatePath(newFilePath))))
+    return false;
 
   const std::string srcCurrentPath = currentStoreFilePathForBook(oldFilePath, bookType);
   const std::string srcLegacyPath = legacyStoreFilePathForBook(oldFilePath, bookType);
@@ -703,7 +808,9 @@ bool BookmarkStore::migrateForFilePath(const std::string& oldFilePath, const std
   writer.storeFilePath = dstCurrentPath;
   writer.bookmarks = std::move(migratedBookmarks);
 
-  if (!writer.bookmarks.empty()) {
+  const bool syncSnapshot = bookType == "epub" && hasBookmarkFile(syncStatePath(oldFilePath));
+  if (syncSnapshot && !stageSyncMoveGuard(syncStatePath(newFilePath))) return false;
+  if (!writer.bookmarks.empty() || syncSnapshot) {
     if (!writer.writeToFile()) {
       LOG_ERR("BKS", "Failed to write migrated bookmark file: %s", dstCurrentPath.c_str());
       return false;
@@ -712,11 +819,18 @@ bool BookmarkStore::migrateForFilePath(const std::string& oldFilePath, const std
     return false;
   }
 
-  if (!deleteBookmarkStorePath(srcCurrentPath, "source")) {
-    return false;
-  }
-  if (srcLegacyPath != srcCurrentPath && !deleteBookmarkStorePath(srcLegacyPath, "source legacy")) {
-    return false;
+  if (syncSnapshot) {
+    const auto sourceSync = syncStatePath(oldFilePath);
+    const auto destinationSync = syncStatePath(newFilePath);
+    if (!stageSyncMoveGuard(sourceSync) || !moveBookmarkSyncState(sourceSync, destinationSync) ||
+        !Storage.remove(syncMoveGuard(destinationSync).c_str()))
+      return false;
+    const bool currentRemoved = removeMovedBookmarkSource(srcCurrentPath);
+    const bool legacyRemoved = srcLegacyPath == srcCurrentPath || removeMovedBookmarkSource(srcLegacyPath);
+    if (!currentRemoved || !legacyRemoved || !Storage.remove(syncMoveGuard(sourceSync).c_str())) return false;
+  } else {
+    if (!deleteBookmarkStorePath(srcCurrentPath, "source")) return false;
+    if (srcLegacyPath != srcCurrentPath && !deleteBookmarkStorePath(srcLegacyPath, "source legacy")) return false;
   }
   if (dstLegacyPath != dstCurrentPath && !deleteBookmarkStorePath(dstLegacyPath, "destination legacy")) {
     return false;
@@ -767,6 +881,13 @@ bool BookmarkStore::beginRenameMigration(const std::string& oldFilePath, const s
     return false;
   }
 
+  if (bookType == "epub" && (syncBlockedByMove(oldFilePath) || syncBlockedByMove(newFilePath) ||
+                             conflictingSyncLedgers(syncStatePath(oldFilePath), syncStatePath(newFilePath))))
+    return false;
+  if (bookType == "epub" && hasBookmarkFile(syncStatePath(oldFilePath))) {
+    migration.sourceSyncPath = syncStatePath(oldFilePath);
+    migration.destinationSyncPath = syncStatePath(newFilePath);
+  }
   const bool hasSrcCurrent = hasBookmarkFile(migration.sourceCurrentPath);
   const bool hasSrcLegacy =
       migration.sourceLegacyPath != migration.sourceCurrentPath && hasBookmarkFile(migration.sourceLegacyPath);
@@ -849,13 +970,21 @@ bool BookmarkStore::beginRenameMigration(const std::string& oldFilePath, const s
     return false;
   }
 
+  if (!migration.sourceSyncPath.empty()) {
+    if (!stageSyncMoveGuard(migration.destinationSyncPath)) {
+      rollbackRenameMigration(migration);  // Do not clear a guard we could not durably create.
+      return false;
+    }
+    migration.syncGuardStaged = true;
+  }
+
   BookmarkStore writer;
   writer.bookFilePath = newFilePath;
   writer.bookTitle = title;
   writer.bookAuthor = author;
   writer.storeFilePath = migration.destinationCurrentPath;
   writer.bookmarks = std::move(migratedBookmarks);
-  if (!writer.bookmarks.empty() && !writer.writeToFile()) {
+  if ((!writer.bookmarks.empty() || !migration.sourceSyncPath.empty()) && !writer.writeToFile()) {
     LOG_ERR("BKS", "Failed to write transactional bookmark rename: %s", migration.destinationCurrentPath.c_str());
     rollbackRenameMigration(migration);
     return false;
@@ -865,9 +994,24 @@ bool BookmarkStore::beginRenameMigration(const std::string& oldFilePath, const s
 
 bool BookmarkStore::commitRenameMigration(RenameMigration& migration) {
   if (!migration.active) return true;
-  bool ok = deleteBookmarkStorePath(migration.sourceCurrentPath, "renamed source");
-  if (migration.sourceLegacyPath != migration.sourceCurrentPath) {
-    ok = deleteBookmarkStorePath(migration.sourceLegacyPath, "renamed legacy source") && ok;
+  bool ok = true;
+  if (migration.syncGuardStaged) {
+    if (!stageSyncMoveGuard(migration.sourceSyncPath) ||
+        !moveBookmarkSyncState(migration.sourceSyncPath, migration.destinationSyncPath) ||
+        !Storage.remove(syncMoveGuard(migration.destinationSyncPath).c_str())) {
+      // The EPUB may already have moved. No automatic rollback can safely
+      // decide which ledger is intact, so retain any guards and local data.
+      migration.active = false;
+      return false;
+    }
+    const bool currentRemoved = removeMovedBookmarkSource(migration.sourceCurrentPath);
+    const bool legacyRemoved = migration.sourceLegacyPath == migration.sourceCurrentPath ||
+                               removeMovedBookmarkSource(migration.sourceLegacyPath);
+    ok = currentRemoved && legacyRemoved && Storage.remove(syncMoveGuard(migration.sourceSyncPath).c_str());
+  } else {
+    ok = deleteBookmarkStorePath(migration.sourceCurrentPath, "renamed source");
+    if (migration.sourceLegacyPath != migration.sourceCurrentPath)
+      ok = deleteBookmarkStorePath(migration.sourceLegacyPath, "renamed legacy source") && ok;
   }
   if (migration.destinationCurrentBackedUp) {
     ok = deleteBookmarkStorePath(migration.destinationCurrentBackupPath, "rename backup") && ok;
@@ -896,26 +1040,26 @@ bool BookmarkStore::rollbackRenameMigration(RenameMigration& migration) {
   ok = restoreDestination(migration.destinationLegacyBackupPath, migration.destinationLegacyPath,
                           migration.destinationLegacyBackedUp) &&
        ok;
+  if (ok && migration.syncGuardStaged) ok = Storage.remove(syncMoveGuard(migration.destinationSyncPath).c_str());
   if (ok) migration.active = false;
   return ok;
 }
 
 bool BookmarkStore::hasAnyBookmarks() {
-  if (!Storage.exists(BOOKMARKS_DIR)) return false;
-  // Cheap Home-menu hint; the full header scan filters incomplete temporary files.
-  return !Storage.listFiles(BOOKMARKS_DIR, 1).empty();
+  FsFile dir = Storage.open(BOOKMARKS_DIR);
+  if (!dir) return false;
+  const bool found = nextBookmarkHeader(dir, nullptr);
+  dir.close();
+  return found;
 }
 
 bool BookmarkStore::getAllBookmarkedBooks(std::vector<BookmarkedBookEntry>& out) {
   if (!Storage.exists(BOOKMARKS_DIR)) return true;
-
-  const auto files = Storage.listFiles(BOOKMARKS_DIR);
-  for (const auto& name : files) {
-    const std::string fullPath = bookmarkScanPath(name.c_str());
-    if (fullPath.empty()) continue;
-
-    BookmarkFileHeader header;
-    if (!readBookmarkFileHeader(fullPath, name.c_str(), header)) continue;
+  FsFile dir = Storage.open(BOOKMARKS_DIR);
+  if (!dir) return false;
+  constexpr size_t maxBooks = 200;  // Preserve the previous SD listing budget for actual books.
+  BookmarkFileHeader header;
+  while (out.size() < maxBooks && nextBookmarkHeader(dir, &header)) {
     auto& title = header.title;
     auto& author = header.author;
     auto& path = header.path;
@@ -949,5 +1093,6 @@ bool BookmarkStore::getAllBookmarkedBooks(std::vector<BookmarkedBookEntry>& out)
     out.push_back({std::move(title), std::move(author), std::move(path), std::move(bookType), count});
   }
 
+  dir.close();
   return true;
 }

@@ -199,10 +199,9 @@ class Dictionary {
     LookupAccelerator acceleratorKind = LookupAccelerator::None;
   };
 
-  static DictLocation resolveExactAltForm(const std::string& word, const std::string& folderPath,
+  static DictLocation resolveExactAltForm(const char* word, const std::string& folderPath,
                                           const DictLookupCallbacks& cbs);
-  static DictLocation locateExactInSession(LookupSession& session, const std::string& word,
-                                           const DictLookupCallbacks& cbs);
+  static DictLocation locateExactInSession(LookupSession& session, const char* word, const DictLookupCallbacks& cbs);
 
   static bool openLookupSession(LookupSession& session, const std::string& folderPath);
   static void closeLookupSession(LookupSession& session);

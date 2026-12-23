@@ -39,7 +39,7 @@ void createBmpHeader(BmpHeader* bmpHeader, int width, int height, BmpRowOrder ro
 //     1/8
 class Atkinson1BitDitherer {
  public:
-  explicit Atkinson1BitDitherer(int width) {
+  explicit Atkinson1BitDitherer(int width, MonoDither mode = MonoDither::Atkinson) : mode(mode) {
     if (width <= 0) return;
     const size_t candidateRowSize = static_cast<size_t>(width) + 4;
     if (candidateRowSize > SIZE_MAX / (3 * sizeof(int16_t))) return;
@@ -81,6 +81,20 @@ class Atkinson1BitDitherer {
       quantizedValue = 255;
     }
 
+    if (mode == MonoDither::PreserveTones) {
+      // Atkinson intentionally drops a quarter of the error, which flattens
+      // subtle highlights and shadows. Diffuse the entire error for cover art.
+      const int error = adjusted - quantizedValue;
+      const int right = error * 7 / 16;
+      const int downLeft = error * 3 / 16;
+      const int downRight = error / 16;
+      errorRow0[x + 3] += right;
+      errorRow1[x + 1] += downLeft;
+      errorRow1[x + 2] += error - right - downLeft - downRight;
+      errorRow1[x + 3] += downRight;
+      return quantized;
+    }
+
     // Calculate error (only distribute 6/8 = 75%)
     int error = (adjusted - quantizedValue) >> 3;  // error/8
 
@@ -112,6 +126,7 @@ class Atkinson1BitDitherer {
   }
 
  private:
+  MonoDither mode;
   size_t rowSize{0};
   std::unique_ptr<int16_t[]> errorRows;
   int16_t* errorRow0 = nullptr;

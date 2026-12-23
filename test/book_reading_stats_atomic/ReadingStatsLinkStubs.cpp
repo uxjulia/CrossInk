@@ -11,3 +11,17 @@ void ReadingStatsDate::clear() {
 void recordReadingSpanIntoBuckets(std::array<uint32_t, READING_TIME_BUCKET_COUNT>&,
                                   std::array<uint32_t, READING_DAY_OF_WEEK_COUNT>&, const ReadingStatsDateTime&,
                                   uint32_t) {}
+
+ReadingStatsDateTime testLocalReadingStatsDateTime;
+
+bool getCurrentLocalReadingStatsDateTime(ReadingStatsDateTime& outDateTime) {
+  outDateTime = testLocalReadingStatsDateTime;
+  return outDateTime.date.isValid();
+}
+
+ReadingStatsDateTime testLocalDailyReadingDateTime;
+
+bool getCurrentLocalDailyReadingDateTime(ReadingStatsDateTime& outDateTime) {
+  outDateTime = testLocalDailyReadingDateTime;
+  return outDateTime.date.isValid();
+}

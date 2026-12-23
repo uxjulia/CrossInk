@@ -18,6 +18,6 @@ struct FootnoteLinkTarget {
 
 using FootnoteLinkTargets = std::array<FootnoteLinkTarget, EPUB_MAX_FOOTNOTES_PER_PAGE>;
 
-// Match serialized link IDs to visible words without a heap allocation.
+// Match serialized link IDs to visible words and images without a heap allocation.
 FootnoteLinkTargets buildFootnoteLinkTargets(const Page& page, const std::vector<FootnoteEntry>& footnotes,
                                              const GfxRenderer& renderer, int fontId, int marginTop, int marginLeft);

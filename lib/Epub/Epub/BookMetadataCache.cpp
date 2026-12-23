@@ -24,6 +24,7 @@ constexpr size_t METADATA_ARENA_SLAB_BYTES = 4096;
 // Reuse at most 32 KiB of arena-backed targets instead of one per chapter.
 // This transient buffer is too large for the stack and is released after indexing.
 constexpr size_t MAX_SIZE_LOOKUP_TARGETS = 2048;
+constexpr size_t MIN_SIZE_LOOKUP_TARGETS = 64;
 // Buffer size for the buildBookBin streams. 3 buffers x 4KB, transient (freed on
 // return); 4KB = 8 SD sectors per transfer, enough to stop the sector-cache thrash.
 constexpr size_t BUILD_IO_BUFFER_SIZE = 4096;
@@ -127,6 +128,30 @@ bool readSpineEntryChecked(F& file, BookMetadataCache::SpineEntry& entry, const 
   return readStringChecked(file, entry.href, fileSize, ioFailure) &&
          readPodChecked(file, entry.cumulativeSize, fileSize, ioFailure) &&
          readPodChecked(file, entry.tocIndex, fileSize, ioFailure);
+}
+
+constexpr char TOC_SOFT_HYPHEN[] = "\xC2\xAD";
+
+// Compact in one pass; repeated erase() would shift the rest of the title after each break.
+void stripTocSoftHyphens(std::string& title, const size_t firstBreak) {
+  size_t out = firstBreak;
+  for (size_t in = firstBreak + 2; in < title.size();) {
+    if (title[in] == TOC_SOFT_HYPHEN[0] && in + 1 < title.size() && title[in + 1] == TOC_SOFT_HYPHEN[1]) {
+      in += 2;
+    } else {
+      title[out++] = title[in++];
+    }
+  }
+  title.resize(out);
+}
+
+std::string composeTocTitle(const std::string& title) {
+  const auto firstBreak = title.find(TOC_SOFT_HYPHEN);
+  if (firstBreak == std::string::npos) return utf8ComposeNfc(title);
+  std::string cleanTitle(title);
+  stripTocSoftHyphens(cleanTitle, firstBreak);
+  // Compose after stripping so a discretionary break cannot separate a letter from its mark.
+  return utf8ComposeNfc(cleanTitle);
 }
 
 template <typename F>
@@ -272,7 +297,8 @@ bool BookMetadataCache::endWrite() {
   return !buildIoFailure;
 }
 
-bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMetadata& metadata) {
+bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMetadata& metadata,
+                                     const EpubCancellation* cancellation) {
   // Open all three files, writing to meta, reading from spine and toc
   const std::string finalPath = cachePath + bookBinFile;
   const std::string staged = finalPath + ".tmp";
@@ -311,6 +337,12 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     const bool tocClosed = tocFile.close();
     return flushed && closed && spineClosed && tocClosed;
   };
+  const auto stopIfCancelled = [&] {
+    if (!cancellation || !cancellation->isCancellationRequested()) return false;
+    closeBuildFiles();
+    Storage.remove(staged.c_str());
+    return true;
+  };
   const uint32_t metadataSize = metadata.title.size() + metadata.author.size() + metadata.language.size() +
                                 metadata.coverItemHref.size() + metadata.textReferenceHref.size() +
                                 sizeof(uint32_t) * 5;
@@ -336,6 +368,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   bool inputOk = spineIn.seek(0);
   if (!inputOk) buildIoFailure = true;
   for (int i = 0; i < spineCount; i++) {
+    if (stopIfCancelled()) return false;
     if (!inputOk) break;
     const uint32_t pos = spineIn.position();
     SpineEntry entry;
@@ -360,6 +393,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   inputOk = tocIn.seek(0);
   if (!inputOk) buildIoFailure = true;
   for (int i = 0; i < tocCount; i++) {
+    if (stopIfCancelled()) return false;
     if (!inputOk) break;
     const uint32_t pos = tocIn.position();
     TocEntry entry;
@@ -402,6 +436,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   inputOk = tocIn.seek(0);
   if (!inputOk) buildIoFailure = true;
   for (int j = 0; j < tocCount; j++) {
+    if (stopIfCancelled()) return false;
     if (!inputOk) break;
     TocEntry tocEntry;
     if (!readTocEntryChecked(tocIn, tocEntry, tocInputSize)) {
@@ -442,49 +477,65 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
 
   if (spineCount >= LARGE_SPINE_THRESHOLD) {
     ArenaVector<ZipFile::SizeTarget> targets(metadataArena);
-    const size_t batchCapacity = std::min<size_t>(spineCount, MAX_SIZE_LOOKUP_TARGETS);
-    if (!targets.resize(batchCapacity) || !spineSizes.resize(spineCount)) {
-      LOG_ERR("BMC", "Failed to allocate batch size lookup scratch for %u spine items", spineCount);
-      lowMemoryFailure = true;
-      zip.close();
-      closeBuildFiles();
-      return false;
-    }
-
-    size_t targetCount = 0;
-    int matched = 0;
-    inputOk = spineIn.seek(0);
-    if (!inputOk) buildIoFailure = true;
-    for (int i = 0; inputOk && i < spineCount; ++i) {
-      SpineEntry entry;
-      if (!readSpineEntryChecked(spineIn, entry, spineInputSize)) {
-        inputOk = false;
-        buildIoFailure = true;
-        break;
+    size_t batchCapacity = std::min<size_t>(spineCount, MAX_SIZE_LOOKUP_TARGETS);
+    bool haveBatchScratch = spineSizes.resize(spineCount);
+    if (haveBatchScratch) {
+      while (batchCapacity >= MIN_SIZE_LOOKUP_TARGETS && !targets.resize(batchCapacity)) {
+        if (batchCapacity == MIN_SIZE_LOOKUP_TARGETS) {
+          batchCapacity = 0;
+          break;
+        }
+        const size_t smaller = batchCapacity / 2;
+        batchCapacity = std::max(MIN_SIZE_LOOKUP_TARGETS, smaller);
       }
-      const std::string path = FsHelpers::normalisePath(entry.href);
-      ZipFile::SizeTarget target;
-      target.hash = ZipFile::fnvHash64(path.c_str(), path.size());
-      target.len = static_cast<uint16_t>(path.size());
-      target.index = static_cast<uint16_t>(i);
-      targets[targetCount++] = target;
-      if (targetCount < batchCapacity && i + 1 < spineCount) continue;
+      haveBatchScratch = targets.capacity() >= MIN_SIZE_LOOKUP_TARGETS;
+    }
 
-      std::sort(targets.begin(), targets.begin() + targetCount,
-                [](const ZipFile::SizeTarget& a, const ZipFile::SizeTarget& b) {
-                  return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
-                });
-      matched += zip.fillUncompressedSizes(targets.data(), targetCount, spineSizes.data(), spineSizes.size());
-      targetCount = 0;
+    if (haveBatchScratch) {
+      size_t targetCount = 0;
+      int matched = 0;
+      inputOk = spineIn.seek(0);
+      if (!inputOk) buildIoFailure = true;
+      for (int i = 0; inputOk && i < spineCount; ++i) {
+        if (stopIfCancelled()) return false;
+        SpineEntry entry;
+        if (!readSpineEntryChecked(spineIn, entry, spineInputSize)) {
+          inputOk = false;
+          buildIoFailure = true;
+          break;
+        }
+        const std::string path = FsHelpers::normalisePath(entry.href);
+        ZipFile::SizeTarget target;
+        target.hash = ZipFile::fnvHash64(path.c_str(), path.size());
+        target.len = static_cast<uint16_t>(path.size());
+        target.index = static_cast<uint16_t>(i);
+        targets[targetCount++] = target;
+        if (targetCount < batchCapacity && i + 1 < spineCount) continue;
+
+        std::sort(targets.begin(), targets.begin() + targetCount,
+                  [](const ZipFile::SizeTarget& a, const ZipFile::SizeTarget& b) {
+                    return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
+                  });
+        matched += zip.fillUncompressedSizes(targets.data(), targetCount, spineSizes.data(), spineSizes.size());
+        targetCount = 0;
+      }
+      if (!inputOk || spineIn.position() != spineInputSize) {
+        LOG_ERR("BMC", "Spine tmp file failed during size lookup");
+        zip.close();
+        closeBuildFiles();
+        return false;
+      }
+      LOG_DBG("BMC", "Batch lookup matched %d/%d spine items (batch=%u)", matched, spineCount,
+              static_cast<unsigned>(batchCapacity));
+
+      useBatchSizes = true;
+    } else {
+      // Keep the existing per-entry ZIP lookup as a correctness-preserving
+      // fallback when the result vector or even the smallest scratch batch
+      // cannot be allocated. This may take longer, but avoids turning memory
+      // pressure into a failed book open.
+      LOG_DBG("BMC", "Batch size lookup unavailable; using ZIP cursor for %u spine items", spineCount);
     }
-    if (!inputOk || spineIn.position() != spineInputSize) {
-      LOG_ERR("BMC", "Spine tmp file failed during size lookup");
-      zip.close();
-      closeBuildFiles();
-      return false;
-    }
-    LOG_DBG("BMC", "Batch lookup matched %d/%d spine items", matched, spineCount);
-    useBatchSizes = true;
   }
 
   if (tryExactSizeBatch) {
@@ -524,6 +575,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
       inputOk = spineIn.seek(0);
       if (!inputOk) buildIoFailure = true;
       for (size_t i = 0; i < spineCount; ++i) {
+        if (stopIfCancelled()) return false;
         if (!inputOk) break;
         SpineEntry entry;
         if (!readSpineEntryChecked(spineIn, entry, spineInputSize)) {
@@ -553,6 +605,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
         pathBytes += path.size() + 1;
       }
       for (; inputOk && !exactBatchSupported && parsedSpineCount < spineCount; ++parsedSpineCount) {
+        if (stopIfCancelled()) return false;
         SpineEntry ignored;
         if (!readSpineEntryChecked(spineIn, ignored, spineInputSize)) inputOk = false;
       }
@@ -574,6 +627,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   if (!inputOk) buildIoFailure = true;
   int lastSpineTocIndex = -1;
   for (int i = 0; i < spineCount; i++) {
+    if (stopIfCancelled()) return false;
     if (!inputOk) break;
     SpineEntry spineEntry;
     if (!readSpineEntryChecked(spineIn, spineEntry, spineInputSize)) {
@@ -636,6 +690,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   inputOk = tocIn.seek(0);
   if (!inputOk) buildIoFailure = true;
   for (int i = 0; i < tocCount; i++) {
+    if (stopIfCancelled()) return false;
     if (!inputOk) break;
     TocEntry tocEntry;
     if (!readTocEntryChecked(tocIn, tocEntry, tocInputSize)) {
@@ -651,6 +706,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     return false;
   }
 
+  if (stopIfCancelled()) return false;
   const bool buildFilesClosed = closeBuildFiles();
   if (buildIoFailure || !buildFilesClosed || !OwnedFileSwap::publish(finalPath, staged)) {
     LOG_ERR("BMC", "Failed to publish book metadata");
@@ -741,7 +797,7 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
 
   // Compose the title to NFC at index time so the cache stores precomposed glyphs;
   // device fonts have no combining-mark positioning, so NFD titles render broken.
-  const TocEntry entry(utf8ComposeNfc(title), href, anchor, level, spineIndex);
+  const TocEntry entry(composeTocTitle(title), href, anchor, level, spineIndex);
   writeTocEntryTo(*passOut, entry);
   tocCount++;
 }
@@ -985,6 +1041,14 @@ BookMetadataCache::TocEntry BookMetadataCache::getTocEntry(const int index) {
   if (!readTocEntryChecked(bookFile, entry, end, &ioFailure) || bookFile.position() != end) {
     invalidateReadCache(!ioFailure);
     return {};
+  }
+
+  // Old caches can still contain discretionary hyphens. Fix them at read time
+  // without rewriting the cache or invalidating the reader's saved layout.
+  const auto firstBreak = entry.title.find(TOC_SOFT_HYPHEN);
+  if (firstBreak != std::string::npos) {
+    stripTocSoftHyphens(entry.title, firstBreak);
+    entry.title = utf8ComposeNfc(entry.title);
   }
   return entry;
 }

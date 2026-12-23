@@ -35,5 +35,20 @@ int main() {
   failed.limit = 19;
   CHECK(!ZipFile("test.epub").readStoredFileToStream("stored.pxc2", failed));
   CHECK(!ZipFile("test.epub").readStoredFileToStream("absent.pxc2", failed));
+  ZipFileStreamReader staged;
+  CHECK(staged.begin("test.epub", "stored.pxc2", 128, nullptr, true));
+  CHECK(staged.expectedSize() == stored.count);
+  CHECK(staged.expectedCrc() == 0xbedd166e);
+  Output stagedOutput;
+  CHECK(staged.pump(stagedOutput, 7) == ZipStreamStatus::More);
+  CHECK(staged.produced() == 7);
+  for (size_t prev = 7;; prev = staged.produced()) {
+    const auto status = staged.pump(stagedOutput, 113);
+    CHECK(status != ZipStreamStatus::Error);
+    CHECK(staged.produced() > prev && staged.produced() - prev <= 113);
+    if (status == ZipStreamStatus::Done) break;
+  }
+  CHECK(stagedOutput.count == stored.count);
+  CHECK(InflateStream::initCalls == 0);
   puts("Stored-only ZIP rejects deflated PXC2 without initializing an inflater");
 }

@@ -78,3 +78,75 @@ TEST_F(ProgressSlotsTest, GlobalSizedPayloadRoundTripsWithoutChangingPayloadByte
             sizeof(bytes));
   EXPECT_EQ(memcmp(bytes, result, sizeof(bytes)), 0);
 }
+
+class CrossPointProgressTest : public ProgressSlotsTest {
+ protected:
+  const std::string sourcePath = "/epub_42_37_100/progress.bin";
+  void SetUp() override {
+    ProgressSlotsTest::SetUp();
+    put(epub.getPath(), std::vector<uint8_t>(37));
+    Storage.data(epub.getPath()).modified = 100;
+  }
+  void put(const std::string& filename, const std::vector<uint8_t>& bytes) {
+    auto file = Storage.open(filename.c_str(), O_RDWR | O_CREAT);
+    file.close();
+    Storage.data(filename).bytes = bytes;
+  }
+};
+
+TEST_F(CrossPointProgressTest, RestoresExactSourceReadOnlyThenPrefersNativeSave) {
+  const std::vector<uint8_t> source{1, 0, 2, 0, 10, 0, 75, 0, 0, 0};
+  put(sourcePath, source);
+  EXPECT_FALSE(EpubReaderUtils::loadProgress(epub, loaded));  // background callers do not import
+  ASSERT_TRUE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  EXPECT_EQ(loaded.spineIndex, 1);
+  EXPECT_EQ(loaded.pageNumber, 2);
+  EXPECT_EQ(loaded.pageCount, 10);
+  EXPECT_TRUE(loaded.hasVisibleTextOffset);
+  EXPECT_EQ(loaded.visibleTextOffset, 75u);
+  EXPECT_FALSE(Storage.exists(path.c_str()));
+  ASSERT_TRUE(EpubReaderUtils::saveProgress(epub, 1, 3, 16, 85));
+  ASSERT_TRUE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  EXPECT_EQ(loaded.pageNumber, 3);
+  EXPECT_EQ(Storage.data(sourcePath).bytes, source);
+}
+
+TEST_F(CrossPointProgressTest, RejectsDifferentSizeOrTimestampAndHasNoLooseFallback) {
+  put("/epub_42_38_100/progress.bin", {1, 0, 2, 0});
+  put("/epub_42_37_101/progress.bin", {1, 0, 3, 0});
+  put("/epub_43_37_100/progress.bin", {1, 0, 4, 0});
+  EXPECT_FALSE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  put(sourcePath, {1, 0, 5, 0});
+  EXPECT_TRUE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  EXPECT_EQ(loaded.pageNumber, 5);
+  EXPECT_FALSE(loaded.hasPageCount);
+}
+
+TEST_F(CrossPointProgressTest, RejectsUnknownIdentity) {
+  Storage.data(epub.getPath()).modified = 0;
+  put("/epub_42_37_0/progress.bin", {1, 0, 3, 0});
+  EXPECT_FALSE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  Storage.remove(epub.getPath().c_str());
+  EXPECT_FALSE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+}
+
+TEST_F(CrossPointProgressTest, PreservesNativeBackupAndDoesNotReplaceUnreadableSlots) {
+  put(sourcePath, {1, 0, 7, 0});
+  put(path + ".bak", {0, 0, 0, 0, 10, 0});
+  ASSERT_TRUE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  EXPECT_EQ(loaded.spineIndex, 0);
+  EXPECT_EQ(loaded.pageNumber, 0);
+  put(path + ".bak", {255});
+  EXPECT_FALSE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  EXPECT_EQ(Storage.data(path + ".bak").bytes, std::vector<uint8_t>{255});
+}
+
+TEST_F(CrossPointProgressTest, RejectsMalformedAndOutOfRangeLegacyPositions) {
+  put(sourcePath, {11, 0, 2, 0, 10, 0});
+  EXPECT_FALSE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  put(sourcePath, {1, 0, 2, 0, 10});
+  EXPECT_FALSE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  put(sourcePath, {10, 0, 0, 0, 0, 0});
+  ASSERT_TRUE(EpubReaderUtils::loadProgressForReader(epub, loaded));
+  EXPECT_EQ(loaded.spineIndex, epub.getSpineItemsCount());
+}

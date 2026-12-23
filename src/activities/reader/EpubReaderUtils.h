@@ -62,8 +62,41 @@ inline bool loadProgress(const Epub& epub, Progress& progress, const char* modul
   return loadProgressPath(epub.getCachePath() + "/progress.bin", progress, moduleName);
 }
 
+// On reader entry only, recover a compatible CrossPoint position without
+// adopting its layout cache or touching its files. Existing CrossInk slots
+// (even damaged ones) are not replaced by an older external snapshot here.
+inline bool loadProgressForReader(const Epub& epub, Progress& progress) {
+  const auto& cachePath = epub.getCachePath();
+  const std::string nativePath = cachePath + "/progress.bin";
+  if (loadProgressPath(nativePath, progress)) return true;
+  if (Storage.exists(nativePath.c_str()) || Storage.exists((nativePath + ".bak").c_str())) return false;
+
+  const auto slash = cachePath.rfind('/');
+  if (slash == std::string::npos) return false;
+
+  auto source = Storage.open(epub.getPath().c_str());
+  if (!source) return false;
+  const auto size = source.fileSize64();
+  const auto modified = source.modificationTime();
+  source.close();
+  // CrossPoint #4766/#4789 uses this exact path hash, size and packed FAT
+  // timestamp. Do not scan for older versions of a same-name EPUB or trust
+  // the suffix when the file's identity could not be read.
+  if (size == 0 || modified == 0) return false;
+  const std::string legacyPath = cachePath.substr(0, slash + 1) + "epub_" +
+                                 std::to_string(Epub::legacyCachePathHash(epub.getPath())) + "_" +
+                                 std::to_string(size) + "_" + std::to_string(modified) + "/progress.bin";
+  const auto slot = readProgressSlot("ERS", legacyPath);
+  const int spineCount = epub.getSpineItemsCount();
+  if (slot.kind != progress_record::SlotKind::Legacy || spineCount <= 0 || slot.fields.spineIndex > spineCount)
+    return false;
+
+  LOG_INF("ERS", "Resuming from CrossPoint EPUB position");
+  return copyProgress(slot, progress);
+}
+
 // Persists reader progress for an EPUB to its cache directory. Returns true on success.
-inline bool saveProgress(Epub& epub, int spineIndex, int pageNumber, int pageCount,
+inline bool saveProgress(const Epub& epub, int spineIndex, int pageNumber, int pageCount,
                          const std::optional<uint32_t> visibleTextOffset = std::nullopt) {
   if (spineIndex < 0 || spineIndex > 0xFFFF || pageNumber < 0 || pageNumber > 0xFFFF || pageCount < 0 ||
       pageCount > 0xFFFF) {

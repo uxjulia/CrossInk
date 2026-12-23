@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "AppVersion.h"
+#include "CrossPointSettings.h"
 #include "activities/reader/ReadingStatsUtils.h"
 
 namespace BatteryDiagnosticLog {
@@ -45,7 +46,7 @@ constexpr size_t LEGACY_LOG_PATH_LEN = 32;
 constexpr size_t HEADER_PROBE_LEN = sizeof(LOG_HEADER) > sizeof(LEGACY_LOG_HEADER) ? sizeof(LOG_HEADER)
                                                                                    : sizeof(LEGACY_LOG_HEADER);
 // Main-loop wake/sleep events only. Keep the larger row off the task stack;
-// this buffer exists only in explicitly enabled diagnostic builds.
+// these writes are opt-in.
 char row[320];
 constexpr unsigned MAX_LEGACY_ARCHIVES = 100;
 
@@ -237,7 +238,10 @@ std::atomic<DisplayReading> paintedReading{DisplayReading{}};
 #endif
 }  // namespace
 
+bool enabled() { return SETTINGS.batteryLogging != 0; }
+
 void record(const Event event, const char* deviceName, const char* wakeRoute) {
+  if (!enabled()) return;
   HalPowerManager::BatteryDiagnostics sample;
   if (powerManager.getBatteryDiagnostics(sample)) append(event, deviceName, wakeRoute, sample);
 }
@@ -260,6 +264,7 @@ void finishDisplayFrame() { paintedReading.store(frameReading.load()); }
 
 void pollChargeComplete(const char* deviceName, const int* sleepDisplayPercent,
                         const HalPowerManager::ChargerStatus* observed) {
+  if (!enabled()) return;
   HalPowerManager::BatteryDiagnostics sample;
   if (!powerManager.getBatteryDiagnostics(sample, observed) || !sample.chargeCompleteKnown) return;
   if (!sample.chargeComplete) {

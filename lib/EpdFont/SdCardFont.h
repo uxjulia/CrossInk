@@ -8,8 +8,11 @@
 #include <string>
 #include <vector>
 
+#include "ComplexShaper.h"
 #include "EpdFont.h"
 #include "EpdFontData.h"
+
+class HalFile;
 
 // On-disk binary format version for .cpfont files. Defined as a preprocessor
 // macro (rather than a constexpr) so it can be stringified into the SD-fonts
@@ -79,6 +82,12 @@ class SdCardFont {
   // Returns number of glyphs that couldn't be loaded (0 on full success).
   int prewarm(const char* utf8Text, uint8_t styleMask = 0x0F, bool metadataOnly = false, bool includeKerning = true);
 
+  // Prewarm a sorted, unique codepoint span. Reader scans already collect this
+  // form, so bitmap rendering can skip a UTF-8 encode/decode and a second pass
+  // over duplicate characters.
+  int prewarmCodepoints(const uint32_t* codepoints, uint32_t cpCount, uint8_t styleMask = 0x0F,
+                        bool metadataOnly = false, bool includeKerning = true);
+
   // Build a compact advance-only table for layout measurement.
   // Extracts ALL unique codepoints from words (no MAX_PAGE_GLYPHS cap),
   // batch-reads advanceX from SD, stores in a sorted per-style table.
@@ -93,7 +102,16 @@ class SdCardFont {
 
   // Look up advanceX for a codepoint from the advance table.
   // Returns the 12.4 fixed-point advance, or 0 if not found.
+  struct LayoutMetrics {
+    uint16_t advanceX = 0;
+    uint8_t leftClass = 0;
+    uint8_t rightClass = 0;
+  };
+  LayoutMetrics getLayoutMetrics(uint32_t codepoint, uint8_t style) const;
   uint16_t getAdvance(uint32_t codepoint, uint8_t style) const;
+  int8_t getLayoutKerning(uint8_t style, uint8_t leftClass, uint8_t rightClass) const;
+  void beginLayoutKerning() { layoutKernActive_ = true; }
+  void releaseLayoutKerning();
   bool readAdvance(uint32_t codepoint, uint8_t style, uint16_t* outAdvance) const;
 
   // Returns true if advance table is populated for at least one style.
@@ -103,6 +121,11 @@ class SdCardFont {
   // allocations may be retained when heap is healthy; the persistent advance
   // cache is also preserved so repeated layout passes can reuse fetched metrics.
   void clearCache();
+
+  // Shed discardable bitmap storage (and any mini metadata coupled to it).
+  // Keeps advances, standalone metrics, and shaping state. True if storage
+  // was freed; only call when there are no borrowed glyph or bitmap pointers.
+  bool releaseBitmapCachesForLowMemory();
 
   // Release optional resident caches before memory-heavy work such as EPUB
   // image extraction. Keeps the font loaded and usable, but future layout or
@@ -149,9 +172,10 @@ class SdCardFont {
   const Stats& getStats() const { return stats_; }
   bool lastPrewarmFailed() const { return lastPrewarmFailed_; }
 
-  // Content hash of the file header + style TOC entries (computed during load).
+  // Content hash of the file header + style TOC entries + shaping blobs (computed during load).
   // Used to generate deterministic font IDs for section cache invalidation.
   uint32_t contentHash() const { return contentHash_; }
+  const char* loadedPath() const { return filePath_; }
 
  private:
   // Per-style metadata (parsed from file header/TOC)
@@ -262,6 +286,14 @@ class SdCardFont {
     uint32_t miniKernMatrixCapacity = 0;
     bool miniKernBuilt = false;  // Covers every resident glyph, including no-pair pages.
 
+    // Optional shaping section (see docs/file-formats.md): the layout font
+    // the shaper shapes complex-script runs with. The shaper loads it on first
+    // use and drops it in releaseResidentCaches().
+    uint32_t shapingBlobOffset = 0;
+    uint32_t shapingBlobLength = 0;
+    uint32_t shapingBlobKey = 0;  // content hash from the section header
+    std::unique_ptr<ComplexShaper> shaper;
+
     // The EpdFont whose data pointer we manage
     EpdFont epdFont{&stubData};
 
@@ -306,12 +338,15 @@ class SdCardFont {
   uint32_t overflowCount_ = 0;
   uint32_t overflowNext_ = 0;
 
-  // Compact advance-only table for layout measurement (per-style).
+  // Compact advance and kerning classes for layout measurement (per-style).
   // Built by buildAdvanceTable(), queried by getAdvance().
   struct AdvanceEntry {
     uint32_t codepoint;
     uint16_t advanceX;  // 12.4 fixed-point
+    uint8_t leftClass;
+    uint8_t rightClass;
   };
+  static_assert(sizeof(AdvanceEntry) == 8, "Layout classes must fit the existing advance table padding");
   // Optional content sizes cannot afford the body's per-style advance tables.
   // One shared, fixed-size associative cache keeps metric lookups off the SD card.
   struct ContentMetricsEntry {
@@ -351,6 +386,21 @@ class SdCardFont {
   AdvanceEntry* advanceTable_[MAX_STYLES] = {};
   uint32_t advanceTableSize_[MAX_STYLES] = {};
   uint32_t advanceTableCapacity_[MAX_STYLES] = {};
+  // One budget across the four style tables rather than a per-style cap.
+  static constexpr uint32_t LAYOUT_KERN_MAX_BYTES = 20 * 1024;
+  struct LayoutKern {
+    std::unique_ptr<uint16_t[]> storage;
+    uint8_t rows = 0;
+    uint8_t columns = 0;
+    bool attempted = false;
+  };
+  LayoutKern layoutKern_[MAX_STYLES];
+  uint32_t layoutKernBytes_ = 0;
+  bool layoutKernActive_ = false;
+  void prepareLayoutKerning(uint8_t styleMask);
+  void loadLayoutKerning(uint8_t styleIdx);
+  bool fillLayoutKernClasses(PerStyle& s, HalFile& file, AdvanceEntry* entries, uint32_t count);
+  const AdvanceEntry* findAdvance(uint8_t styleIdx, uint32_t codepoint) const;
   bool advanceTableLookup(uint8_t styleIdx, uint32_t codepoint, uint16_t* outAdvance) const;
   // Grow geometrically so normal layout batches reuse the persistent table
   // instead of repeatedly replacing it. New storage is allocated before the
@@ -370,7 +420,7 @@ class SdCardFont {
 
   // Per-style helpers
   void freeStyleMiniData(PerStyle& s);
-  bool ensureBitmapCapacity(PerStyle& s, uint32_t needed);
+  bool ensureBitmapCapacity(PerStyle& s, uint32_t needed, bool preserveInternalReserve);
   void resetStyleMiniData(PerStyle& s);
   void freeStyleAll(PerStyle& s);
   void freeStyleLigatures(PerStyle& s);
@@ -383,11 +433,13 @@ class SdCardFont {
   bool glyphEntryValid(const PerStyle& s, const EpdGlyph& glyph, uint32_t codepoint) const;
   int fetchAdvancesForCodepoints(uint32_t* codepoints, uint32_t cpCount, uint8_t styleMask);
   int failPrewarm(int missed);
+  int prewarmCodepointSet(uint32_t* codepoints, uint32_t cpCount, uint8_t styleMask, bool metadataOnly,
+                          bool includeKerning, unsigned long startMs);
   template <typename Iter>
   int buildAdvanceTableRange(Iter begin, Iter end, bool includeSpace, bool includeHyphen, uint8_t styleMask,
                              const char* extraText = nullptr);
   int prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint32_t cpCount, bool metadataOnly,
-                   bool includeKerning);
+                   bool includeKerning, bool pageOnlyUnderPressure = false);
 
   // Global helpers
   void freeAll();
@@ -396,6 +448,13 @@ class SdCardFont {
 
   // Static callback for EpdFontData::glyphMissHandler (per-style via OverflowContext)
   static const EpdGlyph* onGlyphMiss(void* ctx, uint32_t codepoint);
+
+  // Static callback for EpdFontData::shapeHandler (per-style via OverflowContext).
+  static bool onShape(void* ctx, const char* utf8, std::string* out);
+  // ComplexShaper::BlobLoader: maps or reads this style's layout font.
+  static bool loadShapingBlob(void* ctx, ComplexShaper::Blob* out);
+  // Reads and validates the shaping section header of style `styleIdx`.
+  bool loadShapingSection(HalFile& file, uint8_t styleIdx, uint32_t sectionOffset);
 
   // Static callback for EpdFontData::coverageHandler: answers hasCodepoint()
   // from the RAM-resident full interval table, without SD I/O.

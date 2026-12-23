@@ -23,13 +23,13 @@ spec.loader.exec_module(publisher)
 import export_github_language_assets as github_export
 
 
-def bundle(source='a', keyset='b', revision='c', text=b'French', channel='stable', kind='translation', code=None):
+def bundle(source='a', keyset='b', revision='c', text=b'French', channel='stable', kind='translation', schema=1, code=None):
     prefix = f'snapshots/{revision * 40}/'
     notice = b'Pattern source and notices'
     ref = {'path': prefix + 'source/notice.txt', 'bytes': len(notice), 'sha256': publisher.sha(notice)}
     code = code or ('FR' if kind == 'translation' else 'fr')
     entry = {'code': code, 'bytes': len(text), 'sha256': publisher.sha(text)}
-    catalog = {'schema': 1, 'kind': kind, 'channel': channel, 'revision': revision * 40,
+    catalog = {'schema': schema, 'kind': kind, 'channel': channel, 'revision': revision * 40,
                'format': 1, 'requires': 0, 'notices': 'notices.json', 'sources': 'sources.json', 'entries': [entry]}
     if kind == 'translation':
         catalog.update(source=source * 64, keyset=keyset * 64)
@@ -52,7 +52,9 @@ class PublicationTest(unittest.TestCase):
         self.reads = []
         self.current = bundle()
         self.hyphenation = bundle(kind='hyphenation', revision='f')
-        self.finnish = bundle(kind='hyphenation', revision='e', text=b'Finnish', code='fi')
+        self.extended_hyphenation = bundle(kind='hyphenation', revision='e', schema=2)
+        self.supplemental_hyphenation = bundle(kind='hyphenation', revision='8', schema=3, code='fi', text=b'Finnish')
+        self.finnish = bundle(kind='hyphenation', revision='7', code='fi', text=b'Finnish')
         self.fail_key = None
         self.corrupt_key = None
 
@@ -96,10 +98,11 @@ class PublicationTest(unittest.TestCase):
         with patch.object(publisher, 'root', self.root), \
              patch.object(publisher, 'aws', self.aws), \
              patch.object(publisher, 'build_languages', side_effect=lambda *_: copy.deepcopy(self.current)), \
-             patch.object(publisher, 'build_hyphenation',
-                          side_effect=lambda: self.hyphenation_for_channel(self.hyphenation)), \
-             patch.object(publisher, 'build_finnish_hyphenation',
-                          side_effect=lambda: self.hyphenation_for_channel(self.finnish)), \
+             patch.object(publisher, 'build_hyphenation', side_effect=lambda extended=False: self.hyphenation_for_channel(
+                 self.extended_hyphenation if extended else self.hyphenation)), \
+             patch.object(publisher, 'build_supplemental_hyphenation',
+                          side_effect=lambda finnish_only=False: self.hyphenation_for_channel(
+                              self.finnish if finnish_only else self.supplemental_hyphenation)), \
              patch.object(publisher.subprocess, 'check_output', side_effect=lambda command, **_:
                           '' if clean and 'status' in command else '1' * 40), \
              patch.object(publisher.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, '', '')), \
@@ -189,21 +192,30 @@ class PublicationTest(unittest.TestCase):
         for key, data in stable.items():
             self.assertEqual(self.store[key], data)
         self.assertIn('catalogs/rc/translation.json', self.store)
-        self.assertIn('catalogs/stable/hyphenation.json', self.store)
-        self.assertIn('catalogs/stable/hyphenation/fi.json', self.store)
+        legacy = 'catalogs/stable/hyphenation.json'
+        modern = 'catalogs/stable/hyphenation-v2.json'
+        finnish = 'catalogs/stable/hyphenation/fi.json'
+        self.assertIn(legacy, self.store)
+        self.assertIn(modern, self.store)
+        self.assertIn(finnish, self.store)
         self.assertNotIn('catalogs/rc/hyphenation.json', self.store)
+        self.assertNotIn('catalogs/rc/hyphenation-v2.json', self.store)
         self.assertNotIn('catalogs/rc/hyphenation/fi.json', self.store)
-
         self.run_publisher('--publish', '--channel', 'rc', '--assets', 'hyphenation')
         for key, data in stable.items():
             self.assertEqual(self.store[key], data)
-        legacy = json.loads(self.store['catalogs/rc/hyphenation.json'])
-        finnish = json.loads(self.store['catalogs/rc/hyphenation/fi.json'])
-        self.assertEqual([entry['code'] for entry in legacy['entries']], ['fr'])
-        self.assertEqual([entry['code'] for entry in finnish['entries']], ['fi'])
-        writes = len(self.writes)
-        self.run_publisher('--publish', '--channel', 'rc', '--assets', 'hyphenation')
-        self.assertEqual(len(self.writes), writes)
+        rc_finnish = json.loads(self.store['catalogs/rc/hyphenation/fi.json'])
+        self.assertEqual([entry['code'] for entry in rc_finnish['entries']], ['fi'])
+        # A later extended snapshot updates its own pointer, never v1.
+        self.hyphenation = bundle(kind='hyphenation', revision='c', text=b'Unexpected legacy change')
+        self.extended_hyphenation = bundle(kind='hyphenation', revision='9', text=b'New modern content', schema=2)
+        self.run_publisher('--publish', '--assets', 'hyphenation')
+        self.assertEqual(self.store[legacy], stable[legacy])
+        self.assertEqual(self.store[finnish], stable[finnish])
+        self.assertNotEqual(self.store[modern], stable[modern])
+        count = len(self.writes)
+        self.run_publisher('--publish', '--assets', 'hyphenation')
+        self.assertEqual(len(self.writes), count)
 
     def test_build_is_offline_and_check_is_read_only(self):
         self.run_publisher()

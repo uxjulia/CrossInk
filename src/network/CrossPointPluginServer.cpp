@@ -14,6 +14,7 @@
 #include <FilePublication.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <JsonFileReader.h>
 #include <LibraryBuilder.h>
 #include <LibraryFileTypes.h>
 #include <Logging.h>
@@ -22,9 +23,11 @@
 #include <ResumableFetch.h>
 #include <SecureHttpClient.h>
 #include <TransferWriteCheckpoint.h>
+#include <Utf8.h>
 #include <WiFi.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <string_view>
 
@@ -32,6 +35,7 @@
 #include "SdCardFontSystem.h"
 #include "WifiPowerSaveGuard.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
+#include "html/PluginsPageHtml.generated.h"
 #include "html/RunnerPageHtml.generated.h"
 #include "util/BookCacheUtils.h"
 #include "util/PluginEvents.h"
@@ -109,37 +113,54 @@ void CrossPointWebServer::sendJson(const JsonDocument& doc) const {
   server->send(200, "application/json", out);
 }
 
-// GET /api/plugins -> [{ "name", "title", "mount" }, ...]. Only plugins with a
-// plugin.js are listed (the page loads it); optional manifest.json supplies the
-// title and mount point.
 bool CrossPointWebServer::rejectIfPluginsDisabled() const {
   if (SETTINGS.pluginsEnabled) return false;
   server->send(403, "text/plain", "plugin system disabled");
   return true;
 }
 
+// Match CrossPoint discovery. Disabled systems return an empty list; the
+// runner, file and mutation handlers still enforce their own plugin guards.
 void CrossPointWebServer::handlePluginList() const {
-  if (rejectIfPluginsDisabled()) return;
+  static constexpr const char* METADATA_FIELDS[] = {"title", "version", "author", "mount"};
   JsonDocument doc;
   JsonArray arr = doc.to<JsonArray>();
+  JsonDocument filter;
+  for (const char* field : METADATA_FIELDS) filter[field] = true;
 
   for (const auto& e : PluginLocations::scanPlugins()) {
-    if (!e.hasPluginJs) continue;
     JsonObject obj = arr.add<JsonObject>();
     obj["name"] = e.name;
-    obj["dir"] = e.dir;         // the plugin keeps its own files here
-    obj["title"] = e.name;      // overridden by manifest below
-    obj["mount"] = "settings";  // default mount point
-    std::string manifest;
-    if (e.hasManifest && Storage.readFileToString("WEB", e.dir + "/manifest.json", 8 * 1024, manifest)) {
-      JsonDocument m;
-      if (deserializeJson(m, manifest) == DeserializationError::Ok) {
-        if (m["title"].is<const char*>()) obj["title"] = m["title"];
-        if (m["mount"].is<const char*>()) obj["mount"] = m["mount"];
+    obj["dir"] = e.dir;
+    obj["title"] = e.name;
+    obj["mount"] = "settings";
+    obj["hasPluginJs"] = e.hasPluginJs;
+    const auto readMetadata = [&](const char* filename, size_t maxBytes) {
+      FsFile file;
+      if (!Storage.openFileForRead("WEB", e.dir + "/" + filename, file)) return;
+      if (file.isDirectory() || file.size() > maxBytes) {
+        file.close();
+        return;
       }
-    }
+      // Parse only discovery metadata, without buffering the full manifest.
+      serialization::JsonFileReader reader(file);
+      JsonDocument metadata;
+      const auto error = deserializeJson(metadata, reader, DeserializationOption::Filter(filter));
+      const bool closed = file.close();
+      if (error || reader.failed() || !closed) return;
+      for (const char* field : METADATA_FIELDS) {
+        const auto value = metadata[field].as<JsonString>();
+        if (!value.isNull() && value.size() <= 512) obj[field] = JsonString(value.c_str(), value.size(), false);
+      }
+    };
+    if (e.hasManifest) readMetadata("manifest.json", 64 * 1024);
+    if (e.hasDevice) readMetadata("device.json", 8 * 1024);
   }
 
+  if (doc.overflowed() || filter.overflowed()) {
+    server->send(503, "application/json", "{\"error\":\"out of memory\"}");
+    return;
+  }
   sendJson(doc);
 }
 
@@ -262,7 +283,7 @@ void CrossPointWebServer::handleRelay() {
   server->send(200, "application/octet-stream", respBody);
 }
 
-// Reserved upstream APIs: fail explicitly until protected-book integration ships.
+// Upstream browser-plugin crypto operations, including Protected Content.
 void CrossPointWebServer::handleCrypto() {
   if (rejectIfPluginsDisabled()) return;
   using namespace freeink::content;
@@ -467,9 +488,40 @@ void CrossPointWebServer::handleFetch() {
     return;
   }
 
+  const JsonVariantConst methodField = req["method"];
+  const JsonString rawMethod = methodField.as<JsonString>();
+  if (!methodField.isNull() && rawMethod.isNull()) {
+    server->send(400, "application/json", "{\"error\":\"method must be a string\"}");
+    return;
+  }
+  std::string method = rawMethod.isNull() ? "GET" : std::string(rawMethod.c_str(), rawMethod.size());
+  std::transform(method.begin(), method.end(), method.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+  if (method != "GET" && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE") {
+    server->send(400, "application/json", "{\"error\":\"unsupported method\"}");
+    return;
+  }
+  constexpr size_t MAX_REQUEST_BODY = 4 * 1024;
+  const JsonVariantConst bodyField = req["body"];
+  const JsonString rawBody = bodyField.as<JsonString>();
+  if (!bodyField.isNull() && rawBody.isNull()) {
+    server->send(400, "application/json", "{\"error\":\"body must be a string\"}");
+    return;
+  }
+  if (rawBody.size() > MAX_REQUEST_BODY) {
+    server->send(400, "application/json", "{\"error\":\"body over 4KB\"}");
+    return;
+  }
+  const bool resumable = method == "GET" && rawBody.size() == 0;
+  if (!resumable && (requestedOffset != 0 || segmentLimit != 0)) {
+    server->send(400, "application/json", "{\"error\":\"offset and maxBytes need a GET without a body\"}");
+    return;
+  }
+  const std::string requestBody = rawBody.isNull() ? std::string() : std::string(rawBody.c_str(), rawBody.size());
+
   pluginhttp::Headers requestHeaders;
   pluginhttp::readHeaders(req["headers"], requestHeaders);
-  if (!pluginhttp::validRequest(url, "GET") || !pluginhttp::validHeaders(requestHeaders)) {
+  if (!pluginhttp::validRequest(url, method) || !pluginhttp::validHeaders(requestHeaders)) {
     server->send(400, "application/json", "{\"error\":\"invalid request\"}");
     return;
   }
@@ -525,7 +577,7 @@ void CrossPointWebServer::handleFetch() {
   size_t nextHeapLog = written;
   bool sdFull = false;
   bool segmentBoundary = false;
-  bool rangeUnsupported = false;
+  bool restartedSegmentedFetch = false;
   const unsigned long fetchStartedAt = millis();
   unsigned long lastBrowserHeartbeat = fetchStartedAt;
   bool browserResponseStarted = false;
@@ -562,7 +614,7 @@ void CrossPointWebServer::handleFetch() {
   freeink::FetchSink sink;
   sink.write = [&](const uint8_t* data, size_t len) {
     resetTaskWatchdogIfSubscribed();
-    const size_t writeLen = segmentLimit > 0 ? std::min(len, requestedOffset + segmentLimit - written) : len;
+    const size_t writeLen = segmentLimit > 0 ? std::min(len, segmentLimit - (written - requestedOffset)) : len;
     if (!FsHelpers::writeAndCheckpoint(file, data, writeLen)) {
       sdFull = true;
       return false;
@@ -584,57 +636,92 @@ void CrossPointWebServer::handleFetch() {
     return true;
   };
   sink.rewind = [&] {
-    // Range ignored: the body restarts from byte 0, which only a transfer
-    // that has not yet reported progress to the browser can follow.
-    if (requestedOffset > 0) {
-      rangeUnsupported = true;
+    // The SDK only rewinds for an HTTP 200 received in response to Range.
+    // Once a browser resume is ignored, finish this response from byte zero:
+    // returning another partial segment would make the browser repeat it.
+    if (!file.close() || !Storage.openFileForWrite("PLG", part, file)) {
+      sdFull = true;
       return false;
     }
-    file.close();
+    if (requestedOffset > 0) {
+      segmentLimit = 0;
+      restartedSegmentedFetch = true;
+      LOG_INF("WEB", "Fetch Range ignored at %u; restarting from byte zero", (unsigned)requestedOffset);
+    }
     written = 0;
-    return Storage.openFileForWrite("PLG", part, file);
+    nextHeapLog = 0;
+    return true;
   };
   const auto shouldAbort = [&] {
     resetTaskWatchdogIfSubscribed();
     keepBrowserAlive();
     return static_cast<uint32_t>(millis() - fetchStartedAt) >= 300000 || dropUploadIfCancelled();
   };
-  const freeink::FetchResult result = freeink::fetchResumable(
-      url, options,
-      [&](freeink::SecureHttpClient& http, const bool sameOrigin) {
-        http.setUserAgent("CrossPoint");
-        // The SecureNet transport ships no CA bundle, so peer verification always
-        // fails (wolfSSL -188); skip it like HttpDownloader does. Traffic stays
-        // TLS-encrypted, just unauthenticated — matching the prior library-lending flow.
-        http.setInsecure();
-        // Some delivery servers assemble books on the fly and can stall mid-body
-        // while packaging; the default 15s no-data timeout truncates those downloads.
-        http.setTimeout(60000);
-        // The plugin's headers (typically its Authorization) stay with the
-        // starting origin; a redirect to another server gets none of them.
-        if (sameOrigin && !requestHeaders.empty()) {
-          // Do not retain the client's header copies during the TLS handshake.
-          http.connect(shouldAbort);
-          for (const auto& header : requestHeaders) http.addHeader(header.first, header.second);
-        }
-      },
-      sink, shouldAbort);
+  const auto configureClient = [](freeink::SecureHttpClient& http) {
+    http.setUserAgent("CrossPoint");
+    // Match the existing plugin download TLS policy; some sources take time
+    // to assemble a book and stall mid-body.
+    http.setInsecure();
+    http.setTimeout(60000);
+  };
+  const auto addRequestHeaders = [&](freeink::SecureHttpClient& http) {
+    if (requestHeaders.empty()) return;
+    // Do not retain the client's header copies during the TLS handshake.
+    http.connect(shouldAbort);
+    for (const auto& header : requestHeaders) http.addHeader(header.first, header.second);
+  };
+  freeink::FetchResult result;
+  std::string errorBody;
+  if (resumable) {
+    result = freeink::fetchResumable(
+        url, options,
+        [&](freeink::SecureHttpClient& http, const bool sameOrigin) {
+          configureClient(http);
+          if (sameOrigin) addRequestHeaders(http);
+        },
+        sink, shouldAbort);
+  } else {
+    // Send mutations and GETs with a body once, without Range or redirects.
+    // Replaying the request at a new URL could repeat a provider operation.
+    freeink::SecureHttpClient http;
+    configureClient(http);
+    http.setFollowRedirects(0);
+    result.status = -1;
+    if (http.begin(url)) {
+      addRequestHeaders(http);
+      constexpr size_t MAX_ERROR_BODY = 512;
+      result.status = http.sendRequest(
+          method.c_str(), reinterpret_cast<const uint8_t*>(requestBody.data()), requestBody.size(),
+          [&](const uint8_t* data, const size_t len) {
+            const int status = http.getStatus();
+            if (status >= 200 && status < 300) return sink.write(data, len);
+            errorBody.append(reinterpret_cast<const char*>(data), std::min(len, MAX_ERROR_BODY - errorBody.size()));
+            return errorBody.size() < MAX_ERROR_BODY;
+          },
+          shouldAbort);
+      result.total = http.hasContentLength() ? http.getContentLength() : 0;
+      result.aborted = http.aborted();
+      result.complete = result.status >= 200 && result.status < 300 && http.responseComplete();
+    }
+  }
   if (file.isOpen()) {
     if (!file.close()) sdFull = true;
   }
   const int status = result.status;
   const size_t totalExpected = result.total;
-  bool complete = !sdFull && (result.complete || (segmentBoundary && totalExpected > 0 && written >= totalExpected));
+  // An empty full response cannot replace a download that already had data.
+  bool complete = !sdFull && !result.aborted && (!restartedSegmentedFetch || written > 0) &&
+                  (result.complete || (segmentBoundary && totalExpected > 0 && written >= totalExpected));
 
   const bool ok2xx = status >= 200 && status < 300;
   // A bounded segment ended mid-body: the browser requests the next one, so
   // the .part stays and nothing is installed yet.
-  const bool midSegment = segmentBoundary && !sdFull && !complete && ok2xx;
+  const bool midSegment = segmentBoundary && !sdFull && !result.aborted && !complete && ok2xx;
 
   if (!complete && ok2xx && !midSegment) {
     Storage.remove(part.c_str());
     char msg[96];
-    const char* error = sdFull ? "sd write failed" : rangeUnsupported ? "range unsupported" : "download truncated";
+    const char* error = sdFull ? "sd write failed" : "download truncated";
     // complete:false matters once the heartbeat has committed HTTP 200 chunked:
     // it is the only signal fetchToSd()'s resume loop still sees on this path
     // (it then detects zero progress and throws instead of returning success).
@@ -649,6 +736,11 @@ void CrossPointWebServer::handleFetch() {
   if (!ok2xx) {
     Storage.remove(part.c_str());
     resp["error"] = status < 0 ? "transport failure" : "http status";
+    if (!errorBody.empty()) {
+      errorBody.resize(
+          static_cast<size_t>(utf8SafeTruncateBuffer(errorBody.data(), static_cast<int>(errorBody.size()))));
+      if (!errorBody.empty()) resp["body"] = errorBody;
+    }
   } else if (complete && !FilePublication::publish(part.c_str(), dest.c_str())) {
     Storage.remove(part.c_str());
     complete = false;
@@ -816,6 +908,11 @@ void CrossPointWebServer::handleBookKey() {
     return;
   }
   server->send(200, "application/json", "{\"ok\":true}");
+}
+
+void CrossPointWebServer::handlePluginsPage() const {
+  server->sendHeader("Content-Encoding", "gzip");
+  server->send_P(200, "text/html", PluginsPageHtml, PluginsPageHtmlCompressedSize);
 }
 
 void CrossPointWebServer::handlePluginRunnerPage() const {

@@ -109,6 +109,86 @@ TEST_F(DictionaryLookup, PreservesNfcCasePreferenceAndStemming) {
   EXPECT_EQ(Dictionary::locateWithStemVariants("running", &stem).headword, "run");
   EXPECT_TRUE(stem);
 }
+TEST_F(DictionaryLookup, LowercaseRetryKeepsExactCaseAndAccents) {
+  index({"Ūdens", "ūdens", "über", "ÿ", "straße", "đường", "ơn", "έλα", "θαύμασε", "οδοσ", "привет", "ёж", "їжак"});
+  for (const auto& [query, headword] : {
+           std::pair{"Ūdens", "Ūdens"},
+           {"ŪDENS", "Ūdens"},
+           {"ūdens", "ūdens"},
+           {"ÜBER", "über"},
+           {"Ÿ", "ÿ"},
+           {"STRAẞE", "straße"},
+           {"ĐƯỜNG", "đường"},
+           {"Ơn", "ơn"},
+           {"Έλα", "έλα"},
+           {"Θαύμασε", "θαύμασε"},
+           {"ΟΔΟΣ", "οδοσ"},
+           {"ПРИВЕТ", "привет"},
+           {"Ёж", "ёж"},
+           {"Їжак", "їжак"},
+       }) {
+    EXPECT_EQ(lookup(query).headword, headword) << query;
+  }
+  EXPECT_FALSE(lookup("Uber").found);
+  index({"οδος"});
+  EXPECT_EQ(lookup("Οδος").headword, "οδος");
+  EXPECT_FALSE(lookup("ΟΔΟΣ").found);  // Simple lowercase has no Greek final-sigma rule.
+}
+
+TEST_F(DictionaryLookup, LowercaseRetryWithAcceleratorsAndFrenchElision) {
+  for (const std::string accelerator : {"", "oft", "cspt", "qidx"}) {
+    files.clear();
+    std::vector<std::string> words;
+    for (unsigned i = 0; i < 512; ++i) {
+      char suffix[16];
+      std::snprintf(suffix, sizeof(suffix), "%04u", i);
+      words.push_back(std::string("É") + suffix);
+    }
+    words.push_back("école");
+    index(words, accelerator);
+    EXPECT_EQ(lookup("École").headword, "école") << accelerator;
+    EXPECT_EQ(lookup("É0511").headword, "É0511") << accelerator;
+    bool stem = false;
+    EXPECT_EQ(Dictionary::locateWithStemVariants("L’École", &stem).headword, "école") << accelerator;
+    EXPECT_TRUE(stem);
+  }
+}
+
+TEST_F(DictionaryLookup, SynonymRetryKeepsExactAndCanCombineCaseAndVowelFallbacks) {
+  index({"exact", "fallback", "mixed"});
+  std::string syn;
+  for (const auto& [word, ordinal] : {std::pair{"Über", 0u}, {"über", 1u}, {"שלום école", 2u}}) {
+    syn += word;
+    syn.push_back('\0');
+    be32(syn, ordinal);
+  }
+  files["/test.syn"] = syn;
+  EXPECT_EQ(Dictionary::resolveAltForm("Über").headword, "exact");
+  EXPECT_EQ(Dictionary::resolveAltForm("ÜBER").headword, "exact");
+  EXPECT_EQ(Dictionary::resolveAltForm("über").headword, "fallback");
+  EXPECT_EQ(Dictionary::resolveAltForm("שָׁלוֹם École").headword, "mixed");
+  // Without the capitalized alias, the same query reaches the lowercase alias.
+  files["/test.syn"].erase(0, std::string("Über").size() + 5);
+  EXPECT_EQ(Dictionary::resolveAltForm("ÜBER").headword, "fallback");
+}
+
+TEST_F(DictionaryLookup, LowercaseRetryDoesNotRepeatAsciiMissOrIgnoreCancellation) {
+  index({"école"});
+  EXPECT_FALSE(lookup("zzz").found);
+  const auto readOnce = bytesRead["/test.idx"];
+  bytesRead.clear();
+  EXPECT_FALSE(lookup("ZZZ").found);
+  EXPECT_EQ(bytesRead["/test.idx"], readOnce);
+  bool cancelled = false;
+  DictLookupCallbacks cbs;
+  cbs.ctx = &cancelled;
+  cbs.onProgress = [](void* ctx, int percent) {
+    if (percent == 100) *static_cast<bool*>(ctx) = true;
+  };
+  cbs.shouldCancel = [](void* ctx) { return *static_cast<bool*>(ctx); };
+  EXPECT_FALSE(Dictionary::locate("École", cbs).found);
+  EXPECT_TRUE(cancelled);
+}
 TEST_F(DictionaryLookup, AcceleratorBoundariesPreserveOriginalIndexOrdering) {
   for (const std::string accelerator : {"", "oft", "cspt", "qidx"}) {
     for (const size_t boundary : {16u, 32u, 256u, 512u}) {

@@ -1,4 +1,5 @@
 #include <HalScalableFont.h>
+#include <ShapingTokens.h>
 
 #include <algorithm>
 #include <array>
@@ -73,6 +74,10 @@ int main(int argc, char** argv) {
     bytes[i] = {std::istreambuf_iterator<char>(file), {}};
     assert(builtin[i].openMemory(bytes[i].data(), bytes[i].size()));
     assert(builtin[i].probeGlyph('T', 12));
+    const auto* latin = builtin[i].atSize(12)->data;
+    assert(!latin->shapeHandler);
+    assert(!latin->coverageHandler(latin->glyphMissCtx, shaping::glyphToken(1)));
+    assert(!latin->dynamicGlyphHandler(latin->glyphMissCtx, shaping::glyphToken(1)));
   }
   // These real regular/bold glyphs collide in the old direct-mapped cache:
   // 65 * 31 + face 1 == (98 * 31 + face 2) modulo 512. Page prewarm and
@@ -99,6 +104,45 @@ int main(int argc, char** argv) {
     const auto warmUs =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - warmStart).count();
     std::printf("TTF collision regression: 60 warm bitmap lookups, 0 replacements, %lld us\n", (long long)warmUs);
+  }
+  // Cross the 512 KiB arena budget with unique foreground glyphs, keeping a
+  // small sample from the recent region. Those bitmaps should still be cache
+  // hits after the next region turns over; the former flush-all policy lost
+  // every one of them at the same total byte budget.
+  {
+    struct Anchor {
+      const EpdFontData* data;
+      EpdGlyph glyph;
+      const uint8_t* pixels;
+    };
+    std::vector<Anchor> anchors;
+    size_t generatedBytes = 0;
+    bool filled = false;
+    for (uint8_t points = ScalableContentMinPointSize; points <= ScalableContentMaxPointSize && !filled; ++points) {
+      const auto* data = builtin[0].atSize(points)->data;
+      for (uint32_t cp = 33; cp < 127; ++cp) {
+        const auto* measured = data->dynamicGlyphHandler(data->glyphMissCtx, cp);
+        assert(measured);
+        if (!measured->width || !measured->height) continue;
+        const EpdGlyph glyph = *measured;
+        const auto* pixels = data->bitmapHandler(data->glyphMissCtx, &glyph);
+        assert(pixels);
+        const size_t bytes = (size_t(glyph.width) * glyph.height + 3) / 4;
+        generatedBytes += bytes;
+        if (generatedBytes >= 500 * 1024 && generatedBytes <= 510 * 1024) anchors.push_back({data, glyph, pixels});
+        if (generatedBytes >= 520 * 1024) {
+          filled = true;
+          break;
+        }
+      }
+    }
+    assert(filled && generatedBytes < 768 * 1024 && !anchors.empty());
+    size_t retained = 0;
+    for (const auto& anchor : anchors)
+      if (anchor.data->bitmapHandler(anchor.data->glyphMissCtx, &anchor.glyph) == anchor.pixels) ++retained;
+    assert(retained > 0);
+    std::printf("BITMAP turnover: generated=%zu bytes candidates=%zu retained=%zu old-full-flush-retained=0\n",
+                generatedBytes, anchors.size(), retained);
   }
   // Speculative lookahead must leave a foreground glyph resident even when
   // later pages collide with its slot or fill the shared pixel arena.
@@ -146,7 +190,7 @@ int main(int argc, char** argv) {
   }
   assert(doubleRoundedSteps > 0);
   assert(shapedGlyphs > 0);
-  assert(HalScalableFont::renderingRevision() == 10);
+  assert(HalScalableFont::renderingRevision() == 11);
   std::printf("ADVANCE regression cases=%zu shaped glyphs=%zu\n", doubleRoundedSteps, shapedGlyphs);
   uint32_t residentIdentity = 0;
   uint64_t residentPixels = 0;
@@ -175,8 +219,8 @@ int main(int argc, char** argv) {
     const auto openedBytes = storageReadBytes;
     if (mode == FileMode::Temporary) {
       size_t totalFileBytes = 0;
-      // Opening now includes a bounded static-outline table-directory preflight.
-      for (int i = 2; i < argc; ++i) totalFileBytes += family[i - 2].fileBytes() + 12 + 16 * tableCount(argv[i]);
+      // Opening now includes a bounded collection-header and table-directory preflight.
+      for (int i = 2; i < argc; ++i) totalFileBytes += family[i - 2].fileBytes() + 24 + 16 * tableCount(argv[i]);
       if (argc > 2) assert(openedBytes <= totalFileBytes);
     }
     const auto renderGlyph = [&](int i, unsigned cp, unsigned size) {
@@ -288,7 +332,7 @@ int main(int argc, char** argv) {
   size_t fileBytes = 0;
   assert(HalScalableFont::fileSize(path.c_str(), fileBytes));
   const auto failures = injectedReadFailures;
-  failStorageRead = storageReadCalls + 1 + tableCount(path.c_str()) + (fileBytes + 4095) / 4096 + 1;
+  failStorageRead = storageReadCalls + 2 + tableCount(path.c_str()) + (fileBytes + 4095) / 4096 + 1;
   {
     HalScalableFont streamed;
     assert(streamed.openFile(path.c_str(), HalScalableFont::MaxFileBytes, options, FileMode::Stream));

@@ -58,7 +58,7 @@ constexpr DeviceKind classifyDeviceManifest(const bool hasBrowseUrl, const bool 
 
 // Exactly MAJOR.MINOR.PATCH: three digit-only components, nothing else (no
 // sign, spaces, suffix or fourth part), each fitting in 32 bits.
-inline bool parseVersion(const std::string& v, uint32_t (&out)[3]) {
+inline bool parseVersion(const std::string_view v, uint32_t (&out)[3]) {
   size_t pos = 0;
   for (int k = 0; k < 3; k++) {
     if (k > 0 && (pos >= v.size() || v[pos++] != '.')) return false;
@@ -73,10 +73,18 @@ inline bool parseVersion(const std::string& v, uint32_t (&out)[3]) {
   return pos == v.size();
 }
 
+// Installed metadata may prefix a version with v/V. Keep picker labels bounded
+// and compare the same normalized version in the Hub.
+inline std::string_view installedVersion(std::string_view text) {
+  if (!text.empty() && (text.front() == 'v' || text.front() == 'V')) text.remove_prefix(1);
+  uint32_t parts[3];
+  return text.size() <= 32 && parseVersion(text, parts) ? text : std::string_view{};
+}
+
 // Plugin versions are MAJOR.MINOR.PATCH (the catalog contract). True when
 // `catalog` is newer than `installed`. An installed copy without a valid
 // version is offered the update; a malformed catalog version never is.
-inline bool isNewerVersion(const std::string& catalog, const std::string& installed) {
+inline bool isNewerVersion(const std::string_view catalog, const std::string_view installed) {
   uint32_t c[3], i[3];
   if (!parseVersion(catalog, c)) return false;
   if (!parseVersion(installed, i)) return true;

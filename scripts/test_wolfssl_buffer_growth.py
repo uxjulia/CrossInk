@@ -22,6 +22,8 @@ typedef unsigned char byte;
 typedef uint32_t word32;
 #define STATIC_BUFFER_LEN 5
 #define DTLS_RECORD_HEADER_SZ 13
+#define MAX_RECORD_SIZE 16384
+#define HANDSHAKE_DONE 1
 #define MEMORY_E -125
 #define BAD_FUNC_ARG -173
 #define FORCED_FREE 1
@@ -56,7 +58,7 @@ typedef struct {
 } Buffer;
 typedef struct {
     struct { Buffer inputBuffer, clearOutputBuffer; } buffers;
-    struct { int dtls; } options;
+    struct { int dtls, handShakeState; } options;
     void *heap;
 } WOLFSSL;
 '''
@@ -76,12 +78,45 @@ static void init(WOLFSSL *ssl) {
     memset(ssl->buffers.inputBuffer.buffer, 0x5a, 8192);
     ssl->buffers.inputBuffer.idx = ssl->buffers.inputBuffer.length = 8192;
 }
+static void check_retention(WOLFSSL *ssl) {
+    /* Let a consumed, ordinary handshake record give back its block. */
+    init(ssl);
+    ShrinkInputBuffer(ssl, 0);
+    assert(live == 0 && !ssl->buffers.inputBuffer.dynamicFlag);
+    /* Never retain even a reservation-sized buffer during the handshake. */
+    assert(GrowInputBuffer(ssl, MAX_RECORD_SIZE + 256 + 64, 0) == 0);
+    ShrinkInputBuffer(ssl, 0);
+    assert(live == 0);
+    ssl->options.handShakeState = HANDSHAKE_DONE;
+
+    /* Ordinary on-demand full-size records still follow stock shrink rules. */
+    assert(GrowInputBuffer(ssl, MAX_RECORD_SIZE, 0) == 0);
+    ShrinkInputBuffer(ssl, 0);
+    assert(live == 0);
+
+    /* Only the SDK's reserved capacity persists, and is freed at teardown. */
+    assert(GrowInputBuffer(ssl, MAX_RECORD_SIZE + 256 + 64, 0) == 0);
+    byte *reserved = ssl->buffers.inputBuffer.buffer;
+    memcpy(reserved, "record", 6);
+    ssl->buffers.inputBuffer.length = 6;
+    ssl->buffers.inputBuffer.idx = 6;
+    ssl->buffers.clearOutputBuffer.length = 6;
+    ShrinkInputBuffer(ssl, 0);
+    assert(ssl->buffers.inputBuffer.buffer == reserved);
+    assert(ssl->buffers.inputBuffer.length == 6 && memcmp(reserved, "record", 6) == 0);
+    ssl->buffers.clearOutputBuffer.length = 0;
+    ShrinkInputBuffer(ssl, 0);
+    assert(ssl->buffers.inputBuffer.buffer == reserved);
+    assert(ssl->buffers.inputBuffer.length == 0 && ssl->buffers.inputBuffer.idx == 0);
+    assert(memcmp(reserved, "\0\0\0\0\0\0", 6) == 0);
+    ShrinkInputBuffer(ssl, FORCED_FREE);
+    assert(live == 0);
+}
 int main(void) {
     WOLFSSL ssl;
+    check_retention(&ssl);
     init(&ssl);
     byte *old = ssl.buffers.inputBuffer.buffer;
-    ShrinkInputBuffer(&ssl, 0);
-    assert(ssl.buffers.inputBuffer.buffer == old); /* retention still works */
     int result = GrowInputBuffer(&ssl, 16416, 0);
 #ifdef EXPECT_OLD_FAILURE
     assert(result == MEMORY_E); /* reproduces old + new peak allocation */

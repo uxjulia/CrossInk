@@ -1,14 +1,17 @@
 #include "TextBlock.h"
 
 #include <BidiUtils.h>
+#include <Epub/PageDeserializationBudget.h>
 #include <GfxRenderer.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <MemoryBudget.h>
 #include <PrintSerialization.h>
 #include <Serialization.h>
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 #include "../../../ScalableFont/ScalableFontSizing.h"
 
@@ -16,13 +19,48 @@ namespace {
 static_assert(ScalableContentMaxPointSize < TextBlock::BACKGROUND_SPACE);
 
 constexpr uint16_t MAX_WORDS_PER_TEXT_BLOCK = 512;
+constexpr size_t MIN_SERIALIZED_BLOCK_STYLE_BYTES = sizeof(CssTextAlign) + sizeof(bool) + 9 * sizeof(int16_t) +
+                                                    3 * sizeof(bool) + sizeof(uint8_t) + 2 * sizeof(uint16_t);
+
+bool tryReadRubyString(FsFile& file, std::string& ruby, PageDeserializationBudget::HeapBudget& heapBudget) {
+  uint32_t length = 0;
+  if (!serialization::tryReadPod(file, length) || length > ruby.max_size() ||
+      length > static_cast<uint32_t>(std::numeric_limits<int>::max())) {
+    return false;
+  }
+
+  const int remaining = file.available();
+  if (remaining < 0 || length > static_cast<uint32_t>(remaining)) {
+    LOG_ERR("TXB", "Truncated cached ruby annotation (%u bytes, %d available)", length, remaining);
+    return false;
+  }
+
+  if (length > ruby.capacity()) {
+    const size_t allocationBytes = static_cast<size_t>(length) + 1;
+    if (heapBudget.needsRefresh(allocationBytes, sizeof(char))) {
+      const auto heap = MemoryBudget::snapshot();
+      heapBudget.refresh(heap.freeHeap, heap.maxAllocHeap);
+    }
+    if (!heapBudget.canReserve(allocationBytes, sizeof(char))) {
+      LOG_ERR("TXB", "Low heap for cached ruby annotation (%u bytes, free=%u max=%u)", length,
+              static_cast<unsigned>(heapBudget.availableAfterReserves()),
+              static_cast<unsigned>(heapBudget.largestFreeBlock()));
+      return false;
+    }
+    heapBudget.recordReserve(allocationBytes, sizeof(char));
+  }
+
+  ruby.resize(length);
+  return length == 0 || file.read(&ruby[0], static_cast<int>(length)) == static_cast<int>(length);
+}
 
 uint16_t measureBackgroundWidth(const GfxRenderer& renderer, const int fontId, const char* word,
-                                const EpdFontFamily::Style style, const int8_t characterSpacing) {
+                                const EpdFontFamily::Style style, const int8_t characterSpacing, const char* display) {
   if (word[0] == ' ' && word[1] == '\0') {
     return renderer.getSpaceWidth(fontId, style);
   }
-  return static_cast<uint16_t>(std::max(0, renderer.getTextAdvanceX(fontId, word, style, 0, characterSpacing)));
+  return static_cast<uint16_t>(
+      std::max(0, renderer.getTextAdvanceX(fontId, word, style, 0, characterSpacing, display)));
 }
 
 bool hasSyntheticIndentPrefix(const char* word, const uint16_t len) {
@@ -98,7 +136,8 @@ TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<in
                      const std::vector<uint8_t>& wordFlags, const std::vector<bool>& wordHasSpaceBefore,
                      const BlockStyle& blockStyle, std::vector<std::string> rubyTexts,
                      const std::vector<uint8_t>& wordSizes, const char* initialLetter, const int8_t characterSpacing,
-                     const std::vector<uint32_t>& fontFamilies, const std::vector<SourceRange>& sourceRanges)
+                     const std::vector<uint32_t>& fontFamilies, const std::vector<SourceRange>& sourceRanges,
+                     const std::vector<std::string>& display)
     : blockStyle(blockStyle), characterSpacing(characterSpacing), rubyTexts(std::move(rubyTexts)) {
   // A ruby-less line needs no per-word ruby vector. ParsedText passes one for
   // every extracted line once a book contains any ruby, so free all-empty
@@ -167,7 +206,18 @@ TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<in
     return;
   }
 
+  if (!display.empty() && display.size() != words.size()) {
+    LOG_ERR("TXB", "Display form count differs from word count");
+    isValid = false;
+    return;
+  }
   size_t totalText = initialLetterBytes;
+  for (const auto& form : display) {
+    if (!form.empty()) {
+      displayPresent = true;
+      totalText += form.size() + 1;
+    }
+  }
   for (const auto& word : words) {
     totalText += word.size() + 1;
   }
@@ -221,6 +271,11 @@ TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<in
     memcpy(text + off, words[i].data(), words[i].size());
     off += static_cast<uint16_t>(words[i].size());
     text[off++] = '\0';
+    if (displayPresent && !display[i].empty()) {
+      const auto bytes = display[i].size() + 1;
+      memcpy(text + off, display[i].c_str(), bytes);
+      off += bytes;
+    }
   }
   if (focusPresent) {
     auto* runOffset = const_cast<uint16_t*>(focusRunOffsetArr);
@@ -329,13 +384,13 @@ void TextBlock::renderOrMeasure(const GfxRenderer& renderer, int fontId, const i
   }
 
   const auto drawText = [&](int id, int left, int top, const char* text, bool black, EpdFontFamily::Style style,
-                            BidiUtils::BidiBaseDir dir, int8_t spacing) {
+                            BidiUtils::BidiBaseDir dir, int8_t spacing, const char* display = nullptr) {
     if (ink) {
-      const auto bounds = renderer.getTextVerticalBounds(id, text, style, dir, spacing);
+      const auto bounds = renderer.getTextVerticalBounds(id, text, style, dir, spacing, display);
       ink->include(top + bounds.top, top + bounds.bottom);
       ink->observeText(text);
     } else {
-      renderer.drawText(id, left, top, text, black, style, dir, spacing);
+      renderer.drawText(id, left, top, text, black, style, dir, spacing, display);
     }
   };
   const bool scanning = !ink && renderer.isFontCacheScanning();
@@ -395,7 +450,7 @@ void TextBlock::renderOrMeasure(const GfxRenderer& renderer, int fontId, const i
         const int advance =
             boldLen ? focusRunOffset(i) + renderer.getTextAdvanceX(fontId, rtl ? boldBuf : word + boldLen,
                                                                    rtl ? boldStyle : currentStyle, 0, characterSpacing)
-                    : measureBackgroundWidth(renderer, fontId, word, currentStyle, characterSpacing);
+                    : measureBackgroundWidth(renderer, fontId, word, currentStyle, characterSpacing, displayForm(i));
         int end = start + advance;
         // Cover a collapsed or justified space only when the source space itself was painted.
         if (i + 1 < numWords && wordBackgroundSpace(i + 1) && (wordFlags(i + 1) & WORD_FLAG_BACKGROUND_BLACK)) {
@@ -431,7 +486,7 @@ void TextBlock::renderOrMeasure(const GfxRenderer& renderer, int fontId, const i
           drawText(fontId, secondRunX, wordY, word + boldLen, textBlack, currentStyle, baseDir, characterSpacing);
         }
       } else if (paintGlyphs) {
-        drawText(fontId, wordX, wordY, word, textBlack, currentStyle, baseDir, characterSpacing);
+        drawText(fontId, wordX, wordY, word, textBlack, currentStyle, baseDir, characterSpacing, displayForm(i));
       }
 
       if (i < rubyTexts.size() && !rubyTexts[i].empty() && (currentStyle & EpdFontFamily::RUBY_CONTINUE) == 0) {
@@ -444,7 +499,7 @@ void TextBlock::renderOrMeasure(const GfxRenderer& renderer, int fontId, const i
           int groupWidth = 0;
           for (uint16_t j = 0; j < groupWords; ++j) {
             groupWidth += renderer.getTextAdvanceX(wordFontId(renderer, baseFont, i + j), wordText(i + j),
-                                                   wordStyle(i + j), 0, characterSpacing);
+                                                   wordStyle(i + j), 0, characterSpacing, displayForm(i + j));
           }
           const int rubyWidth =
               renderer.getTextAdvanceX(fontId, rubyTexts[i].c_str(), EpdFontFamily::SUP, 0, characterSpacing);
@@ -474,8 +529,12 @@ void TextBlock::renderOrMeasure(const GfxRenderer& renderer, int fontId, const i
         int startX = wordX;
         const bool hasIndent = hasSyntheticIndentPrefix(word, wordLen);
         if (hasIndent) startX += renderer.getTextAdvanceX(fontId, "\xe2\x80\x83", currentStyle, 0, characterSpacing);
-        int width = renderer.getTextWidth(fontId, hasIndent ? word + 3 : word, currentStyle, baseDir, characterSpacing);
-        if (characterSpacing == 0 && (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0)
+        const char* display = displayForm(i);
+        int width =
+            display && !hasIndent
+                ? renderer.getTextAdvanceX(fontId, word, currentStyle, 0, characterSpacing, display)
+                : renderer.getTextWidth(fontId, hasIndent ? word + 3 : word, currentStyle, baseDir, characterSpacing);
+        if (!display && characterSpacing == 0 && (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0)
           width = (width + 1) / 2;
 
         int endX = startX + width;
@@ -531,7 +590,7 @@ bool TextBlock::serialize(Print& file) const {
       !serialization::tryWritePod(file, static_cast<uint8_t>(wordFlagsPresent ? 1 : 0)) ||
       !serialization::tryWritePod(file, static_cast<uint8_t>(wordSpacesPresent ? 1 : 0)) ||
       !serialization::tryWritePod(file, static_cast<uint8_t>(wordSizesPresent)) ||
-      !serialization::tryWritePod(file, static_cast<uint8_t>(sourceRangesPresent)) ||
+      !serialization::tryWritePod(file, static_cast<uint8_t>(sourceRangesPresent | (displayPresent << 1))) ||
       !serialization::tryWritePod(file, characterSpacing) || !serialization::tryWritePod(file, initialLetterBytes) ||
       !serialization::tryWritePod(file, textBytes)) {
     LOG_ERR("TXB", "Serialization failed: could not write block header");
@@ -606,7 +665,7 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
     return nullptr;
   }
   if (hasFocus > 1 || hasGuideDots > 1 || hasWordFlags > 1 || hasWordSpaces > 1 || hasWordSizes > 1 ||
-      hasSourceRanges > 1) {
+      hasSourceRanges > 3) {
     LOG_ERR("TXB", "Deserialization failed: invalid metadata flags");
     return nullptr;
   }
@@ -628,7 +687,8 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
   block->wordFlagsPresent = hasWordFlags != 0;
   block->wordSpacesPresent = hasWordSpaces != 0;
   block->wordSizesPresent = hasWordSizes != 0;
-  block->sourceRangesPresent = hasSourceRanges != 0;
+  block->displayPresent = (hasSourceRanges & 2) != 0;
+  block->sourceRangesPresent = (hasSourceRanges & 1) != 0;
   block->initialLetterBytes = initialLetterBytes;
   block->characterSpacing = characterSpacing;
 
@@ -704,15 +764,41 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
     LOG_ERR("TXB", "Deserialization failed: invalid ruby count %u", rubyCount);
     return nullptr;
   }
-  if (rubyCount > 0) block->rubyTexts.resize(wc);
-  for (uint16_t i = 0; i < rubyCount; ++i) {
-    uint16_t wordIndex = 0;
-    std::string ruby;
-    if (!serialization::tryReadPod(file, wordIndex) || wordIndex >= wc || !serialization::tryReadString(file, ruby)) {
-      LOG_ERR("TXB", "Deserialization failed: invalid ruby annotation");
+  if (rubyCount > 0) {
+    PageDeserializationBudget::HeapBudget heapBudget;
+    constexpr size_t MIN_RUBY_RECORD_BYTES = sizeof(uint16_t) + sizeof(uint32_t);
+    const int availableResult = file.available();
+    const size_t available = availableResult > 0 ? static_cast<size_t>(availableResult) : 0;
+    if (!PageDeserializationBudget::hasMinimumSerializedBytes(available, rubyCount, MIN_RUBY_RECORD_BYTES,
+                                                              MIN_SERIALIZED_BLOCK_STYLE_BYTES)) {
+      LOG_ERR("TXB", "Deserialization failed: truncated cached ruby annotations");
       return nullptr;
     }
-    block->rubyTexts[wordIndex] = std::move(ruby);
+    const size_t slotBytes = static_cast<size_t>(wc) * sizeof(std::string);
+    if (heapBudget.needsRefresh(slotBytes, 1)) {
+      const auto heap = MemoryBudget::snapshot();
+      heapBudget.refresh(heap.freeHeap, heap.maxAllocHeap);
+    }
+    if (!heapBudget.canReserve(wc, sizeof(std::string))) {
+      LOG_ERR("TXB", "Low heap for cached ruby slots (words=%u bytes=%u free=%u max=%u)", wc,
+              static_cast<unsigned>(slotBytes), static_cast<unsigned>(heapBudget.availableAfterReserves()),
+              static_cast<unsigned>(heapBudget.largestFreeBlock()));
+      return nullptr;
+    }
+    heapBudget.recordReserve(wc, sizeof(std::string));
+    block->rubyTexts.resize(wc);
+    for (uint16_t i = 0; i < rubyCount; ++i) {
+      uint16_t wordIndex = 0;
+      std::string ruby;
+      if (!serialization::tryReadPod(file, wordIndex) || wordIndex >= wc ||
+          !tryReadRubyString(file, ruby, heapBudget)) {
+        LOG_ERR("TXB", "Deserialization failed: invalid ruby annotation");
+        return nullptr;
+      }
+      block->rubyTexts[wordIndex] = std::move(ruby);
+    }
+  } else {
+    // No annotation data follows the count, so the style read below starts here.
   }
 
   BlockStyle& blockStyle = block->blockStyle;

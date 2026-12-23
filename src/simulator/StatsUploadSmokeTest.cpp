@@ -28,6 +28,7 @@
 #include "activities/reader/StatsUploadPayload.h"
 #include "activities/settings/BackupStatsActivity.h"
 #include "network/ReadingSyncUpload.h"
+#include "network/SleepBookSync.h"
 #include "network/StatsUploadClient.h"
 #include "network/UsbProgressSync.h"
 #include "util/BookMoveUtils.h"
@@ -43,6 +44,54 @@ void require(bool ok, const char* what) {
 }  // namespace
 
 void verifyStatsUploadContract() {
+  if (const char* mode = std::getenv("CROSSINK_STATS_TEST_SLEEP")) {
+    const char* server = std::getenv("CROSSINK_STATS_TEST_SERVER");
+    const char* user = std::getenv("CROSSINK_STATS_TEST_USER");
+    const char* password = std::getenv("CROSSINK_STATS_TEST_PASSWORD");
+    require(server && user && password, "sleep test credentials");
+    KOREADER_STORE.setServerUrl(server);
+    KOREADER_STORE.setCredentials(user, password);
+    KOREADER_STORE.setSyncStats(true);
+    SETTINGS.trackReadingStats = 1;
+    using Result = StatsUploadClient::Result;
+    require(ReadingSyncUpload::sleepReadingTime(nullptr, nullptr) == Result::Skipped, "no blank sleep totals");
+    GlobalReadingStats global;
+    global.totalSessions = 3;
+    global.totalReadingSeconds = 3456;
+    require(global.save(), "sleep totals fixture");
+    ReadingStatsDateTime local;
+    require(getCurrentLocalDailyReadingDateTime(local), "sleep daily test clock");
+    const uint32_t day = readingStatsDayIndex(local.date);
+    require(day >= 2 && DailyReadingStats::record(day, 64) && DailyReadingStats::record(day - 1, 32) &&
+                DailyReadingStats::record(day - 2, 16),
+            "sleep daily fixtures");
+    KOREADER_STORE.setSyncStats(false);
+    require(ReadingSyncUpload::sleepReadingTime(nullptr, nullptr) == Result::Skipped, "sleep stats opt-out");
+    KOREADER_STORE.setSyncStats(true);
+    require(ReadingSyncUpload::sleepReadingTime([](void*) { return true; }, nullptr) == Result::Cancelled,
+            "sleep deadline cancellation");
+    const bool partial = strcmp(mode, "partial") == 0;
+    if (partial) {
+      require(ReadingSyncUpload::sleepReadingTime(nullptr, nullptr) == Result::InvalidResponse,
+              "partial daily acknowledgment rejected");
+    } else {
+      KOREADER_STORE.setSyncClippings(false);
+      KOREADER_STORE.setSyncBookmarks(false);
+      KOREADER_STORE.setSyncOnSleep(true);
+      SleepBookSync::run("/sleep-time-fixture.epub", false, [] { return true; });
+    }
+    for (uint32_t offset = 0; offset < 3; ++offset) {
+      DailyReadingStats::Counter counter;
+      require(DailyReadingStats::read(day - offset, counter) && counter.seconds == (64u >> offset) &&
+                  counter.uploaded == (!partial && offset < 2 ? counter.seconds : 0),
+              "daily acknowledgment follows the response; old backlog stays pending");
+    }
+    if (!partial) {
+      require(ReadingSyncUpload::sleepReadingTime(nullptr, nullptr) == Result::Ok, "sleep totals with no new days");
+    }
+    LOG_INF("SMOKE", "Sleep reading time smoke passed");
+    std::_Exit(0);
+  }
   if (const char* mode = std::getenv("CROSSINK_STATS_TEST_RESET")) {
     const char* server = std::getenv("CROSSINK_STATS_TEST_SERVER");
     const char* user = std::getenv("CROSSINK_STATS_TEST_USER");
@@ -211,6 +260,8 @@ void verifyStatsUploadContract() {
         record.startedAt = 1609502400;
         record.endedAt = 1609503000;
         record.seconds = 600;
+        record.startProgressPermille = 870;
+        record.endProgressPermille = 0;
         require(ReadingSessionJournal::save(record), "step fixture session");
         if (strcmp(mode, "corrupt-session") == 0)
           require(Storage.writeFile((StatsStorage::localPath("/.crosspoint/reading_sessions", true) +
@@ -629,6 +680,26 @@ struct SyncDiagnosticsSmokeTest {
       reader->performUpload();
       require(reader->state == KOReaderSyncActivity::SYNC_FAILED,
               "missing local position cannot enter the upload path");
+      require(reader->statusMessage == tr(STR_SYNC_LOCAL_POSITION_UNAVAILABLE),
+              "unreadable saved progress gives a recovery hint");
+      reader->localPositionUnavailable = false;
+      reader->localProgress.valid = true;
+      reader->remotePosition.valid = false;
+      reader->finishComparison(KOReaderSyncClient::OK);
+      require(reader->statusMessage == tr(STR_SYNC_REMOTE_POSITION_UNAVAILABLE),
+              "unmapped server position explains the book mismatch");
+      KOReaderSyncClient::lastHttpCode = 503;
+      reader->finishComparison(KOReaderSyncClient::SERVER_ERROR);
+      require(reader->statusMessage.find("503") != std::string::npos, "progress failure retains the server status");
+      reader->extrasAttempted = true;
+      reader->extrasResult.stats = StatsUploadClient::Result::Ok;
+      reader->extrasResult.clippings = StatsUploadClient::Result::Ok;
+      capture(portrait ? "progress-http-503-portrait" : "progress-http-503-landscape", *reader);
+      reader->statusMessage.clear();
+      capture(portrait ? "progress-no-reason-portrait" : "progress-no-reason-landscape", *reader);
+      KOReaderSyncClient::lastHttpCode = 0;
+      reader->localPositionUnavailable = true;
+      reader->localProgress.valid = false;
       reader->remotePosition.valid = true;
       reader->remotePosition.spineIndex = 0;
       reader->remotePosition.pageNumber = 12;
