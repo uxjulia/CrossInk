@@ -919,7 +919,7 @@ STR_SYNC_REOPTIMIZE_REQUIRED: "Optimieren Sie diesen EPUB vor der Dateinamensync
 STR_CONFIRM_DELETE_BOOKMARK: "Dieses Lesezeichen löschen?"
 STR_STATS_DAILY_AVG_LBL: "Ø pro Tag"
 STR_STATS_TOTAL_READING_TIME_LBL_SHORT: "Lesezeit"
-STR_STATS_EST_WPM: "Ca. Wörter/min"
+STR_STATS_EST_WPM: "Wörter/min"
 STR_OPDS_DOWNLOAD_FOLDER: "Download-Ordner"
 STR_OPDS_SD_ROOT: "SD-Hauptordner"
 STR_OPDS_DEFAULT_FOLDER: "Standardordner"
