@@ -1,8 +1,79 @@
 #include "SettingsList.h"
 
+#include <span>
+
 #include "SettingLabels.h"
 #include "sync/DocumentMatching.h"
 #include "util/ImageDisplayMode.h"
+
+namespace {
+using Settings = CrossPointSettings;
+
+// Static definitions are plain data, so the labels, values and field pointers
+// live in flash. Only the descriptor currently being visited is expanded.
+struct SettingDef {
+  StrId name;
+  SettingType type;
+  uint8_t Settings::* field = nullptr;
+  uint16_t Settings::* field16 = nullptr;
+  std::initializer_list<StrId> labels{};
+  std::initializer_list<uint8_t> raw{};
+  SettingInfo::ValueRange range{};
+  SettingAction action = SettingAction::None;
+  const char* key = nullptr;
+  StrId category = StrId::STR_NONE_OPT;
+};
+
+constexpr SettingDef toggle(StrId name, uint8_t Settings::* field, const char* key = nullptr,
+                            StrId category = StrId::STR_NONE_OPT) {
+  return {.name = name, .type = SettingType::TOGGLE, .field = field, .key = key, .category = category};
+}
+
+constexpr SettingDef value(StrId name, uint8_t Settings::* field, SettingInfo::ValueRange range,
+                           const char* key = nullptr, StrId category = StrId::STR_NONE_OPT) {
+  return {.name = name, .type = SettingType::VALUE, .field = field, .range = range, .key = key, .category = category};
+}
+
+constexpr SettingDef value16(StrId name, uint16_t Settings::* field, SettingInfo::ValueRange range,
+                             const char* key = nullptr, StrId category = StrId::STR_NONE_OPT) {
+  return {.name = name, .type = SettingType::VALUE, .field16 = field, .range = range, .key = key, .category = category};
+}
+
+constexpr SettingDef submenu(StrId name, SettingAction action) {
+  return {.name = name, .type = SettingType::SUBMENU, .action = action};
+}
+
+template <size_t N>
+constexpr bool validDefinitions(const SettingDef (&defs)[N]) {
+  for (const auto& def : defs) {
+    if ((def.type == SettingType::TOGGLE || def.type == SettingType::ENUM || def.type == SettingType::VALUE) &&
+        (bool(def.field) == bool(def.field16) || !def.key))
+      return false;
+    if (def.type == SettingType::VALUE && (def.range.max < def.range.min || !def.range.step)) return false;
+    if (def.type == SettingType::ENUM &&
+        (def.labels.size() == 0 || (def.raw.size() != 0 && def.labels.size() != def.raw.size())))
+      return false;
+  }
+  return true;
+}
+
+void emitDefinitions(std::span<const SettingDef> defs, SettingVisitor visitor, void* context) {
+  for (const auto& def : defs) {
+    SettingInfo setting{};
+    setting.nameId = def.name;
+    setting.type = def.type;
+    setting.valuePtr = def.field;
+    setting.value16Ptr = def.field16;
+    if (def.labels.size()) setting.enumValues.assign(def.labels);
+    if (def.raw.size()) setting.enumRawValues.assign(def.raw);
+    setting.valueRange = def.range;
+    setting.action = def.action;
+    setting.key = def.key;
+    setting.category = def.category;
+    visitor(std::move(setting), context);
+  }
+}
+}  // namespace
 
 // Stream one descriptor at a time for persistence. No process-lifetime catalog,
 // and saving settings never needs a full temporary UI list.
@@ -16,151 +87,246 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
     }
     add(std::move(sleepScreen));
   }
-  add(SettingInfo::Enum(StrId::STR_SLEEP_COVER_MODE, &CrossPointSettings::sleepScreenCoverMode,
-                        {StrId::STR_FIT, StrId::STR_CROP}, "sleepScreenCoverMode", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Enum(StrId::STR_SLEEP_COVER_FILTER, &CrossPointSettings::sleepScreenCoverFilter,
-                        {StrId::STR_NONE_OPT, StrId::STR_FILTER_CONTRAST, StrId::STR_INVERTED},
-                        "sleepScreenCoverFilter", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Toggle(StrId::STR_QUICK_RESUME_TIMEOUT, &CrossPointSettings::quickResumeSleepScreen,
-                          "quickResumeSleepScreen", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Enum(StrId::STR_HIDE_CLOCK, &CrossPointSettings::hideClock,
-                        {StrId::STR_NEVER, StrId::STR_IN_READER, StrId::STR_ALWAYS}, "hideClock",
-                        StrId::STR_CAT_DISPLAY)
-          .withEnumRawValues({CrossPointSettings::HIDE_CLOCK_NEVER, CrossPointSettings::HIDE_CLOCK_IN_READER,
-                              CrossPointSettings::HIDE_CLOCK_ALWAYS}));
-  add(SettingInfo::Enum(StrId::STR_REFRESH_FREQ, &CrossPointSettings::refreshFrequency,
-                        {StrId::STR_PAGES_1, StrId::STR_PAGES_5, StrId::STR_PAGES_10, StrId::STR_PAGES_15,
-                         StrId::STR_PAGES_30, StrId::STR_NEVER},
-                        "refreshFrequency", StrId::STR_CAT_DISPLAY)
-          .withEnumRawValues({CrossPointSettings::REFRESH_1, CrossPointSettings::REFRESH_5,
-                              CrossPointSettings::REFRESH_10, CrossPointSettings::REFRESH_15,
-                              CrossPointSettings::REFRESH_30, CrossPointSettings::REFRESH_NEVER}));
-  add(SettingInfo::Toggle(StrId::STR_READER_DARK_MODE, &CrossPointSettings::screenInverted, "screenInverted",
-                          StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Toggle(StrId::STR_DARK_MODE_SCHEDULE, &CrossPointSettings::darkModeScheduleEnabled,
-                          "darkModeScheduleEnabled", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Value(StrId::STR_DARK_MODE_ON_AT, &CrossPointSettings::darkModeOnSlot,
-                         {0, DarkModeSchedule::kSlotCount - 1, 1}, "darkModeOnSlot", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Value(StrId::STR_DARK_MODE_OFF_AT, &CrossPointSettings::darkModeOffSlot,
-                         {0, DarkModeSchedule::kSlotCount - 1, 1}, "darkModeOffSlot", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme,
-                        {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_MINIMAL, StrId::STR_THEME_DASHBOARD,
-                         StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED, StrId::STR_THEME_LYRA_CAROUSEL,
-                         StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_COVER_GRID},
-                        "uiTheme", StrId::STR_CAT_DISPLAY)
-          .withEnumRawValues({CrossPointSettings::UI_THEME::CLASSIC, CrossPointSettings::UI_THEME::MINIMAL,
-                              CrossPointSettings::UI_THEME::DASHBOARD, CrossPointSettings::UI_THEME::LYRA,
-                              CrossPointSettings::UI_THEME::LYRA_3_COVERS, CrossPointSettings::UI_THEME::LYRA_CAROUSEL,
-                              CrossPointSettings::UI_THEME::ROUNDEDRAFF, CrossPointSettings::UI_THEME::COVER_GRID}));
-  add(SettingInfo::Toggle(StrId::STR_SWAP_LIBRARY_FILE_BROWSER, &CrossPointSettings::swapLibraryFileBrowser,
-                          "swapLibraryFileBrowser", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Enum(StrId::STR_UI_SCALE, &CrossPointSettings::uiScale, {StrId::STR_SMALL, StrId::STR_LARGE},
-                        "uiScale", StrId::STR_CAT_DISPLAY)
-          .withEnumRawValues({CrossPointSettings::UI_SCALE_SMALL, CrossPointSettings::UI_SCALE_LARGE}));
-  add(SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata,
-                          "libraryUseMetadata", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Toggle(StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix, "fadingFix",
-                          StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Toggle(StrId::STR_RESTORE_LIGHT_ON_WAKE, &CrossPointSettings::frontlightRestoreOnWake,
-                          "frontlightRestoreOnWake", StrId::STR_CAT_DISPLAY));
-  // Kept in the shared catalog for persistence and the web API. On-device,
-  // these values are presented only by Display > Frontlight.
-  add(SettingInfo::Toggle(StrId::STR_FRONTLIGHT_SCHEDULE, &CrossPointSettings::frontlightScheduleEnabled,
-                          "frontlightScheduleEnabled", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Value16(StrId::STR_START, &CrossPointSettings::frontlightScheduleStart,
-                           {0, FrontlightSchedule::kUnsetTimeOfDay, 1}, "frontlightScheduleStart",
-                           StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Value16(StrId::STR_END, &CrossPointSettings::frontlightScheduleEnd,
-                           {0, FrontlightSchedule::kUnsetTimeOfDay, 1}, "frontlightScheduleEnd",
-                           StrId::STR_CAT_DISPLAY));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_SLEEP_COVER_MODE,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::sleepScreenCoverMode,
+         .labels = {StrId::STR_FIT, StrId::STR_CROP},
+         .key = "sleepScreenCoverMode",
+         .category = StrId::STR_CAT_DISPLAY},
+        {.name = StrId::STR_SLEEP_COVER_FILTER,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::sleepScreenCoverFilter,
+         .labels = {StrId::STR_NONE_OPT, StrId::STR_FILTER_CONTRAST, StrId::STR_INVERTED},
+         .key = "sleepScreenCoverFilter",
+         .category = StrId::STR_CAT_DISPLAY},
+        toggle(StrId::STR_QUICK_RESUME_TIMEOUT, &CrossPointSettings::quickResumeSleepScreen, "quickResumeSleepScreen",
+               StrId::STR_CAT_DISPLAY),
+        {.name = StrId::STR_HIDE_CLOCK,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::hideClock,
+         .labels = {StrId::STR_NEVER, StrId::STR_IN_READER, StrId::STR_ALWAYS},
+         .raw = {CrossPointSettings::HIDE_CLOCK_NEVER, CrossPointSettings::HIDE_CLOCK_IN_READER,
+                 CrossPointSettings::HIDE_CLOCK_ALWAYS},
+         .key = "hideClock",
+         .category = StrId::STR_CAT_DISPLAY},
+        {.name = StrId::STR_REFRESH_FREQ,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::refreshFrequency,
+         .labels = {StrId::STR_PAGES_1, StrId::STR_PAGES_5, StrId::STR_PAGES_10, StrId::STR_PAGES_15,
+                    StrId::STR_PAGES_30, StrId::STR_NEVER},
+         .raw = {CrossPointSettings::REFRESH_1, CrossPointSettings::REFRESH_5, CrossPointSettings::REFRESH_10,
+                 CrossPointSettings::REFRESH_15, CrossPointSettings::REFRESH_30, CrossPointSettings::REFRESH_NEVER},
+         .key = "refreshFrequency",
+         .category = StrId::STR_CAT_DISPLAY},
+        toggle(StrId::STR_READER_DARK_MODE, &CrossPointSettings::screenInverted, "screenInverted",
+               StrId::STR_CAT_DISPLAY),
+        toggle(StrId::STR_DARK_MODE_SCHEDULE, &CrossPointSettings::darkModeScheduleEnabled, "darkModeScheduleEnabled",
+               StrId::STR_CAT_DISPLAY),
+        value(StrId::STR_DARK_MODE_ON_AT, &CrossPointSettings::darkModeOnSlot, {0, DarkModeSchedule::kSlotCount - 1, 1},
+              "darkModeOnSlot", StrId::STR_CAT_DISPLAY),
+        value(StrId::STR_DARK_MODE_OFF_AT, &CrossPointSettings::darkModeOffSlot,
+              {0, DarkModeSchedule::kSlotCount - 1, 1}, "darkModeOffSlot", StrId::STR_CAT_DISPLAY),
+        {.name = StrId::STR_UI_THEME,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::uiTheme,
+         .labels = {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_MINIMAL, StrId::STR_THEME_DASHBOARD,
+                    StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED, StrId::STR_THEME_LYRA_CAROUSEL,
+                    StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_COVER_GRID},
+         .raw = {CrossPointSettings::UI_THEME::CLASSIC, CrossPointSettings::UI_THEME::MINIMAL,
+                 CrossPointSettings::UI_THEME::DASHBOARD, CrossPointSettings::UI_THEME::LYRA,
+                 CrossPointSettings::UI_THEME::LYRA_3_COVERS, CrossPointSettings::UI_THEME::LYRA_CAROUSEL,
+                 CrossPointSettings::UI_THEME::ROUNDEDRAFF, CrossPointSettings::UI_THEME::COVER_GRID},
+         .key = "uiTheme",
+         .category = StrId::STR_CAT_DISPLAY},
+        toggle(StrId::STR_SWAP_LIBRARY_FILE_BROWSER, &CrossPointSettings::swapLibraryFileBrowser,
+               "swapLibraryFileBrowser", StrId::STR_CAT_DISPLAY),
+        {.name = StrId::STR_UI_SCALE,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::uiScale,
+         .labels = {StrId::STR_SMALL, StrId::STR_LARGE},
+         .raw = {CrossPointSettings::UI_SCALE_SMALL, CrossPointSettings::UI_SCALE_LARGE},
+         .key = "uiScale",
+         .category = StrId::STR_CAT_DISPLAY},
+        toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata, "libraryUseMetadata",
+               StrId::STR_CAT_DISPLAY),
+        toggle(StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix, "fadingFix", StrId::STR_CAT_DISPLAY),
+        toggle(StrId::STR_RESTORE_LIGHT_ON_WAKE, &CrossPointSettings::frontlightRestoreOnWake,
+               "frontlightRestoreOnWake", StrId::STR_CAT_DISPLAY),
 
-  // --- Reader ---
-  // Built-in font-family entry. Replaced per-call with a registry-aware
-  // version when SD fonts are installed.
-  add(SettingInfo::Enum(StrId::STR_FONT_FAMILY, &CrossPointSettings::fontFamily,
-                        {StrId::STR_LEXEND_DECA, StrId::STR_BITTER}, "fontFamily", StrId::STR_CAT_READER));
+        // Kept in the shared catalog for persistence and the web API. On-device,
+        // these values are presented only by Display > Frontlight.
+        toggle(StrId::STR_FRONTLIGHT_SCHEDULE, &CrossPointSettings::frontlightScheduleEnabled,
+               "frontlightScheduleEnabled", StrId::STR_CAT_DISPLAY),
+        value16(StrId::STR_START, &CrossPointSettings::frontlightScheduleStart,
+                {0, FrontlightSchedule::kUnsetTimeOfDay, 1}, "frontlightScheduleStart", StrId::STR_CAT_DISPLAY),
+        value16(StrId::STR_END, &CrossPointSettings::frontlightScheduleEnd, {0, FrontlightSchedule::kUnsetTimeOfDay, 1},
+                "frontlightScheduleEnd", StrId::STR_CAT_DISPLAY),
+
+        // --- Reader ---
+        // Built-in font-family entry. Replaced per-call with a registry-aware
+        // version when SD fonts are installed.
+        {.name = StrId::STR_FONT_FAMILY,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::fontFamily,
+         .labels = {StrId::STR_LEXEND_DECA, StrId::STR_BITTER},
+         .key = "fontFamily",
+         .category = StrId::STR_CAT_READER},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
   add(buildBuiltinFontSizeSetting());
-  add(SettingInfo::Enum(StrId::STR_SD_FONT_SIZE_RANGE, &CrossPointSettings::sdFontSizeRange,
-                        {StrId::STR_FONT_RANGE_TEENSY, StrId::STR_FONT_RANGE_TINY, StrId::STR_FONT_RANGE_XLARGE,
-                         StrId::STR_FONT_RANGE_ALL},
-                        "sdFontSizeRange", StrId::STR_CAT_READER)
-          .withEnumRawValues({CrossPointSettings::SD_FONT_RANGE_TEENSY, CrossPointSettings::SD_FONT_RANGE_TINY,
-                              CrossPointSettings::SD_FONT_RANGE_XLARGE, CrossPointSettings::SD_FONT_RANGE_ALL}));
-  add(SettingInfo::Value(StrId::STR_LINE_SPACING, &CrossPointSettings::lineHeightPercent,
-                         {CrossPointSettings::MIN_LINE_HEIGHT_PERCENT, CrossPointSettings::MAX_LINE_HEIGHT_PERCENT,
-                          CrossPointSettings::LINE_HEIGHT_PERCENT_STEP},
-                         "lineHeightPercent", StrId::STR_CAT_READER));
-  add(SettingInfo::Toggle(StrId::STR_EPUB_AUTO_FIT_LINE_SPACING, &CrossPointSettings::epubAutoFitLineSpacing,
-                          "epubAutoFitLineSpacing", StrId::STR_CAT_READER));
-  add(SettingInfo::Value(StrId::STR_WORD_SPACING, &CrossPointSettings::wordSpacing,
-                         {0, CrossPointSettings::MAX_WORD_SPACING, 1}, "wordSpacing", StrId::STR_CAT_READER));
-  add(SettingInfo::Value(StrId::STR_CHARACTER_SPACING, &CrossPointSettings::characterSpacing,
-                         {0, CrossPointSettings::MAX_CHARACTER_SPACING, 1}, "characterSpacing", StrId::STR_CAT_READER));
-  add(SettingInfo::Enum(StrId::STR_ORIENTATION, &CrossPointSettings::orientation, SettingLabels::orientation,
-                        "orientation", StrId::STR_CAT_READER)
-          .withEnumRawValues({CrossPointSettings::PORTRAIT, CrossPointSettings::LANDSCAPE_CW,
-                              CrossPointSettings::LANDSCAPE_CCW, CrossPointSettings::INVERTED}));
-  add(SettingInfo::Submenu(StrId::STR_SCREEN_MARGIN, SettingAction::ScreenMargin));
-  add(SettingInfo::Value(StrId::STR_TOP_BOTTOM, &CrossPointSettings::screenMarginVertical,
-                         {CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN,
-                          CrossPointSettings::SCREEN_MARGIN_SMALL_STEP},
-                         "screenMarginVertical", StrId::STR_CAT_READER));
-  add(SettingInfo::Value(StrId::STR_LEFT_RIGHT, &CrossPointSettings::screenMarginHorizontal,
-                         {CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN,
-                          CrossPointSettings::SCREEN_MARGIN_SMALL_STEP},
-                         "screenMarginHorizontal", StrId::STR_CAT_READER));
-  add(SettingInfo::Toggle(StrId::STR_PUBLISHER_PAGE_NUMBERS, &CrossPointSettings::publisherPageNumbers,
-                          "publisherPageNumbers", StrId::STR_CAT_READER));
-  add(SettingInfo::Enum(StrId::STR_PARA_ALIGNMENT, &CrossPointSettings::paragraphAlignment, SettingLabels::alignment,
-                        "paragraphAlignment", StrId::STR_CAT_READER));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_SD_FONT_SIZE_RANGE,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::sdFontSizeRange,
+         .labels = {StrId::STR_FONT_RANGE_TEENSY, StrId::STR_FONT_RANGE_TINY, StrId::STR_FONT_RANGE_XLARGE,
+                    StrId::STR_FONT_RANGE_ALL},
+         .raw = {CrossPointSettings::SD_FONT_RANGE_TEENSY, CrossPointSettings::SD_FONT_RANGE_TINY,
+                 CrossPointSettings::SD_FONT_RANGE_XLARGE, CrossPointSettings::SD_FONT_RANGE_ALL},
+         .key = "sdFontSizeRange",
+         .category = StrId::STR_CAT_READER},
+        value(StrId::STR_LINE_SPACING, &CrossPointSettings::lineHeightPercent,
+              {CrossPointSettings::MIN_LINE_HEIGHT_PERCENT, CrossPointSettings::MAX_LINE_HEIGHT_PERCENT,
+               CrossPointSettings::LINE_HEIGHT_PERCENT_STEP},
+              "lineHeightPercent", StrId::STR_CAT_READER),
+        toggle(StrId::STR_EPUB_AUTO_FIT_LINE_SPACING, &CrossPointSettings::epubAutoFitLineSpacing,
+               "epubAutoFitLineSpacing", StrId::STR_CAT_READER),
+        value(StrId::STR_WORD_SPACING, &CrossPointSettings::wordSpacing, {0, CrossPointSettings::MAX_WORD_SPACING, 1},
+              "wordSpacing", StrId::STR_CAT_READER),
+        value(StrId::STR_CHARACTER_SPACING, &CrossPointSettings::characterSpacing,
+              {0, CrossPointSettings::MAX_CHARACTER_SPACING, 1}, "characterSpacing", StrId::STR_CAT_READER),
+        {.name = StrId::STR_ORIENTATION,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::orientation,
+         .labels = SettingLabels::orientation,
+         .raw = {CrossPointSettings::PORTRAIT, CrossPointSettings::LANDSCAPE_CW, CrossPointSettings::LANDSCAPE_CCW,
+                 CrossPointSettings::INVERTED},
+         .key = "orientation",
+         .category = StrId::STR_CAT_READER},
+        submenu(StrId::STR_SCREEN_MARGIN, SettingAction::ScreenMargin),
+        value(StrId::STR_TOP_BOTTOM, &CrossPointSettings::screenMarginVertical,
+              {CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN,
+               CrossPointSettings::SCREEN_MARGIN_SMALL_STEP},
+              "screenMarginVertical", StrId::STR_CAT_READER),
+        value(StrId::STR_LEFT_RIGHT, &CrossPointSettings::screenMarginHorizontal,
+              {CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN,
+               CrossPointSettings::SCREEN_MARGIN_SMALL_STEP},
+              "screenMarginHorizontal", StrId::STR_CAT_READER),
+        toggle(StrId::STR_PUBLISHER_PAGE_NUMBERS, &CrossPointSettings::publisherPageNumbers, "publisherPageNumbers",
+               StrId::STR_CAT_READER),
+        {.name = StrId::STR_PARA_ALIGNMENT,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::paragraphAlignment,
+         .labels = SettingLabels::alignment,
+         .key = "paragraphAlignment",
+         .category = StrId::STR_CAT_READER},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 #if CROSSINK_SCALABLE_FONTS
-  add(SettingInfo::Enum(StrId::STR_PUBLISHER_FONTS, &CrossPointSettings::publisherFonts, SettingLabels::publisherFonts,
-                        "publisherFonts", StrId::STR_CAT_READER));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_PUBLISHER_FONTS,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::publisherFonts,
+         .labels = SettingLabels::publisherFonts,
+         .key = "publisherFonts",
+         .category = StrId::STR_CAT_READER},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 #endif
-  add(SettingInfo::Toggle(StrId::STR_EMBEDDED_STYLE, &CrossPointSettings::embeddedStyle, "embeddedStyle",
-                          StrId::STR_CAT_READER));
-  add(SettingInfo::Toggle(StrId::STR_HYPHENATION, &CrossPointSettings::hyphenationEnabled, "hyphenationEnabled",
-                          StrId::STR_CAT_READER));
-  add(SettingInfo::Enum(StrId::STR_RULED_LINES, &CrossPointSettings::ruledLines, SettingLabels::ruledLines,
-                        "ruledLines", StrId::STR_CAT_READER));
-  add(SettingInfo::Enum(StrId::STR_TEXT_DARKNESS, &CrossPointSettings::textDarkness, SettingLabels::textDarkness,
-                        "textDarkness", StrId::STR_CAT_READER));
-  add(SettingInfo::Toggle(StrId::STR_TEXT_AA, &CrossPointSettings::textAntiAliasing, "textAntiAliasing",
-                          StrId::STR_CAT_READER));
+  {
+    static constexpr SettingDef rows[] = {
+        toggle(StrId::STR_EMBEDDED_STYLE, &CrossPointSettings::embeddedStyle, "embeddedStyle", StrId::STR_CAT_READER),
+        toggle(StrId::STR_HYPHENATION, &CrossPointSettings::hyphenationEnabled, "hyphenationEnabled",
+               StrId::STR_CAT_READER),
+        {.name = StrId::STR_RULED_LINES,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::ruledLines,
+         .labels = SettingLabels::ruledLines,
+         .key = "ruledLines",
+         .category = StrId::STR_CAT_READER},
+        {.name = StrId::STR_TEXT_DARKNESS,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::textDarkness,
+         .labels = SettingLabels::textDarkness,
+         .key = "textDarkness",
+         .category = StrId::STR_CAT_READER},
+        toggle(StrId::STR_TEXT_AA, &CrossPointSettings::textAntiAliasing, "textAntiAliasing", StrId::STR_CAT_READER),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 #if FREEINK_DEVICE_EEGO_A4
-  add(SettingInfo::Toggle(StrId::STR_TWO_TONE_TEXT_AA, &CrossPointSettings::twoToneTextAA, "twoToneTextAA",
-                          StrId::STR_CAT_READER));
+  {
+    static constexpr SettingDef rows[] = {
+        toggle(StrId::STR_TWO_TONE_TEXT_AA, &CrossPointSettings::twoToneTextAA, "twoToneTextAA", StrId::STR_CAT_READER),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 #endif
   add(SettingInfo::DynamicEnum(
       StrId::STR_IMAGES, SettingLabels::images,
       [] { return ImageDisplayMode::selected(SETTINGS.imageRendering, SETTINGS.imageGrayscale); },
       [](const uint8_t mode) { ImageDisplayMode::apply(mode, SETTINGS.imageRendering, SETTINGS.imageGrayscale); },
       "imageRendering", StrId::STR_CAT_READER));
-  add(SettingInfo::Toggle(StrId::STR_DISABLE_TOUCHSCREEN, &CrossPointSettings::disableReaderTouchscreen,
-                          "disableReaderTouchscreen", StrId::STR_CAT_READER));
-  add(SettingInfo::Toggle(StrId::STR_EXTRA_SPACING, &CrossPointSettings::extraParagraphSpacing, "extraParagraphSpacing",
-                          StrId::STR_CAT_READER));
-  add(SettingInfo::Toggle(StrId::STR_FORCE_PARAGRAPH_INDENTS, &CrossPointSettings::forceParagraphIndents,
-                          "forceParagraphIndents", StrId::STR_CAT_READER));
-  add(SettingInfo::Toggle(StrId::STR_FOCUS_READING, &CrossPointSettings::focusReadingEnabled, "focusReadingEnabled",
-                          StrId::STR_CAT_READER));
-  add(SettingInfo::Toggle(StrId::STR_GUIDE_READING, &CrossPointSettings::guideReadingEnabled, "guideReadingEnabled",
-                          StrId::STR_CAT_READER));
-  add(SettingInfo::Enum(StrId::STR_INDEXING_METHOD, &CrossPointSettings::indexingMethod,
-                        {StrId::STR_INDEXING_INCREMENTAL, StrId::STR_INDEXING_FULL_SECTION}, "indexingMethod",
-                        StrId::STR_CAT_READER));
+  {
+    static constexpr SettingDef rows[] = {
+        toggle(StrId::STR_DISABLE_TOUCHSCREEN, &CrossPointSettings::disableReaderTouchscreen,
+               "disableReaderTouchscreen", StrId::STR_CAT_READER),
+        toggle(StrId::STR_EXTRA_SPACING, &CrossPointSettings::extraParagraphSpacing, "extraParagraphSpacing",
+               StrId::STR_CAT_READER),
+        toggle(StrId::STR_FORCE_PARAGRAPH_INDENTS, &CrossPointSettings::forceParagraphIndents, "forceParagraphIndents",
+               StrId::STR_CAT_READER),
+        toggle(StrId::STR_FOCUS_READING, &CrossPointSettings::focusReadingEnabled, "focusReadingEnabled",
+               StrId::STR_CAT_READER),
+        toggle(StrId::STR_GUIDE_READING, &CrossPointSettings::guideReadingEnabled, "guideReadingEnabled",
+               StrId::STR_CAT_READER),
+        {.name = StrId::STR_INDEXING_METHOD,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::indexingMethod,
+         .labels = {StrId::STR_INDEXING_INCREMENTAL, StrId::STR_INDEXING_FULL_SECTION},
+         .key = "indexingMethod",
+         .category = StrId::STR_CAT_READER},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 
   // --- Controls ---
 #if CROSSINK_APP_CAP_TOUCH
-  add(SettingInfo::Enum(StrId::STR_WORD_HOLD_ACTION, &CrossPointSettings::wordHoldAction,
-                        {StrId::STR_LOOKUP_SHORT, StrId::STR_CLIP, StrId::STR_ASK}, "wordHoldAction",
-                        StrId::STR_CAT_CONTROLS));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_WORD_HOLD_ACTION,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::wordHoldAction,
+         .labels = {StrId::STR_LOOKUP_SHORT, StrId::STR_CLIP, StrId::STR_ASK},
+         .key = "wordHoldAction",
+         .category = StrId::STR_CAT_CONTROLS},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 #endif
-  add(SettingInfo::Toggle(StrId::STR_PINCH_FONT_RESIZE, &CrossPointSettings::pinchFontResizeEnabled,
-                          "pinchFontResizeEnabled", StrId::STR_CAT_CONTROLS));
-  add(SettingInfo::Toggle(StrId::STR_TWO_FINGER_ROTATION, &CrossPointSettings::twoFingerRotationEnabled,
-                          "twoFingerRotationEnabled", StrId::STR_CAT_CONTROLS));
-  const std::vector<StrId> twoFingerSwipeActions = {
+  {
+    static constexpr SettingDef rows[] = {
+        toggle(StrId::STR_PINCH_FONT_RESIZE, &CrossPointSettings::pinchFontResizeEnabled, "pinchFontResizeEnabled",
+               StrId::STR_CAT_CONTROLS),
+        toggle(StrId::STR_TWO_FINGER_ROTATION, &CrossPointSettings::twoFingerRotationEnabled,
+               "twoFingerRotationEnabled", StrId::STR_CAT_CONTROLS),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
+  static constexpr std::initializer_list<StrId> twoFingerSwipeActions = {
       StrId::STR_NOT_SET,
       StrId::STR_INCREASE_BRIGHTNESS,
       StrId::STR_DECREASE_BRIGHTNESS,
@@ -177,7 +343,7 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
       StrId::STR_ROTATE_CCW,
       StrId::STR_ROTATE_CW,
   };
-  const std::vector<uint8_t> twoFingerSwipeActionValues = {
+  static constexpr std::initializer_list<uint8_t> twoFingerSwipeActionValues = {
       CrossPointSettings::TWO_FINGER_SWIPE_NOT_SET,
       CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_BRIGHTNESS,
       CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_BRIGHTNESS,
@@ -194,34 +360,84 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
       CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CCW,
       CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CW,
   };
-  add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_UP, &CrossPointSettings::twoFingerSwipeUp, twoFingerSwipeActions,
-                        "twoFingerSwipeUp", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_DOWN, &CrossPointSettings::twoFingerSwipeDown,
-                        twoFingerSwipeActions, "twoFingerSwipeDown", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_LEFT, &CrossPointSettings::twoFingerSwipeLeft,
-                        twoFingerSwipeActions, "twoFingerSwipeLeft", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_RIGHT, &CrossPointSettings::twoFingerSwipeRight,
-                        twoFingerSwipeActions, "twoFingerSwipeRight", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_TWO_FINGER_SWIPE_UP,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::twoFingerSwipeUp,
+         .labels = twoFingerSwipeActions,
+         .raw = twoFingerSwipeActionValues,
+         .key = "twoFingerSwipeUp",
+         .category = StrId::STR_CAT_CONTROLS},
+        {.name = StrId::STR_TWO_FINGER_SWIPE_DOWN,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::twoFingerSwipeDown,
+         .labels = twoFingerSwipeActions,
+         .raw = twoFingerSwipeActionValues,
+         .key = "twoFingerSwipeDown",
+         .category = StrId::STR_CAT_CONTROLS},
+        {.name = StrId::STR_TWO_FINGER_SWIPE_LEFT,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::twoFingerSwipeLeft,
+         .labels = twoFingerSwipeActions,
+         .raw = twoFingerSwipeActionValues,
+         .key = "twoFingerSwipeLeft",
+         .category = StrId::STR_CAT_CONTROLS},
+        {.name = StrId::STR_TWO_FINGER_SWIPE_RIGHT,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::twoFingerSwipeRight,
+         .labels = twoFingerSwipeActions,
+         .raw = twoFingerSwipeActionValues,
+         .key = "twoFingerSwipeRight",
+         .category = StrId::STR_CAT_CONTROLS},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 #if defined(CROSSINK_APP_CAP_TOUCH) && CROSSINK_APP_CAP_TOUCH
-  add(SettingInfo::Enum(StrId::STR_LEFT_EDGE_UP, &CrossPointSettings::leftEdgeUp, twoFingerSwipeActions, "leftEdgeUp",
-                        StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_LEFT_EDGE_DOWN, &CrossPointSettings::leftEdgeDown, twoFingerSwipeActions,
-                        "leftEdgeDown", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_RIGHT_EDGE_UP, &CrossPointSettings::rightEdgeUp, twoFingerSwipeActions,
-                        "rightEdgeUp", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_RIGHT_EDGE_DOWN, &CrossPointSettings::rightEdgeDown, twoFingerSwipeActions,
-                        "rightEdgeDown", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_LEFT_EDGE_UP,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::leftEdgeUp,
+         .labels = twoFingerSwipeActions,
+         .raw = twoFingerSwipeActionValues,
+         .key = "leftEdgeUp",
+         .category = StrId::STR_CAT_CONTROLS},
+        {.name = StrId::STR_LEFT_EDGE_DOWN,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::leftEdgeDown,
+         .labels = twoFingerSwipeActions,
+         .raw = twoFingerSwipeActionValues,
+         .key = "leftEdgeDown",
+         .category = StrId::STR_CAT_CONTROLS},
+        {.name = StrId::STR_RIGHT_EDGE_UP,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::rightEdgeUp,
+         .labels = twoFingerSwipeActions,
+         .raw = twoFingerSwipeActionValues,
+         .key = "rightEdgeUp",
+         .category = StrId::STR_CAT_CONTROLS},
+        {.name = StrId::STR_RIGHT_EDGE_DOWN,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::rightEdgeDown,
+         .labels = twoFingerSwipeActions,
+         .raw = twoFingerSwipeActionValues,
+         .key = "rightEdgeDown",
+         .category = StrId::STR_CAT_CONTROLS},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 #endif
-  add(SettingInfo::Toggle(StrId::STR_ORIENTATION_AWARE, &CrossPointSettings::sideButtonOrientationAware,
-                          "sideButtonOrientationAware", StrId::STR_CAT_CONTROLS));
+  {
+    static constexpr SettingDef rows[] = {
+        toggle(StrId::STR_ORIENTATION_AWARE, &CrossPointSettings::sideButtonOrientationAware,
+               "sideButtonOrientationAware", StrId::STR_CAT_CONTROLS),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
   add(buildSideButtonActionSetting(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::sideButtonUpShort,
                                    "sideButtonUpShort"));
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::sideButtonUpLong,
@@ -234,9 +450,18 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                                    "sideButtonDownShort"));
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::sideButtonDownLong,
                                    "sideButtonDownLong"));
-  add(SettingInfo::Enum(StrId::STR_ORIENTATION_AWARE, &CrossPointSettings::frontButtonOrientationAware,
-                        {StrId::STR_NO, StrId::STR_NAV_BUTTONS, StrId::STR_ALL_BUTTONS}, "frontButtonOrientationAware",
-                        StrId::STR_CAT_CONTROLS));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_ORIENTATION_AWARE,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::frontButtonOrientationAware,
+         .labels = {StrId::STR_NO, StrId::STR_NAV_BUTTONS, StrId::STR_ALL_BUTTONS},
+         .key = "frontButtonOrientationAware",
+         .category = StrId::STR_CAT_CONTROLS},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 
   {
     const auto addPageTurnDirection = [&](const StrId label, uint8_t CrossPointSettings::* ptr, const char* key) {
@@ -259,8 +484,13 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   removeEnumRawValue(doublePower, CrossPointSettings::SLEEP);
   add(std::move(doublePower));
   // Persist IMU preferences even when the hardware probe fails.
-  add(SettingInfo::Toggle(StrId::STR_TILT_PAGE_TURN, &CrossPointSettings::tiltPageTurn, "tiltPageTurn",
-                          StrId::STR_CAT_CONTROLS));
+  {
+    static constexpr SettingDef rows[] = {
+        toggle(StrId::STR_TILT_PAGE_TURN, &CrossPointSettings::tiltPageTurn, "tiltPageTurn", StrId::STR_CAT_CONTROLS),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
   add(SettingInfo::Enum(StrId::STR_TILT_PAGE_TURN_DIRECTION, &CrossPointSettings::tiltPageTurnDirection,
 #if CROSSINK_APP_DEVICE_X4CLASSIC || defined(SIMULATOR_DEVICE_X4_CLASSIC)
                         // X4 Classic's X-axis has the opposite sign from the original X3 calibration.
@@ -272,20 +502,39 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                          StrId::STR_TILT_DIRECTION_FORWARD_BACK, StrId::STR_TILT_DIRECTION_FORWARD_BACK_INVERTED},
 #endif
                         "tiltPageTurnDirection", StrId::STR_CAT_CONTROLS));
-  add(SettingInfo::Enum(StrId::STR_TILT_SENSITIVITY, &CrossPointSettings::tiltSensitivity,
-                        {StrId::STR_SENSITIVITY_LOW, StrId::STR_SENSITIVITY_NORMAL, StrId::STR_SENSITIVITY_HIGH},
-                        "tiltSensitivity", StrId::STR_CAT_CONTROLS));
-  add(SettingInfo::Toggle(StrId::STR_TILT_NEXT_PAGE_ONLY, &CrossPointSettings::tiltNextPageOnly, "tiltNextPageOnly",
-                          StrId::STR_CAT_CONTROLS));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_TILT_SENSITIVITY,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::tiltSensitivity,
+         .labels = {StrId::STR_SENSITIVITY_LOW, StrId::STR_SENSITIVITY_NORMAL, StrId::STR_SENSITIVITY_HIGH},
+         .key = "tiltSensitivity",
+         .category = StrId::STR_CAT_CONTROLS},
+        toggle(StrId::STR_TILT_NEXT_PAGE_ONLY, &CrossPointSettings::tiltNextPageOnly, "tiltNextPageOnly",
+               StrId::STR_CAT_CONTROLS),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
   add(buildShortcutSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::longPwrBtn, "longPwrBtn",
                            ShortcutOptionCatalog::PowerButton));
   add(buildShortcutSetting(StrId::STR_POWER_BUTTON_CHORD, &CrossPointSettings::powerChordAction, "powerChordAction",
                            ShortcutOptionCatalog::ButtonChord));
   add(buildShortcutSetting(StrId::STR_SIDE_BUTTON_CHORD, &CrossPointSettings::sideButtonChordAction,
                            "sideButtonChordAction", ShortcutOptionCatalog::ButtonChord));
-  add(SettingInfo::Enum(StrId::STR_IN_READER, &CrossPointSettings::homeButtonInReaderEnabled,
-                        {StrId::STR_ENABLED, StrId::STR_DISABLED}, "homeButtonInReaderEnabled", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues({1, 0}));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_IN_READER,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::homeButtonInReaderEnabled,
+         .labels = {StrId::STR_ENABLED, StrId::STR_DISABLED},
+         .raw = {1, 0},
+         .key = "homeButtonInReaderEnabled",
+         .category = StrId::STR_CAT_CONTROLS},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
   add(buildHomeButtonActionSetting(StrId::STR_HOME_BUTTON_TAP, &CrossPointSettings::homeButtonTapAction,
                                    "homeButtonTapAction"));
   add(buildHomeButtonActionSetting(StrId::STR_HOME_BUTTON_DOUBLE_TAP, &CrossPointSettings::homeButtonDoubleTapAction,
@@ -300,38 +549,66 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                            "longPressBackAction", ShortcutOptionCatalog::LongPress));
   add(buildShortcutSetting(StrId::STR_LONG_PRESS_MENU_ACTION, &CrossPointSettings::longPressMenuAction,
                            "longPressMenuAction", ShortcutOptionCatalog::LongPress));
-  add(SettingInfo::Toggle(StrId::STR_PWR_BTN_FOOTNOTE_BACK, &CrossPointSettings::pwrBtnFootnoteBack,
-                          "pwrBtnFootnoteBack", StrId::STR_CAT_CONTROLS));
-  add(SettingInfo::Enum(StrId::STR_NEXT_PAGE, &CrossPointSettings::pageTurnGesture,
-                        {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY, StrId::STR_INVERTED_TAP,
-                         StrId::STR_DISABLED},
-                        "pageTurnGesture", StrId::STR_CAT_CONTROLS));
-  add(SettingInfo::Enum(StrId::STR_PREV_PAGE, &CrossPointSettings::previousPageGesture,
-                        {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY, StrId::STR_INVERTED_TAP,
-                         StrId::STR_DISABLED},
-                        "previousPageGesture", StrId::STR_CAT_CONTROLS));
-  add(SettingInfo::Toggle(StrId::STR_TAP_HIDE_STATUS_BAR, &CrossPointSettings::tapToHideStatusBar, "tapToHideStatusBar",
-                          StrId::STR_CAT_CONTROLS));
-
-  add(SettingInfo::Enum(StrId::STR_MENU_NAVIGATION, &CrossPointSettings::menuNavigation,
-                        {StrId::STR_MENU_DIRECTIONAL, StrId::STR_MENU_CLASSIC}, "menuNavigation",
-                        StrId::STR_CAT_CONTROLS));
+  {
+    static constexpr SettingDef rows[] = {
+        toggle(StrId::STR_PWR_BTN_FOOTNOTE_BACK, &CrossPointSettings::pwrBtnFootnoteBack, "pwrBtnFootnoteBack",
+               StrId::STR_CAT_CONTROLS),
+        {.name = StrId::STR_NEXT_PAGE,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::pageTurnGesture,
+         .labels = {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY, StrId::STR_INVERTED_TAP,
+                    StrId::STR_DISABLED},
+         .key = "pageTurnGesture",
+         .category = StrId::STR_CAT_CONTROLS},
+        {.name = StrId::STR_PREV_PAGE,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::previousPageGesture,
+         .labels = {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY, StrId::STR_INVERTED_TAP,
+                    StrId::STR_DISABLED},
+         .key = "previousPageGesture",
+         .category = StrId::STR_CAT_CONTROLS},
+        toggle(StrId::STR_TAP_HIDE_STATUS_BAR, &CrossPointSettings::tapToHideStatusBar, "tapToHideStatusBar",
+               StrId::STR_CAT_CONTROLS),
+        {.name = StrId::STR_MENU_NAVIGATION,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::menuNavigation,
+         .labels = {StrId::STR_MENU_DIRECTIONAL, StrId::STR_MENU_CLASSIC},
+         .key = "menuNavigation",
+         .category = StrId::STR_CAT_CONTROLS},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 
 #if FREEINK_DEVICE_PICCO
-  add(SettingInfo::Enum(
-      StrId::STR_SLIDE_SWITCH, &CrossPointSettings::slideSwitchAction,
-      {StrId::STR_FRONTLIGHT, StrId::STR_READER_DARK_MODE, StrId::STR_TOGGLE_TOUCHSCREEN, StrId::STR_TILT_PAGE_TURN},
-      "slideSwitchAction", StrId::STR_CAT_CONTROLS));
+  {
+    static constexpr SettingDef rows[] = {
+        {.name = StrId::STR_SLIDE_SWITCH,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::slideSwitchAction,
+         .labels = {StrId::STR_FRONTLIGHT, StrId::STR_READER_DARK_MODE, StrId::STR_TOGGLE_TOUCHSCREEN,
+                    StrId::STR_TILT_PAGE_TURN},
+         .key = "slideSwitchAction",
+         .category = StrId::STR_CAT_CONTROLS},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 #endif
 
   // --- System ---
-  add(SettingInfo::Value16(StrId::STR_LONG_PRESS_DURATION, &CrossPointSettings::longPressDurationMs,
-                           {0, ButtonPressTiming::LONG.max, ButtonPressTiming::LONG.step}, "longPressDurationMs"));
-  add(SettingInfo::Value16(StrId::STR_DOUBLE_PRESS_THRESHOLD, &CrossPointSettings::doublePressThresholdMs,
-                           {0, ButtonPressTiming::DOUBLE.max, ButtonPressTiming::DOUBLE.step},
-                           "doublePressThresholdMs"));
-  add(SettingInfo::Toggle(StrId::STR_BATTERY_LOGGING, &CrossPointSettings::batteryLogging, "batteryLogging",
-                          StrId::STR_CAT_SYSTEM));
+  {
+    static constexpr SettingDef rows[] = {
+        value16(StrId::STR_LONG_PRESS_DURATION, &CrossPointSettings::longPressDurationMs,
+                {0, ButtonPressTiming::LONG.max, ButtonPressTiming::LONG.step}, "longPressDurationMs"),
+        value16(StrId::STR_DOUBLE_PRESS_THRESHOLD, &CrossPointSettings::doublePressThresholdMs,
+                {0, ButtonPressTiming::DOUBLE.max, ButtonPressTiming::DOUBLE.step}, "doublePressThresholdMs"),
+        toggle(StrId::STR_BATTERY_LOGGING, &CrossPointSettings::batteryLogging, "batteryLogging",
+               StrId::STR_CAT_SYSTEM),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
   add(SettingInfo::Enum(StrId::STR_WIFI_TRANSMIT_POWER, &CrossPointSettings::wifiTransmitPower,
                         {StrId::STR_DEFAULT_VALUE, StrId::STR_WIFI_TX_POWER_15, StrId::STR_WIFI_TX_POWER_8_5,
                          StrId::STR_WIFI_TX_POWER_5, StrId::STR_WIFI_TX_POWER_2},
@@ -340,25 +617,33 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                                                   std::end(WifiTransmitPower::TRANSMIT_POWER_LEVELS))));
   add(SettingInfo::String(StrId::STR_DEVICE_NAME, SETTINGS.deviceName, sizeof(SETTINGS.deviceName), "deviceName",
                           StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Value(
-      StrId::STR_TIME_TO_SLEEP, &CrossPointSettings::sleepTimeoutMinutes,
-      {CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES, CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, 1},
-      "sleepTimeoutMinutes", StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Toggle(StrId::STR_CUSTOM_BOOTSCREEN, &CrossPointSettings::customBootscreenEnabled,
-                          "customBootscreenEnabled", StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Toggle(StrId::STR_SHOW_HIDDEN_FILES, &CrossPointSettings::showHiddenFiles, "showHiddenFiles",
-                          StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Toggle(StrId::STR_HIDE_FILE_EXTENSION, &CrossPointSettings::hideFileExtension, "hideFileExtension",
-                          StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Enum(StrId::STR_FILE_BROWSER_DISPLAY, &CrossPointSettings::fileBrowserDisplay,
-                        {StrId::STR_FILE_BROWSER_DISPLAY_1_LINE, StrId::STR_FILE_BROWSER_DISPLAY_2_LINES},
-                        "fileBrowserDisplay", StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents,
-                          "removeReadBooksFromRecents", StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Toggle(StrId::STR_MOVE_FINISHED_TO_READ, &CrossPointSettings::moveFinishedToReadFolder,
-                          "moveFinishedToReadFolder", StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Toggle(StrId::STR_AUTO_BACKUP_STATS, &CrossPointSettings::autoBackupStats, "autoBackupStats",
-                          StrId::STR_CAT_SYSTEM));
+  {
+    static constexpr SettingDef rows[] = {
+        value(StrId::STR_TIME_TO_SLEEP, &CrossPointSettings::sleepTimeoutMinutes,
+              {CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES, CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, 1},
+              "sleepTimeoutMinutes", StrId::STR_CAT_SYSTEM),
+        toggle(StrId::STR_CUSTOM_BOOTSCREEN, &CrossPointSettings::customBootscreenEnabled, "customBootscreenEnabled",
+               StrId::STR_CAT_SYSTEM),
+        toggle(StrId::STR_SHOW_HIDDEN_FILES, &CrossPointSettings::showHiddenFiles, "showHiddenFiles",
+               StrId::STR_CAT_SYSTEM),
+        toggle(StrId::STR_HIDE_FILE_EXTENSION, &CrossPointSettings::hideFileExtension, "hideFileExtension",
+               StrId::STR_CAT_SYSTEM),
+        {.name = StrId::STR_FILE_BROWSER_DISPLAY,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::fileBrowserDisplay,
+         .labels = {StrId::STR_FILE_BROWSER_DISPLAY_1_LINE, StrId::STR_FILE_BROWSER_DISPLAY_2_LINES},
+         .key = "fileBrowserDisplay",
+         .category = StrId::STR_CAT_SYSTEM},
+        toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents,
+               "removeReadBooksFromRecents", StrId::STR_CAT_SYSTEM),
+        toggle(StrId::STR_MOVE_FINISHED_TO_READ, &CrossPointSettings::moveFinishedToReadFolder,
+               "moveFinishedToReadFolder", StrId::STR_CAT_SYSTEM),
+        toggle(StrId::STR_AUTO_BACKUP_STATS, &CrossPointSettings::autoBackupStats, "autoBackupStats",
+               StrId::STR_CAT_SYSTEM),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
   // Persisted and available to the web settings API, but category-less because
   // the on-device editor lives under System > OPDS Servers.
   add(SettingInfo::String(StrId::STR_OPDS_DEFAULT_FOLDER, SETTINGS.opdsDownloadFolder,
@@ -366,19 +651,24 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   // Persisted here, but edited from the nearby receive screen's folder picker.
   add(SettingInfo::String(StrId::STR_NEARBY_RECEIVE_FOLDER, SETTINGS.nearbyReceiveFolder,
                           sizeof(SETTINGS.nearbyReceiveFolder), "nearbyReceiveFolder"));
-  add(SettingInfo::Value(StrId::STR_IDLE_TIME_THRESHOLD, &CrossPointSettings::readingIdleTimeThresholdUnits,
-                         {CrossPointSettings::MIN_READING_IDLE_TIME_THRESHOLD_UNITS,
-                          CrossPointSettings::MAX_READING_IDLE_TIME_THRESHOLD_UNITS, 1},
-                         "readingIdleTimeThresholdUnits", StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Toggle(StrId::STR_TRACK_READING_STATS, &CrossPointSettings::trackReadingStats, "trackReadingStats",
-                          StrId::STR_CAT_SYSTEM));
+  {
+    static constexpr SettingDef rows[] = {
+        value(StrId::STR_IDLE_TIME_THRESHOLD, &CrossPointSettings::readingIdleTimeThresholdUnits,
+              {CrossPointSettings::MIN_READING_IDLE_TIME_THRESHOLD_UNITS,
+               CrossPointSettings::MAX_READING_IDLE_TIME_THRESHOLD_UNITS, 1},
+              "readingIdleTimeThresholdUnits", StrId::STR_CAT_SYSTEM),
+        toggle(StrId::STR_TRACK_READING_STATS, &CrossPointSettings::trackReadingStats, "trackReadingStats",
+               StrId::STR_CAT_SYSTEM),
 
-  // Frontlight quick-panel state: persisted + web-exposed, category-less so
-  // it stays off the Settings screen (edited from the swipe-down panel).
-  add(SettingInfo::Value(StrId::STR_BRIGHTNESS, &CrossPointSettings::frontlightBrightness, {0, 100, 5},
-                         "frontlightBrightness"));
-  add(SettingInfo::Value(StrId::STR_WARMTH, &CrossPointSettings::frontlightWarmth, {0, 100, 5}, "frontlightWarmth"));
-  add(SettingInfo::Toggle(StrId::STR_FRONTLIGHT, &CrossPointSettings::frontlightOn, "frontlightOn"));
+        // Frontlight quick-panel state: persisted + web-exposed, category-less so
+        // it stays off the Settings screen (edited from the swipe-down panel).
+        value(StrId::STR_BRIGHTNESS, &CrossPointSettings::frontlightBrightness, {0, 100, 5}, "frontlightBrightness"),
+        value(StrId::STR_WARMTH, &CrossPointSettings::frontlightWarmth, {0, 100, 5}, "frontlightWarmth"),
+        toggle(StrId::STR_FRONTLIGHT, &CrossPointSettings::frontlightOn, "frontlightOn"),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 
   // --- KOReader Sync (web-only, uses KOReaderCredentialStore) ---
   add(SettingInfo::DynamicEnum(
@@ -454,65 +744,104 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
 
   // Legacy fields stay in JSON for one-time status bar migration; the web
   // editor uses /api/status-bars instead of exposing these controls.
-  add(SettingInfo::Toggle(StrId::STR_CHAPTER_PAGE_COUNT, &CrossPointSettings::statusBarChapterPageCount,
-                          "statusBarChapterPageCount", StrId::STR_STATUS_BARS));
-  add(SettingInfo::Toggle(StrId::STR_STABLE_PAGE_NUMBERS, &CrossPointSettings::stablePageNumbers, "stablePageNumbers",
-                          StrId::STR_STATUS_BARS));
-  add(SettingInfo::Toggle(StrId::STR_BOOK_PROGRESS_PERCENTAGE, &CrossPointSettings::statusBarBookProgressPercentage,
-                          "statusBarBookProgressPercentage", StrId::STR_STATUS_BARS));
-  add(SettingInfo::Enum(StrId::STR_PERCENTAGE_FORMAT, &CrossPointSettings::statusBarBookPercentageFormat,
-                        {StrId::STR_PERCENTAGE_FORMAT_WHOLE, StrId::STR_PERCENTAGE_FORMAT_ONE_DECIMAL,
-                         StrId::STR_PERCENTAGE_FORMAT_TWO_DECIMALS},
-                        "statusBarBookPercentageFormat", StrId::STR_STATUS_BARS));
-  add(SettingInfo::Enum(StrId::STR_PROGRESS_BAR, &CrossPointSettings::statusBarProgressBar,
-                        {StrId::STR_HIDE, StrId::STR_BOOK, StrId::STR_CHAPTER}, "statusBarProgressBar",
-                        StrId::STR_STATUS_BARS)
-          .withEnumRawValues({CrossPointSettings::HIDE_PROGRESS, CrossPointSettings::BOOK_PROGRESS,
-                              CrossPointSettings::CHAPTER_PROGRESS}));
-  add(SettingInfo::Enum(StrId::STR_PROGRESS_BAR_THICKNESS, &CrossPointSettings::statusBarProgressBarThickness,
-                        {StrId::STR_PROGRESS_BAR_THIN, StrId::STR_PROGRESS_BAR_MEDIUM, StrId::STR_PROGRESS_BAR_THICK},
-                        "statusBarProgressBarThickness", StrId::STR_STATUS_BARS));
-  add(SettingInfo::Enum(StrId::STR_TITLE, &CrossPointSettings::statusBarTitle,
-                        {StrId::STR_HIDE, StrId::STR_BOOK, StrId::STR_CHAPTER}, "statusBarTitle",
-                        StrId::STR_STATUS_BARS)
-          .withEnumRawValues(
-              {CrossPointSettings::HIDE_TITLE, CrossPointSettings::BOOK_TITLE, CrossPointSettings::CHAPTER_TITLE}));
-  add(SettingInfo::Enum(StrId::STR_TIME_LEFT, &CrossPointSettings::statusBarTimeLeft,
-                        {StrId::STR_HIDE, StrId::STR_CHAPTER, StrId::STR_BOOK}, "statusBarTimeLeft",
-                        StrId::STR_STATUS_BARS));
-  add(SettingInfo::Toggle(StrId::STR_BATTERY, &CrossPointSettings::statusBarBattery, "statusBarBattery",
-                          StrId::STR_STATUS_BARS));
-  add(SettingInfo::Enum(StrId::STR_XTC_STATUS_BAR, &CrossPointSettings::xtcStatusBarMode,
-                        {StrId::STR_HIDE, StrId::STR_BOTTOM, StrId::STR_TOP, StrId::STR_STATUS_BAR_BOTH},
-                        "xtcStatusBarMode", StrId::STR_STATUS_BARS));
-  add(SettingInfo::Enum(StrId::STR_STATUS_BAR_TEXT_SIZE, &CrossPointSettings::statusBarTextSize,
-                        {StrId::STR_SMALL, StrId::STR_MEDIUM, StrId::STR_LARGE}, "statusBarTextSize",
-                        StrId::STR_STATUS_BARS));
-  add(SettingInfo::Enum(StrId::STR_STATUS_BAR_TEXT_SIZE, &CrossPointSettings::displayStatusBarTextSize,
-                        {StrId::STR_SMALL, StrId::STR_MEDIUM, StrId::STR_LARGE}, "displayStatusBarTextSize",
-                        StrId::STR_CAT_DISPLAY));
-  // Clock detail entries live under System > Device in the device UI.
-  // Range 0..104 = quarter-hour steps from UTC-12:00 to UTC+14:00, biased by 48.
-  add(SettingInfo::Value(StrId::STR_CLOCK_UTC_OFFSET, &CrossPointSettings::clockUtcOffsetQ, {0, 104, 1},
-                         "clockUtcOffsetQ", StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Enum(StrId::STR_CLOCK_FORMAT, &CrossPointSettings::clockFormat,
-                        {StrId::STR_CLOCK_FORMAT_24H, StrId::STR_CLOCK_FORMAT_12H}, "clockFormat",
-                        StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Enum(StrId::STR_DATE_FORMAT, &CrossPointSettings::dateFormat,
-                        {StrId::STR_DATE_FORMAT_MONTH_DAY_YEAR_LONG, StrId::STR_DATE_FORMAT_DAY_MONTH_YEAR_LONG,
-                         StrId::STR_DATE_FORMAT_MONTH_DAY_YEAR_NUMERIC, StrId::STR_DATE_FORMAT_DAY_MONTH_YEAR_NUMERIC,
-                         StrId::STR_DATE_FORMAT_YEAR_MONTH_DAY_NUMERIC, StrId::STR_DATE_FORMAT_MONTH_DAY_NUMERIC,
-                         StrId::STR_DATE_FORMAT_DAY_MONTH_NUMERIC, StrId::STR_DATE_FORMAT_MONTH_DAY_LONG,
-                         StrId::STR_DATE_FORMAT_DAY_MONTH_LONG},
-                        "dateFormat", StrId::STR_CAT_SYSTEM));
-  add(SettingInfo::Enum(
-      StrId::STR_DATE_SEPARATOR, &CrossPointSettings::dateSeparator,
-      {StrId::STR_DATE_SEPARATOR_PERIOD, StrId::STR_DATE_SEPARATOR_HYPHEN, StrId::STR_DATE_SEPARATOR_SLASH},
-      "dateSeparator", StrId::STR_CAT_SYSTEM));
-  // Persistence flag for NTP debounce. Resetting from the web UI forces a re-sync
-  // on next WiFi connect, which is useful when crossing time zones.
-  add(SettingInfo::Toggle(StrId::STR_CLOCK_SYNCED, &CrossPointSettings::clockHasBeenSynced, "clockHasBeenSynced",
-                          StrId::STR_CAT_SYSTEM));
+  {
+    static constexpr SettingDef rows[] = {
+        toggle(StrId::STR_CHAPTER_PAGE_COUNT, &CrossPointSettings::statusBarChapterPageCount,
+               "statusBarChapterPageCount", StrId::STR_STATUS_BARS),
+        toggle(StrId::STR_STABLE_PAGE_NUMBERS, &CrossPointSettings::stablePageNumbers, "stablePageNumbers",
+               StrId::STR_STATUS_BARS),
+        toggle(StrId::STR_BOOK_PROGRESS_PERCENTAGE, &CrossPointSettings::statusBarBookProgressPercentage,
+               "statusBarBookProgressPercentage", StrId::STR_STATUS_BARS),
+        {.name = StrId::STR_PERCENTAGE_FORMAT,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::statusBarBookPercentageFormat,
+         .labels = {StrId::STR_PERCENTAGE_FORMAT_WHOLE, StrId::STR_PERCENTAGE_FORMAT_ONE_DECIMAL,
+                    StrId::STR_PERCENTAGE_FORMAT_TWO_DECIMALS},
+         .key = "statusBarBookPercentageFormat",
+         .category = StrId::STR_STATUS_BARS},
+        {.name = StrId::STR_PROGRESS_BAR,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::statusBarProgressBar,
+         .labels = {StrId::STR_HIDE, StrId::STR_BOOK, StrId::STR_CHAPTER},
+         .raw = {CrossPointSettings::HIDE_PROGRESS, CrossPointSettings::BOOK_PROGRESS,
+                 CrossPointSettings::CHAPTER_PROGRESS},
+         .key = "statusBarProgressBar",
+         .category = StrId::STR_STATUS_BARS},
+        {.name = StrId::STR_PROGRESS_BAR_THICKNESS,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::statusBarProgressBarThickness,
+         .labels = {StrId::STR_PROGRESS_BAR_THIN, StrId::STR_PROGRESS_BAR_MEDIUM, StrId::STR_PROGRESS_BAR_THICK},
+         .key = "statusBarProgressBarThickness",
+         .category = StrId::STR_STATUS_BARS},
+        {.name = StrId::STR_TITLE,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::statusBarTitle,
+         .labels = {StrId::STR_HIDE, StrId::STR_BOOK, StrId::STR_CHAPTER},
+         .raw = {CrossPointSettings::HIDE_TITLE, CrossPointSettings::BOOK_TITLE, CrossPointSettings::CHAPTER_TITLE},
+         .key = "statusBarTitle",
+         .category = StrId::STR_STATUS_BARS},
+        {.name = StrId::STR_TIME_LEFT,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::statusBarTimeLeft,
+         .labels = {StrId::STR_HIDE, StrId::STR_CHAPTER, StrId::STR_BOOK},
+         .key = "statusBarTimeLeft",
+         .category = StrId::STR_STATUS_BARS},
+        toggle(StrId::STR_BATTERY, &CrossPointSettings::statusBarBattery, "statusBarBattery", StrId::STR_STATUS_BARS),
+        {.name = StrId::STR_XTC_STATUS_BAR,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::xtcStatusBarMode,
+         .labels = {StrId::STR_HIDE, StrId::STR_BOTTOM, StrId::STR_TOP, StrId::STR_STATUS_BAR_BOTH},
+         .key = "xtcStatusBarMode",
+         .category = StrId::STR_STATUS_BARS},
+        {.name = StrId::STR_STATUS_BAR_TEXT_SIZE,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::statusBarTextSize,
+         .labels = {StrId::STR_SMALL, StrId::STR_MEDIUM, StrId::STR_LARGE},
+         .key = "statusBarTextSize",
+         .category = StrId::STR_STATUS_BARS},
+        {.name = StrId::STR_STATUS_BAR_TEXT_SIZE,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::displayStatusBarTextSize,
+         .labels = {StrId::STR_SMALL, StrId::STR_MEDIUM, StrId::STR_LARGE},
+         .key = "displayStatusBarTextSize",
+         .category = StrId::STR_CAT_DISPLAY},
+
+        // Clock detail entries live under System > Device in the device UI.
+        // Range 0..104 = quarter-hour steps from UTC-12:00 to UTC+14:00, biased by 48.
+        value(StrId::STR_CLOCK_UTC_OFFSET, &CrossPointSettings::clockUtcOffsetQ, {0, 104, 1}, "clockUtcOffsetQ",
+              StrId::STR_CAT_SYSTEM),
+        {.name = StrId::STR_CLOCK_FORMAT,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::clockFormat,
+         .labels = {StrId::STR_CLOCK_FORMAT_24H, StrId::STR_CLOCK_FORMAT_12H},
+         .key = "clockFormat",
+         .category = StrId::STR_CAT_SYSTEM},
+        {.name = StrId::STR_DATE_FORMAT,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::dateFormat,
+         .labels = {StrId::STR_DATE_FORMAT_MONTH_DAY_YEAR_LONG, StrId::STR_DATE_FORMAT_DAY_MONTH_YEAR_LONG,
+                    StrId::STR_DATE_FORMAT_MONTH_DAY_YEAR_NUMERIC, StrId::STR_DATE_FORMAT_DAY_MONTH_YEAR_NUMERIC,
+                    StrId::STR_DATE_FORMAT_YEAR_MONTH_DAY_NUMERIC, StrId::STR_DATE_FORMAT_MONTH_DAY_NUMERIC,
+                    StrId::STR_DATE_FORMAT_DAY_MONTH_NUMERIC, StrId::STR_DATE_FORMAT_MONTH_DAY_LONG,
+                    StrId::STR_DATE_FORMAT_DAY_MONTH_LONG},
+         .key = "dateFormat",
+         .category = StrId::STR_CAT_SYSTEM},
+        {.name = StrId::STR_DATE_SEPARATOR,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::dateSeparator,
+         .labels = {StrId::STR_DATE_SEPARATOR_PERIOD, StrId::STR_DATE_SEPARATOR_HYPHEN,
+                    StrId::STR_DATE_SEPARATOR_SLASH},
+         .key = "dateSeparator",
+         .category = StrId::STR_CAT_SYSTEM},
+
+        // Persistence flag for NTP debounce. Resetting from the web UI forces a re-sync
+        // on next WiFi connect, which is useful when crossing time zones.
+        toggle(StrId::STR_CLOCK_SYNCED, &CrossPointSettings::clockHasBeenSynced, "clockHasBeenSynced",
+               StrId::STR_CAT_SYSTEM),
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
 }
 
 std::vector<SettingInfo> getBaseSettingsList() {
