@@ -1,5 +1,6 @@
 #include "SettingsList.h"
 
+#include "SettingLabels.h"
 #include "sync/DocumentMatching.h"
 #include "util/ImageDisplayMode.h"
 
@@ -95,10 +96,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                          {0, CrossPointSettings::MAX_WORD_SPACING, 1}, "wordSpacing", StrId::STR_CAT_READER));
   add(SettingInfo::Value(StrId::STR_CHARACTER_SPACING, &CrossPointSettings::characterSpacing,
                          {0, CrossPointSettings::MAX_CHARACTER_SPACING, 1}, "characterSpacing", StrId::STR_CAT_READER));
-  add(SettingInfo::Enum(
-          StrId::STR_ORIENTATION, &CrossPointSettings::orientation,
-          {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_LANDSCAPE_CCW, StrId::STR_ORIENTATION_INVERTED},
-          "orientation", StrId::STR_CAT_READER)
+  add(SettingInfo::Enum(StrId::STR_ORIENTATION, &CrossPointSettings::orientation, SettingLabels::orientation,
+                        "orientation", StrId::STR_CAT_READER)
           .withEnumRawValues({CrossPointSettings::PORTRAIT, CrossPointSettings::LANDSCAPE_CW,
                               CrossPointSettings::LANDSCAPE_CCW, CrossPointSettings::INVERTED}));
   add(SettingInfo::Submenu(StrId::STR_SCREEN_MARGIN, SettingAction::ScreenMargin));
@@ -112,25 +111,20 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                          "screenMarginHorizontal", StrId::STR_CAT_READER));
   add(SettingInfo::Toggle(StrId::STR_PUBLISHER_PAGE_NUMBERS, &CrossPointSettings::publisherPageNumbers,
                           "publisherPageNumbers", StrId::STR_CAT_READER));
-  add(SettingInfo::Enum(
-      StrId::STR_PARA_ALIGNMENT, &CrossPointSettings::paragraphAlignment,
-      {StrId::STR_JUSTIFY, StrId::STR_DIR_LEFT, StrId::STR_CENTER, StrId::STR_DIR_RIGHT, StrId::STR_BOOK_S_STYLE},
-      "paragraphAlignment", StrId::STR_CAT_READER));
+  add(SettingInfo::Enum(StrId::STR_PARA_ALIGNMENT, &CrossPointSettings::paragraphAlignment, SettingLabels::alignment,
+                        "paragraphAlignment", StrId::STR_CAT_READER));
 #if CROSSINK_SCALABLE_FONTS
-  add(SettingInfo::Enum(StrId::STR_PUBLISHER_FONTS, &CrossPointSettings::publisherFonts,
-                        {StrId::STR_OFF, StrId::STR_PUBLISHER_FONTS_ACCENTS, StrId::STR_PUBLISHER_FONTS_ALL},
+  add(SettingInfo::Enum(StrId::STR_PUBLISHER_FONTS, &CrossPointSettings::publisherFonts, SettingLabels::publisherFonts,
                         "publisherFonts", StrId::STR_CAT_READER));
 #endif
   add(SettingInfo::Toggle(StrId::STR_EMBEDDED_STYLE, &CrossPointSettings::embeddedStyle, "embeddedStyle",
                           StrId::STR_CAT_READER));
   add(SettingInfo::Toggle(StrId::STR_HYPHENATION, &CrossPointSettings::hyphenationEnabled, "hyphenationEnabled",
                           StrId::STR_CAT_READER));
-  add(SettingInfo::Enum(StrId::STR_RULED_LINES, &CrossPointSettings::ruledLines,
-                        {StrId::STR_OFF, StrId::STR_LIGHT, StrId::STR_MEDIUM, StrId::STR_DARK}, "ruledLines",
-                        StrId::STR_CAT_READER));
-  add(SettingInfo::Enum(StrId::STR_TEXT_DARKNESS, &CrossPointSettings::textDarkness,
-                        {StrId::STR_SENSITIVITY_NORMAL, StrId::STR_DARK, StrId::STR_DARKER}, "textDarkness",
-                        StrId::STR_CAT_READER));
+  add(SettingInfo::Enum(StrId::STR_RULED_LINES, &CrossPointSettings::ruledLines, SettingLabels::ruledLines,
+                        "ruledLines", StrId::STR_CAT_READER));
+  add(SettingInfo::Enum(StrId::STR_TEXT_DARKNESS, &CrossPointSettings::textDarkness, SettingLabels::textDarkness,
+                        "textDarkness", StrId::STR_CAT_READER));
   add(SettingInfo::Toggle(StrId::STR_TEXT_AA, &CrossPointSettings::textAntiAliasing, "textAntiAliasing",
                           StrId::STR_CAT_READER));
 #if FREEINK_DEVICE_EEGO_A4
@@ -138,9 +132,7 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                           StrId::STR_CAT_READER));
 #endif
   add(SettingInfo::DynamicEnum(
-      StrId::STR_IMAGES,
-      {StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_DISPLAY_BW, StrId::STR_IMAGES_PLACEHOLDER,
-       StrId::STR_IMAGES_SUPPRESS},
+      StrId::STR_IMAGES, SettingLabels::images,
       [] { return ImageDisplayMode::selected(SETTINGS.imageRendering, SETTINGS.imageGrayscale); },
       [](const uint8_t mode) { ImageDisplayMode::apply(mode, SETTINGS.imageRendering, SETTINGS.imageGrayscale); },
       "imageRendering", StrId::STR_CAT_READER));

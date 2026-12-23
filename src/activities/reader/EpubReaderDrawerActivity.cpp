@@ -28,6 +28,7 @@
 #include "ReaderFontLoading.h"
 #include "ReaderRefreshScope.h"
 #include "ReaderUtils.h"
+#include "SettingLabels.h"
 #include "SettingsList.h"
 #include "StablePageSelectionModel.h"
 #include "activities/reader/ControlsOptionsActivity.h"
@@ -2100,6 +2101,10 @@ void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
   }
   if (row == RowId::DictionaryFontFamily || row == RowId::DictionaryFontSize) sdFontSystem.refreshIfDirty();
   std::vector<std::string> labels;
+  const auto setLabels = [&](const std::initializer_list<StrId> ids) {
+    labels.reserve(ids.size());
+    std::transform(ids.begin(), ids.end(), std::back_inserter(labels), [](const StrId id) { return I18N.get(id); });
+  };
   std::vector<uint8_t> raw;
   StrId title = StrId::STR_NONE_OPT;
   uint8_t currentRaw = 0;
@@ -2126,38 +2131,38 @@ void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
   switch (row) {
     case RowId::RuledLines:
       title = StrId::STR_RULED_LINES;
-      labels = {tr(STR_OFF), tr(STR_LIGHT), tr(STR_MEDIUM), tr(STR_DARK)};
+      setLabels(SettingLabels::ruledLines);
       raw = {0, 1, 2, 3};
       currentRaw = draft.ruledLines;
       break;
     case RowId::TextDarkness:
       title = StrId::STR_TEXT_DARKNESS;
-      labels = {tr(STR_SENSITIVITY_NORMAL), tr(STR_DARK), tr(STR_DARKER)};
+      setLabels(SettingLabels::textDarkness);
       raw = {0, 1, 2};
       currentRaw = draft.textDarkness;
       break;
     case RowId::Orientation:
       title = StrId::STR_ORIENTATION;
-      labels = {tr(STR_PORTRAIT), tr(STR_LANDSCAPE_CW), tr(STR_LANDSCAPE_CCW), tr(STR_ORIENTATION_INVERTED)};
+      setLabels(SettingLabels::orientation);
       raw = {CrossPointSettings::PORTRAIT, CrossPointSettings::LANDSCAPE_CW, CrossPointSettings::LANDSCAPE_CCW,
              CrossPointSettings::INVERTED};
       currentRaw = draft.orientation;
       break;
     case RowId::Alignment:
       title = StrId::STR_PARA_ALIGNMENT;
-      labels = {tr(STR_JUSTIFY), tr(STR_DIR_LEFT), tr(STR_CENTER), tr(STR_DIR_RIGHT), tr(STR_BOOK_S_STYLE)};
+      setLabels(SettingLabels::alignment);
       raw = {0, 1, 2, 3, 4};
       currentRaw = draft.paragraphAlignment;
       break;
     case RowId::PublisherFonts:
       title = StrId::STR_PUBLISHER_FONTS;
-      labels = {tr(STR_OFF), tr(STR_PUBLISHER_FONTS_ACCENTS), tr(STR_PUBLISHER_FONTS_ALL)};
+      setLabels(SettingLabels::publisherFonts);
       raw = {0, 1, 2};
       currentRaw = draft.publisherFonts;
       break;
     case RowId::Images:
       title = StrId::STR_IMAGES;
-      labels = {tr(STR_IMAGES_DISPLAY), tr(STR_IMAGES_DISPLAY_BW), tr(STR_IMAGES_PLACEHOLDER), tr(STR_IMAGES_SUPPRESS)};
+      setLabels(SettingLabels::images);
       raw = {ImageDisplayMode::Grayscale, ImageDisplayMode::BlackAndWhite, ImageDisplayMode::Placeholder,
              ImageDisplayMode::Hidden};
       currentRaw = ImageDisplayMode::selected(draft.imageRendering, draft.imageGrayscale);
@@ -3489,20 +3494,16 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
       return I18N.get(readerOrientationLabel(draft.orientation));
     }
     case RowId::Alignment: {
-      static const std::array<StrId, 5> labels = {StrId::STR_JUSTIFY, StrId::STR_DIR_LEFT, StrId::STR_CENTER,
-                                                  StrId::STR_DIR_RIGHT, StrId::STR_BOOK_S_STYLE};
-      return I18N.get(labels[std::min<size_t>(draft.paragraphAlignment, labels.size() - 1)]);
+      const auto labels = SettingLabels::alignment;
+      return I18N.get(labels.begin()[std::min<size_t>(draft.paragraphAlignment, labels.size() - 1)]);
     }
     case RowId::PublisherFonts: {
-      static constexpr std::array<StrId, 3> labels = {StrId::STR_OFF, StrId::STR_PUBLISHER_FONTS_ACCENTS,
-                                                      StrId::STR_PUBLISHER_FONTS_ALL};
-      return I18N.get(labels[std::min<size_t>(draft.publisherFonts, labels.size() - 1)]);
+      const auto labels = SettingLabels::publisherFonts;
+      return I18N.get(labels.begin()[std::min<size_t>(draft.publisherFonts, labels.size() - 1)]);
     }
     case RowId::Images: {
-      static constexpr std::array<StrId, ImageDisplayMode::Count> labels = {
-          StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_DISPLAY_BW, StrId::STR_IMAGES_PLACEHOLDER,
-          StrId::STR_IMAGES_SUPPRESS};
-      return I18N.get(labels[ImageDisplayMode::selected(draft.imageRendering, draft.imageGrayscale)]);
+      const auto labels = SettingLabels::images;
+      return I18N.get(labels.begin()[ImageDisplayMode::selected(draft.imageRendering, draft.imageGrayscale)]);
     }
     case RowId::RenderMode: {
       static const std::array<StrId, 3> labels = {StrId::STR_RENDER_MODE_CROSSINK_DEFAULT,

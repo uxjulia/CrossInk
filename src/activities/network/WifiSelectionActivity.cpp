@@ -963,7 +963,11 @@ void WifiSelectionActivity::loop() {
         return;
       }
     }
-    checkConnectionStatus();
+    // Result screens consume button releases. Do not open one while a
+    // Confirm press started on the connecting screen is still held.
+    if (!mappedInput.isPressed(MappedInputManager::Button::Confirm)) {
+      checkConnectionStatus();
+    }
     return;
   }
 
