@@ -30,3 +30,11 @@ with tempfile.TemporaryDirectory() as scratch:
         "-o", str(decode),
     ], check=True)
     subprocess.run([str(decode)], check=True)
+
+    bounds = Path(scratch) / "jpeg_sampling_bounds"
+    subprocess.run([
+        os.environ.get("CXX", "c++"), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
+        "-I", str(repo / "lib/Epub/Epub/converters"),
+        str(test / "JpegSamplingBoundsTest.cpp"), "-o", str(bounds),
+    ], check=True)
+    subprocess.run([str(bounds)], check=True)
