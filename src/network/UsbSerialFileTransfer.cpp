@@ -57,7 +57,6 @@ constexpr uint32_t CHUNK_TIMEOUT_MS = 45000;
 constexpr uint32_t WRITE_TIMEOUT_MS = 1000;
 constexpr const char* TEMP_UPLOAD_PATH = FilePublication::USB_SERIAL_STAGE;
 constexpr const char* INTERNAL_DIR = "/.crosspoint";
-constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTCache"};
 
 #ifndef CROSSINK_FIRMWARE_DEVICE_TYPE
 #define CROSSINK_FIRMWARE_DEVICE_TYPE "unknown"
@@ -224,42 +223,12 @@ bool normalizeSerialPath(const char* inputPath, char* output, size_t outputSize)
 }
 
 bool isProtectedPathSegment(const char* name) {
-  return (!SETTINGS.showHiddenFiles && name[0] == '.') ||
-         std::any_of(HIDDEN_ITEMS, HIDDEN_ITEMS + std::size(HIDDEN_ITEMS),
-                     [name](const char* item) { return strcmp(name, item) == 0; });
+  return protectedpaths::isProtectedName(name, SETTINGS.showHiddenFiles);
 }
 
 bool isProtectedPath(const char* path) {
   if (!path || protectedpaths::isSensitivePath(path, false, true)) return true;
-
-  int start = 0;
-  const int length = strlen(path);
-  while (start < length) {
-    if (path[start] == '/') {
-      start++;
-      continue;
-    }
-
-    int end = start;
-    while (end < length && path[end] != '/') {
-      end++;
-    }
-
-    char segment[PATH_BUFFER_SIZE];
-    const int segmentLen = end - start;
-    if (segmentLen <= 0 || static_cast<size_t>(segmentLen) >= sizeof(segment)) {
-      return true;
-    }
-    memcpy(segment, path + start, segmentLen);
-    segment[segmentLen] = '\0';
-
-    if (isProtectedPathSegment(segment)) {
-      return true;
-    }
-
-    start = end + 1;
-  }
-  return false;
+  return protectedpaths::hasProtectedName(path, SETTINGS.showHiddenFiles);
 }
 
 bool parentPath(const char* path, char* output, size_t outputSize) {

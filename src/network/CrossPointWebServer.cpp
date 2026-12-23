@@ -75,7 +75,6 @@
 namespace {
 // Folders/files to hide from the web interface file browser.
 // Dot-prefixed items are hidden unless showHiddenFiles is enabled.
-constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTCache"};
 constexpr uint16_t UDP_PORTS[] = {54982, 48123, 39001, 44044, 59678};
 constexpr uint16_t LOCAL_UDP_PORT = 8134;
 
@@ -381,28 +380,7 @@ bool isProtectedPath(const String& path) {
   // Show Hidden Files intentionally makes them fully manageable.
   if (SETTINGS.showHiddenFiles) return false;
 
-  // Check every segment so a hidden parent also protects its descendants.
-  int start = 0;
-  while (start < (int)path.length()) {
-    if (path.charAt(start) == '/') {
-      start++;
-      continue;
-    }
-    int end = path.indexOf('/', start);
-    if (end == -1) end = path.length();
-
-    String segment = path.substring(start, end);
-
-    if (segment.startsWith(".")) return true;
-
-    for (const auto* item : HIDDEN_ITEMS) {
-      if (segment.equals(item)) return true;
-    }
-
-    start = end + 1;
-  }
-
-  return false;
+  return protectedpaths::hasProtectedName(path.c_str(), false);
 }
 
 // The existing Protected Content plugin reads these files through the web File Manager.
@@ -973,20 +951,9 @@ bool CrossPointWebServer::scanFiles(const char* path, const FileVisitor visitor,
       file.getName(name, sizeof(name));
       auto fileName = String(name);
 
-      // Skip hidden items (starting with ".")
-      bool shouldHide = (!SETTINGS.showHiddenFiles && fileName.startsWith(".")) ||
-                        protectedpaths::isSensitivePath((String(path) + "/" + fileName).c_str());
-
-      // Treat OS/device metadata like other hidden items: keep it out of the
-      // default view, but let users manage it when Show Hidden Files is enabled.
-      if (!shouldHide && !SETTINGS.showHiddenFiles) {
-        for (const auto* item : HIDDEN_ITEMS) {
-          if (fileName.equals(item)) {
-            shouldHide = true;
-            break;
-          }
-        }
-      }
+      const bool shouldHide =
+          protectedpaths::isProtectedName(fileName.c_str(), SETTINGS.showHiddenFiles, SETTINGS.showHiddenFiles) ||
+          protectedpaths::isSensitivePath((String(path) + "/" + fileName).c_str());
 
       if (!shouldHide) {
         FileInfo info;

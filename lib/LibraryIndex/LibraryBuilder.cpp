@@ -9,6 +9,7 @@
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <HiddenItems.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <Utf8.h>
@@ -355,20 +356,7 @@ bool isBookName(const std::string& name) { return fileTypeFor(name) != 0; }
 // card written on a Mac shows every book twice.
 bool isHiddenOrSidecar(const char* name) { return name[0] == '.'; }
 
-bool isSystemDirectory(const char* name) {
-  // FAT names are case-insensitive. Match whole directory names, never book
-  // basenames or prefixes such as XTCacheArchive. No temporary strings needed.
-  for (const char* system : {"XTCache", "System Volume Information"}) {
-    const char* candidate = name;
-    while (*candidate && *system &&
-           std::tolower(static_cast<unsigned char>(*candidate)) == std::tolower(static_cast<unsigned char>(*system))) {
-      ++candidate;
-      ++system;
-    }
-    if (!*candidate && !*system) return true;
-  }
-  return false;
-}
+bool isSystemDirectory(const char* name) { return FsHelpers::isHiddenItem(name); }
 
 std::string stemOf(const std::string& name) {
   const size_t dot = name.find_last_of('.');

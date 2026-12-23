@@ -52,6 +52,7 @@
 - Keep installed TTF and OTF fonts from being treated as bitmap font updates in Font Downloads (adapted from CrossPoint #4915).
 - Open EPUB footnotes that use legacy named HTML anchors, including converted books (#1041).
 - Apply **Sunlight Fading Fix** starting with the first screen after boot or a font installation restart (#1043).
+- Keep SD system folders hidden consistently in file-transfer views without changing the Show Hidden Files option (adapted from CrossPoint #4922).
 
 ## [v2.1.0] - 2026-12-22
 

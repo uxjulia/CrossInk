@@ -1,6 +1,7 @@
 add_executable(ProtectedPathsTest ProtectedPathsTest.cpp)
 
 target_include_directories(ProtectedPathsTest PRIVATE
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/src
 )
 

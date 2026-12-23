@@ -24,32 +24,8 @@
 namespace {
 constexpr const auto& PUT_STAGE = FilePublication::DAV_STAGE;
 
-constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTCache"};
-constexpr size_t HIDDEN_ITEM_COUNT = sizeof(HIDDEN_ITEMS) / sizeof(HIDDEN_ITEMS[0]);
-
-// SdFat ignores leading spaces and trailing dots/spaces, and compares ASCII
-// case-insensitively. Use views so checks do not allocate per directory entry.
-std::string_view fatName(std::string_view name) {
-  while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
-  while (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.remove_suffix(1);
-  return name;
-}
-
-bool sameFatName(std::string_view name, std::string_view expected) {
-  if (name.size() != expected.size()) return false;
-  for (size_t i = 0; i < name.size(); ++i) {
-    const char c = name[i] >= 'A' && name[i] <= 'Z' ? name[i] + ('a' - 'A') : name[i];
-    const char e = expected[i] >= 'A' && expected[i] <= 'Z' ? expected[i] + ('a' - 'A') : expected[i];
-    if (c != e) return false;
-  }
-  return true;
-}
-
 bool isProtectedPathSegment(std::string_view name) {
-  name = fatName(name);
-  return name.empty() || (!SETTINGS.showHiddenFiles && name.front() == '.') ||
-         std::any_of(HIDDEN_ITEMS, HIDDEN_ITEMS + HIDDEN_ITEM_COUNT,
-                     [name](const char* item) { return sameFatName(name, item); });
+  return protectedpaths::isProtectedName(name, SETTINGS.showHiddenFiles);
 }
 
 // RFC 1123 date format helper: "Sun, 06 Nov 1994 08:49:37 GMT"
@@ -945,24 +921,7 @@ void WebDAVHandler::urlEncodePath(const String& path, String& out) const {
 
 bool WebDAVHandler::isProtectedPath(const String& path) const {
   if (protectedpaths::isSensitivePath(path.c_str())) return true;
-  // Check every segment of the path, not just the last one.
-  // This prevents access to e.g. /.hidden/somefile or /System Volume Information/foo
-  int start = 0;
-  while (start < (int)path.length()) {
-    if (path.charAt(start) == '/') {
-      start++;
-      continue;
-    }
-    int end = path.indexOf('/', start);
-    if (end == -1) end = path.length();
-
-    const std::string_view segment(path.c_str() + start, end - start);
-    if (isProtectedPathSegment(segment)) return true;
-
-    start = end + 1;
-  }
-
-  return false;
+  return protectedpaths::hasProtectedName(path.c_str(), SETTINGS.showHiddenFiles);
 }
 
 int WebDAVHandler::getDepth(WebServer& s) const {

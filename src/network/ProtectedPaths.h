@@ -1,9 +1,11 @@
 #pragma once
 
+#include <HiddenItems.h>
 #include <string.h>
 #include <strings.h>
 
 #include <string>
+#include <string_view>
 
 // Credential stores no web request (file manager, plugin endpoints) or plugin
 // manifest may read or write: their passwords are obfuscated with a device
@@ -92,6 +94,30 @@ inline bool isSensitivePath(const char* path, const bool includeParents = false,
     if (includeParents && canon.size() < strlen(file) && file[canon.size()] == '/' &&
         strncasecmp(canon.c_str(), file, canon.size()) == 0)
       return true;
+  }
+  return false;
+}
+
+// Use the same spelling SdFat opens. File Manager permits managing system
+// metadata when Show Hidden Files is on, but WebDAV and USB retain their
+// existing permanent system-folder guard.
+inline bool isProtectedName(std::string_view name, const bool showHidden, const bool allowSystemItems = false) {
+  while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
+  while (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.remove_suffix(1);
+  if (name.empty()) return true;
+  return (!showHidden && name.front() == '.') || (!allowSystemItems && FsHelpers::isHiddenItem(name));
+}
+
+inline bool hasProtectedName(std::string_view path, const bool showHidden, const bool allowSystemItems = false) {
+  while (!path.empty()) {
+    if (path.front() == '/') {
+      path.remove_prefix(1);
+      continue;
+    }
+    const auto slash = path.find('/');
+    if (isProtectedName(path.substr(0, slash), showHidden, allowSystemItems)) return true;
+    if (slash == std::string_view::npos) break;
+    path.remove_prefix(slash + 1);
   }
   return false;
 }

@@ -70,3 +70,23 @@ TEST(ProtectedPaths, LegacySettingsAndHashedFatAliasesStayProtected) {
   EXPECT_FALSE(isSensitivePath("/Books/a~b.epub"));
   EXPECT_FALSE(isSensitivePath("/Books/Photos/CRO~A123.JPG"));
 }
+
+TEST(ProtectedPaths, SystemMetadataAndHiddenFilePolicies) {
+  using protectedpaths::hasProtectedName;
+  using protectedpaths::isProtectedName;
+  EXPECT_TRUE(isProtectedName("XTCache", false));
+  EXPECT_TRUE(isProtectedName("system volume information", false));
+  EXPECT_FALSE(isProtectedName("XTCacheArchive", false));
+  EXPECT_FALSE(isProtectedName("XTCache.epub", false));
+  EXPECT_TRUE(isProtectedName(".fonts", false));
+  EXPECT_FALSE(isProtectedName(".fonts", true));
+  // WebDAV and USB retain their permanent system metadata guard. The web
+  // File Manager explicitly permits managing system metadata when enabled.
+  EXPECT_TRUE(isProtectedName("XTCache", true));
+  EXPECT_FALSE(isProtectedName("XTCache", true, true));
+  EXPECT_TRUE(hasProtectedName("/Books/XTCache/subfolder/book.epub", false));
+  EXPECT_TRUE(hasProtectedName("/Books/.hidden/book.epub", false));
+  EXPECT_FALSE(hasProtectedName("/Books/.hidden/book.epub", true));
+  EXPECT_FALSE(hasProtectedName("/Books/XTCacheArchive/book.epub", false));
+  EXPECT_FALSE(hasProtectedName("/", false));
+}
