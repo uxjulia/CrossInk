@@ -7,6 +7,10 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
+#ifdef SIMULATOR
+#include <Arduino.h>
+#endif
 #include <ObfuscationUtils.h>
 #include <PersistableStore.h>
 #include <ScalableBuiltins.h>
@@ -376,12 +380,19 @@ void CrossPointSettings::validateReaderFrontButtonMapping(CrossPointSettings& se
 
 uint8_t CrossPointSettings::defaultUiScale() { return UI_SCALE_SMALL; }
 
-uint8_t CrossPointSettings::defaultIndexingMethod() {
-#if FREEINK_MCU_S3
-  return INDEXING_INCREMENTAL;
+uint8_t CrossPointSettings::defaultIndexingMethod() { return INDEXING_INCREMENTAL; }
+
+bool CrossPointSettings::fullSectionIndexingAvailable() {
+#ifdef SIMULATOR
+  return ESP.getPsramSize() == 0;
 #else
-  return INDEXING_FULL_SECTION;
+  return !psramHeapAvailable();
 #endif
+}
+
+uint8_t CrossPointSettings::normalizeIndexingMethod(const uint8_t value) {
+  return value == INDEXING_FULL_SECTION && fullSectionIndexingAvailable() ? INDEXING_FULL_SECTION
+                                                                          : INDEXING_INCREMENTAL;
 }
 
 uint8_t CrossPointSettings::sleepTimeoutEnumToMinutes(const uint8_t legacyValue) {
@@ -496,6 +507,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
     } else {
       uint8_t value = this->*(info.valuePtr);
       if (isSleepScreenSetting(info)) value = sleepScreenModeToStorage(value);
+      if (info.valuePtr == &CrossPointSettings::indexingMethod) value = normalizeIndexingMethod(value);
       doc[info.key] = value;
     }
   });
@@ -666,6 +678,12 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     if (info.valuePtr == &CrossPointSettings::pageTurnRight || info.valuePtr == &CrossPointSettings::pageTurnDown)
       valueDefault = PAGE_DIRECTION_NEXT;
     uint8_t value = doc[info.key] | valueDefault;
+    if (info.valuePtr == &CrossPointSettings::indexingMethod) {
+      const auto normalized = normalizeIndexingMethod(value);
+      needsResave |= normalized != value;
+      indexingMethod = normalized;
+      return;
+    }
     // CrossPoint stores normal spacing as 100%; CrossInk stores it as level 0.
     // Keep native CrossInk levels intact, including files at the legacy path.
     if (importingCrossPoint && info.valuePtr == &CrossPointSettings::wordSpacing && value == 100) {

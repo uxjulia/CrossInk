@@ -157,6 +157,20 @@ TEST(ReaderDrawerModel, CatalogOrderAndConditionalRowsMatchTouchDesign) {
   EXPECT_EQ(settings.items[10], ReaderDrawerCatalogItem::ResetBookReaderSettings);
 }
 
+TEST(ReaderDrawerModel, IndexingChoiceOnlyAvailableWithoutPsram) {
+  ReaderDrawerAvailability available{};
+  for (const bool canSelect : {false, true}) {
+    available.fullSectionIndexingAvailable = canSelect;
+    const auto catalog = makeReaderDrawerCatalog(available);
+    const auto& settings = catalog[static_cast<size_t>(ReaderDrawerTab::Settings)];
+    bool found = false;
+    for (size_t i = 0; i < settings.count; ++i) {
+      found |= settings.items[i] == ReaderDrawerCatalogItem::IndexingMethod;
+    }
+    EXPECT_EQ(found, canSelect);
+  }
+}
+
 TEST(ReaderDrawerModel, StatsRowsFollowGlobalAndBookTrackingChoices) {
   ReaderDrawerAvailability available{};
   available.buttonDevice = true;

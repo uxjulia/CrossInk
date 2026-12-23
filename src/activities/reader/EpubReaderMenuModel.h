@@ -171,6 +171,7 @@ struct ReaderDrawerAvailability {
   bool globalStatsEnabled = true;
   bool bookStatsEnabled = true;
   bool hasBookReaderOverrides = false;
+  bool fullSectionIndexingAvailable = true;
 };
 
 struct ReaderDrawerTabCatalog {
@@ -249,7 +250,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
 #endif
   settings.add(ReaderDrawerCatalogItem::BookDictionary);
   settings.add(ReaderDrawerCatalogItem::RenderMode);
-  settings.add(ReaderDrawerCatalogItem::IndexingMethod);
+  if (available.fullSectionIndexingAvailable) settings.add(ReaderDrawerCatalogItem::IndexingMethod);
   settings.add(ReaderDrawerCatalogItem::ToggleCompleted);
   if (available.globalStatsEnabled) settings.add(ReaderDrawerCatalogItem::TrackBookStats);
   if (available.showReadingPaceReset) settings.add(ReaderDrawerCatalogItem::ResetReadingPace);

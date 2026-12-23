@@ -1265,7 +1265,7 @@ void captureReaderSettings(EpubReaderActivity::ReaderSettingsSnapshot& out) {
   out.focusReadingEnabled = SETTINGS.focusReadingEnabled;
   out.guideReadingEnabled = SETTINGS.guideReadingEnabled;
   out.epubRenderMode = normalizeRenderModeRaw(SETTINGS.epubRenderMode);
-  out.indexingMethod = SETTINGS.indexingMethod;
+  out.indexingMethod = CrossPointSettings::normalizeIndexingMethod(SETTINGS.indexingMethod);
   std::strncpy(out.sdFontFamilyName, SETTINGS.sdFontFamilyName, sizeof(out.sdFontFamilyName) - 1);
   out.sdFontFamilyName[sizeof(out.sdFontFamilyName) - 1] = '\0';
 }
@@ -1312,9 +1312,7 @@ void applyReaderSettings(const EpubReaderActivity::ReaderSettingsSnapshot& in) {
   SETTINGS.focusReadingEnabled = in.focusReadingEnabled ? 1 : 0;
   SETTINGS.guideReadingEnabled = in.guideReadingEnabled ? 1 : 0;
   SETTINGS.epubRenderMode = normalizeRenderModeRaw(in.epubRenderMode);
-  SETTINGS.indexingMethod = in.indexingMethod < CrossPointSettings::INDEXING_METHOD_COUNT
-                                ? in.indexingMethod
-                                : CrossPointSettings::INDEXING_FULL_SECTION;
+  SETTINGS.indexingMethod = CrossPointSettings::normalizeIndexingMethod(in.indexingMethod);
 }
 
 using ReaderSettingsSnapshot = EpubReaderActivity::ReaderSettingsSnapshot;
@@ -1356,6 +1354,8 @@ constexpr uint32_t AUTO_FIT_LINE_SPACING_OVERRIDE = 1U << 25;
 constexpr uint32_t ALL_READER_SETTING_OVERRIDES = (AUTO_FIT_LINE_SPACING_OVERRIDE << 1) - 1;
 constexpr uint32_t readerSettingBit(size_t index) { return 1U << (index < 19 ? index : index + 1); }
 constexpr uint32_t READER_FONT_OVERRIDES = (1U << 0) | (1U << 1) | SD_FONT_FAMILY_OVERRIDE;
+constexpr uint32_t INDEXING_METHOD_OVERRIDE = readerSettingBit(17);
+static_assert(READER_SETTING_FIELDS[17] == &ReaderSettingsSnapshot::indexingMethod);
 constexpr uint32_t IMAGE_GRAYSCALE_OVERRIDE = 1U << 18;
 // Text AA and image grayscale change drawing, not saved line/page layout.
 constexpr uint32_t READER_LAYOUT_SETTING_OVERRIDES =
@@ -1436,9 +1436,7 @@ bool writeReaderSettingsSnapshot(FsFile& file, const EpubReaderActivity::ReaderS
          writeU8(file, in.imageRendering) && writeU8(file, in.extraParagraphSpacing) &&
          writeU8(file, in.forceParagraphIndents) && writeU8(file, in.focusReadingEnabled) &&
          writeU8(file, in.guideReadingEnabled) && writeU8(file, normalizeRenderModeRaw(in.epubRenderMode)) &&
-         writeU8(file, in.indexingMethod < CrossPointSettings::INDEXING_METHOD_COUNT
-                           ? in.indexingMethod
-                           : CrossPointSettings::INDEXING_FULL_SECTION) &&
+         writeU8(file, CrossPointSettings::normalizeIndexingMethod(in.indexingMethod)) &&
          writeExact(file, in.sdFontFamilyName, sizeof(in.sdFontFamilyName));
 }
 
@@ -1588,6 +1586,10 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
                     TEXT_DARKNESS_OVERRIDE | TWO_TONE_TEXT_AA_OVERRIDE | RULED_LINES_OVERRIDE |
                     AUTO_FIT_LINE_SPACING_OVERRIDE)
             : overrideMask;
+    if (!CrossPointSettings::fullSectionIndexingAvailable()) {
+      data.readerSettingsOverrideMask &= ~INDEXING_METHOD_OVERRIDE;
+    }
+    snapshot.indexingMethod = CrossPointSettings::normalizeIndexingMethod(snapshot.indexingMethod);
     data.hasCustomReaderSettings = data.readerSettingsOverrideMask != 0;
     applyReaderSettingsOverrides(data.readerSettings, snapshot, data.readerSettingsOverrideMask);
   }
@@ -2712,12 +2714,7 @@ bool EpubReaderActivity::usesMenuButtonOrientation() const {
 
 void EpubReaderActivity::onEnter() {
   Activity::onEnter();
-#ifdef SIMULATOR
-  // Exercise the indexing schedule when the simulator is given a PSRAM pool.
-  hasIndexingPsram = ESP.getPsramSize() > 0;
-#else
-  hasIndexingPsram = psramHeapAvailable();
-#endif
+  hasIndexingPsram = !CrossPointSettings::fullSectionIndexingAvailable();
   ComplexShaper::setDocumentLanguage(epub->getLanguage().c_str());
   pageLoadRetryCount = 0;
   sectionCacheRepair.reset();

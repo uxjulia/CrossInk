@@ -6872,6 +6872,57 @@ class SimulatorSmokeTest {
     LOG_INF("SMOKE", "Simulator smoke test passed: Wi-Fi transmit power defaults, validation, persistence and picker");
   }
 
+  static void verifyIndexingPolicy() {
+    const bool fullAvailable = ESP.getPsramSize() == 0;
+    if (CrossPointSettings::defaultIndexingMethod() != CrossPointSettings::INDEXING_INCREMENTAL ||
+        CrossPointSettings::fullSectionIndexingAvailable() != fullAvailable)
+      fail("Indexing default/capability mismatch");
+    JsonDocument original;
+    SETTINGS.toJson(original);
+    for (const uint8_t value : {uint8_t{0}, uint8_t{1}, uint8_t{255}}) {
+      JsonDocument changed;
+      changed.set(original.as<JsonVariantConst>());
+      changed["indexingMethod"] = value;
+      const uint8_t wanted = fullAvailable && value == 1 ? 1 : 0;
+      SETTINGS.fromJson(changed.as<JsonVariantConst>());
+      JsonDocument saved;
+      SETTINGS.toJson(saved);
+      if (SETTINGS.indexingMethod != wanted || saved["indexingMethod"].as<uint8_t>() != wanted)
+        fail("Indexing mode did not normalize imported settings");
+    }
+    const auto all = getSettingsList();
+    const auto hasIndexing = [](const auto& rows) {
+      return std::any_of(rows.begin(), rows.end(),
+                         [](const SettingInfo& setting) { return setting.nameId == StrId::STR_INDEXING_METHOD; });
+    };
+    if (hasIndexing(all) != fullAvailable || hasIndexing(buildReaderSettingsParentList(all)) != fullAvailable ||
+        hasIndexing(buildBookReaderSettingsParentList(all)) != fullAvailable)
+      fail("Indexing setting visibility does not match PSRAM capability");
+    // Version 18 snapshot with just an indexing override and legacy Full Section.
+    const std::string cache = "/.crosspoint/indexing-policy-smoke";
+    if (!Storage.mkdir(cache.c_str())) fail("Cannot make indexing policy fixture");
+    const std::string path = cache + "/reader_settings.bin";
+    std::array<uint8_t, 165> record{};
+    record[0] = 18;   // Reader settings version.
+    record[1] = 1;    // Custom reader settings flag.
+    record[23] = 1;   // Full Section.
+    record[155] = 2;  // Indexing override bit 17.
+    SETTINGS.indexingMethod = CrossPointSettings::INDEXING_INCREMENTAL;
+    auto file = Storage.open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC);
+    if (!file || file.write(record.data(), record.size()) != record.size() || !file.sync())
+      fail("Cannot write indexing policy fixture");
+    file.close();
+    EpubReaderActivity::BookSettingsReadStatus status;
+    const auto book = EpubReaderActivity::readBookReaderSettingsForSupport(cache, status);
+    if (status != EpubReaderActivity::BookSettingsReadStatus::Loaded ||
+        book.readerSettings.indexingMethod != (fullAvailable ? 1 : 0) || book.hasCustomReaderSettings != fullAvailable)
+      fail("Old book indexing override did not obey available memory");
+    if (!Storage.remove(path.c_str()) || !Storage.rmdir(cache.c_str())) fail("Cannot clear indexing policy fixture");
+    SETTINGS.fromJson(original.as<JsonVariantConst>());
+    LOG_INF("SMOKE", "Simulator smoke test passed: indexing policy PSRAM=%d, default incremental, full choice=%d",
+            !fullAvailable, fullAvailable);
+  }
+
   static void verifyTiltPageTurnSettings() {
     // Device/web lists own their descriptors. Persistence visits the identical
     // catalog without retaining a global copy or depending on UI lifetimes.
@@ -13118,6 +13169,10 @@ class SimulatorSmokeTest {
           if (!ReaderDrawerLayoutSmokeTest::verifyImageDisplay(captureStatusBarScreen))
             fail("Combined image display settings, reader choices or persistence failed");
           LOG_INF("SMOKE", "Simulator smoke test passed: combined image display settings and persistence");
+          std::_Exit(0);
+        }
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_INDEXING_POLICY")) {
+          verifyIndexingPolicy();
           std::_Exit(0);
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_TILT_SETTINGS")) {

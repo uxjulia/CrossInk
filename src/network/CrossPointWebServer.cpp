@@ -150,6 +150,7 @@ uint8_t enumDisplayIndexForWeb(const SettingInfo& setting, uint8_t rawValue) {
 }
 
 bool isWebSettingAvailable(const SettingInfo& setting) {
+  if (setting.nameId == StrId::STR_INDEXING_METHOD && !CrossPointSettings::fullSectionIndexingAvailable()) return false;
   if (isTiltPageTurnSetting(setting) && !QuickActions::supportsTiltPageTurn()) return false;
   // These on-device sliders include an explicit Default notch, not a raw millisecond range.
   if (setting.nameId == StrId::STR_LONG_PRESS_DURATION || setting.nameId == StrId::STR_DOUBLE_PRESS_THRESHOLD)

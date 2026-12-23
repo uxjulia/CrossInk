@@ -510,7 +510,8 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
 void EpubReaderDrawerActivity::refreshRootRows() {
   const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(
       {hasFootnotes, hasDictionary, hasBookmarks, hasClippings, showReadingPaceReset, stablePageCount > 0,
-       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled, hasBookReaderOverrides});
+       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled, hasBookReaderOverrides,
+       CrossPointSettings::fullSectionIndexingAvailable()});
   for (size_t tab = 0; tab < rootRows.size(); ++tab) {
     rootRows[tab].reserve(catalog[tab].count);
     rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);
@@ -733,7 +734,7 @@ ReaderSettingsDraft EpubReaderDrawerActivity::captureSettings() {
   value.imageRendering = SETTINGS.imageRendering;
   value.imageGrayscale = SETTINGS.imageGrayscale;
   value.epubRenderMode = SETTINGS.epubRenderMode;
-  value.indexingMethod = SETTINGS.indexingMethod;
+  value.indexingMethod = CrossPointSettings::normalizeIndexingMethod(SETTINGS.indexingMethod);
   return value;
 }
 
@@ -765,7 +766,7 @@ void EpubReaderDrawerActivity::applySettings(const ReaderSettingsDraft& value) {
   SETTINGS.imageRendering = value.imageRendering;
   SETTINGS.imageGrayscale = value.imageGrayscale;
   SETTINGS.epubRenderMode = value.epubRenderMode;
-  SETTINGS.indexingMethod = value.indexingMethod;
+  SETTINGS.indexingMethod = CrossPointSettings::normalizeIndexingMethod(value.indexingMethod);
 }
 
 void EpubReaderDrawerActivity::markSettingChanged(const ReaderSettingsChangeMask mask) {
@@ -1893,7 +1894,10 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
       showEnumOptions(row);
       return;
     case RowId::IndexingMethod:
-      draft.indexingMethod = draft.indexingMethod == 0 ? 1 : 0;
+      if (!CrossPointSettings::fullSectionIndexingAvailable()) return;
+      draft.indexingMethod = draft.indexingMethod == CrossPointSettings::INDEXING_INCREMENTAL
+                                 ? CrossPointSettings::INDEXING_FULL_SECTION
+                                 : CrossPointSettings::INDEXING_INCREMENTAL;
       markSettingChanged(ReaderSettingsChangeMask::Relayout);
       commitSettings();
       requestUpdate();

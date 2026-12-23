@@ -761,7 +761,7 @@ struct ReaderSettingsBin {
     u8 focusReadingEnabled;
     u8 guideReadingEnabled;
     u8 snapshotRenderMode;
-    u8 indexingMethod; // 0 = incremental, 1 = full section
+    u8 indexingMethod; // 0 = incremental (default), 1 = full section (without PSRAM only)
     char sdFontFamilyName[64];
     char dictionarySdFontFamilyName[64]; // meaningful only when flag bit 3 is set
     u8 dictionaryFontPointSize; // 0 = follow reader size

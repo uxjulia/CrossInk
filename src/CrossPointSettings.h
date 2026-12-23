@@ -405,6 +405,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
 
   enum INDEXING_METHOD { INDEXING_INCREMENTAL = 0, INDEXING_FULL_SECTION = 1, INDEXING_METHOD_COUNT };
   static uint8_t defaultIndexingMethod();
+  static bool fullSectionIndexingAvailable();
+  static uint8_t normalizeIndexingMethod(uint8_t value);
 
   enum TILT_PAGE_TURN { TILT_OFF = 0, TILT_ON = 1, TILT_PAGE_TURN_COUNT };
   enum TILT_PAGE_TURN_DIRECTION {

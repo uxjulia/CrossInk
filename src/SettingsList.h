@@ -662,6 +662,11 @@ std::vector<SettingInfo> getBaseSettingsList();
 inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
                                                 const DictionaryRegistry* dictRegistry = nullptr) {
   std::vector<SettingInfo> v = getBaseSettingsList();
+  if (!CrossPointSettings::fullSectionIndexingAvailable()) {
+    v.erase(
+        std::remove_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_INDEXING_METHOD; }),
+        v.end());
+  }
   if (!deviceSupportsPageTurnDirections(gpio)) {
     v.erase(std::remove_if(v.begin(), v.end(),
                            [](const SettingInfo& s) {
