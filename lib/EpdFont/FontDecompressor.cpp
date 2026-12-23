@@ -11,6 +11,12 @@
 #include <utility>
 
 namespace {
+// Collect these optional diagnostics only when debug logs can report them.
+#if defined(LOG_LEVEL) && LOG_LEVEL >= 2
+constexpr bool collectFontStats = true;
+#else
+constexpr bool collectFontStats = false;
+#endif
 
 enum class InsertResult : uint8_t { Added, AlreadyPresent, Full };
 
@@ -100,15 +106,15 @@ bool FontDecompressor::decompressGroup(const EpdFontData* fontData, uint16_t gro
                                        uint32_t outSize) {
   const EpdFontGroup& group = fontData->groups[groupIndex];
 
-  const uint32_t tDecomp = millis();
+  const uint32_t tDecomp = collectFontStats ? millis() : 0;
   inflateReader.init();
   inflateReader.setSource(&fontData->bitmap[group.compressedOffset], group.compressedSize);
   if (!inflateReader.read(outBuf, outSize)) {
-    stats.decompressTimeMs += millis() - tDecomp;
+    if constexpr (collectFontStats) stats.decompressTimeMs += millis() - tDecomp;
     LOG_ERR("FDC", "Decompression failed for group %u", groupIndex);
     return false;
   }
-  stats.decompressTimeMs += millis() - tDecomp;
+  if constexpr (collectFontStats) stats.decompressTimeMs += millis() - tDecomp;
   return true;
 }
 
@@ -169,11 +175,11 @@ void FontDecompressor::compactSingleGlyph(const uint8_t* alignedSrc, uint8_t* pa
 // --- getBitmap: page slots → hot group → decompress ---
 
 const uint8_t* FontDecompressor::getBitmap(const EpdFontData* fontData, const EpdGlyph* glyph, uint32_t glyphIndex) {
-  const uint32_t tStart = micros();
-  stats.getBitmapCalls++;
+  const uint32_t tStart = collectFontStats ? micros() : 0;
+  if constexpr (collectFontStats) stats.getBitmapCalls++;
 
   if (!fontData->groups || fontData->groupCount == 0) {
-    stats.getBitmapTimeUs += micros() - tStart;
+    if constexpr (collectFontStats) stats.getBitmapTimeUs += micros() - tStart;
     return &fontData->bitmap[glyph->dataOffset];
   }
 
@@ -187,8 +193,8 @@ const uint8_t* FontDecompressor::getBitmap(const EpdFontData* fontData, const Ep
       int mid = left + (right - left) / 2;
       if (slot.glyphs[mid].glyphIndex == glyphIndex) {
         if (slot.glyphs[mid].bufferOffset != UINT32_MAX) {
-          stats.cacheHits++;
-          stats.getBitmapTimeUs += micros() - tStart;
+          if constexpr (collectFontStats) stats.cacheHits++;
+          if constexpr (collectFontStats) stats.getBitmapTimeUs += micros() - tStart;
           return &slot.buffer[slot.glyphs[mid].bufferOffset];
         }
         break;  // Not extracted during prewarm; fall through to hot-group path
@@ -205,13 +211,13 @@ const uint8_t* FontDecompressor::getBitmap(const EpdFontData* fontData, const Ep
   uint16_t groupIndex = getGroupIndex(fontData, glyphIndex);
   if (groupIndex >= fontData->groupCount) {
     LOG_ERR("FDC", "Glyph %u not found in any group", glyphIndex);
-    stats.getBitmapTimeUs += micros() - tStart;
+    if constexpr (collectFontStats) stats.getBitmapTimeUs += micros() - tStart;
     return nullptr;
   }
 
   // Check if hot group already has this group decompressed — if not, decompress it
   if (!(hotGroup != nullptr && hotGroupFont == fontData && hotGroupIndex == groupIndex)) {
-    stats.cacheMisses++;
+    if constexpr (collectFontStats) stats.cacheMisses++;
     const EpdFontGroup& group = fontData->groups[groupIndex];
 
     // ensureCapacity may free the buffer, so the cached-group identity dies with it either way.
@@ -220,26 +226,26 @@ const uint8_t* FontDecompressor::getBitmap(const EpdFontData* fontData, const Ep
     resetHotOffsetCache();
     if (!ensureCapacity(hotGroup, hotGroupCapacity, group.uncompressedSize)) {
       LOG_ERR("FDC", "Failed to allocate %u bytes for hot group %u", group.uncompressedSize, groupIndex);
-      stats.getBitmapTimeUs += micros() - tStart;
+      if constexpr (collectFontStats) stats.getBitmapTimeUs += micros() - tStart;
       return nullptr;
     }
 
     if (!decompressGroup(fontData, groupIndex, hotGroup, group.uncompressedSize)) {
-      stats.getBitmapTimeUs += micros() - tStart;
+      if constexpr (collectFontStats) stats.getBitmapTimeUs += micros() - tStart;
       return nullptr;
     }
 
     hotGroupFont = fontData;
     hotGroupIndex = groupIndex;
-    stats.hotGroupBytes = group.uncompressedSize;
+    if constexpr (collectFontStats) stats.hotGroupBytes = group.uncompressedSize;
   } else {
-    stats.cacheHits++;
+    if constexpr (collectFontStats) stats.cacheHits++;
   }
 
   // Compact just the requested glyph from byte-aligned data into scratch buffer
   if (!ensureCapacity(hotGlyphBuf, hotGlyphBufCapacity, glyph->dataLength)) {
     LOG_ERR("FDC", "Failed to allocate %u bytes for glyph scratch", (unsigned)glyph->dataLength);
-    stats.getBitmapTimeUs += micros() - tStart;
+    if constexpr (collectFontStats) stats.getBitmapTimeUs += micros() - tStart;
     return nullptr;
   }
 
@@ -248,13 +254,13 @@ const uint8_t* FontDecompressor::getBitmap(const EpdFontData* fontData, const Ep
   uint32_t alignedOff;
   if (offsetEntry.glyphIndex == glyphIndex) {
     alignedOff = offsetEntry.alignedOffset;
-    ++stats.hotOffsetCacheHits;
+    if constexpr (collectFontStats) ++stats.hotOffsetCacheHits;
   } else {
     alignedOff = getAlignedOffset(fontData, groupIndex, glyphIndex);
     offsetEntry = {glyphIndex, alignedOff};
   }
   compactSingleGlyph(&hotGroup[alignedOff], hotGlyphBuf, glyph->width, glyph->height);
-  stats.getBitmapTimeUs += micros() - tStart;
+  if constexpr (collectFontStats) stats.getBitmapTimeUs += micros() - tStart;
   return hotGlyphBuf;
 }
 
@@ -289,7 +295,7 @@ int32_t FontDecompressor::findGlyphIndex(const EpdFontData* fontData, uint32_t c
 int FontDecompressor::prewarmCache(const EpdFontData* fontData, const char* utf8Text) {
   if (!fontData || !fontData->groups || !utf8Text) return 0;
   if (pageSlotCount >= MAX_PAGE_SLOTS) {
-    ++stats.prewarmSlotRefusals;
+    if constexpr (collectFontStats) ++stats.prewarmSlotRefusals;
     LOG_DBG("FDC", "Prewarm slot cap (%u) reached; using hot-group fallback", MAX_PAGE_SLOTS);
     return -1;
   }
@@ -331,7 +337,7 @@ int FontDecompressor::prewarmCodepoints(const EpdFontData* fontData, uint32_t* c
     return count;
   }
   if (pageSlotCount >= MAX_PAGE_SLOTS) {
-    ++stats.prewarmSlotRefusals;
+    if constexpr (collectFontStats) ++stats.prewarmSlotRefusals;
     LOG_DBG("FDC", "Prewarm slot cap (%u) reached; using hot-group fallback", MAX_PAGE_SLOTS);
     return -1;
   }
@@ -493,7 +499,7 @@ int FontDecompressor::prewarmGlyphTable(const EpdFontData* fontData, std::unique
     }
   }
 
-  stats.uniqueGroupsAccessed = groupCount;
+  if constexpr (collectFontStats) stats.uniqueGroupsAccessed = groupCount;
 
   // Step 3: Allocate page buffer and lookup table
   PageSlot& slot = pageSlots[pageSlotCount];
@@ -504,8 +510,8 @@ int FontDecompressor::prewarmGlyphTable(const EpdFontData* fontData, std::unique
     slot = {};
     return glyphCount;
   }
-  stats.pageBufferBytes += totalBytes;
-  stats.pageGlyphsBytes += glyphCount * sizeof(PageGlyphEntry);
+  if constexpr (collectFontStats) stats.pageBufferBytes += totalBytes;
+  if constexpr (collectFontStats) stats.pageGlyphsBytes += glyphCount * sizeof(PageGlyphEntry);
 
   slot.glyphs = glyphs.release();
   slot.fontData = fontData;
@@ -601,7 +607,7 @@ int FontDecompressor::prewarmGlyphTable(const EpdFontData* fontData, std::unique
       missed++;
       continue;
     }
-    if (group.uncompressedSize > stats.peakTempBytes) {
+    if (collectFontStats && group.uncompressedSize > stats.peakTempBytes) {
       stats.peakTempBytes = group.uncompressedSize;
     }
 
@@ -631,9 +637,12 @@ int FontDecompressor::prewarmGlyphTable(const EpdFontData* fontData, std::unique
 
 // --- Stats ---
 
-void FontDecompressor::resetStats() { stats = Stats{}; }
+void FontDecompressor::resetStats() {
+  if constexpr (collectFontStats) stats = Stats{};
+}
 
 void FontDecompressor::logStats(const char* label) {
+  if constexpr (!collectFontStats) return;
   const uint32_t total = stats.cacheHits + stats.cacheMisses;
   LOG_DBG("FDC", "[%s] hits=%lu misses=%lu (%.1f%% hit rate)", label, stats.cacheHits, stats.cacheMisses,
           total > 0 ? 100.0f * stats.cacheHits / total : 0.0f);
