@@ -26,5 +26,6 @@ bool runAbsoluteImageGrayscalePass(GfxRenderer& renderer, const Page& page, int 
 // leaves the caller responsible for its existing BW-snapshot fallback.
 bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, int fontId, int marginLeft, int marginTop,
                            bool foregroundBlack, bool needsTextGrayscale, bool needsImageGrayscale, uint8_t* scratch,
-                           size_t scratchSize, bool asyncRefreshPending, bool* imageReplayFailed = nullptr);
+                           size_t scratchSize, bool asyncRefreshPending, bool* imageReplayFailed = nullptr,
+                           bool interleaveImageStrips = false);
 }  // namespace EpubGrayscale

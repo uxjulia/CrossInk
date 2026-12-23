@@ -294,9 +294,72 @@ imagePacked::Writer packedCacheWriter(const GfxRenderer& renderer, const DirectP
                               {pw.phyXBase + x * pw.phyXStepX, pw.phyYBase + x * pw.phyYStepX, pw.phyXStepX,
                                pw.phyYStepX, pw.phyXStepY, pw.phyYStepY}},
                              width, clip.x0, clip.x1, y + clip.y0, y + clip.y1, plane, pw.absoluteGray, false,
-                             pw.grayscale && !pw.finalMonochrome);
+                             pw.grayscale && !pw.finalMonochrome, {}, renderer.imageMsbTarget());
 }
 #endif
+
+// Both masks use the same clipped physical address. Overlay masks only
+// accumulate gray pixels, while absolute planes also replace black and white.
+void writeImagePairRow(DirectPixelWriter& pw, uint8_t* msb, const uint8_t* row, int x, int y,
+                       const CachedImageClip& clip) {
+  pw.beginRow(y);
+  for (int col = clip.x0; col < clip.x1; ++col) {
+    const int level = (row[col / 4] >> (6 - (col & 3) * 2)) & 3;
+    if (!pw.absoluteGray && (level == 0 || level == 3)) continue;
+    const int px = pw.rowPhyXBase + (x + col) * pw.phyXStepX;
+    const int py = pw.rowPhyYBase + (x + col) * pw.phyYStepX - pw.originY;
+    const size_t offset = static_cast<size_t>(py) * pw.displayWidthBytes + px / 8;
+    const uint8_t mask = 0x80 >> (px & 7);
+    if (pw.absoluteGray) {
+      pw.fb[offset] = (pw.fb[offset] & ~mask) | ((level & 1) ? mask : 0);
+      msb[offset] = (msb[offset] & ~mask) | ((level & 2) ? mask : 0);
+    } else {
+      if (level == 1) pw.fb[offset] |= mask;
+      msb[offset] |= mask;
+    }
+  }
+}
+
+// Keep only the first BW base on constrained readers. PSRAM devices
+// can reuse the complete two-bit rows for both grayscale planes as well.
+class CoverRows final : public Print {
+ public:
+  CoverRows(int width, int height) : rowBytes((width + 3) / 4), baseStride((width + 7) / 8), rows(height) {}
+  size_t write(uint8_t) override { return 0; }
+  size_t write(const uint8_t* data, size_t size) override {
+    if (size != rowBytes || next >= rows) return 0;
+    if (!next) {
+      if (psramHeapAvailable()) {
+        retained = prepareRetainedPxcEntry(rowBytes * rows);
+        if (!retained) return 0;
+      } else {
+        const size_t bytes = baseStride * rows;
+        const auto heap = byteHeapSnapshot(MemoryPool::Internal);
+        if (heap.free < bytes + 60000 || heap.largest < bytes + 16384) return 0;
+        base = makeHeapByteBufferNoThrow(bytes);
+        if (!base) return 0;
+      }
+    }
+    if (retained) {
+      memcpy(retained->pixels.get() + rowBytes * next, data, size);
+    } else {
+      // BW draws levels 0–2 black. Pack the white bits in screen order.
+      const auto whites = [](uint8_t b) {
+        const uint8_t bits = b & (b >> 1) & 0x55;
+        const uint8_t pairs = (bits | (bits >> 1)) & 0x33;
+        return (pairs | (pairs >> 2)) & 0x0f;
+      };
+      auto* dest = base.get() + baseStride * next;
+      for (size_t j = 0; j < size; j += 2)
+        dest[j / 2] = (whites(data[j]) << 4) | (j + 1 < size ? whites(data[j + 1]) : 0);
+    }
+    ++next;
+    return size;
+  }
+  size_t rowBytes, baseStride, rows, next = 0;
+  RetainedPxcEntry* retained = nullptr;
+  HeapByteBuffer base;
+};
 
 bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint16_t cachedWidth,
                         const uint16_t cachedHeight, const int x, const int y, const bool imageGrayscale) {
@@ -315,6 +378,10 @@ bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint
 #if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
     if (packed.writeRow(rowBuffer, y + row)) continue;
 #endif
+    if (auto* msb = renderer.imageMsbTarget()) {
+      writeImagePairRow(pw, msb, rowBuffer, x, y + row, clip);
+      continue;
+    }
     pw.beginRow(y + row);
     for (int col = clip.x0; col < clip.x1; ++col) {
       const int byteIdx = col >> 2;
@@ -441,6 +508,10 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
 #if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
     if (packed.writeRow(rowBuffer, destY)) continue;
 #endif
+    if (auto* msb = renderer.imageMsbTarget()) {
+      writeImagePairRow(pw, msb, rowBuffer, x, destY, clip);
+      continue;
+    }
     pw.beginRow(destY);
     // Clip before unpacking, including portrait strip columns. Row reads stay
     // sequential and batched; this reduces pixel work, not portrait SD bytes.
@@ -474,6 +545,7 @@ bool ImageBlock::hasValidCache(const bool grayscale) const {
 }
 
 void ImageBlock::prepareCache(const bool grayscale) const {
+  firstBase.reset();
   if (hasValidCache(grayscale)) {
     LOG_DBG("IMG", "Local image cache hit: %s", imagePath.c_str());
     return;
@@ -486,7 +558,21 @@ void ImageBlock::prepareCache(const bool grayscale) const {
   // Bundled optimizer pixels are already four-level output, not luminance.
   if (grayscale && seedCacheFn) {
     Storage.remove((cache + ".optimizer.tmp").c_str());
-    if (seedCacheFn(extractContext, sourcePath.c_str(), width, height, cache.c_str())) return;
+    CoverRows preview(width, height);
+    if (seedCacheFn(extractContext, sourcePath.c_str(), width, height, cache.c_str(), &preview)) {
+      if (preview.next == preview.rows) {
+        if (auto* entry = preview.retained) {
+          entry->payloadBytes = preview.rowBytes * preview.rows;
+          entry->width = width;
+          entry->height = height;
+          entry->path = cache;
+          touchRetainedPxcEntry(*entry);
+        } else {
+          firstBase = std::move(preview.base);
+        }
+      }
+      return;
+    }
   }
   // JPEG/PNG may decode straight from PSRAM in render(); GIF keeps its file path.
   if (loadFn && psramHeapAvailable() && ImageDecoderFactory::supportsMemorySource(imagePath)) return;
@@ -499,6 +585,8 @@ void ImageBlock::prepareCache(const bool grayscale) const {
 bool ImageBlock::needsDecode(const bool grayscale) const {
   return !imageFailedThisSession(imagePath, grayscale) && !hasValidCache(grayscale);
 }
+
+bool ImageBlock::hasRenderFailures() { return failedImageCount != 0; }
 
 void ImageBlock::clearSessionRenderFailures() {
   failedImageCount = 0;
@@ -565,6 +653,20 @@ bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
 
   // Inverted pages have no grayscale overlay; use the monochrome cache.
   const bool grayscale = imageGrayscale && !renderer.isDisplayInverted();
+  if (firstBase && grayscale && renderer.getRenderMode() == GfxRenderer::BW && fullyOnScreen &&
+      !renderer.isStripTargetActive()) {
+    DirectPixelWriter writer;
+    writer.init(renderer);
+    for (int row = 0; row < height; ++row) {
+      const auto* pixels = firstBase.get() + static_cast<size_t>(row) * ((width + 7) / 8);
+      writer.beginRow(y + row);
+      for (int col = 0; col < width; ++col) writer.writePixel(x + col, pixels[col / 8] & (0x80 >> (col & 7)) ? 3 : 0);
+    }
+    firstBase.reset();
+    renderer.preserveImagePolarity(x, y, width, height);
+    return true;
+  }
+  firstBase.reset();
   std::string cachePath = getCachePath(imagePath, grayscale);
   if (renderFromCache(renderer, cachePath, x, y, width, height, grayscale)) {
     renderer.preserveImagePolarity(x, y, width, height);

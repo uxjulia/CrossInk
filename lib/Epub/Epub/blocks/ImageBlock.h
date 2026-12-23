@@ -21,6 +21,7 @@ class ImageBlock final : public Block {
   bool needsDecode(bool grayscale) const;
   void renderPlaceholder(GfxRenderer& renderer, int x, int y, bool foregroundBlack) const;
   static void clearSessionRenderFailures();
+  static bool hasRenderFailures();
   static void releaseSessionPixelCache();
 
   // The section builder only reads image headers. The reader supplies this
@@ -28,7 +29,7 @@ class ImageBlock final : public Block {
   // original image on its first render.
   using ExtractFn = bool (*)(void* context, const char* sourcePath, const char* destinationPath);
   using SeedCacheFn = bool (*)(void* context, const char* sourcePath, int width, int height,
-                               const char* destinationPath);
+                               const char* destinationPath, Print* preview);
   using LoadFn = HeapByteBuffer (*)(void*, const char*, size_t&);
   static void setExtractor(void* context, ExtractFn extract, SeedCacheFn seedCache, LoadFn load = nullptr);
 
@@ -40,6 +41,7 @@ class ImageBlock final : public Block {
   static std::unique_ptr<ImageBlock> deserialize(FsFile& file);
 
  private:
+  mutable HeapByteBuffer firstBase;
   std::string imagePath;
   std::string sourcePath;
   int16_t width;

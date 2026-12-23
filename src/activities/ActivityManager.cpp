@@ -1342,7 +1342,9 @@ bool ActivityManager::goToSleep(SleepRequest request, ChargingBookPreparation* r
   return sleepScreen && sleepScreen->hasMonochromeFrame();
 }
 
-void ActivityManager::goToBoot() { replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput)); }
+void ActivityManager::goToBoot(bool resumingEpub) {
+  replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput, resumingEpub));
+}
 
 void ActivityManager::goToFullScreenMessage(StrId title, StrId message) {
   replaceActivity(std::make_unique<FullScreenMessageActivity>(renderer, mappedInput, title, message));

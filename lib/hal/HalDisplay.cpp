@@ -1,6 +1,7 @@
 #include <HalDisplay.h>
 #include <HalGPIO.h>
 #include <Logging.h>
+#include <PoolBudget.h>
 #include <XteinkDetect.h>
 
 #include <cstring>
@@ -143,8 +144,9 @@ void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen)
     einkDisplay.requestResync(1);
   }
 
+  rejectPlainUiBaseline();
   einkDisplay.displayBuffer(convertRefreshMode(mode), turnOffScreen);
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
   lastPaintWasPlainUi = !readerRefresh && !turnOffScreen && !einkDisplay.isInverted() && einkDisplay.displayCommitted();
 #endif
 }
@@ -192,6 +194,20 @@ bool HalDisplay::restoreVisibleFrame() {
   return restoreVisibleFrameIfSupported(einkDisplay);
 #endif
 }
+
+#if FREEINK_FB_PSRAM && !defined(SIMULATOR)
+bool HalDisplay::tryStartBootLogo() {
+  HalSpiBus::Lock spiLock;
+  // Keep a complete snapshot for the driver's post-refresh baseline write.
+  // Leave another frame of headroom beyond the normal EPUB reserve.
+  const size_t bytes = getBufferSize();
+  if (!einkDisplay.supportsAsyncShadowRefresh() || !MemoryBudget::canAllocatePsram(2 * bytes)) return false;
+  rejectPlainUiBaseline();
+  einkDisplay.displayBufferAsync(EInkDisplay::FAST_REFRESH);
+  bootLogo = einkDisplay.isRefreshPending();
+  return true;
+}
+#endif
 
 void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
   rejectPlainUiBaseline();
@@ -247,24 +263,36 @@ void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen
 }
 
 void HalDisplay::rejectPlainUiBaseline() {
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+#if FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  bootLogo = false;
+#endif
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
   lastPaintWasPlainUi = false;
 #endif
 }
 
-bool HalDisplay::hasPlainUiBaselineForReaderEntry() {
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+bool HalDisplay::hasPlainUiBaselineForReaderEntry(bool fromBookSelection) {
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
   HalSpiBus::Lock spiLock;
+  // Only a deliberate selection may use a preceding UI paint. At startup
+  // accept only our own default logo, after its controller baseline is synced.
+  if (bootLogo) {
+    einkDisplay.waitRefreshComplete();
+    if (!einkDisplay.displayCommitted()) return false;
+  } else if (!fromBookSelection || !lastPaintWasPlainUi) {
+    return false;
+  }
   const char* controller = getControllerName();
-  return lastPaintWasPlainUi && controller && std::strcmp(controller, "UC8179") == 0 && !einkDisplay.isInverted() &&
+  return controller && (std::strcmp(controller, "UC8179") == 0 || std::strcmp(controller, "UC8279") == 0) &&
          einkDisplay.supportsAsyncRefresh() && !einkDisplay.refreshBusy();
 #else
+  (void)fromBookSelection;
   return false;
 #endif
 }
 
 void HalDisplay::setReaderRefresh(bool reading) {
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
   readerRefresh = reading;
 #endif
 #ifndef SIMULATOR

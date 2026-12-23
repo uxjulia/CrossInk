@@ -120,7 +120,8 @@ class ZipFile {
   uint32_t lastCentralDirPos = 0;
   bool lastCentralDirPosValid = false;
 
-  bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat, uint32_t* crc = nullptr);
+  bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat, uint32_t* crc = nullptr,
+                        bool (*cancel)(void*) = nullptr, void* context = nullptr);
   long getDataOffset(const FileStatSlim& fileStat);
   bool loadZipDetails();
   bool streamMember(const char* filename, const FileStatSlim& member, Print& out, size_t chunkSize, bool allowEarlyStop,
@@ -164,7 +165,8 @@ class ZipFile {
   // These functions will open and close the zip as needed
   uint8_t* readFileToMemory(const char* filename, size_t* size = nullptr, bool trailingNullByte = false);
   bool readStoredFileToStream(const char* filename, Print& out);
-  bool readFileToStream(const char* filename, Print& out, size_t chunkSize, bool allowEarlyStop = false);
+  bool readFileToStream(const char* filename, Print& out, size_t chunkSize, bool allowEarlyStop = false,
+                        bool (*cancel)(void*) = nullptr, void* context = nullptr);
   std::unique_ptr<ZipFileStreamReader> openFileStream(const char* filename, size_t chunkSize);
 
   template <typename F>

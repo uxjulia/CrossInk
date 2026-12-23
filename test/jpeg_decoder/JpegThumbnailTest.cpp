@@ -37,6 +37,21 @@ TEST_P(JpegThumbnailTest, BothCarouselOutputsMatchIndependentDecodes) {
   jpeg.close();
 }
 
+TEST(JpegThumbnailWrites, StopsAtFirstBlockWhenInputArrives) {
+  std::ifstream input(std::string(JPEG_FIXTURE_DIR) + "/baseline-422.jpg", std::ios::binary);
+  ASSERT_TRUE(input.is_open());
+  Storage.reset();
+  Storage.put("cover", {std::istreambuf_iterator<char>(input), {}});
+  FsFile jpeg, thumb;
+  ASSERT_TRUE(Storage.openFileForRead("TEST", "cover", jpeg));
+  ASSERT_TRUE(Storage.openFileForWrite("TEST", "thumb", thumb));
+  EXPECT_FALSE(JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(jpeg, thumb, 151, 226, false, MonoDither::Atkinson,
+                                                                   [](void*) { return true; }));
+  thumb.close();
+  jpeg.close();
+  EXPECT_LT(Storage.bytes("thumb").size(), 62u + 20u * 226);
+}
+
 TEST(JpegThumbnailWrites, ReportsFailureWhenSecondOutputRunsOutOfSpace) {
   std::ifstream input(std::string(JPEG_FIXTURE_DIR) + "/baseline-422.jpg", std::ios::binary);
   ASSERT_TRUE(input.is_open());

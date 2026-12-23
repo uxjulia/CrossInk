@@ -2740,8 +2740,11 @@ void EpubReaderActivity::onEnter() {
       [](void* context, const char* source, const char* destination) {
         return static_cast<Epub*>(context)->extractItemToFile(source, destination);
       },
-      [](void* context, const char* source, const int width, const int height, const char* destination) {
-        return static_cast<Epub*>(context)->seedOptimizerImageCache(source, width, height, destination);
+      [](void* context, const char* source, const int width, const int height, const char* destination,
+         Print* preview) {
+        auto& book = *static_cast<Epub*>(context);
+        book.prepareReaderImageIndex();
+        return book.seedOptimizerImageCache(source, width, height, destination, preview);
       },
       [](void* context, const char* source, size_t& size) {
         return static_cast<Epub*>(context)->readItemToPsram(source, size);
@@ -3382,6 +3385,18 @@ void EpubReaderActivity::advanceBackgroundSectionBuild() {
   const bool idleSlice = !restoringPosition && (!needsPages || yieldForInput);
   if (idleSlice) {
     const unsigned long now = millis();
+    // Use the idle render task only after the page and input have settled.
+    if (homeCoverPending && currentChapterComplete && !activeFootnotePreview && !turnQueued && lastRenderCompleteMs &&
+        now - lastRenderCompleteMs >= IDLE_CHAPTER_START_MS && !readerInputWakePending()) {
+      homeCoverPending = false;
+      const auto theme = static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme);
+      // These layouts derive their own size or dither from the Home screen.
+      if (theme != CrossPointSettings::MINIMAL && theme != CrossPointSettings::DASHBOARD &&
+          theme != CrossPointSettings::LYRA_CAROUSEL && !UITheme::hasCoverGridHome() && epub->hasJpegCover()) {
+        requestIdleChapterWork(IdleChapterWork::PrepareHomeCover);
+        return;
+      }
+    }
     if (!backgroundIndexing || activeFootnotePreview || lastRenderCompleteMs == 0 ||
         now - lastRenderCompleteMs < IDLE_CHAPTER_START_MS || now - lastIdleIndexMs < IDLE_CHAPTER_SLICE_GAP_MS)
       return;
@@ -4371,6 +4386,7 @@ void EpubReaderActivity::loop() {
     return;
   }
 
+  if (fromTilt) backgroundBuildYieldForInput.store(true, std::memory_order_relaxed);
   if (nextTriggered) {
     // Tilt page turns do not produce a raw button or touch edge, but should
     // still win over optional next-chapter indexing.
@@ -9628,9 +9644,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #else
   constexpr bool prerenderHit = false;
 #endif
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
-  const bool quietBookSelection = updatePanel && fromBookSelection && openingFeedback.defersFirstOpenWork() &&
-                                  !openingFeedback.hasDrawnOpeningNotice();
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  const bool quietEntry = updatePanel && openingFeedback.isQuietEpubEntry();
 #endif
   if (updatePanel) openingFeedback.finish();
 
@@ -9692,7 +9707,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     page->renderText(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
     ruling.drawPage(renderer, *page, fontId, orientedMarginTop);
   };
-  const auto composePageBuffer = [&]() {
+  const auto composePageBuffer = [&](bool omitImages = false) {
 #if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
     if (prerenderHit) {
       memcpy(renderer.getFrameBuffer(), prerenderBw.get(), prerenderBwBytes);
@@ -9705,7 +9720,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     if (deferImageLoading) {
       page->renderImagesWithPlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
                                          /*renderCachedImages=*/false, SETTINGS.imageGrayscale);
-    } else {
+    } else if (!omitImages) {
       page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
                          SETTINGS.imageGrayscale);
     }
@@ -9746,7 +9761,24 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     loan.end();
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
   }
-  composePageBuffer();
+#ifndef SIMULATOR
+  const bool absoluteImageGrayscale = needsImageGrayscale && !gpio.deviceIsX3() &&
+                                      renderer.supportsAbsoluteGrayscale() &&
+                                      (darkImageGrayscale || BoardConfig::isPicco() ||
+                                       BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8279);
+#else
+  constexpr bool absoluteImageGrayscale = false;
+#endif
+  // The legacy blank frame covers the whole image rectangle. Keep text,
+  // feedback and the status bar, but only compose the image for its real base.
+  int16_t imgX = 0, imgY = 0, imgW = 0, imgH = 0;
+  const bool hasImageBounds =
+      updatePanel && pageHasImages && !deferImageLoading && page->getImageBoundingBox(imgX, imgY, imgW, imgH);
+  const bool directImageBase = hasImageBounds && renderer.shouldSkipImageBlanking();
+  const bool blankImage = hasImageBounds && (!directImageBase || cleanImageBasePending);
+  // These toasts save the underlying pixels before blanking for later restoration.
+  const bool savesToastRegion = pendingSafeModeToast || pendingRenderModeToast;
+  composePageBuffer(blankImage && !absoluteImageGrayscale && !renderer.isDisplayInverted() && !savesToastRegion);
   renderStatusBar();
 #if defined(ENABLE_SERIAL_LOG) && LOG_LEVEL >= 2
   timing.bwDone = millis();
@@ -9829,14 +9861,6 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     pagesUntilFullRefresh = 1;
     return true;
   };
-#ifndef SIMULATOR
-  const bool absoluteImageGrayscale = needsImageGrayscale && !gpio.deviceIsX3() &&
-                                      renderer.supportsAbsoluteGrayscale() &&
-                                      (darkImageGrayscale || BoardConfig::isPicco() ||
-                                       BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8279);
-#else
-  constexpr bool absoluteImageGrayscale = false;
-#endif
   if (absoluteImageGrayscale && ReaderUtils::allocateDeferredGrayscalePlanes(renderer, deferredGrayscalePlanes)) {
     const auto baseMode = pagesUntilFullRefresh < 0 ? manualScreenRefreshMode()
                           : cleanImageBasePending   ? HalDisplay::HALF_REFRESH
@@ -9886,14 +9910,13 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   }
   if (darkImageGrayscale) return displayMonochromePage();
   const bool needsAnyGrayscale = needsTextGrayscale || needsImageGrayscale;
-  // The UC8179 driver still enforces any resync of its own. Don't turn this
-  // optional entry into a general fast refresh or use it after a gray/image
-  // frame, visible loader, wake, manual refresh, or a mandatory 1-page cadence.
-#if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
-  const bool trySinglePassEntry = quietBookSelection && pagesUntilFullRefresh == 0 && !cleanImageBasePending &&
-                                  !activeFootnotePreview && !pageHasImages && needsTextGrayscale &&
-                                  SETTINGS.getRefreshFrequency() > 1 && renderer.combinesGrayscaleBase() &&
-                                  display.hasPlainUiBaselineForReaderEntry();
+  // Let the controller enforce any outstanding resync. Retained pages,
+  // loaders and images still require their usual refresh.
+#if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC) && FREEINK_FB_PSRAM && !defined(SIMULATOR)
+  const bool trySinglePassEntry =
+      quietEntry && pagesUntilFullRefresh == 0 && !cleanImageBasePending && !activeFootnotePreview && !pageHasImages &&
+      needsTextGrayscale && SETTINGS.getRefreshFrequency() > 1 && renderer.combinesGrayscaleBase() &&
+      renderer.supportsAsyncRefresh() && display.hasPlainUiBaselineForReaderEntry(fromBookSelection);
 #else
   constexpr bool trySinglePassEntry = false;
 #endif
@@ -9933,10 +9956,13 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
             composeGrayscaleBuffer();
             return true;
           },
-          /*pairTextPlanes=*/!activeFootnotePreview, prerenderHit, presentPrerender, presentContext)) {
+          /*pairTextPlanes=*/!activeFootnotePreview, prerenderHit, presentPrerender, presentContext,
+          !activeFootnotePreview && !cleanImageBasePending && deferredRefreshCountdown == 0
+              ? SETTINGS.getRefreshFrequency()
+              : 0)) {
     if (prerenderHit) LOG_DBG("ERS", "Presented prerendered text for page %d", section->currentPage);
     pagesUntilFullRefresh = deferredRefreshCountdown;
-    if (trySinglePassEntry) LOG_DBG("OPEN", "Requested single-pass UC8179 EPUB entry");
+    if (trySinglePassEntry) LOG_DBG("OPEN", "Requested single-pass EPUB entry");
     presentedPageUsesGrayscale = true;
     return true;
   }
@@ -9946,12 +9972,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   if (pageHasImages && !deferImageLoading) {
     // Keep the legacy blank/base sequence unless the controller can transition
     // directly to the complete image base.
-    int16_t imgX, imgY, imgW, imgH;
-    if (page->getImageBoundingBox(imgX, imgY, imgW, imgH)) {
-      const bool directImageBase = renderer.shouldSkipImageBlanking();
-      // UC8179's base waveform transitions directly from the displayed page.
-      // Keep blanking for other controllers and for a pending strong cleanup.
-      const bool blankImage = !directImageBase || cleanImageBasePending;
+    if (hasImageBounds) {
       if (blankImage) {
         renderer.fillRect(imgX + orientedMarginLeft, imgY + orientedMarginTop, imgW, imgH, false);
       }
@@ -10017,7 +10038,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   if (EpubGrayscale::runTiledGrayscalePass(renderer, *page, fontId, orientedMarginLeft, orientedMarginTop,
                                            foregroundBlack, needsTextGrayscale, needsImageGrayscale,
                                            grayscaleStripScratch.get(), grayscaleStripScratchSize, overlapRefresh,
-                                           &imageReplayFailed)) {
+                                           &imageReplayFailed, gpio.deviceIsX3())) {
     presentedPageUsesGrayscale = true;
     return true;
   }
@@ -10333,6 +10354,30 @@ void EpubReaderActivity::renderIdle() {
   }
   if (work == IdleChapterWork::None || !section || !backgroundBuildCanUsePageBuffer()) return;
   if (pendingManualPageTurns.hasPending() && (work != IdleChapterWork::BuildAhead || !pendingRelayoutReposition)) {
+    return;
+  }
+  if (work == IdleChapterWork::PrepareHomeCover) {
+    const int height = UITheme::getInstance().getMetrics().homeCoverHeight;
+    if (height <= 0 || readerInputWakePending() || mappedInput.hasPendingActivity() ||
+        Storage.exists(epub->getThumbBmpPath(0, height).c_str()) ||
+        !MemoryBudget::hasHeapForOptionalEpubRebuild("ERS", "Home thumbnail", currentSpineIndex))
+      return;
+
+    // A cancelled attempt leaves the existing Home generator as the fallback.
+    struct InputCheck {
+      const std::atomic<bool>& mapped;
+      bool stopped = false;
+    } input{backgroundBuildYieldForInput};
+    EpubCancellation stop{[](void* context) {
+                            auto& input = *static_cast<InputCheck*>(context);
+                            input.stopped = input.stopped || input.mapped.load(std::memory_order_relaxed) ||
+                                            readerInputWakePending();
+                            return input.stopped;
+                          },
+                          &input};
+    epub->setCancellation(&stop);
+    epub->generateThumbBmp(0, height);
+    epub->setCancellation(nullptr);
     return;
   }
   if (work == IdleChapterWork::RefreshCount) {
@@ -11214,8 +11259,8 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
         [](void* context, const char* source, const char* destination) {
           return static_cast<Epub*>(context)->extractItemToFile(source, destination, 256);
         },
-        [](void* context, const char* source, int width, int height, const char* destination) {
-          return static_cast<Epub*>(context)->seedOptimizerImageCache(source, width, height, destination);
+        [](void* context, const char* source, int width, int height, const char* destination, Print* preview) {
+          return static_cast<Epub*>(context)->seedOptimizerImageCache(source, width, height, destination, preview);
         });
     page->prepareImageCaches(/*grayscale=*/false);
     ImageBlock::setExtractor(nullptr, nullptr, nullptr);

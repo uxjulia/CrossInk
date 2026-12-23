@@ -22,7 +22,7 @@
 - On touch readers, outline the available targets in the EPUB Footnotes picker so it is clear where to tap (adapted from CrossPoint #4842).
 - On readers with PSRAM, reopen long EPUB chapters and return to your place sooner after changing fonts or spacing. Text stays in place while page counts update, and the status bars show estimates until pagination finishes.
 - On dual-core readers with PSRAM, prepare upcoming EPUB chapters in the background while you read.
-- Open and reopen EPUBs faster, especially books with many chapters, images or a long table of contents.
+- Open and reopen EPUBs faster, especially books with many chapters, images or a long table of contents. On supported displays, loading can start while the boot logo refreshes, and text pages can open with one fewer flash. Returning to Home skips the loading popup for a single new cover.
 - Start reading TXT files while the remaining pages are counted. TXT and XTC readers prepare sleep covers and update Recents after opening.
 - When a dictionary lookup misses, automatically look for alternative forms and label the match ([#1038](https://github.com/uxjulia/CrossInk/issues/1038)).
 - Reduce firmware size by sharing menu setup and removing unused UI styling code (adapted from CrossPoint #4916).

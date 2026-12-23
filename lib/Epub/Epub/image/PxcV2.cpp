@@ -1,7 +1,30 @@
 #include "PxcV2.h"
 
 #include <algorithm>
+
+#include "../converters/DitherUtils.h"
+
 using namespace OptimizerFormat;
+namespace {
+// Intersect the possible original gray values for all 16 pixels. Only
+// real flat-tone Bayer patterns should be shifted to the output phase.
+bool isFlatDither(const PxcV2Workspace& ws, size_t column) {
+  int low = 0, high = 255;
+  for (int y = 0; y < 4; ++y) {
+    const auto row = ws.rows[y][column];
+    for (int x = 0; x < 4; ++x) {
+      const int level = (row >> (6 - x * 2)) & 3;
+      const int bias = (bayer4x4[y][x] - 8) * 5;
+      // The endpoint levels include clamped pixels.
+      if (level > 0) low = std::max(low, 64 * level - bias);
+      if (level < 3) high = std::min(high, 64 * level + 63 - bias);
+      if (low > high) return false;
+    }
+  }
+  return true;
+}
+}  // namespace
+
 PxcV2::PxcV2(PxcV2Workspace& workspace, Print& output, const Record& r, uint16_t w, uint16_t h)
     : ws(workspace), out(output), record(r), targetW(w), targetH(h) {
   failed = !valid(r) || r.format != 2 || !dimensions(w, h);
@@ -58,25 +81,47 @@ bool PxcV2::pixels() {
   pixelCrc = crc(pixelCrc, ws.decoded, rawLength);
   const uint16_t rowBytes = (record.width + 3) / 4;
   for (size_t i = 0; i < rawLength; ++i) {
-    ws.sourceRow[rowUsed++] = ws.decoded[i];
+    ws.rows[sourceY % 4][rowUsed++] = ws.decoded[i];
     if (rowUsed != rowBytes) continue;
-    while (targetY < targetH && uint32_t(targetY) * record.height / targetH == sourceY) {
-      const size_t targetBytes = (targetW + 3) / 4;
-      if (targetW == record.width)
-        memcpy(ws.targetRow, ws.sourceRow, targetBytes);
-      else {
-        memset(ws.targetRow, 0, targetBytes);
+    rowUsed = 0;
+    ++sourceY;
+    if (sourceY % 4 && sourceY != record.height) continue;
+    // The compressed block has already been decoded. Borrow its first
+    // 256 bytes for the output row instead of allocating another buffer.
+    auto* target = ws.encoded;
+    const size_t targetBytes = (targetW + 3) / 4;
+    const bool reduceCover = targetW <= record.width && targetH <= record.height && targetW * 2 > record.width &&
+                             targetH * 2 > record.height && (targetW != record.width || targetH != record.height);
+    auto* flat = target + 256;
+    if (reduceCover && sourceY % 4 == 0) {
+      for (int col = 0; col < record.width / 4; ++col) flat[col] = isFlatDither(ws, col);
+    }
+    while (targetY < targetH) {
+      const uint16_t sy = uint32_t(targetY) * record.height / targetH;
+      if (sy >= sourceY) break;
+      const auto* nearest = ws.rows[sy % 4];
+      if (targetW == record.width && !reduceCover) {
+        if (out.write(nearest, targetBytes) != targetBytes) return false;
+      } else {
+        memset(target, 0, targetBytes);
+        // Keep the source Bayer phase in smooth tones. At sharp edges
+        // (e.g. lettering) prefer the geometrically nearest pixel.
+        const auto* phase = ws.rows[targetY % 4];
+        const bool completeRows = (sy | 3) < record.height;
         for (uint16_t x = 0; x < targetW; ++x) {
           const uint16_t sx = uint32_t(x) * record.width / targetW;
-          const uint8_t v = (ws.sourceRow[sx / 4] >> (6 - 2 * (sx % 4))) & 3;
-          ws.targetRow[x / 4] |= v << (6 - 2 * (x % 4));
+          const int shift = 6 - 2 * (x % 4);
+          int level = (nearest[sx / 4] >> (6 - 2 * (sx % 4))) & 3;
+          if (reduceCover && completeRows && (sx | 3) < record.width && flat[sx / 4]) {
+            level = (phase[sx / 4] >> shift) & 3;
+          }
+          target[x / 4] |= level << shift;
         }
+        if (out.write(target, targetBytes) != targetBytes) return false;
+        if (preview && preview->write(target, targetBytes) != targetBytes) preview = nullptr;
       }
-      if (out.write(ws.targetRow, targetBytes) != targetBytes) return false;
       ++targetY;
     }
-    ++sourceY;
-    rowUsed = 0;
   }
   rawTotal += rawLength;
   ++sequence;

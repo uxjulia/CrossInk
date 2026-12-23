@@ -1603,6 +1603,10 @@ bool Epub::hasCoverImage() const {
   return bookMetadataCache && bookMetadataCache->isLoaded() && !bookMetadataCache->coreMetadata.coverItemHref.empty();
 }
 
+bool Epub::hasJpegCover() const {
+  return hasCoverImage() && FsHelpers::hasJpgExtension(bookMetadataCache->coreMetadata.coverItemHref);
+}
+
 std::string Epub::getCoverBmpPath(bool cropped, ImageToneProfile toneProfile) const {
   const auto coverFileName = std::string("cover") + (cropped ? "_crop" : "") + imageTone::cacheSuffix(toneProfile);
   return cachePath + "/" + coverFileName + "_v2.bmp";
@@ -1940,23 +1944,23 @@ bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveCo
       return false;
     }
 
+    // Publish only a complete thumbnail. Reader idle work can stop on input.
+    const auto temp = thumbPath + ".tmp";
     FsFile thumbBmp;
-    if (!Storage.openFileForWrite("EBP", thumbPath, thumbBmp)) {
+    if (!Storage.openFileForWrite("EBP", temp, thumbBmp)) {
       coverJpg.close();
       return false;
     }
-    int THUMB_TARGET_WIDTH = width;
-    int THUMB_TARGET_HEIGHT = height;
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "thumbnail JPG decode");
-    const bool success = JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(
-        coverJpg, thumbBmp, THUMB_TARGET_WIDTH, THUMB_TARGET_HEIGHT, adaptiveContain, monoDither);
-    // Explicitly close() files before leaving the converter path.
+    bool success = JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(
+        coverJpg, thumbBmp, width, height, adaptiveContain, monoDither,
+        cancellation ? cancellation->shouldCancel : nullptr, cancellation ? cancellation->cancelContext : nullptr);
     coverJpg.close();
-    thumbBmp.close();
-
+    if (!thumbBmp.close()) success = false;
+    success = success && !cancelled() && Storage.rename(temp.c_str(), thumbPath.c_str());
     if (!success) {
-      LOG_ERR("EBP", "Failed to generate thumb BMP from JPG cover image");
-      Storage.remove(thumbPath.c_str());
+      if (!cancelled()) LOG_ERR("EBP", "Failed to generate thumb BMP from JPG cover image");
+      Storage.remove(temp.c_str());
     }
     return success;
   } else if (FsHelpers::hasPngExtension(coverImageHref)) {
@@ -2114,7 +2118,9 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
     Print& target;
     const EpubCancellation& stop;
   } output(out, *cancellation);
-  return zip.readFileToStream(path.c_str(), output, chunkSize, allowEarlyStop) && !cancelled();
+  return zip.readFileToStream(path.c_str(), output, chunkSize, allowEarlyStop, cancellation->shouldCancel,
+                              cancellation->cancelContext) &&
+         !cancelled();
 }
 
 bool Epub::extractItemToFile(const std::string& itemHref, const std::string& destPath, const size_t chunkSize) const {
@@ -2298,7 +2304,7 @@ bool Epub::getOptimizerImageDimensions(const std::string& itemHref, uint16_t& wi
 }
 
 bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expectedWidth, const int expectedHeight,
-                                   const std::string& destPxcPath) const {
+                                   const std::string& destPxcPath, Print* preview) const {
   if (expectedWidth <= 0 || expectedHeight <= 0 || expectedWidth > 1024 || expectedHeight > 1024 ||
       !OptimizerFormat::dimensions(expectedWidth, expectedHeight) || destPxcPath.empty())
     return false;
@@ -2319,18 +2325,29 @@ bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expect
   }
   if (!findOptimizerImage(itemHref)) return false;
   const auto& entry = optimizerLastHit;
-  // Both sidecar formats contain final 2-bit pixels. Do not resample their
-  // dither pattern; a different layout size must decode the original image.
-  if (entry.width != expectedWidth || entry.height != expectedHeight) {
-    LOG_DBG("EBP", "Optimizer image dimensions differ; decoding source: %s", itemHref.c_str());
-    return false;
+  const bool resizeCover = entry.width != expectedWidth || entry.height != expectedHeight;
+  if (resizeCover) {
+    // Only the streaming PXC2 decoder can resize. Limit reuse to small,
+    // proportional cover reductions so illustrations and text keep their
+    // original final-size dithering. Allow a pixel of layout rounding.
+    if (entry.format != 2 || !hasCoverImage() || bookMetadataCache->coreMetadata.coverItemHref != entry.href ||
+        expectedWidth > entry.width || expectedHeight > entry.height || expectedWidth * 10 < entry.width * 9 ||
+        expectedHeight * 10 < entry.height * 9 ||
+        std::abs(expectedWidth * entry.height - expectedHeight * entry.width) > std::max(entry.width, entry.height)) {
+      return false;
+    }
   }
-  size_t bytes = 0;
-  if (!getItemSize(entry.pxcHref, &bytes) || bytes != entry.bytes) return false;
+  // PXC2 checks the manifest length, block CRCs and exact byte count
+  // during the stored-entry read. Avoid scanning the ZIP twice.
+  if (entry.format != 2) {
+    size_t bytes = 0;
+    if (!getItemSize(entry.pxcHref, &bytes) || bytes != entry.bytes) return false;
+  }
   const std::string temp = destPxcPath + ".optimizer.tmp";
   Storage.remove(temp.c_str());
   if (entry.format == 2) {
-    // Reused for the reader session, not on the small render-task stack.
+    // Avoid retaining a workspace for the session just to resize the cover.
+    const bool temporaryWorkspace = resizeCover && !optimizerWorkspace;
     if (!optimizerWorkspace) {
       optimizerWorkspace = makeUniqueNoThrow<PxcV2Workspace>();
       if (optimizerWorkspace)
@@ -2341,12 +2358,17 @@ bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expect
       LOG_ERR("EBP", "OOM: PXC2 workspace (%u bytes)", unsigned(sizeof(PxcV2Workspace)));
       return false;
     }
-    FsFile output;
-    if (!Storage.openFileForWrite("EBP", temp, output)) return false;
-    PxcV2 decoder(*optimizerWorkspace, output, entry, expectedWidth, expectedHeight);
-    bool ok = ZipFile(filepath, &zipDirectoryCache).readStoredFileToStream(entry.pxcHref, decoder) &&
-              decoder.finish() && output.size() == pxcByteCount(expectedWidth, expectedHeight);
-    ok = OptimizerFormat::finishCache(output, Storage, ok, temp.c_str(), destPxcPath.c_str(), backup.c_str());
+    auto decode = [&]() {
+      FsFile output;
+      if (!Storage.openFileForWrite("EBP", temp, output)) return false;
+      PxcV2 decoder(*optimizerWorkspace, output, entry, expectedWidth, expectedHeight);
+      if (resizeCover) decoder.preview = preview;
+      const bool ok = ZipFile(filepath, &zipDirectoryCache).readStoredFileToStream(entry.pxcHref, decoder) &&
+                      decoder.finish() && output.size() == pxcByteCount(expectedWidth, expectedHeight);
+      return OptimizerFormat::finishCache(output, Storage, ok, temp.c_str(), destPxcPath.c_str(), backup.c_str());
+    };
+    const bool ok = decode();
+    if (temporaryWorkspace) optimizerWorkspace.reset();
     if (!ok) {
       LOG_ERR("EBP", "PXC2 materialization failed: %s", entry.pxcHref);
       Storage.remove(temp.c_str());
@@ -2386,7 +2408,7 @@ bool Epub::ensureOptimizerImageIndex() {
   return prepareOptimizerIndex(identity.crc32, identity.uncompressedSize);
 }
 
-bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size) {
+bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size, size_t packagedSize) {
   if (!size || size > kOptimizerManifestMaxBytes) return false;
   const ZipFile::EntryIdentity identity{crc, 0, size, true};
   const std::string path = cachePath + "/optimizer-images.idx";
@@ -2398,9 +2420,8 @@ bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size) {
     optimizerIndexReady = true;
     return true;
   }
-  size_t packagedSize = 0;
   bool ok = false;
-  if (getItemSize(kOptimizerIndexPath, &packagedSize)) {
+  if (packagedSize || getItemSize(kOptimizerIndexPath, &packagedSize)) {
     if (packagedSize < 32 || packagedSize > 32 + 208 * 256) return false;
     FsFile output;
     if (!Storage.openFileForWrite("EBP", temp, output)) return false;
@@ -2495,7 +2516,7 @@ bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size) {
 // otherwise cost a full directory scan on every wake. Never persist decrypted data.
 void Epub::loadReaderManifests() {
   CssCacheSource::Identity source{};
-  if (decryptor || !CssCacheSource::read(filepath, 1, kXLocationsMaxBytes, source)) {
+  if (decryptor || !CssCacheSource::read(filepath, 2, kXLocationsMaxBytes, source)) {
     loadXLocations();
     ensureOptimizerImageIndex();
     return;
@@ -2511,7 +2532,7 @@ void Epub::loadReaderManifests() {
   FsFile file;
   if (Storage.openFileForRead("EBP", path, file)) {
     if (file.read(header.data(), sizeof(header)) == sizeof(header) &&
-        std::equal(source.begin(), source.end(), header.begin()) && header[6] <= 1 &&
+        std::equal(source.begin(), source.end(), header.begin()) && header[6] <= 2 &&
         header[7] <= kXLocationsMaxBytes && file.size() == sizeof(header) + header[7]) {
       const size_t size = header[7];
       auto* data = size ? static_cast<uint8_t*>(malloc(size + 1)) : nullptr;
@@ -2524,7 +2545,11 @@ void Epub::loadReaderManifests() {
           data[size] = 0;
           parseLocations(data, size);
         }
-        ensureOptimizerImageIndex();
+        // Valid layouts and pixel caches need no optimizer records. Keep
+        // locations ready for the status bar and defer the ZIP/index scan.
+        // Legacy JSON inflation needs the framebuffer loan available here.
+        readerImageIndexAttemptsLeft = header[6] == 2 && !optimizerIndexReady ? 2 : 0;
+        if (header[6] == 1) ensureOptimizerImageIndex();
         return;
       }
       free(data);
@@ -2551,17 +2576,19 @@ void Epub::loadReaderManifests() {
     }
   }
 
-  // Probe both paths together. Never record an I/O failure as absence.
+  // Probe all three paths together. Never record an I/O failure as absence.
   const auto target = [](const char* name, uint16_t index) {
     const auto n = static_cast<uint16_t>(strlen(name));
     return ZipFile::EntryTarget{ZipFile::fnvHash64(name, n), n, index, name};
   };
-  ZipFile::EntryTarget targets[] = {target(kOptimizerManifestPath, 0), target(kXLocationsPath, 1)};
-  if (targets[0].hash > targets[1].hash) std::swap(targets[0], targets[1]);
-  ZipFile::EntryIdentity entries[2]{};
+  ZipFile::EntryTarget targets[] = {target(kOptimizerManifestPath, 0), target(kXLocationsPath, 1),
+                                    target(kOptimizerIndexPath, 2)};
+  std::sort(std::begin(targets), std::end(targets),
+            [](const auto& a, const auto& b) { return a.hash < b.hash || (a.hash == b.hash && a.len < b.len); });
+  ZipFile::EntryIdentity entries[3]{};
   const int hits =
-      ZipFile(filepath, &zipDirectoryCache).fillEntryIdentities(targets, 2, entries, 2, UINT16_MAX, UINT32_MAX);
-  if (hits != int(entries[0].found) + int(entries[1].found)) {
+      ZipFile(filepath, &zipDirectoryCache).fillEntryIdentities(targets, 3, entries, 3, UINT16_MAX, UINT32_MAX);
+  if (hits != int(entries[0].found) + int(entries[1].found) + int(entries[2].found)) {
     loadXLocations();
     ensureOptimizerImageIndex();
     return;
@@ -2580,7 +2607,8 @@ void Epub::loadReaderManifests() {
     }
   }
   std::copy(source.begin(), source.end(), header.begin());
-  header[6] = entries[0].found;
+  const size_t packagedSize = entries[2].found ? entries[2].uncompressedSize : 0;
+  header[6] = !entries[0].found ? 0 : packagedSize ? 2 : 1;
   header[7] = size;
   header[8] = checksum(data);
   if (data) {
@@ -2590,7 +2618,7 @@ void Epub::loadReaderManifests() {
   } else {
     pendingManifestHeader = header;
   }
-  if (entries[0].found) prepareOptimizerIndex(entries[0].crc32, entries[0].uncompressedSize);
+  if (entries[0].found) prepareOptimizerIndex(entries[0].crc32, entries[0].uncompressedSize, packagedSize);
 }
 
 void Epub::writeManifestCache(const std::array<uint32_t, 9>& header, const uint8_t* data) const {

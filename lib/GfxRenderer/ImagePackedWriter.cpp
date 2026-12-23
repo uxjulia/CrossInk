@@ -11,8 +11,9 @@
 namespace imagePacked {
 Writer::Writer(const glyphBitmap::Target& target, int width, int first, int end, int top, int bottom,
                glyphBitmap::Plane plane, bool absolute, bool whiteAsTransparent, bool enabled,
-               std::span<uint8_t> scratch)
+               std::span<uint8_t> scratch, uint8_t* pairedMsb)
     : target(target),
+      pairedMsb(pairedMsb),
       width(width),
       first(first),
       end(end),
@@ -62,9 +63,10 @@ bool Writer::writeRow(const uint8_t* row, int screenY) {
 void Writer::flush() {
   if (!valid) return;
   const int localY = target.frame.y + first * target.frame.dxY - target.originY;
+  const auto offset = static_cast<size_t>(localY) * target.stride + byte;
   drawStridedBand(storage, stride, valid, {width, first, end},
-                  {target.buffer + static_cast<size_t>(localY) * target.stride + byte, target.stride * target.frame.dxY,
-                   plane, absolute},
+                  {target.buffer + offset, target.stride * target.frame.dxY, plane, absolute,
+                   pairedMsb ? pairedMsb + offset : nullptr},
                   whiteAsTransparent ? WhitePixels::KeepBackground : WhitePixels::Draw);
   valid = 0;
 }

@@ -144,6 +144,9 @@ void BootActivity::onEnter() {
 
   if (!SETTINGS.customBootscreenEnabled || (!tryDrawPinnedBootImage(renderer) && !tryDrawRotatingBootImage(renderer))) {
     drawDefaultBootLogo(renderer);
+#if FREEINK_FB_PSRAM && !defined(SIMULATOR)
+    if (resumingEpub && renderer.supportsAsyncRefresh() && display.tryStartBootLogo()) return;
+#endif
   }
 
   renderer.displayBuffer();

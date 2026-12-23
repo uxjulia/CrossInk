@@ -126,6 +126,19 @@ class ZipCentralDirectory : public testing::Test {
 
 }  // namespace
 
+TEST_F(ZipCentralDirectory, CancelLookupBeforeStreamingAndRetry) {
+  CountingOutput output;
+  int polls = 0;
+  const auto stop = [](void* context) { return ++*static_cast<int*>(context) >= 3; };
+  ZipFile zip(path);
+  const auto& entry = entries.at(3);
+  EXPECT_FALSE(zip.readFileToStream(entry.name.c_str(), output, 8, false, stop, &polls));
+  EXPECT_EQ(polls, 3);
+  EXPECT_TRUE(output.bytes.empty());
+  ASSERT_TRUE(zip.readFileToStream(entry.name.c_str(), output, 8));
+  EXPECT_EQ(output.bytes, entry.data);
+}
+
 TEST_F(ZipCentralDirectory, FreshLookupsFindEveryStoredName) {
   for (const auto& entry : entries) {
     size_t size = 0;

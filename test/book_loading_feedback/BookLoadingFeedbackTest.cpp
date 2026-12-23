@@ -90,6 +90,7 @@ int main() {
 
   feedback.start(ReaderOpeningNotice::DelayedIndexing);
   assert(feedback.defersFirstOpenWork());
+  assert(feedback.isQuietEpubEntry());
   assert(!feedback.hasDrawnOpeningNotice());
   assert(!feedback.showIndexing(renderer));
   testMillis += 449;
@@ -99,12 +100,14 @@ int main() {
   fastOpen.finish();
   ++testMillis;
   assert(!fastOpen.defersFirstOpenWork());
+  assert(!fastOpen.isQuietEpubEntry());
   assert(feedback.showIndexing(renderer));
   assert(!feedback.showIndexing(renderer));
   assert(GUI.draws == 9);
   assert(feedback.hasDrawnOpeningNotice());
   auto afterIndexingCopy = feedback;
   assert(afterIndexingCopy.hasDrawnOpeningNotice());
+  assert(!afterIndexingCopy.isQuietEpubEntry());
   assert(!fastOpen.hasDrawnOpeningNotice());
   assert(!feedback.showIfPending(renderer));
   assert(!afterIndexingCopy.showCachedEpubLoading(renderer));
@@ -118,6 +121,7 @@ int main() {
     assert(!restoredReader.showSlowCachedEpubLoading(renderer));
     assert(!restoredReader.showCachedEpubLoading(renderer));
     assert(!restoredReader.hasDrawnOpeningNotice());
+    assert(!restoredReader.isQuietEpubEntry());
     assert(restoredReader.showIndexing(renderer));
     assert(!restoredReader.showIndexing(renderer));
 
@@ -129,6 +133,7 @@ int main() {
     assert(rebuild.showIndexing(renderer));
     ++testMillis;
     assert(feedback.showSlowCachedEpubLoading(renderer));
+    assert(!feedback.isQuietEpubEntry());
     assert(!feedback.showSlowCachedEpubLoading(renderer));
 
     feedback.start(mode);

@@ -70,6 +70,14 @@ class Epub {
  public:
   void setCancellation(const EpubCancellation* token) { cancellation = token; }
   bool ensureOptimizerImageIndex();
+  // Resolve packaged records before a new section opens the EPUB or an
+  // uncached image is extracted. Retry transient I/O once per open so a
+  // damaged index cannot trigger a ZIP scan for every image.
+  void prepareReaderImageIndex() {
+    if (!readerImageIndexAttemptsLeft) return;
+    --readerImageIndexAttemptsLeft;
+    if (ensureOptimizerImageIndex()) readerImageIndexAttemptsLeft = 0;
+  }
   enum class OpenFailure : uint8_t {
     None,
     OutOfMemory,
@@ -98,9 +106,10 @@ class Epub {
   mutable std::unique_ptr<PxcV2Workspace> optimizerWorkspace;
   uint16_t optimizerIndexCount = 0;
   bool optimizerIndexReady = false;
+  uint8_t readerImageIndexAttemptsLeft = 0;
   bool optimizerManifestAbsent = false;
   void loadReaderManifests();
-  bool prepareOptimizerIndex(uint32_t crc, uint32_t size);
+  bool prepareOptimizerIndex(uint32_t crc, uint32_t size, size_t packagedSize = 0);
   std::array<uint32_t, 9> pendingManifestHeader{};
   void writeManifestCache(const std::array<uint32_t, 9>& header, const uint8_t* data) const;
   bool parseLocations(uint8_t* manifestData, size_t bytesRead);
@@ -193,6 +202,7 @@ class Epub {
   const std::string& getLanguage() const;
   // True when parsed EPUB metadata identifies a cover image. Requires load().
   bool hasCoverImage() const;
+  bool hasJpegCover() const;
   std::string getCoverBmpPath(bool cropped = false, ImageToneProfile toneProfile = ImageToneProfile::Legacy) const;
   bool generateCoverBmp(bool cropped = false, const GfxRenderer* renderer = nullptr, int readerFontId = 0,
                         ImageToneProfile toneProfile = ImageToneProfile::Legacy) const;
@@ -251,10 +261,9 @@ class Epub {
   // cache identity, so callers should treat them as session-only.
   bool getItemIdentity(const std::string& itemHref, ItemIdentity& identity) const;
   bool getOptimizerImageDimensions(const std::string& itemHref, uint16_t& width, uint16_t& height) const;
-  // Seeds the normal local cache from an exact optimizer sidecar, or streams a
-  // bounded nearest-neighbour resize into that cache when the device differs.
+  // Seed exact optimizer images or modestly downscale a PXC2 cover.
   bool seedOptimizerImageCache(const std::string& itemHref, int expectedWidth, int expectedHeight,
-                               const std::string& destPxcPath) const;
+                               const std::string& destPxcPath, Print* preview = nullptr) const;
   BookMetadataCache::SpineEntry getSpineItem(int spineIndex) const;
   BookMetadataCache::TocEntry getTocItem(int tocIndex) const;
   int getSpineItemsCount() const;

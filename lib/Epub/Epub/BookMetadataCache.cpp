@@ -532,6 +532,9 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   }
 
   if (tryExactSizeBatch) {
+    // Allow a chapter, its illustration and its optimized copy plus other assets.
+    // The 64 KiB directory and eight-pass limits still bound uncached scans.
+    const size_t exactScanEntryLimit = 4u * spineCount;
     constexpr size_t reserveBytes = 16 * 1024;
     constexpr size_t reserveContiguousBytes = 4 * 1024;
     const auto heap = byteHeapSnapshot(MemoryPool::Internal);
@@ -553,8 +556,8 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
                   [](const ZipFile::EntryTarget& a, const ZipFile::EntryTarget& b) {
                     return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
                   });
-        if (zip.fillEntryIdentities(batch->targets, targetCount, batch->identities, targetCount,
-                                    /*exactScanEntryLimit=*/2u * spineCount) < 0) {
+        if (zip.fillEntryIdentities(batch->targets, targetCount, batch->identities, targetCount, exactScanEntryLimit) <
+            0) {
           return false;
         }
         for (size_t i = 0; i < targetCount; ++i) {

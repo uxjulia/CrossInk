@@ -1341,7 +1341,8 @@ Inline images use separate target-sized Gray (`_gray_v4.pxc`) and monochrome
 monochrome stores only black (0) and white (3), including in Night Mode. Older
 pixel-cache names are ignored and can be regenerated without invalidating
 chapter layout or reading progress. Optimizer sidecars are only usable for Gray
-and at their exact dimensions; mismatches fall back to the source EPUB image.
+at their exact dimensions. PXC2 covers can also shrink by up to 10% with the
+same aspect ratio. Other size mismatches fall back to the source EPUB image.
 
 ## Prepared EPUB layout
 
@@ -2134,7 +2135,7 @@ copy the next control+1 bytes; 129–255 repeat the next byte 257-control times;
 128 is rejected. Raw DEFLATE must terminate exactly, with no extra input/output.
 Python uses zlib level 8 and `wbits=-15`; the browser uses PackBits/RAW.
 
-The reader reuses a fallibly allocated session workspace (5928 bytes on the
+The reader reuses a fallibly allocated session workspace (6472 bytes on the
 64-bit host; firmware size is compile-time limited below 6500), verifies all
 lengths/CRCs and resizes rows into `img_*.pxc.optimizer.tmp`. It checks size and
 syncs/closes before publishing. On filesystems that cannot rename over an existing
@@ -2773,8 +2774,9 @@ run after it, `u8` reserved) and `lookupCount` lookups (`u16` lookup index,
 ## EPUB `reader-manifests.bin`
 
 Optional for unprotected books. Nine little-endian 32-bit words hold the source
-identity (same six words as the terminal CSS marker, version 1 and limit 65536),
-optimizer manifest presence, X-Locations byte count, and CRC32 of the first
+identity (same six words as the terminal CSS marker, version 2 and limit 65536),
+optimizer status (0 absent, 1 manifest only, 2 packaged image index),
+X-Locations byte count, and CRC32 of the first
 eight words plus the following raw JSON bytes. Zero bytes means no locations.
 Missing or invalid records fall back to the EPUB. Clear the book cache after
 replacing a file while preserving both its size and FAT modification time.

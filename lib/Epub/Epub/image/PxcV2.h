@@ -9,8 +9,7 @@ struct PxcV2Workspace {
   InflateReader inflate;
   uint8_t encoded[2048];
   uint8_t decoded[2049];  // Extra byte proves the DEFLATE stream ends exactly.
-  uint8_t sourceRow[256];
-  uint8_t targetRow[256];
+  uint8_t rows[4][256];   // One four-row Bayer period, packed at two bits per pixel.
 };
 static_assert(sizeof(PxcV2Workspace) < 6500, "Keep the decoder allocation below 6.5 KB");
 
@@ -20,6 +19,9 @@ class PxcV2 final : public Print {
   size_t write(uint8_t b) override { return write(&b, 1); }
   size_t write(const uint8_t* data, size_t size) override;
   bool finish() const;
+  // Optional row copy for the first paint. Only usable after validation
+  // and successful publication of the complete cache.
+  Print* preview = nullptr;
 
  private:
   bool header();

@@ -877,6 +877,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   const bool guideReadingEnabled = spec.guideReadingEnabled;
   const uint8_t wordSpacing = spec.wordSpacing;
   const EpubRenderMode renderMode = spec.renderMode;
+  epub->prepareReaderImageIndex();
   const auto localPath = epub->getSpineItem(spineIndex).href;
   const auto htmlDir = chapterDirectory(*epub, "/content", spineIndex);
   const auto htmlPath = htmlDir + "/" + std::to_string(spineIndex) + ".html";
@@ -1373,6 +1374,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
     }
   }
 
+  epub->prepareReaderImageIndex();
   const auto localPath = epub->getSpineItem(spineIndex).href;
   const auto htmlDir = chapterDirectory(*epub, "/content", spineIndex);
   const auto htmlPath = htmlDir + "/" + std::to_string(spineIndex) + ".html";

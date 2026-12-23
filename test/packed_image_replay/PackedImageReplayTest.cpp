@@ -20,6 +20,8 @@ int main() {
               const int bandHeight = bandStart == 0 ? height : 14;
               std::vector<uint8_t> actual(stride * bandHeight, 0xa5);
               auto expected = actual;
+              std::vector<uint8_t> paired(actual.size(), 0x5a);
+              auto expectedHigh = paired;
               const int baseY = direction < 0 ? height - 1 - imageX : imageX;
               std::vector<uint8_t> row((width + 3) / 4);
               const int clipStart = imageX < 0 ? -imageX : 0;
@@ -31,7 +33,8 @@ int main() {
                                             bandStart,
                                             bandHeight,
                                             {direction < 0 ? 0 : panelWidth - 1, baseY, 0, direction, -direction, 0}},
-                                           width, clipStart, clipEnd, top, bottom, plane, absolute, false, true);
+                                           width, clipStart, clipEnd, top, bottom, plane, absolute, false, true, {},
+                                           plane == Plane::GrayLSB ? paired.data() : nullptr);
                 bool hasPixels = false;
                 for (int x = clipStart; x < clipEnd; ++x) {
                   const int local = baseY + x * direction - bandStart;
@@ -50,6 +53,13 @@ int main() {
                     const int physicalX = direction < 0 ? y : panelWidth - 1 - y;
                     auto& value = expected[localY * stride + physicalX / 8];
                     const unsigned mask = 1u << (7 - (physicalX & 7));
+                    if (plane == Plane::GrayLSB) {
+                      auto& high = expectedHigh[localY * stride + physicalX / 8];
+                      if (absolute)
+                        high = level >= 2 ? high | mask : high & ~mask;
+                      else if (level == 1 || level == 2)
+                        high |= mask;
+                    }
                     if (plane == Plane::BW) {
                       value = level == 3 ? value | mask : value & ~mask;
                     } else if (absolute) {
@@ -63,6 +73,7 @@ int main() {
                 }
               }
               assert(actual == expected);
+              assert(paired == expectedHigh);
             }
           }
         }

@@ -70,7 +70,9 @@ class GfxRenderer {
   int getWriteOriginY() const { return active ? origin : 0; }
   int getWriteRows() const { return active ? rows : height; }
   uint8_t* getWriteTarget() { return active ? target : bw.data(); }
-  void beginStripTarget(uint8_t* p, int y, int count) {
+  uint8_t* imageMsbTarget() const { return pairedTarget; }
+  void beginStripTarget(uint8_t* p, int y, int count, uint8_t* high = nullptr) {
+    pairedTarget = high;
     assert(!active && p && y >= 0 && count > 0 && y + count <= height);
     active = true;
     target = p;
@@ -93,7 +95,7 @@ class GfxRenderer {
     if (pairedTarget) memset(pairedTarget, c, bytes);
   }
   bool combinesGrayscaleBase() const { return combinedBase && !inverted; }
-  void displayGrayscaleBase(int) { events.push_back("combined-base"); }
+  void displayGrayscaleBase(int mode) { events.push_back(mode == 1 ? "clean-base" : "combined-base"); }
   bool supportsDeferredGrayscaleBase() const { return deferredSupported && !inverted; }
   void displayGrayscaleBaseAsync(int) { events.push_back("base"); }
   void copyGrayscalePlanes(const uint8_t* low, const uint8_t* high) {

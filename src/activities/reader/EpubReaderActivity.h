@@ -322,6 +322,7 @@ class EpubReaderActivity final : public Activity {
   bool keptOfferShown = false;
   bool openLookupPending = true;
   bool spineWarmupPending = true;
+  bool homeCoverPending = true;
   bool offerKeptPosition();
   void applyKeptPosition(const KeptPosition::Offer& offer);
   unsigned long pageShownAtMs = 0UL;
@@ -537,6 +538,7 @@ class EpubReaderActivity final : public Activity {
     BuildAhead,
     ContinueIndexing,
     PrepareNextChapter,
+    PrepareHomeCover,
     RefreshCount,
     Relayout
   };

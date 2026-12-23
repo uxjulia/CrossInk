@@ -562,11 +562,25 @@ void HomeActivity::loadRecentBooks(int maxBooks) {
   }
 }
 
+namespace {
+// Home is already visible. Keep it on screen for a single missing cover,
+// but give feedback when a batch of new thumbnails needs generating.
+struct ThumbnailProgress {
+  int count = 0;
+  Rect popupRect;
+
+  void advance(GfxRenderer& renderer, int percent) {
+    if (++count == 1) return;
+    if (count == 2) popupRect = GUI.drawPopup(renderer, tr(STR_LOADING));
+    GUI.fillPopupProgress(renderer, popupRect, std::clamp(percent, 0, 100));
+  }
+};
+}  // namespace
+
 bool HomeActivity::loadCoverGridThumbnails() {
   recentsLoading = true;
-  bool showingLoading = false;
+  ThumbnailProgress progress;
   bool pathsChanged = false;
-  Rect popupRect;
   for (size_t i = 0; i < recentBooks.size(); ++i) {
     auto& book = recentBooks[i];
     if (book.coverState == RecentBook::CoverState::Missing || !Storage.exists(book.path.c_str())) continue;
@@ -597,12 +611,7 @@ bool HomeActivity::loadCoverGridThumbnails() {
       // An interrupted write may have a correct header but no usable pixels.
       Storage.remove(thumbPath.c_str());
     }
-    if (!showingLoading) {
-      showingLoading = true;
-      popupRect = GUI.drawPopup(renderer, tr(STR_LOADING));
-    }
-    // fillPopupProgress() refreshes the panel itself.
-    GUI.fillPopupProgress(renderer, popupRect, static_cast<int>(100 * i / std::max<size_t>(1, recentBooks.size())));
+    progress.advance(renderer, static_cast<int>(100 * i / recentBooks.size()));
     if (FsHelpers::hasEpubExtension(book.path)) {
       auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
       if (!epub) {
@@ -624,7 +633,7 @@ bool HomeActivity::loadCoverGridThumbnails() {
   recentsLoaded = true;
   recentsLoading = false;
   // The loading popup or newly resolved artwork must be replaced by a repaint.
-  return showingLoading || pathsChanged;
+  return progress.count > 0 || pathsChanged;
 }
 
 void HomeActivity::loadAllBookStats() {
@@ -642,23 +651,15 @@ void HomeActivity::loadAllBookStats() {
 
 void HomeActivity::loadRecentCovers(int coverHeight) {
   recentsLoading = true;
-  bool showingLoading = false;
-  Rect popupRect;
-  // Every thumbnail generation path shows progress before its ZIP/image work.
-  auto showLoadingProgress = [&](const int value) {
-    if (!showingLoading) {
-      showingLoading = true;
-      // Thumbnail generation may need a 32 KB contiguous inflate buffer. The
-      // Home cover snapshot is only a redraw cache, so release it before ZIP
-      // work. Keep it when every thumbnail already exists: navigation can then
-      // restore the cover from RAM instead of decoding it from SD again.
-      if (coverBuffer) {
-        freeCoverBuffer();
-        coverRendered = false;
-      }
-      popupRect = GUI.drawPopup(renderer, tr(STR_LOADING));
+  ThumbnailProgress thumbnails;
+  auto prepareThumbnail = [&](int percent) {
+    // Release the redraw cache even when there is no popup. ZIP inflation
+    // can require a contiguous 32 KiB allocation on the first cover.
+    if (coverBuffer) {
+      freeCoverBuffer();
+      coverRendered = false;
     }
-    GUI.fillPopupProgress(renderer, popupRect, std::clamp(value, 0, 100));  // refreshes the panel itself
+    thumbnails.advance(renderer, percent);
   };
 
   const bool isCarouselTheme =
@@ -694,7 +695,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
         if (centerMissing || sideMissing) {
           if (FsHelpers::hasEpubExtension(book.path)) {
             Epub epub(book.path, "/.crosspoint");
-            showLoadingProgress(10 + progress * progressIncrement);
+            prepareThumbnail(10 + progress * progressIncrement);
             if (!epub.load(true, true, Epub::XLocationLoadMode::Skip)) {
               LOG_ERR("HOME", "carousel: failed to load EPUB cache for thumb generation: %s", book.path.c_str());
               coverRendered = false;
@@ -725,7 +726,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
           } else if (FsHelpers::hasXtcExtension(book.path)) {
             Xtc xtc(book.path, "/.crosspoint");
             if (xtc.load()) {
-              showLoadingProgress(10 + progress * progressIncrement);
+              prepareThumbnail(10 + progress * progressIncrement);
               bool success = true;
               if (centerMissing)
                 success =
@@ -754,7 +755,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
         if (coverPath.empty() || !Storage.exists(coverPath.c_str())) {
           if (FsHelpers::hasEpubExtension(book.path)) {
             Epub epub(book.path, "/.crosspoint");
-            showLoadingProgress(10 + progress * progressIncrement);
+            prepareThumbnail(10 + progress * progressIncrement);
             if (!epub.load(true, true, Epub::XLocationLoadMode::Skip)) {
               LOG_ERR("HOME", "failed to load EPUB cache for thumb generation: %s", book.path.c_str());
               coverRendered = false;
@@ -776,7 +777,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
           } else if (FsHelpers::hasXtcExtension(book.path)) {
             Xtc xtc(book.path, "/.crosspoint");
             if (xtc.load()) {
-              showLoadingProgress(10 + progress * progressIncrement);
+              prepareThumbnail(10 + progress * progressIncrement);
               const bool success = useExactHomeThumb ? xtc.generateThumbBmp(static_cast<uint16_t>(homeCover.width),
                                                                             static_cast<uint16_t>(homeCover.height))
                                                      : xtc.generateThumbBmp(coverHeight);
