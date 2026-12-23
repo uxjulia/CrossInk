@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "format": "CrossInk flat YAML v1",
-  "firmwareVersion": "2.0.0",
+  "firmwareVersion": "2.1.0",
   "status": "release-build",
-  "sourceCommit": "2cdd6117568c8877c3180d5fac8d5b20e55d1ac7",
-  "englishSourceSha256": "119f63665cec025e3b285ccd595f980cff1b3eda407e2814efe0037f27791534",
-  "keysetSha256": "fd9ee9fdb86f0ce76fcbdf570abaca35fd315069b87c51809b9e0ad4c444a058",
+  "sourceCommit": "1a79aeb7d328e44574613245a56668b8608ec906",
+  "englishSourceSha256": "d8dce0453e6d7dccec1ddbece4633b209f5449eee1b70292a37436be6ad1ea9b",
+  "keysetSha256": "dfb62b474a8d4c631f0583ab28826508f7e91e8504d3bffe5e472340b354852d",
   "template": {
     "filename": "english_template.yaml",
-    "sha256": "8ce5621fb2642189d4d98e74a68d210f7dd374c1e9de08ecdede99612bdb36df"
+    "sha256": "2c8048af35c65da57fc83254a9532c6d6baa75239aabe19be75a8678a69858bb"
   },
   "limits": {
     "sourceBytes": 262144,
@@ -34,8 +34,8 @@
       "code": "ES",
       "name": "Español",
       "translation": {
-        "filename": "translations/77160f93e328a58b4886f5777da75c1d077da4a2f0ce92783747f4e0d6d7b311.yaml",
-        "sha256": "77160f93e328a58b4886f5777da75c1d077da4a2f0ce92783747f4e0d6d7b311",
+        "filename": "translations/2e61d213ba36a65d84f55e4fd24ab06666105b26f80e2f0e5711806ea856777e.yaml",
+        "sha256": "2e61d213ba36a65d84f55e4fd24ab06666105b26f80e2f0e5711806ea856777e",
         "omittedKeys": 0
       }
     },
@@ -43,8 +43,8 @@
       "code": "FR",
       "name": "Français",
       "translation": {
-        "filename": "translations/79d3a49066f51a330230b6b0f5e2a6dbff4b4f8d054f306057d66708b59f97a1.yaml",
-        "sha256": "79d3a49066f51a330230b6b0f5e2a6dbff4b4f8d054f306057d66708b59f97a1",
+        "filename": "translations/b1ae8fa1393dff83e250359c0c5b429b1b02c11c98c50c2cf4dbaf6579620e30.yaml",
+        "sha256": "b1ae8fa1393dff83e250359c0c5b429b1b02c11c98c50c2cf4dbaf6579620e30",
         "omittedKeys": 0
       }
     },
@@ -52,8 +52,8 @@
       "code": "DE",
       "name": "Deutsch",
       "translation": {
-        "filename": "translations/19aef4834e1c614725f94cccde12a478c88c42d378859faeefda13296875e261.yaml",
-        "sha256": "19aef4834e1c614725f94cccde12a478c88c42d378859faeefda13296875e261",
+        "filename": "translations/d3bad56848a67592189764aef1555b4603edcda23349506a25e21efe45a92c0c.yaml",
+        "sha256": "d3bad56848a67592189764aef1555b4603edcda23349506a25e21efe45a92c0c",
         "omittedKeys": 0
       }
     },
@@ -61,8 +61,8 @@
       "code": "CS",
       "name": "Čeština",
       "translation": {
-        "filename": "translations/4c131dcf5c63fa862e2070e6b07972686c221f3d202d308d59db42a68999c96e.yaml",
-        "sha256": "4c131dcf5c63fa862e2070e6b07972686c221f3d202d308d59db42a68999c96e",
+        "filename": "translations/86e23cf05c7fc103e16d90869b86305ab043153049ab598b7e0147d193933cc9.yaml",
+        "sha256": "86e23cf05c7fc103e16d90869b86305ab043153049ab598b7e0147d193933cc9",
         "omittedKeys": 0
       }
     },
@@ -70,8 +70,8 @@
       "code": "PT",
       "name": "Português (Brasil)",
       "translation": {
-        "filename": "translations/fbf2bea5810a1f1416e03e9602000773ef53d5063345f47ef804f03c607b764f.yaml",
-        "sha256": "fbf2bea5810a1f1416e03e9602000773ef53d5063345f47ef804f03c607b764f",
+        "filename": "translations/a5f7e4e0d5adec4017fd59c7f5180eaaf1e2b4f1a9fb8efadf96731a933a391e.yaml",
+        "sha256": "a5f7e4e0d5adec4017fd59c7f5180eaaf1e2b4f1a9fb8efadf96731a933a391e",
         "omittedKeys": 0
       }
     },
@@ -79,8 +79,8 @@
       "code": "RU",
       "name": "Русский",
       "translation": {
-        "filename": "translations/40f2ac19cf482402360a03d27110a94ae0d420f9a2ab181c73f8a98bde5e1aac.yaml",
-        "sha256": "40f2ac19cf482402360a03d27110a94ae0d420f9a2ab181c73f8a98bde5e1aac",
+        "filename": "translations/552eb5669330aa1e34ccdd0958b0b092f5c8367834de32bf362b298ee280fcfe.yaml",
+        "sha256": "552eb5669330aa1e34ccdd0958b0b092f5c8367834de32bf362b298ee280fcfe",
         "omittedKeys": 0
       }
     },
@@ -88,8 +88,8 @@
       "code": "SV",
       "name": "Svenska",
       "translation": {
-        "filename": "translations/6d038edb066d3fac59dbc6c0b8d3b26802a8ff571c82ed08b990359049bdb1ff.yaml",
-        "sha256": "6d038edb066d3fac59dbc6c0b8d3b26802a8ff571c82ed08b990359049bdb1ff",
+        "filename": "translations/4d5baac156eec0c4f15c721265792cc23e3f97ac1d158680fe14789f41ea0534.yaml",
+        "sha256": "4d5baac156eec0c4f15c721265792cc23e3f97ac1d158680fe14789f41ea0534",
         "omittedKeys": 0
       }
     },
@@ -97,8 +97,8 @@
       "code": "RO",
       "name": "Română",
       "translation": {
-        "filename": "translations/0c5d93409c6a8c5ef5c548ccf40a32ef4abe99fd9aaa303106f360dbceaac94f.yaml",
-        "sha256": "0c5d93409c6a8c5ef5c548ccf40a32ef4abe99fd9aaa303106f360dbceaac94f",
+        "filename": "translations/87037df1faf2590c898f16392fba7f74564b64627ae0d753d47c11e123bb124c.yaml",
+        "sha256": "87037df1faf2590c898f16392fba7f74564b64627ae0d753d47c11e123bb124c",
         "omittedKeys": 0
       }
     },
@@ -106,8 +106,8 @@
       "code": "CA",
       "name": "Català",
       "translation": {
-        "filename": "translations/8a4b9a7479c0bfd64c51de05c82485ad86c254bc88e12cc23394f453f095bc79.yaml",
-        "sha256": "8a4b9a7479c0bfd64c51de05c82485ad86c254bc88e12cc23394f453f095bc79",
+        "filename": "translations/05267f82c9a97b29dace9bbfe043411094d05f60b46cd997f2f0b231776f622a.yaml",
+        "sha256": "05267f82c9a97b29dace9bbfe043411094d05f60b46cd997f2f0b231776f622a",
         "omittedKeys": 0
       }
     },
@@ -115,8 +115,8 @@
       "code": "UK",
       "name": "Українська",
       "translation": {
-        "filename": "translations/47369d60a515c96cf20a67d1e8c250c21b87285406ebcca55261c9bef2d57309.yaml",
-        "sha256": "47369d60a515c96cf20a67d1e8c250c21b87285406ebcca55261c9bef2d57309",
+        "filename": "translations/b42e76f2b020ee69b70c7817065069d39ce3ae0f2804e7cc5843677754edf00a.yaml",
+        "sha256": "b42e76f2b020ee69b70c7817065069d39ce3ae0f2804e7cc5843677754edf00a",
         "omittedKeys": 0
       }
     },
@@ -124,8 +124,8 @@
       "code": "BE",
       "name": "Беларуская",
       "translation": {
-        "filename": "translations/79f544a37f8c12951f86bd03c58e86bfba75a098e325721e2c4a073fc1e03ef5.yaml",
-        "sha256": "79f544a37f8c12951f86bd03c58e86bfba75a098e325721e2c4a073fc1e03ef5",
+        "filename": "translations/66954af932d631a0e3724f45ba05c4a0abc7f650869e05ddfa4aa7c6881eac96.yaml",
+        "sha256": "66954af932d631a0e3724f45ba05c4a0abc7f650869e05ddfa4aa7c6881eac96",
         "omittedKeys": 0
       }
     },
@@ -133,8 +133,8 @@
       "code": "IT",
       "name": "Italiano",
       "translation": {
-        "filename": "translations/d8bfaa79197c6e08eecf99d57d75896fb146384cda5883118a4099acffea02ec.yaml",
-        "sha256": "d8bfaa79197c6e08eecf99d57d75896fb146384cda5883118a4099acffea02ec",
+        "filename": "translations/98a029aed69ca703f134f4827f5ec89cbd7155c78d29823009f35feb98b0ff4f.yaml",
+        "sha256": "98a029aed69ca703f134f4827f5ec89cbd7155c78d29823009f35feb98b0ff4f",
         "omittedKeys": 0
       }
     },
@@ -142,8 +142,8 @@
       "code": "PL",
       "name": "Polski",
       "translation": {
-        "filename": "translations/1dd0306ff7f50805da3b0cd072e5ad487b324bf79fab57769a3b968e608a0e4a.yaml",
-        "sha256": "1dd0306ff7f50805da3b0cd072e5ad487b324bf79fab57769a3b968e608a0e4a",
+        "filename": "translations/ddd295f3237f35a8cf291abfd40e5d1992e50456749d5cb93dbe2090a494347d.yaml",
+        "sha256": "ddd295f3237f35a8cf291abfd40e5d1992e50456749d5cb93dbe2090a494347d",
         "omittedKeys": 0
       }
     },
@@ -151,8 +151,8 @@
       "code": "FI",
       "name": "Suomi",
       "translation": {
-        "filename": "translations/e8d08f1c8dee115ffa9617d799608853d4db8f4edb5a795108df9d05f152a371.yaml",
-        "sha256": "e8d08f1c8dee115ffa9617d799608853d4db8f4edb5a795108df9d05f152a371",
+        "filename": "translations/6c1d139d6bf5c5a01f21a90380ec8a4b4c239b245db20daa1c53a77fd575d66a.yaml",
+        "sha256": "6c1d139d6bf5c5a01f21a90380ec8a4b4c239b245db20daa1c53a77fd575d66a",
         "omittedKeys": 0
       }
     },
@@ -160,8 +160,8 @@
       "code": "DA",
       "name": "Dansk",
       "translation": {
-        "filename": "translations/f08a95c6229e02e8559677f1759bd589b7dbd77d1de194f9ed857514b994cb21.yaml",
-        "sha256": "f08a95c6229e02e8559677f1759bd589b7dbd77d1de194f9ed857514b994cb21",
+        "filename": "translations/107a11fadcf130ae0dff626b79f39865d7a8ee1cb0999cef1165b3bc8dd2918d.yaml",
+        "sha256": "107a11fadcf130ae0dff626b79f39865d7a8ee1cb0999cef1165b3bc8dd2918d",
         "omittedKeys": 0
       }
     },
@@ -169,8 +169,8 @@
       "code": "NL",
       "name": "Nederlands",
       "translation": {
-        "filename": "translations/ee144a43700a8e6e40bc9292a75c2ffbbef8c3ec7b71230bc6e85db7f501f89e.yaml",
-        "sha256": "ee144a43700a8e6e40bc9292a75c2ffbbef8c3ec7b71230bc6e85db7f501f89e",
+        "filename": "translations/6690953c32bf2f49b5b3c44436e93e9b928d54a7a26182a82f927c4183eb5668.yaml",
+        "sha256": "6690953c32bf2f49b5b3c44436e93e9b928d54a7a26182a82f927c4183eb5668",
         "omittedKeys": 0
       }
     },
@@ -178,8 +178,8 @@
       "code": "TR",
       "name": "Türkçe",
       "translation": {
-        "filename": "translations/4002102e395449535abf6a4d91c42430f2b8bdc73e8e07fd871ad060fa8a360e.yaml",
-        "sha256": "4002102e395449535abf6a4d91c42430f2b8bdc73e8e07fd871ad060fa8a360e",
+        "filename": "translations/35ff45a1555537ac4066f6d55408378382b7f7303506b801c0ad2da958dd0586.yaml",
+        "sha256": "35ff45a1555537ac4066f6d55408378382b7f7303506b801c0ad2da958dd0586",
         "omittedKeys": 0
       }
     },
@@ -187,8 +187,8 @@
       "code": "KK",
       "name": "Қазақша",
       "translation": {
-        "filename": "translations/d4cb7a84e63bd57843bec2580442591d205baa10e2d7255e14cced2db09d3de1.yaml",
-        "sha256": "d4cb7a84e63bd57843bec2580442591d205baa10e2d7255e14cced2db09d3de1",
+        "filename": "translations/85ea82e7a2d8171f7c3f453a344c6d481050316ca087d60ed829125877b82f15.yaml",
+        "sha256": "85ea82e7a2d8171f7c3f453a344c6d481050316ca087d60ed829125877b82f15",
         "omittedKeys": 0
       }
     },
@@ -196,8 +196,8 @@
       "code": "HU",
       "name": "Magyar",
       "translation": {
-        "filename": "translations/7f52549f85882cce8aa4ba7f207ecada097d16fab6aee67ddf533a6a5139153f.yaml",
-        "sha256": "7f52549f85882cce8aa4ba7f207ecada097d16fab6aee67ddf533a6a5139153f",
+        "filename": "translations/b4a907039b9f0be093ee7ea4ace8c6b72394bde298794ec6f6e178855de643b5.yaml",
+        "sha256": "b4a907039b9f0be093ee7ea4ace8c6b72394bde298794ec6f6e178855de643b5",
         "omittedKeys": 0
       }
     },
@@ -205,8 +205,8 @@
       "code": "LT",
       "name": "Lietuvių",
       "translation": {
-        "filename": "translations/81405649432254136942d630fc82faedecab4e9c3e7f6ed758338d4ad81cd459.yaml",
-        "sha256": "81405649432254136942d630fc82faedecab4e9c3e7f6ed758338d4ad81cd459",
+        "filename": "translations/0a00265495f2a1083e9077606c2d435b30a75a8422b0a96a5416afd9d04203a2.yaml",
+        "sha256": "0a00265495f2a1083e9077606c2d435b30a75a8422b0a96a5416afd9d04203a2",
         "omittedKeys": 0
       }
     },
@@ -214,8 +214,8 @@
       "code": "SI",
       "name": "Slovenščina",
       "translation": {
-        "filename": "translations/4316543fb92ac2ff56ee78f2f5b28c9552033d32ee96eaa010f2c51a2d716da5.yaml",
-        "sha256": "4316543fb92ac2ff56ee78f2f5b28c9552033d32ee96eaa010f2c51a2d716da5",
+        "filename": "translations/44c18ab02bef8ca52d4c8fba85625683713120da7988cd3802250a5bd398973e.yaml",
+        "sha256": "44c18ab02bef8ca52d4c8fba85625683713120da7988cd3802250a5bd398973e",
         "omittedKeys": 0
       }
     },
@@ -223,8 +223,8 @@
       "code": "CAV",
       "name": "Valencià",
       "translation": {
-        "filename": "translations/ccdaff6c3d2c3dd3c7af6053562a44ccc0231ef40c71222e59e85673f80dbc41.yaml",
-        "sha256": "ccdaff6c3d2c3dd3c7af6053562a44ccc0231ef40c71222e59e85673f80dbc41",
+        "filename": "translations/95bedc87ef89dffdff8bbe0d7d505e8fc3367c4be9e9f07f760e347c6c4dc383.yaml",
+        "sha256": "95bedc87ef89dffdff8bbe0d7d505e8fc3367c4be9e9f07f760e347c6c4dc383",
         "omittedKeys": 0
       }
     },
@@ -232,8 +232,8 @@
       "code": "HE",
       "name": "עברית",
       "translation": {
-        "filename": "translations/484ec93e31957d440b0eae9b3687902996eb15cb133e18778377b0e2059ff67c.yaml",
-        "sha256": "484ec93e31957d440b0eae9b3687902996eb15cb133e18778377b0e2059ff67c",
+        "filename": "translations/d3838906ae2be8aac9bfbee29ef5b723bcb52c20b721e6a20dab1043fbddda07.yaml",
+        "sha256": "d3838906ae2be8aac9bfbee29ef5b723bcb52c20b721e6a20dab1043fbddda07",
         "omittedKeys": 0
       }
     },
@@ -241,8 +241,8 @@
       "code": "VI",
       "name": "Tiếng Việt",
       "translation": {
-        "filename": "translations/9aa9aea97111cb9411c9071fe0a5ffdfd40ac847aab34c90cf35ff5f12b09e75.yaml",
-        "sha256": "9aa9aea97111cb9411c9071fe0a5ffdfd40ac847aab34c90cf35ff5f12b09e75",
+        "filename": "translations/99717c332a7d59797fb8b32b8829b017f49ee83945b74f0503168536009efd0b.yaml",
+        "sha256": "99717c332a7d59797fb8b32b8829b017f49ee83945b74f0503168536009efd0b",
         "omittedKeys": 0
       }
     },
@@ -250,8 +250,8 @@
       "code": "SK",
       "name": "Slovenčina",
       "translation": {
-        "filename": "translations/b6bcec216217adfff3310828f45c5922f71afbbc3d2cc162de8c4fadbfce5b7f.yaml",
-        "sha256": "b6bcec216217adfff3310828f45c5922f71afbbc3d2cc162de8c4fadbfce5b7f",
+        "filename": "translations/67467a0c16b75a06169e5516b34fe9981ba3f9e8d4b6f4d6089ecf0af96df44f.yaml",
+        "sha256": "67467a0c16b75a06169e5516b34fe9981ba3f9e8d4b6f4d6089ecf0af96df44f",
         "omittedKeys": 0
       }
     },
@@ -259,8 +259,8 @@
       "code": "PT2",
       "name": "Português (Portugal)",
       "translation": {
-        "filename": "translations/9f14e90c979624f0542d33a3a9fe3fed903121f5bfdcaa4cfb790c0119b71f24.yaml",
-        "sha256": "9f14e90c979624f0542d33a3a9fe3fed903121f5bfdcaa4cfb790c0119b71f24",
+        "filename": "translations/2fdb08d827b81e885f116ef99c592c7ebaa7e24f18e8a0f63fe791d3d7a83e28.yaml",
+        "sha256": "2fdb08d827b81e885f116ef99c592c7ebaa7e24f18e8a0f63fe791d3d7a83e28",
         "omittedKeys": 0
       }
     },
@@ -268,8 +268,8 @@
       "code": "AR",
       "name": "العربية",
       "translation": {
-        "filename": "translations/0ffe05188d994c54bb75488954a35105c91b4e35349b2fff547077a9f5ce1259.yaml",
-        "sha256": "0ffe05188d994c54bb75488954a35105c91b4e35349b2fff547077a9f5ce1259",
+        "filename": "translations/309a759df33d90c9e3ec6b0e07bc170063b51578563eb61080fbfcce9ebe9a93.yaml",
+        "sha256": "309a759df33d90c9e3ec6b0e07bc170063b51578563eb61080fbfcce9ebe9a93",
         "omittedKeys": 0
       }
     },
@@ -277,8 +277,8 @@
       "code": "ET",
       "name": "Eesti",
       "translation": {
-        "filename": "translations/708248b93b108a2d4dbb92d1c55e59a145eb449d47b0bd9c836c6791817e2fc3.yaml",
-        "sha256": "708248b93b108a2d4dbb92d1c55e59a145eb449d47b0bd9c836c6791817e2fc3",
+        "filename": "translations/7986482f4690358b84f3df287db18131471ad66a74c01f37056dc84a9a136d43.yaml",
+        "sha256": "7986482f4690358b84f3df287db18131471ad66a74c01f37056dc84a9a136d43",
         "omittedKeys": 0
       }
     },
@@ -286,8 +286,8 @@
       "code": "NB",
       "name": "Norsk bokmål",
       "translation": {
-        "filename": "translations/229b11ca39db7497c6cc6ef6ec9fad09871d55aca90189929559ca76007403e4.yaml",
-        "sha256": "229b11ca39db7497c6cc6ef6ec9fad09871d55aca90189929559ca76007403e4",
+        "filename": "translations/77816362248f1c4cd6b4fe5844d8b31ec2b495a990ae310dfc720dddeada810a.yaml",
+        "sha256": "77816362248f1c4cd6b4fe5844d8b31ec2b495a990ae310dfc720dddeada810a",
         "omittedKeys": 0
       }
     },
@@ -295,8 +295,8 @@
       "code": "BS",
       "name": "Bosanski",
       "translation": {
-        "filename": "translations/16e4db2caaa8cf0d72fd5a241bf60f3741b266eab0d6c9d48f95dd35d04cf4f7.yaml",
-        "sha256": "16e4db2caaa8cf0d72fd5a241bf60f3741b266eab0d6c9d48f95dd35d04cf4f7",
+        "filename": "translations/523014df8cbf069ca7d720182ac0ec8e317808ed45c5fc4c97600a5407f0cfba.yaml",
+        "sha256": "523014df8cbf069ca7d720182ac0ec8e317808ed45c5fc4c97600a5407f0cfba",
         "omittedKeys": 0
       }
     },
@@ -304,8 +304,8 @@
       "code": "ID",
       "name": "Bahasa Indonesia",
       "translation": {
-        "filename": "translations/cac2e682dac2280cde17f85d55ae0c9596d8a018e6888c8a65daa82b91fee119.yaml",
-        "sha256": "cac2e682dac2280cde17f85d55ae0c9596d8a018e6888c8a65daa82b91fee119",
+        "filename": "translations/69b8a218e238a5e56d1e90c8edba76917ce6a5ab8ca01fa4d7ec7ff4e532d7a9.yaml",
+        "sha256": "69b8a218e238a5e56d1e90c8edba76917ce6a5ab8ca01fa4d7ec7ff4e532d7a9",
         "omittedKeys": 0
       }
     },
@@ -313,8 +313,8 @@
       "code": "BG",
       "name": "Български",
       "translation": {
-        "filename": "translations/85551074a007133a5a03313ce5119501fd6afdd20e63b13e81a86adfce5d6743.yaml",
-        "sha256": "85551074a007133a5a03313ce5119501fd6afdd20e63b13e81a86adfce5d6743",
+        "filename": "translations/c5258846f519e3a3ae883e688c7c5080a95a065e0e0a4c897b9fa7b5ee2dcf4a.yaml",
+        "sha256": "c5258846f519e3a3ae883e688c7c5080a95a065e0e0a4c897b9fa7b5ee2dcf4a",
         "omittedKeys": 0
       }
     },
@@ -322,8 +322,8 @@
       "code": "AZ",
       "name": "Azərbaycanca",
       "translation": {
-        "filename": "translations/8715a5f01074d1b3376bb1b7ddbb616f9e37ad9c8fb0233004b0e47bc2767cac.yaml",
-        "sha256": "8715a5f01074d1b3376bb1b7ddbb616f9e37ad9c8fb0233004b0e47bc2767cac",
+        "filename": "translations/5f369189bc7c0bb41ad1c956bd92e8711c317b534150a7bbb66d909d93b86290.yaml",
+        "sha256": "5f369189bc7c0bb41ad1c956bd92e8711c317b534150a7bbb66d909d93b86290",
         "omittedKeys": 0
       }
     },
@@ -331,8 +331,8 @@
       "code": "FA",
       "name": "فارسی",
       "translation": {
-        "filename": "translations/8a524e020d3af935a3772a101532cac9a9455a42df8e5b7ea7620f0c828c4756.yaml",
-        "sha256": "8a524e020d3af935a3772a101532cac9a9455a42df8e5b7ea7620f0c828c4756",
+        "filename": "translations/4a88dab5c466758e7757b2605a0c7d439a27cc6d89943e8ae8f16076759963a9.yaml",
+        "sha256": "4a88dab5c466758e7757b2605a0c7d439a27cc6d89943e8ae8f16076759963a9",
         "omittedKeys": 0
       }
     }
@@ -445,7 +445,7 @@
     },
     {
       "key": "STR_NO_OPEN_BOOK",
-      "english": "No open book",
+      "english": "No Open Book",
       "formatted": false,
       "signature": null,
       "active": true
@@ -459,7 +459,7 @@
     },
     {
       "key": "STR_NO_FILES_FOUND",
-      "english": "No files found",
+      "english": "No Files Found",
       "formatted": false,
       "signature": null,
       "active": true
@@ -473,21 +473,21 @@
     },
     {
       "key": "STR_NO_CHAPTERS",
-      "english": "No chapters",
+      "english": "No Chapters",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_END_OF_BOOK",
-      "english": "End of book",
+      "english": "End of Book",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_EMPTY_CHAPTER",
-      "english": "Empty chapter",
+      "english": "Empty Chapter",
       "formatted": false,
       "signature": null,
       "active": true
@@ -522,35 +522,35 @@
     },
     {
       "key": "STR_MEMORY_ERROR",
-      "english": "Memory error",
+      "english": "Memory Error",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PREVIEW_UNAVAILABLE",
-      "english": "Preview unavailable",
+      "english": "Preview Unavailable",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PAGE_LOAD_ERROR",
-      "english": "Page load error",
+      "english": "Page Load Error",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_EMPTY_FILE",
-      "english": "Empty file",
+      "english": "Empty File",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_OUT_OF_BOUNDS",
-      "english": "Out of bounds",
+      "english": "Out of Bounds",
       "formatted": false,
       "signature": null,
       "active": true
@@ -571,7 +571,7 @@
     },
     {
       "key": "STR_NO_NETWORKS",
-      "english": "No networks found",
+      "english": "No Networks Found",
       "formatted": false,
       "signature": null,
       "active": true
@@ -699,7 +699,7 @@
     },
     {
       "key": "STR_USB_DRIVE_CONNECTED",
-      "english": "USB Drive connected",
+      "english": "USB Drive Connected",
       "formatted": false,
       "signature": null,
       "active": true
@@ -707,6 +707,20 @@
     {
       "key": "STR_USB_DRIVE_EJECT_HINT",
       "english": "Eject the drive on your computer, or disconnect the cable, to return Home.",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_USB_DRIVE_DISCONNECT",
+      "english": "Disconnect USB Drive",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_USB_DRIVE_DISCONNECT_WARNING",
+      "english": "Safely eject on your computer and unplug first. Unsaved transfers may be lost.",
       "formatted": false,
       "signature": null,
       "active": true
@@ -783,28 +797,28 @@
     },
     {
       "key": "STR_NEARBY_RECEIVE_FOLDER",
-      "english": "Nearby receive folder",
+      "english": "Nearby Receive Folder",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_SELECT_RECEIVE_FOLDER",
-      "english": "Select receive folder",
+      "english": "Select Receive Folder",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_START_RECEIVING",
-      "english": "Start receiving",
+      "english": "Start Receiving",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_CHANGE_FOLDER",
-      "english": "Change folder",
+      "english": "Change Folder",
       "formatted": false,
       "signature": null,
       "active": true
@@ -832,7 +846,7 @@
     },
     {
       "key": "STR_KEEP_BOTH",
-      "english": "Keep both",
+      "english": "Keep Both",
       "formatted": false,
       "signature": null,
       "active": true
@@ -860,7 +874,7 @@
     },
     {
       "key": "STR_NEARBY_TRANSFER_INCOMING",
-      "english": "Incoming file",
+      "english": "Incoming File",
       "formatted": false,
       "signature": null,
       "active": true
@@ -918,7 +932,7 @@
     },
     {
       "key": "STR_NEARBY_TRANSFER_UNSUPPORTED",
-      "english": "Unsupported file type",
+      "english": "Unsupported File Type",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1086,7 +1100,7 @@
     },
     {
       "key": "STR_MAC_ADDRESS",
-      "english": "MAC address:",
+      "english": "MAC Address:",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1107,14 +1121,14 @@
     },
     {
       "key": "STR_ADD_HIDDEN_NETWORK",
-      "english": "Add hidden network...",
+      "english": "Add Hidden Network...",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ENTER_WIFI_SSID",
-      "english": "Enter network name (SSID)",
+      "english": "Enter Network Name (SSID)",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1212,7 +1226,7 @@
     },
     {
       "key": "STR_QUICK_RESUME_TIMEOUT",
-      "english": "Quick Resume on Timeout",
+      "english": "Quick Resume on Auto-Sleep",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1248,6 +1262,27 @@
     {
       "key": "STR_READER_DARK_MODE",
       "english": "Dark Mode",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_DARK_MODE_SCHEDULE",
+      "english": "Dark Mode Schedule",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_DARK_MODE_ON_AT",
+      "english": "Turn On At",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_DARK_MODE_OFF_AT",
+      "english": "Turn Off At",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1338,7 +1373,7 @@
     },
     {
       "key": "STR_TWO_FINGER_ROTATION",
-      "english": "Two-finger Screen Rotation",
+      "english": "Two-Finger Screen Rotation",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1352,7 +1387,7 @@
     },
     {
       "key": "STR_TWO_FINGER_SWIPE",
-      "english": "Two-finger Swipe",
+      "english": "Two-Finger Swipe",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1513,14 +1548,14 @@
     },
     {
       "key": "STR_EOB_CONTINUE_WITH",
-      "english": "Continue with",
+      "english": "Continue With",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_SHORT_PWR_BTN",
-      "english": "Short-press",
+      "english": "Short-Press",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1583,7 +1618,7 @@
     },
     {
       "key": "STR_FRONT_BTN_FOLLOW_ORIENTATION",
-      "english": "Orient front buttons",
+      "english": "Orient Front Buttons",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1856,21 +1891,21 @@
     },
     {
       "key": "STR_DICT_NO_DICT_SET",
-      "english": "No dictionary set",
+      "english": "No Dictionary Set",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_DICT_NO_WORD",
-      "english": "No word",
+      "english": "No Word",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_DICT_LOOKING_UP",
-      "english": "Looking up...",
+      "english": "Looking Up...",
       "formatted": false,
       "signature": null,
       "active": true
@@ -1940,7 +1975,7 @@
     },
     {
       "key": "STR_TIME_TO_SLEEP",
-      "english": "Time to Sleep",
+      "english": "Time to Auto-Sleep",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2052,7 +2087,7 @@
     },
     {
       "key": "STR_ALL_TIME_STATS",
-      "english": "All-time Stats",
+      "english": "All-Time Stats",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2073,7 +2108,7 @@
     },
     {
       "key": "STR_SYNC_STATS_DAILY",
-      "english": "Daily history",
+      "english": "Daily History",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2106,7 +2141,7 @@
     },
     {
       "key": "STR_RESET_ALL_TIME_STATS",
-      "english": "Reset All-time Stats",
+      "english": "Reset All-Time Stats",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2295,7 +2330,7 @@
     },
     {
       "key": "STR_SERVER_FILENAME",
-      "english": "Server filename",
+      "english": "Server Filename",
       "formatted": false,
       "signature": null,
       "active": false
@@ -2400,7 +2435,7 @@
     },
     {
       "key": "STR_CLEARING_CACHE",
-      "english": "Clearing cache...",
+      "english": "Clearing Cache...",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2680,35 +2715,35 @@
     },
     {
       "key": "STR_PAGES_1",
-      "english": "1 page",
+      "english": "1 Page",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PAGES_5",
-      "english": "5 pages",
+      "english": "5 Pages",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PAGES_10",
-      "english": "10 pages",
+      "english": "10 Pages",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PAGES_15",
-      "english": "15 pages",
+      "english": "15 Pages",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PAGES_30",
-      "english": "30 pages",
+      "english": "30 Pages",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2729,7 +2764,7 @@
     },
     {
       "key": "STR_NEW_UPDATE",
-      "english": "New update available!",
+      "english": "New Update Available!",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2757,7 +2792,7 @@
     },
     {
       "key": "STR_NO_UPDATE",
-      "english": "No update available",
+      "english": "No Update Available",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2778,7 +2813,7 @@
     },
     {
       "key": "STR_UPDATE_COMPLETE",
-      "english": "Update complete",
+      "english": "Update Complete",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2799,7 +2834,7 @@
     },
     {
       "key": "STR_NO_ENTRIES",
-      "english": "No entries found",
+      "english": "No Entries Found",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2834,7 +2869,7 @@
     },
     {
       "key": "STR_NO_SERVER_URL",
-      "english": "No server URL configured",
+      "english": "No Server URL Configured",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2890,7 +2925,7 @@
     },
     {
       "key": "STR_EPUB_CHAPTER_INCOMPLETE_TITLE",
-      "english": "Chapter incomplete",
+      "english": "Chapter Incomplete",
       "formatted": false,
       "signature": null,
       "active": true
@@ -2946,35 +2981,35 @@
     },
     {
       "key": "STR_ERROR_GENERAL_FAILURE",
-      "english": "Error: General failure",
+      "english": "Error: General Failure",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ERROR_NETWORK_NOT_FOUND",
-      "english": "Error: Network not found",
+      "english": "Error: Network Not Found",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ERROR_CONNECTION_TIMEOUT",
-      "english": "Error: Connection timeout",
+      "english": "Error: Connection Timeout",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_SD_CARD",
-      "english": "SD card",
+      "english": "SD Card",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_SD_START_ERROR",
-      "english": "SD card error",
+      "english": "SD Card Error",
       "formatted": false,
       "signature": null,
       "active": true
@@ -3212,7 +3247,7 @@
     },
     {
       "key": "STR_TAP_TO_RETRY",
-      "english": "Tap to retry",
+      "english": "Tap to Retry",
       "formatted": false,
       "signature": null,
       "active": true
@@ -3583,14 +3618,14 @@
     },
     {
       "key": "STR_CLOCK_FORMAT_24H",
-      "english": "24-hour",
+      "english": "24-Hour",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_CLOCK_FORMAT_12H",
-      "english": "12-hour",
+      "english": "12-Hour",
       "formatted": false,
       "signature": null,
       "active": true
@@ -3695,7 +3730,7 @@
     },
     {
       "key": "STR_CURRENT_TIME",
-      "english": "Current time:",
+      "english": "Current Time:",
       "formatted": false,
       "signature": null,
       "active": true
@@ -3891,7 +3926,7 @@
     },
     {
       "key": "STR_NO_RECENT_BOOKS",
-      "english": "No recent books",
+      "english": "No Recent Books",
       "formatted": false,
       "signature": null,
       "active": true
@@ -3989,28 +4024,28 @@
     },
     {
       "key": "STR_HW_BACK_LABEL",
-      "english": "Back (1st button)",
+      "english": "Back (1st Button)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_HW_CONFIRM_LABEL",
-      "english": "Confirm (2nd button)",
+      "english": "Confirm (2nd Button)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_HW_LEFT_LABEL",
-      "english": "Left (3rd button)",
+      "english": "Left (3rd Button)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_HW_RIGHT_LABEL",
-      "english": "Right (4th button)",
+      "english": "Right (4th Button)",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4073,7 +4108,7 @@
     },
     {
       "key": "STR_NO_CLIPPINGS",
-      "english": "No clippings yet",
+      "english": "No Clippings Yet",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4130,6 +4165,27 @@
     {
       "key": "STR_RESET_BOOK_READER_SETTINGS",
       "english": "Reset Book Reader Settings",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SET_BOOK_READER_SETTINGS_AS_DEFAULT",
+      "english": "Set as Default Reader Settings",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SAVED_AS_DEFAULT_READER_SETTINGS",
+      "english": "Saved as Default Reader Settings",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SAVE_DEFAULT_READER_SETTINGS_FAILED",
+      "english": "Could not finish saving default reader settings",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4234,7 +4290,7 @@
     },
     {
       "key": "STR_SYNCING_TIME",
-      "english": "Syncing Date/Time",
+      "english": "Syncing date and time...",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4269,7 +4325,7 @@
     },
     {
       "key": "STR_NO_CREDENTIALS_MSG",
-      "english": "No credentials configured",
+      "english": "No Credentials Configured",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4327,14 +4383,14 @@
     },
     {
       "key": "STR_APPLY_REMOTE",
-      "english": "Apply remote progress",
+      "english": "Apply Remote Progress",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_UPLOAD_LOCAL",
-      "english": "Upload local progress",
+      "english": "Upload Local Progress",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4374,7 +4430,7 @@
     },
     {
       "key": "STR_NO_REMOTE_MSG",
-      "english": "No remote progress found",
+      "english": "No Remote Progress Found",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4382,6 +4438,13 @@
     {
       "key": "STR_UPLOAD_SUCCESS",
       "english": "Progress uploaded!",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SYNC_COMPLETION_UPLOADED",
+      "english": "Finished status synced",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4396,6 +4459,34 @@
     {
       "key": "STR_SYNC_FAILED_MSG",
       "english": "Sync failed",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SYNC_LOCAL_POSITION_UNAVAILABLE",
+      "english": "Couldn't read this book's saved position. Open the book and try again.",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SYNC_REMOTE_POSITION_UNAVAILABLE",
+      "english": "Couldn't find the synced position in this EPUB. Check that both devices have the same edition.",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SYNC_SD_ERROR",
+      "english": "Couldn't access sync data on the SD card. Check the card and try again.",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SYNC_COULD_NOT_START",
+      "english": "Couldn't prepare the sync screen. Try again.",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4474,7 +4565,7 @@
     },
     {
       "key": "STR_UNKNOWN_ERROR",
-      "english": "Unknown error",
+      "english": "Unknown Error",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4482,6 +4573,20 @@
     {
       "key": "STR_SAVE_PROGRESS_FAILED",
       "english": "Could not save progress",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SAVE_READING_STATS_FAILED",
+      "english": "Could not save reading stats",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SAVE_FOOTNOTE_RETURN_FAILED",
+      "english": "Could not save footnote return",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4530,7 +4635,7 @@
     },
     {
       "key": "STR_PWR_BTN_FOOTNOTE_BACK",
-      "english": "Quick-return from Footnotes",
+      "english": "Quick-Return from Footnotes",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4551,7 +4656,7 @@
     },
     {
       "key": "STR_NO_FOOTNOTES",
-      "english": "No footnotes on this page",
+      "english": "No Footnotes on This Page",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4728,7 +4833,7 @@
     },
     {
       "key": "STR_NO_BOOKMARKS",
-      "english": "No bookmarks yet",
+      "english": "No Bookmarks Yet",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4742,21 +4847,28 @@
     },
     {
       "key": "STR_UNKNOWN_CHAPTER",
-      "english": "Unknown chapter",
+      "english": "Unknown Chapter",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_STATS_TOTAL_TIME",
-      "english": "Total time: ",
+      "english": "Total Time: ",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_STATS_LESS_THAN_MIN",
-      "english": "< 1 min",
+      "english": "< 1m",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_STATS_MINUTE_SUFFIX",
+      "english": "m",
       "formatted": false,
       "signature": null,
       "active": true
@@ -4764,6 +4876,13 @@
     {
       "key": "STR_STATS_PAGES_PER_MIN",
       "english": "Pages/Min",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_STATS_EST_WPM",
+      "english": "WPM",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5003,7 +5122,7 @@
     },
     {
       "key": "STR_STATS_NO_STREAK",
-      "english": "No streak yet",
+      "english": "No Streak Yet",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5068,7 +5187,7 @@
     },
     {
       "key": "STR_NO_SERVERS",
-      "english": "No OPDS servers configured",
+      "english": "No OPDS Servers Configured",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5110,28 +5229,28 @@
     },
     {
       "key": "STR_OPDS_USE_DEFAULT",
-      "english": "Use default",
+      "english": "Use Default",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_OPDS_CUSTOM_FOLDER",
-      "english": "Custom folder",
+      "english": "Custom Folder",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_OPDS_INVALID_FOLDER",
-      "english": "Invalid folder path",
+      "english": "Invalid Folder Path",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_MOVE_TO_READ_FAILED_TITLE",
-      "english": "Could not move book",
+      "english": "Could Not Move Book",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5161,14 +5280,14 @@
     },
     {
       "key": "STR_LOADING_FONT_LIST",
-      "english": "Loading font list...",
+      "english": "Loading Font List...",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_NO_FONTS_AVAILABLE",
-      "english": "No fonts available",
+      "english": "No Fonts Available",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5217,7 +5336,7 @@
     },
     {
       "key": "STR_SD_CARD_FULL",
-      "english": "Insufficient SD card space",
+      "english": "Insufficient SD Card Space",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5245,7 +5364,7 @@
     },
     {
       "key": "STR_CRASH_REASON",
-      "english": "Crash reason:",
+      "english": "Crash Reason:",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5462,35 +5581,35 @@
     },
     {
       "key": "STR_LONG_PRESS_ACTION",
-      "english": "Long-press",
+      "english": "Long-Press",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_LONG_PRESS_MENU_ACTION",
-      "english": "Long-press Menu",
+      "english": "Long-Press Menu",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_LONG_PRESS_BACK_ACTION",
-      "english": "Long-press Back",
+      "english": "Long-Press Back",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_LONG_PRESS_LEFT_ACTION",
-      "english": "Long-press Left",
+      "english": "Long-Press Left",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_LONG_PRESS_RIGHT_ACTION",
-      "english": "Long-press Right",
+      "english": "Long-Press Right",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5518,14 +5637,14 @@
     },
     {
       "key": "STR_TILT_TO_TURN_OFF",
-      "english": "Tilt-to-turn: OFF",
+      "english": "Tilt-to-Turn: OFF",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_TILT_TO_TURN_ON",
-      "english": "Tilt-to-turn: ON",
+      "english": "Tilt-to-Turn: ON",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5553,35 +5672,35 @@
     },
     {
       "key": "STR_SELECT_FIRMWARE_FILE",
-      "english": "Select firmware file (.bin)",
+      "english": "Select Firmware File (.bin)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_NO_BIN_FILES",
-      "english": "No .bin files found",
+      "english": "No .bin Files Found",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_VALIDATING_FIRMWARE",
-      "english": "Validating firmware...",
+      "english": "Validating Firmware...",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_INVALID_FIRMWARE",
-      "english": "Invalid firmware file",
+      "english": "Invalid Firmware File",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_FIRMWARE_TOO_LARGE",
-      "english": "Firmware too large for partition",
+      "english": "Firmware Too Large for Partition",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5770,7 +5889,7 @@
     },
     {
       "key": "STR_NEARBY_POSITION_QUEUE_OVERFLOW",
-      "english": "Sync queue overflow",
+      "english": "Sync Queue Overflow",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5784,7 +5903,7 @@
     },
     {
       "key": "STR_NEARBY_POSITION_NO_READER",
-      "english": "No nearby reader found",
+      "english": "No Nearby Reader Found",
       "formatted": false,
       "signature": null,
       "active": true
@@ -5798,7 +5917,7 @@
     },
     {
       "key": "STR_APPLY_NEARBY_POSITION",
-      "english": "Apply nearby position",
+      "english": "Apply Nearby Position",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6080,14 +6199,14 @@
     },
     {
       "key": "STR_TAP_TO_CANCEL",
-      "english": "Tap to cancel",
+      "english": "Tap to Cancel",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_LIBRARY_UNSORTED",
-      "english": "Library (unsorted)",
+      "english": "Library (Unsorted)",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6143,7 +6262,7 @@
     },
     {
       "key": "STR_LIBRARY_UNAVAILABLE",
-      "english": "Book unavailable",
+      "english": "Book Unavailable",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6256,6 +6375,36 @@
       "active": true
     },
     {
+      "key": "STR_STATUS_BAR_SESSION_WPM",
+      "english": "Session WPM",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_STATUS_BAR_BOOK_WPM",
+      "english": "Book WPM",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_STATUS_BAR_WPM_FORMAT",
+      "english": "%lu WPM",
+      "formatted": true,
+      "signature": [
+        26
+      ],
+      "active": true
+    },
+    {
+      "key": "STR_STATUS_BAR_WPM_PENDING",
+      "english": "-- WPM",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
       "key": "STR_STATUS_BAR_CLOCK",
       "english": "Clock",
       "formatted": false,
@@ -6296,7 +6445,7 @@
     },
     {
       "key": "STR_SKIP_BOOK",
-      "english": "Skip book",
+      "english": "Skip Book",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6400,6 +6549,20 @@
       "active": true
     },
     {
+      "key": "STR_SYNC_ON_SLEEP",
+      "english": "Sync on Sleep",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SYNC_ON_SLEEP_REQUIREMENT",
+      "english": "Sync runs only if the EPUB page is visible when the device goes to sleep.",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
       "key": "STR_SYNC_OPTIONS",
       "english": "Sync Options",
       "formatted": false,
@@ -6429,7 +6592,7 @@
     },
     {
       "key": "STR_NOT_SUPPORTED",
-      "english": "Not supported",
+      "english": "Not Supported",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6660,7 +6823,7 @@
     },
     {
       "key": "STR_ABOUT_DEVICE",
-      "english": "Device profile",
+      "english": "Device Profile",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6674,14 +6837,14 @@
     },
     {
       "key": "STR_ABOUT_BUILD",
-      "english": "Build / revision",
+      "english": "Build / Revision",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_CHIP",
-      "english": "Chip / revision",
+      "english": "Chip / Revision",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6705,28 +6868,28 @@
     },
     {
       "key": "STR_ABOUT_FLASH",
-      "english": "Flash capacity",
+      "english": "Flash Capacity",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_DISPLAY",
-      "english": "Display controller",
+      "english": "Display Controller",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_RESOLUTION",
-      "english": "Panel resolution",
+      "english": "Panel Resolution",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_TOUCH",
-      "english": "Touch controller / status",
+      "english": "Touch Controller / Status",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6740,70 +6903,70 @@
     },
     {
       "key": "STR_ABOUT_IMU",
-      "english": "Tilt sensor (IMU)",
+      "english": "Tilt Sensor (IMU)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_SD_TRANSPORT",
-      "english": "SD transport",
+      "english": "SD Transport",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_SD_CAPACITY",
-      "english": "SD capacity",
+      "english": "SD Capacity",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_PSRAM",
-      "english": "PSRAM capacity",
+      "english": "PSRAM Capacity",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_INTERNAL_FREE",
-      "english": "Internal RAM free (snapshot)",
+      "english": "Internal RAM Free (Snapshot)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_INTERNAL_MINIMUM",
-      "english": "Internal RAM minimum since boot",
+      "english": "Internal RAM Minimum Since Boot",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_INTERNAL_LARGEST",
-      "english": "Internal RAM largest block (snapshot)",
+      "english": "Internal RAM Largest Block (Snapshot)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_PSRAM_FREE",
-      "english": "PSRAM free (snapshot)",
+      "english": "PSRAM Free (Snapshot)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_PSRAM_LARGEST",
-      "english": "PSRAM largest block (snapshot)",
+      "english": "PSRAM Largest Block (Snapshot)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_UPTIME",
-      "english": "Uptime (snapshot)",
+      "english": "Uptime (Snapshot)",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6819,14 +6982,14 @@
     },
     {
       "key": "STR_ABOUT_RESET",
-      "english": "Reset reason (ESP-IDF code)",
+      "english": "Reset Reason (ESP-IDF Code)",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_ABOUT_SDK",
-      "english": "ESP-IDF version",
+      "english": "ESP-IDF Version",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6840,7 +7003,7 @@
     },
     {
       "key": "STR_ABOUT_NOT_PRESENT",
-      "english": "Not present",
+      "english": "Not Present",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6882,21 +7045,21 @@
     },
     {
       "key": "STR_SUPPORT_SCOPE",
-      "english": "Choose support export scope",
+      "english": "Choose Support Export Scope",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_SUPPORT_DEVICE_ONLY",
-      "english": "Device and global settings",
+      "english": "Device and Global Settings",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_SUPPORT_INCLUDE_EPUB",
-      "english": "Also include last opened EPUB settings",
+      "english": "Also Include Last Opened EPUB Settings",
       "formatted": false,
       "signature": null,
       "active": true
@@ -6959,7 +7122,7 @@
     },
     {
       "key": "STR_LANGUAGE_INSTALL_FAILED",
-      "english": "Language not applied",
+      "english": "Language Not Applied",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7036,7 +7199,7 @@
     },
     {
       "key": "STR_HYPHENATION_BUILT_IN",
-      "english": "Built in",
+      "english": "Built In",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7058,6 +7221,41 @@
     {
       "key": "STR_SCREEN_CALIBRATION",
       "english": "Screen Calibration",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_EEGO_DISPLAY_CALIBRATION",
+      "english": "Calibrate Display Voltage",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_EEGO_DISPLAY_CALIBRATION_HINT",
+      "english": "The screen may fade for about 35 seconds. Keep the reader on.",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_EEGO_DISPLAY_CALIBRATING",
+      "english": "Calibrating display...",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_EEGO_DISPLAY_CALIBRATION_SAVED",
+      "english": "Display calibration saved",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_EEGO_DISPLAY_CALIBRATION_FAILED",
+      "english": "Calibration failed. Previous value kept.",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7099,7 +7297,7 @@
     },
     {
       "key": "STR_MENU_NAVIGATION",
-      "english": "Menu navigation",
+      "english": "Menu Navigation",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7158,7 +7356,7 @@
     },
     {
       "key": "STR_STAY_HERE",
-      "english": "Stay here",
+      "english": "Stay Here",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7216,7 +7414,7 @@
     },
     {
       "key": "STR_FAILED_BOOKS",
-      "english": "Failed books",
+      "english": "Failed Books",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7232,7 +7430,7 @@
     },
     {
       "key": "STR_PUBLISHER_FONTS",
-      "english": "Publisher fonts",
+      "english": "Publisher Fonts",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7274,7 +7472,7 @@
     },
     {
       "key": "STR_ASSET_UNAVAILABLE",
-      "english": "Downloads unavailable",
+      "english": "Downloads Unavailable",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7302,7 +7500,7 @@
     },
     {
       "key": "STR_ASSET_CATALOG_INVALID",
-      "english": "Catalog invalid or incompatible",
+      "english": "Catalog Invalid or Incompatible",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7371,7 +7569,7 @@
       "english": "Later",
       "formatted": false,
       "signature": null,
-      "active": true
+      "active": false
     },
     {
       "key": "STR_INSTALL_LANGUAGES",
@@ -7398,77 +7596,49 @@
     },
     {
       "key": "STR_RELEASE_NOTES_FULL_CHANGELOG",
-      "english": "Full changelog",
+      "english": "Full Changelog",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
-      "key": "STR_NOTES_2_0_0_LANGUAGES_TITLE",
-      "english": "Languages are now downloads",
+      "key": "STR_NOTES_2_1_0_CHARGING_TITLE",
+      "english": "Prepare Books While Charging",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
-      "key": "STR_NOTES_2_0_0_LANGUAGES_BODY",
-      "english": "To save space, only English is built in. Other interface languages install from the internet.",
+      "key": "STR_NOTES_2_1_0_CHARGING_BODY",
+      "english": "While plugged in and asleep, the reader indexes EPUBs in this folder and its subfolders. Wake or unplug it to stop. Some readers stop at full charge.",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
-      "key": "STR_NOTES_2_0_0_HYPHENATION_TITLE",
-      "english": "Hyphenation, where available",
+      "key": "STR_NOTES_2_1_0_SYNC_TITLE",
+      "english": "Sync on Sleep",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
-      "key": "STR_NOTES_2_0_0_HYPHENATION_BODY",
-      "english": "If a language has a hyphenation pack, it installs with the language. English hyphenation is still built in.",
+      "key": "STR_NOTES_2_1_0_SYNC_BODY",
+      "english": "Sync runs only if the EPUB page is visible when the device goes to sleep.",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
-      "key": "STR_NOTES_2_0_0_BOOKS_TITLE",
-      "english": "Books reflow on their own",
+      "key": "STR_NOTES_2_1_0_INDIC_TITLE",
+      "english": "Indic Script Support",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
-      "key": "STR_NOTES_2_0_0_BOOKS_BODY",
-      "english": "Books in other languages are laid out again once their hyphenation pack is installed. Your reading position is kept.",
-      "formatted": false,
-      "signature": null,
-      "active": true
-    },
-    {
-      "key": "STR_NOTES_2_0_0_PLUGINS_TITLE",
-      "english": "SD card plugins",
-      "formatted": false,
-      "signature": null,
-      "active": true
-    },
-    {
-      "key": "STR_NOTES_2_0_0_PLUGINS_BODY",
-      "english": "Enable plugins to use tools installed on your SD card.",
-      "formatted": false,
-      "signature": null,
-      "active": true
-    },
-    {
-      "key": "STR_NOTES_2_0_0_SYNC_TITLE",
-      "english": "Sync reading stats and clippings",
-      "formatted": false,
-      "signature": null,
-      "active": true
-    },
-    {
-      "key": "STR_NOTES_2_0_0_SYNC_BODY",
-      "english": "Use CrossPoint Sync as your server and turn on the items you want to sync.",
+      "key": "STR_NOTES_2_1_0_INDIC_BODY",
+      "english": "With a compatible font, ten Indic scripts display joined letters correctly.",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7531,7 +7701,7 @@
     },
     {
       "key": "STR_FONT_DAMAGED",
-      "english": "Damaged font file",
+      "english": "Damaged Font File",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7545,7 +7715,7 @@
     },
     {
       "key": "STR_NO_PLUGINS_INSTALLED",
-      "english": "No plugins installed",
+      "english": "No Plugins Installed",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7559,49 +7729,49 @@
     },
     {
       "key": "STR_PLUGIN_MANIFEST_INVALID",
-      "english": "Invalid plugin manifest",
+      "english": "Invalid Plugin Manifest",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PLUGIN_SIGN_IN",
-      "english": "Sign in",
+      "english": "Sign In",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PLUGIN_SIGN_IN_HINT",
-      "english": "Sign-in required",
+      "english": "Sign-In Required",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PLUGIN_AUTH_WAITING",
-      "english": "Awaiting authorization...",
+      "english": "Awaiting Authorization...",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PLUGIN_AUTH_FAILED",
-      "english": "Sign-in failed or expired",
+      "english": "Sign-In Failed or Expired",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_PLUGIN_WEB_ONLY",
-      "english": "Web-only plugin",
+      "english": "Web-Only Plugin",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_DOWNLOAD_COMPLETE",
-      "english": "Download complete",
+      "english": "Download Complete",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7706,7 +7876,7 @@
     },
     {
       "key": "STR_PLUGIN_UNINSTALL_TITLE",
-      "english": "Uninstall plugin",
+      "english": "Uninstall Plugin",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7768,6 +7938,13 @@
       "active": true
     },
     {
+      "key": "STR_BATTERY_LOGGING",
+      "english": "Battery Logging",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
       "key": "STR_SYSTEM_ADVANCED",
       "english": "Advanced",
       "formatted": false,
@@ -7818,14 +7995,14 @@
     },
     {
       "key": "STR_SYNC_SERVER_ERROR_SHORT",
-      "english": "Server error",
+      "english": "Server Error",
       "formatted": false,
       "signature": null,
       "active": true
     },
     {
       "key": "STR_SYNC_INVALID_DATA_SHORT",
-      "english": "Invalid sync data",
+      "english": "Invalid Sync Data",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7869,7 +8046,7 @@
     },
     {
       "key": "STR_RESTORE_STATS",
-      "english": "Restore stats",
+      "english": "Restore Stats",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7897,7 +8074,7 @@
     },
     {
       "key": "STR_TWO_TONE_TEXT_AA",
-      "english": "Two-tone Text AA",
+      "english": "Two-Tone Text AA",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7911,7 +8088,7 @@
     },
     {
       "key": "STR_WORD_HOLD_ACTION",
-      "english": "Long-press Text",
+      "english": "Long-Press Text",
       "formatted": false,
       "signature": null,
       "active": true
@@ -7919,6 +8096,27 @@
     {
       "key": "STR_ASK",
       "english": "Ask",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_PREPARE_BOOKS_CHARGING",
+      "english": "Prepare Books While Charging",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_SELECT_FOLDER",
+      "english": "Select Folder",
+      "formatted": false,
+      "signature": null,
+      "active": true
+    },
+    {
+      "key": "STR_PREPARE_BOOKS_EXPLANATION",
+      "english": "While plugged in and asleep, the reader indexes EPUBs in this folder and its subfolders. Wake or unplug it to stop. Some readers stop at full charge.",
       "formatted": false,
       "signature": null,
       "active": true
