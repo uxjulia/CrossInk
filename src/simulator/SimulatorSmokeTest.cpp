@@ -666,6 +666,37 @@ struct EpubReaderCompletionSmokeTest {
       reader.relayoutWindow->visibleOffset = *anchor;
     }
     LOG_INF("SMOKE", "Current page painted before neighbors; queued next=%d", nextNeedsLayout);
+#if CROSSINK_APP_CAP_TOUCH
+    if (std::getenv("CROSSINK_SIMULATOR_RELAYOUT_EDGE_SWIPE")) {
+      // Exercise the actual reader input loop while the exact layout is still
+      // building, not just the page-navigation helper. A left-edge swipe is
+      // also recognized as Back, so it must remain a previous-page turn.
+      if (!mappedInputManager.hasTouch() || renderer.getOrientation() != GfxRenderer::LandscapeClockwise) return false;
+      SETTINGS.previousPageGesture = CrossPointSettings::TAP_AND_SWIPE;
+      SETTINGS.pageTurnGesture = CrossPointSettings::TAP_AND_SWIPE;
+      SETTINGS.disablePageTurnGestures = false;
+      auto* const window = reader.relayoutWindow.get();
+      lock.unlock();
+      const auto swipe = [&](const int from, const int to, const int expected) {
+        const int y = renderer.getScreenHeight() / 2;
+        mappedInputManager.simulatorClearInputFrame();
+        mappedInputManager.simulatorInjectTouchDown(from, y);
+        mappedInputManager.simulatorInjectTouchMove(to, y);
+        mappedInputManager.simulatorInjectTouchRelease(to, y);
+        reader.loop();
+        mappedInputManager.simulatorClearInputFrame();
+        RenderLock check;
+        return reader.relayoutWindow.get() == window && window->preview->currentPage == expected;
+      };
+      const int width = renderer.getScreenWidth();
+      if (!swipe(width - 5, width / 2, here + 1) || !swipe(5, width / 2, here)) {
+        LOG_ERR("SMOKE", "Landscape edge swipe did not page within the active reflow window");
+        return false;
+      }
+      LOG_INF("SMOKE", "Landscape CW forward and left-edge previous-page swipes kept the active reflow window");
+      return true;
+    }
+#endif
     if (std::getenv("CROSSINK_SIMULATOR_RELAYOUT_CHECKPOINT")) {
       const auto displayed = reader.relayoutWindow->preview->getVisibleTextOffsetForPage(here);
       const auto destination = reader.relayoutWindow->preview->getVisibleTextOffsetForPage(here + 1);
@@ -14064,7 +14095,9 @@ class SimulatorSmokeTest {
         if (!Storage.exists(bookPath)) {
           fail("Smoke test book is missing: %s", bookPath);
         }
-        if (landscapeReaderRequested()) {
+        if (std::getenv("CROSSINK_SIMULATOR_RELAYOUT_EDGE_SWIPE")) {
+          SETTINGS.orientation = CrossPointSettings::LANDSCAPE_CW;
+        } else if (landscapeReaderRequested()) {
           SETTINGS.orientation = CrossPointSettings::LANDSCAPE_CCW;
           LOG_INF("SMOKE", "Opening smoke reader in landscape");
         }

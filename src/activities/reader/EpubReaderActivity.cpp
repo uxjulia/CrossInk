@@ -9254,7 +9254,10 @@ void EpubReaderActivity::loopRelayoutWindow() {
   const auto touch =
       ReaderUtils::detectTouchPageTurn(renderer, mappedInput, ReaderUtils::isRtlBookLanguage(epub->getLanguage()));
   const auto [prev, next, side, tilt] = ReaderUtils::detectPageTurn(mappedInput);
-  const bool back = mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasHomeGesture();
+  // A left-edge swipe can be both a page turn and the synthetic Back gesture.
+  // Match the normal reader: an allowed page turn wins while reflow is active.
+  const bool back = !touch.prev && !touch.next &&
+                    (mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasHomeGesture());
   const bool menu =
       mappedInput.wasReleased(MappedInputManager::Button::Confirm) || ReaderUtils::isTouchMenuGesture(mappedInput);
   const auto sideAction = readerButtonShortcuts.update(mappedInput, mappedInput.buttonSampleTime());

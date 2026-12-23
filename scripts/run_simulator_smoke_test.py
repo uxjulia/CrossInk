@@ -761,6 +761,8 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_READING_SPEED"] = "1"
         if args.relayout_window:
             env["CROSSINK_SIMULATOR_SMOKE_RELAYOUT_WINDOW"] = "1"
+            if args.relayout_edge_swipe:
+                env["CROSSINK_SIMULATOR_RELAYOUT_EDGE_SWIPE"] = "1"
             if args.relayout_styled:
                 env["CROSSINK_SIMULATOR_RELAYOUT_STYLED"] = args.relayout_styled
             if args.relayout_spine is not None:
@@ -996,6 +998,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--book", default=str(DEFAULT_BOOK), help="EPUB fixture to copy into the isolated simulator fs_")
     parser.add_argument("--reading-speed", action="store_true", help="Check EPUB session and book WPM across menu pauses, reopening and sleep")
     parser.add_argument("--relayout-window", action="store_true", help="Check provisional EPUB page turns and exact-layout handoff")
+    parser.add_argument("--relayout-edge-swipe", action="store_true",
+                        help="Exercise forward and left-edge previous-page swipes in a landscape CW EPUB reflow window")
     parser.add_argument("--relayout-styled", choices=("preview", "baseline", "fallback"),
                         help="Use a linked stylesheet with the relayout window smoke test")
     parser.add_argument("--relayout-spine", type=int,
@@ -1100,6 +1104,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--window", dest="headless", action="store_false", help="Show the SDL window instead of using dummy video")
     parser.set_defaults(build=True, headless=True)
     args = parser.parse_args()
+    if args.relayout_edge_swipe:
+        if args.env != "x4-pro-simulator":
+            parser.error("--relayout-edge-swipe requires --env x4-pro-simulator")
+        args.relayout_window = True
     if args.relayout_publisher and (not args.relayout_window or args.relayout_styled != "preview" or
                                     args.env != "x4-pro-simulator" or Path(args.book) != DEFAULT_BOOK):
         parser.error("--relayout-publisher requires the X4 Pro simulator's generated styled preview fixture")
