@@ -54,6 +54,7 @@
 - Apply **Sunlight Fading Fix** starting with the first screen after boot or a font installation restart (#1043).
 - Keep SD system folders hidden consistently in file-transfer views without changing the Show Hidden Files option (adapted from CrossPoint #4922).
 - Avoid invalid pixel reads when upscaling JPEG illustrations in EPUBs (adapted from CrossPoint #4822).
+- Keep interrupted EPUB, TXT, and XTC cover generation from leaving incomplete cached covers (adapted from CrossPoint #4926).
 
 ## [v2.1.0] - 2026-12-22
 

@@ -1,5 +1,6 @@
 #include "Txt.h"
 
+#include <CoverCacheWriter.h>
 #include <FsHelpers.h>
 #include <JpegToBmpConverter.h>
 #include <Logging.h>
@@ -123,47 +124,45 @@ bool Txt::generateCoverBmp(ImageToneProfile toneProfile) const {
   if (FsHelpers::hasBmpExtension(coverImagePath)) {
     if (toneProfile == ImageToneProfile::PiccoCover) destination = piccoSourceCoverPath();
     // Copy BMP file to cache
-    HalFile src, dst;
+    HalFile src;
+    CoverCacheWriter dst("TXT", destination);
     if (!Storage.openFileForRead("TXT", coverImagePath, src)) {
       return false;
     }
-    if (!Storage.openFileForWrite("TXT", destination, dst)) {
+    if (!dst.open()) {
       src.close();
       return false;
     }
     uint8_t buffer[256];
-    bool success = true;
-    while (src.available()) {
+    const size_t sourceSize = src.size();
+    size_t copied = 0;
+    bool success = sourceSize > 0;
+    while (success && copied < sourceSize) {
       const int bytesRead = src.read(buffer, sizeof(buffer));
       if (bytesRead <= 0 || dst.write(buffer, bytesRead) != static_cast<size_t>(bytesRead)) {
         LOG_ERR("TXT", "Failed to copy BMP cover");
         success = false;
         break;
       }
+      copied += static_cast<size_t>(bytesRead);
     }
-    src.close();
-    dst.close();
-    if (!success) Storage.remove(destination.c_str());
-    return success;
+    const bool sourceClosed = src.close();
+    return dst.publish(success && copied == sourceSize && sourceClosed);
   } else if (FsHelpers::hasJpgExtension(coverImagePath)) {
     // Convert JPG/JPEG to BMP (same approach as Epub)
-    HalFile coverJpg, coverBmp;
+    HalFile coverJpg;
+    CoverCacheWriter coverBmp("TXT", destination);
     if (!Storage.openFileForRead("TXT", coverImagePath, coverJpg)) {
       return false;
     }
-    if (!Storage.openFileForWrite("TXT", destination, coverBmp)) {
+    if (!coverBmp.open()) {
       coverJpg.close();
       return false;
     }
     const bool success = JpegToBmpConverter::jpegFileToBmpStream(coverJpg, coverBmp, true, toneProfile);
 
-    coverJpg.close();
-    coverBmp.close();
-    if (!success) {
-      LOG_ERR("TXT", "Failed to generate BMP from JPG cover image");
-      Storage.remove(destination.c_str());
-    }
-    return success;
+    const bool sourceClosed = coverJpg.close();
+    return coverBmp.publish(success && sourceClosed);
   }
 
   // PNG files are not supported (would need a PNG decoder)

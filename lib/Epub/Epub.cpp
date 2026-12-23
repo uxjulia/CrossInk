@@ -1,6 +1,7 @@
 #include "Epub.h"
 
 #include <ArduinoJson.h>
+#include <CoverCacheWriter.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <GifImageLayout.h>
@@ -1718,22 +1719,15 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
       return false;
     }
 
-    FsFile coverBmp;
-    if (!Storage.openFileForWrite("EBP", getCoverBmpPath(cropped, toneProfile), coverBmp)) {
+    CoverCacheWriter coverBmp("EBP", getCoverBmpPath(cropped, toneProfile));
+    if (!coverBmp.open()) {
       coverJpg.close();
       return false;
     }
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover JPG decode");
     const bool success = JpegToBmpConverter::jpegFileToBmpStream(coverJpg, coverBmp, cropped, toneProfile);
-    // Explicitly close() files before leaving the converter path.
-    coverJpg.close();
-    coverBmp.close();
-
-    if (!success) {
-      LOG_ERR("EBP", "Failed to generate BMP from cover image");
-      Storage.remove(getCoverBmpPath(cropped, toneProfile).c_str());
-    }
-    return success;
+    const bool sourceClosed = coverJpg.close();
+    return coverBmp.publish(success && sourceClosed);
   }
 
   if (FsHelpers::hasPngExtension(coverImageHref)) {
@@ -1747,22 +1741,15 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
       return false;
     }
 
-    FsFile coverBmp;
-    if (!Storage.openFileForWrite("EBP", getCoverBmpPath(cropped, toneProfile), coverBmp)) {
+    CoverCacheWriter coverBmp("EBP", getCoverBmpPath(cropped, toneProfile));
+    if (!coverBmp.open()) {
       coverPng.close();
       return false;
     }
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover PNG decode");
     const bool success = PngToBmpConverter::pngFileToBmpStream(coverPng, coverBmp, cropped, toneProfile);
-    // Explicitly close() files before leaving the converter path.
-    coverPng.close();
-    coverBmp.close();
-
-    if (!success) {
-      LOG_ERR("EBP", "Failed to generate BMP from PNG cover image");
-      Storage.remove(getCoverBmpPath(cropped, toneProfile).c_str());
-    }
-    return success;
+    const bool sourceClosed = coverPng.close();
+    return coverBmp.publish(success && sourceClosed);
   }
 
   if (FsHelpers::hasGifExtension(coverImageHref)) {
