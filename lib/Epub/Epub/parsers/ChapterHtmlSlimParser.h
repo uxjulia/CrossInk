@@ -153,6 +153,7 @@ class ChapterHtmlSlimParser {
   bool relayoutPreviewInvalid = false;
   bool previewAnchorFound = false;
   bool previewStopRequested = false;
+  bool paginateNavigationLinks = false;
   // Element ordinals (1-based, counting every startElement) used to start a footnote preview at the
   // block enclosing the anchor rather than at the anchor itself. 0 means "no block located".
   uint32_t previewStartOrdinal = 0;
@@ -514,6 +515,7 @@ class ChapterHtmlSlimParser {
     previewStartOffset = minimumOffset;
   }
   void setRuled(bool enabled) { ruled = enabled; }
+  void setPaginateNavigationLinks(bool enabled) { paginateNavigationLinks = enabled; }
   void setAutoFitLineSpacing(bool enabled) { autoFitLineSpacing = enabled; }
   void setPublisherFonts(PublisherFonts mode) { publisherFonts = mode; }
   void setTrackMalformedInputCrc(bool enabled) { trackMalformedInputCrc_ = enabled; }

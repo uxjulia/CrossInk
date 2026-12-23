@@ -35,6 +35,7 @@ struct SectionBuildOptions : EpubCancellation {
   bool deferAdvancePrewarm = false;
   bool streamFirstPage = false;
   bool retainReaderFontMetrics = false;
+  bool paginateNavigationLinks = false;
   const shaping_recovery::Failures* expectedShapingRecovery = nullptr;
   // Stable-page coordinates stay in the manifest's word/character units until
   // the parser knows the spine's source-text length. This avoids treating page

@@ -16,6 +16,7 @@
 #include <strings.h>
 
 #include <algorithm>
+#include <bitset>
 #include <cerrno>
 #include <cmath>
 #include <cstdint>
@@ -5819,11 +5820,34 @@ void ChapterHtmlSlimParser::addLineToPage(std::shared_ptr<TextBlock> line, const
     currentPageNextY = std::max<int>(currentPageNextY, previousLineGlyphBottom() - (lineHeight - tallestImage));
   }
 
+  // A navigation page must not silently discard later Contents entries when
+  // compact text fits more rows than the existing bounded per-page link store.
+  // Keep the ordinary note and reading layouts unchanged.
+  bool navigationLinkPageBreak = false;
+  if (paginateNavigationLinks && !currentPage->elements.empty()) {
+    std::bitset<256> seen;
+    size_t count = currentPage->footnotes.size();
+    for (const auto& note : currentPage->footnotes) seen.set(note.linkId);
+    const auto countLink = [&](const uint8_t id) {
+      if (id && !seen.test(id)) {
+        seen.set(id);
+        ++count;
+      }
+    };
+    for (uint16_t i = 0; i < line->wordCount(); ++i) countLink(line->wordLinkId(i));
+    for (const auto& image : lineImages) {
+      const auto it = std::find_if(pendingInlineImages.begin(), pendingInlineImages.end(),
+                                   [&image](const PendingInlineImage& pending) { return pending.id == image.id; });
+      if (it != pendingInlineImages.end()) countLink(it->linkId);
+    }
+    navigationLinkPageBreak = count > Page::MAX_FOOTNOTES_PER_PAGE;
+  }
+
   if (currentPage->elements.empty()) {
     // A first-line top inset can use only the space left after fitting its contents.
     currentPageNextY = std::min<int>(currentPageNextY, std::max(0, viewportHeight - contentHeight));
-  } else if (currentPageNextY + contentHeight > viewportHeight) {
-    completeCurrentPage(/*allowAutoFit=*/true);
+  } else if (navigationLinkPageBreak || currentPageNextY + contentHeight > viewportHeight) {
+    completeCurrentPage(/*allowAutoFit=*/!navigationLinkPageBreak);
     completedPageCount++;
     stopPreviewIfPageLimitReached();
     if (previewStopRequested) {

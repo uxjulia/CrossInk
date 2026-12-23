@@ -80,6 +80,7 @@ class EpubReaderActivity final : public Activity {
   }
 #endif
   bool usesFullScreenReaderVerticalSwipes() const override { return true; }
+  bool allowFrontlightPanelGesture() const override { return !contentsLinkPreview.load(); }
 
   struct ReaderSettingsSnapshot {
     uint8_t fontFamily = 0;
@@ -183,7 +184,7 @@ class EpubReaderActivity final : public Activity {
   std::string pendingAnchor;
   std::string pendingFootnotePreviewAnchor;
   bool activeFootnotePreview = false;
-  bool contentsLinkPreview = false;
+  std::atomic<bool> contentsLinkPreview{false};
   int pagesUntilFullRefresh = 0;
   // A Sync Progress return can leave non-reader UI on the panel. This is a
   // one-shot clean base for its first image page; normal image-page cleanup

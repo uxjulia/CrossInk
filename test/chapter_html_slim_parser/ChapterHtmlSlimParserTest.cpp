@@ -2596,6 +2596,32 @@ TEST_F(ChapterHtmlSlimParserTest, FragmentFlushKeepsActiveLinkOnEveryEmittedPage
   EXPECT_STREQ(parser.currentPage->footnotes[0].href, "#note");
 }
 
+TEST_F(ChapterHtmlSlimParserTest, ContentsPaginationPreservesEveryLinkWithBoundedPageStorage) {
+  renderer.textAdvancePerChar = 4;
+  parser.viewportHeight = 2000;
+  parser.setPaginateNavigationLinks(true);
+  std::vector<std::string> links;
+  const auto collect = [&](const Page& page) {
+    EXPECT_LE(page.footnotes.size(), Page::MAX_FOOTNOTES_PER_PAGE);
+    for (const auto& note : page.footnotes) links.emplace_back(note.href);
+  };
+  parser.completePageFn = [&](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t, uint32_t) { collect(*page); };
+  for (int i = 0; i < 84; ++i) {
+    const std::string href = "chapter" + std::to_string(i) + ".xhtml";
+    const XML_Char* attrs[] = {"href", href.c_str(), nullptr};
+    ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
+    ChapterHtmlSlimParser::startElement(&parser, "a", attrs);
+    ChapterHtmlSlimParser::characterData(&parser, "chapter", 7);
+    ChapterHtmlSlimParser::endElement(&parser, "a");
+    ChapterHtmlSlimParser::endElement(&parser, "p");
+  }
+  parser.makePages();
+  ASSERT_TRUE(parser.currentPage);
+  collect(*parser.currentPage);
+  ASSERT_EQ(links.size(), 84u);
+  for (int i = 0; i < 84; ++i) EXPECT_EQ(links[i], "chapter" + std::to_string(i) + ".xhtml");
+}
+
 TEST_F(ChapterHtmlSlimParserTest, PageBreakBeforeDoesNotRepeatPreviousBottomSpacing) {
   BlockStyle previous;
   previous.marginBottom = 11;
