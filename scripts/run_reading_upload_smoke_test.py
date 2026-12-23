@@ -82,7 +82,37 @@ def main():
                 self.end_headers()
                 self.wfile.write(data)
                 return
-            if self.path.startswith('/api/v1/progress/changes') and mode.startswith('feed-'):
+            if self.path.startswith('/api/v1/progress?'):
+                # Most existing scenarios model a server without the optional
+                # recent list endpoint. In the whole-card backfill scenario,
+                # prove the exact limit, remote/own/finished filtering and
+                # exclusion of an already-opened local book.
+                if mode not in ('recent-prefetch', 'recent-complete'):
+                    self.send_response(404)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                assert self.path == '/api/v1/progress?limit=5', self.path
+                def recent_document(document, device_id='other-reader', status='reading', percentage=0.6):
+                    return {'document': document, 'device_id': device_id, 'device': 'Phone',
+                            'status': status, 'percentage': percentage, 'progress': '/body/p[2]/text().0',
+                            'timestamp': 1790000110, 'aliases': []}
+                reply = {'items': [
+                    recent_document(hashlib.md5(b'first.epub').hexdigest()),
+                    recent_document('ab' * 16, device_id='crossink-simulator'),
+                    recent_document('cd' * 16, status='finished' if mode == 'recent-prefetch' else 'reading',
+                                    percentage=0.6 if mode == 'recent-prefetch' else 1.0),
+                    recent_document(hashlib.md5(b'unread.epub').hexdigest()),
+                    recent_document('ef' * 16),
+                ], 'next': 'next-page-must-not-be-requested'}
+                data = json.dumps(reply).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            if self.path.startswith('/api/v1/progress/changes') and (mode.startswith('feed-') or mode in ('recent-prefetch', 'recent-complete')):
                 from urllib.parse import parse_qs, urlparse
                 query = parse_qs(urlparse(self.path).query)
                 assert query['device'] == ['crossink-simulator'], self.path
@@ -182,7 +212,7 @@ def main():
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        modes = ['clippings-download', 'folder-download', 'ok', 'folder-xtc', 'all-books', 'stats-entry', 'stats-twice', 'clippings-only', 'clippings-twice', 'xtc-book', 'disabled', 'cancel', 'auth', 'unsupported', 'counter-unsupported', 'folder-mixed', 'folder-equal', 'folder-local-ahead', 'folder-ask', 'folder-ask-cancel', 'folder-ask-skip', 'folder-ask-skip-landscape', 'folder-ask-exit-held', 'folder-exit-held', 'folder-missing-cache', 'folder-skip-progress', 'folder-skip-stats', 'folder-skip-clippings', 'folder-skip-invalid', 'folder-skip-all', 'current-upload', 'current-upload-crosspoint', 'current-equal', 'current-ask-upload', 'current-ask-equal', 'current-download', 'current-menu', 'current-menu-cold', 'current-menu-cold-cancel', 'current-menu-cold-percent', 'folder-no-progress', 'folder-legacy-progress', 'folder-zero-count', 'folder-past-end', 'folder-empty', 'folder-global-failure', 'folder-no-stats', 'folder-tracking-disabled', 'feed-twice', 'feed-parked', 'feed-404', 'feed-batch-404', 'feed-batch-500', 'current-menu-kept', 'open-kept-accept', 'open-kept-decline', 'open-kept-behind', 'open-kept-unprepared', 'matching-confirm', 'matching-cancel', 'matching-web']
+        modes = ['clippings-download', 'folder-download', 'ok', 'folder-xtc', 'all-books', 'stats-entry', 'stats-twice', 'clippings-only', 'clippings-twice', 'xtc-book', 'disabled', 'cancel', 'auth', 'unsupported', 'counter-unsupported', 'folder-mixed', 'folder-equal', 'folder-local-ahead', 'folder-ask', 'folder-ask-cancel', 'folder-ask-skip', 'folder-ask-skip-landscape', 'folder-ask-exit-held', 'folder-exit-held', 'folder-missing-cache', 'folder-skip-progress', 'folder-skip-stats', 'folder-skip-clippings', 'folder-skip-invalid', 'folder-skip-all', 'current-upload', 'current-upload-crosspoint', 'current-equal', 'current-ask-upload', 'current-ask-equal', 'current-download', 'current-menu', 'current-menu-cold', 'current-menu-cold-cancel', 'current-menu-cold-percent', 'folder-no-progress', 'folder-legacy-progress', 'folder-zero-count', 'folder-past-end', 'folder-empty', 'folder-global-failure', 'folder-no-stats', 'folder-tracking-disabled', 'feed-twice', 'feed-parked', 'feed-404', 'feed-batch-404', 'feed-batch-500', 'recent-prefetch', 'recent-complete', 'current-menu-kept', 'open-kept-accept', 'open-kept-decline', 'open-kept-behind', 'open-kept-unprepared', 'matching-confirm', 'matching-cancel', 'matching-web']
         positionless_menu = ('current-menu-finished', 'current-menu-unfinished', 'current-menu-clippings')
         modes.extend((*positionless_menu, 'current-menu-remote-clipping'))
         if args.touch:
@@ -239,8 +269,10 @@ def main():
                     env['CROSSINK_READING_TEST_CLIPPINGS_ONLY'] = '1'
                 if mode == 'xtc-book':
                     env['CROSSINK_READING_TEST_XTC_BOOK'] = '1'
-                if mode in ('all-books', 'stats-entry', 'stats-twice'):
+                if mode in ('all-books', 'stats-entry', 'stats-twice', 'recent-prefetch', 'recent-complete'):
                     env['CROSSINK_READING_TEST_ALL'] = '1'
+                if mode in ('recent-prefetch', 'recent-complete'):
+                    env['CROSSINK_READING_TEST_SUPPORTED'] = '1'
                 if mode in ('disabled', 'cancel'):
                     env['CROSSINK_READING_TEST_' + mode.upper()] = '1'
                 if mode == 'folder-done-touch':
@@ -506,6 +538,19 @@ def main():
                     # XTC books have no position to pull, so they never enter the id map.
                     assert not any(p.endswith('.xtc') for p in read_sync_ids(fs)), read_sync_ids(fs)
                     assert 'Extras: global=0 stats=3 statsFailed=0 clippings=1 clippingsFailed=0' in log, log[-10000:]
+                elif mode in ('recent-prefetch', 'recent-complete'):
+                    paths = [path for _, path in gets]
+                    cursor = '/api/v1/progress/changes?since=0&limit=0&device=crossink-simulator'
+                    recent = '/api/v1/progress?limit=5'
+                    assert paths.count(recent) == 1 and paths.index(cursor) < paths.index(recent), paths
+                    assert 'First walk of / complete' in log, log[-10000:]
+                    parked = (fs / '.crosspoint/sync_parked.bin').read_bytes()
+                    used = [parked[i:i + 384] for i in range(0, len(parked), 384) if parked[i] == 1]
+                    assert {slot[4:20] for slot in used} == {
+                        hashlib.md5(b'unread.epub').digest(), bytes.fromhex('ef' * 16)}, used
+                    # No extra per-book download for the unread EPUB before it is opened.
+                    assert not any(path.startswith('/syncs/progress/' + hashlib.md5(b'unread.epub').hexdigest()) for path in paths), paths
+                    assert len(progress) == 2, requests
                 elif mode == 'unsupported':
                     # A 404 from the clipping route marks extras unsupported after the
                     # first book, while both books' independent progress still syncs.

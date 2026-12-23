@@ -10,6 +10,7 @@
 #include <WiFi.h>
 #include <Xtc.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -424,7 +425,8 @@ void StatsUploadActivity::finishUpload() {
     }
     if (stats || clippings) syncState.save();
   }
-  const bool incomplete = failed || statsFailed || clippingsFailed || StatsUploadClient::failed(globalResult);
+  const bool incomplete =
+      recentSeedFailed || failed || statsFailed || clippingsFailed || StatsUploadClient::failed(globalResult);
   SyncLog::record("SYNC", "sync", 0, incomplete ? "incomplete" : "complete");
   closeTransfer();
   {
@@ -494,8 +496,13 @@ void StatsUploadActivity::startLegacyWalk() {
 void StatsUploadActivity::planIncremental() {
   const std::string scopeRoot = scopePath();
   // Only CrossPoint Sync has the change feed; stock KOSync keeps the walk.
-  if (KOREADER_STORE.getServerSupport() != SyncServerSupport::SUPPORTED ||
-      scopeRoot.size() > SyncScope::MAX_PATH_LENGTH) {
+  const auto support = KOREADER_STORE.getServerSupport();
+  // A self-hosted CrossPoint Sync account with all optional stats/clipping
+  // toggles off may not have discovered extensions yet. Probe the cursor on
+  // explicit whole-card sync, without changing the stored stats capability.
+  const bool probeRecent = scope == Scope::Library && support == SyncServerSupport::UNKNOWN &&
+                           KOREADER_STORE.getServerType() != KOReaderServerType::KOSYNC;
+  if ((support != SyncServerSupport::SUPPORTED && !probeRecent) || scopeRoot.size() > SyncScope::MAX_PATH_LENGTH) {
     startLegacyWalk();
     return;
   }
@@ -543,6 +550,9 @@ void StatsUploadActivity::planIncremental() {
           return;
         }
       }
+      // Capture the feed watermark first. A position changed during the
+      // snapshot or walk will still be replayed by the next incremental pull.
+      if (scope == Scope::Library) prefetchRecentPositions();
       LOG_INF("StatsSync", "First walk of %s (walk %lu, cursor %lu)", scopeRoot.c_str(),
               static_cast<unsigned long>(syncScope.walkId), static_cast<unsigned long>(syncScope.cursor));
       flow = Flow::FirstWalk;
@@ -550,6 +560,9 @@ void StatsUploadActivity::planIncremental() {
       return;
     }
   }
+  // A manual Sync Books on an already prepared reader also refreshes the
+  // recent candidates. This does not reset or advance its feed cursor.
+  if (scope == Scope::Library) prefetchRecentPositions();
   flow = Flow::Unplanned;  // advanceFlow() starts from the first prepared step
   advanceFlow();
 }
@@ -804,6 +817,109 @@ struct MatchContext {
   const SyncScope* scope;
 };
 }  // namespace
+
+void StatsUploadActivity::prefetchRecentPositions() {
+  // Use the server's newest-first list, not a rewind of the change feed.
+  // The existing cursor and walk/catch-up flags remain independent.
+  std::vector<KOReaderProgressChange> recent;
+  const auto markFailed = [this] {
+    RenderLock lock(*this);
+    recentSeedFailed = true;
+  };
+  const auto result = KOReaderSyncClient::getRecentProgress(recent);
+  if (result == KOReaderSyncClient::FEED_UNSUPPORTED) return;  // older compatible server
+  if (result != KOReaderSyncClient::OK) {
+    LOG_ERR("StatsSync", "Recent progress request failed (%d)", static_cast<int>(result));
+    markFailed();
+    return;
+  }
+  if (recent.empty()) return;
+
+  // The normal walk and feed reconcile books with saved positions. A recent
+  // snapshot is only for books with no local position, and must not repeatedly
+  // raise a conflict for books already resolved here. Check the id map once,
+  // reading only small saved position records, not book data or metadata.
+  struct RecentMatchContext {
+    const std::vector<KOReaderProgressChange>& recent;
+    bool hasLocal[KOReaderSyncClient::MAX_RECENT_PROGRESS]{};
+  } context{recent};
+  const bool mapRead = SyncIds::forEach(
+      [](const uint8_t (&id)[16], const std::string& path, void* raw) {
+        auto& ctx = *static_cast<RecentMatchContext*>(raw);
+        for (size_t i = 0; i < ctx.recent.size(); ++i) {
+          if (ctx.hasLocal[i] || !changeMatches(ctx.recent[i], id) || !Storage.exists(path.c_str())) continue;
+          const auto cachePath = BookSyncFile::cachePathFor(path);
+          EpubReaderUtils::Progress saved;
+          if (!cachePath.empty() &&
+              EpubReaderUtils::loadProgressPath(cachePath + "/progress.bin", saved, "SyncRecent") &&
+              saved.hasPageCount && saved.pageCount >= 1 && saved.pageNumber >= 0 && saved.pageNumber < saved.pageCount)
+            ctx.hasLocal[i] = true;
+        }
+        return true;
+      },
+      &context);
+  if (!mapRead && Storage.exists(SyncIds::PATH)) {
+    // The normal walk will rebuild an unreadable map. Do not guess which
+    // positions belong to already-opened books in this optional snapshot.
+    LOG_ERR("StatsSync", "Cannot read id map for recent progress");
+    markFailed();
+    return;
+  }
+
+  char reader[32];
+  if (!KOReaderSyncClient::readerId(reader, sizeof(reader))) snprintf(reader, sizeof(reader), "crossink-device");
+  const bool needRich =
+      KOREADER_STORE.supportsRichProgress() && KOREADER_STORE.getMatchMethod() != DocumentMatchMethod::FILENAME;
+  unsigned kept = 0;
+  for (size_t i = 0; i < recent.size(); ++i) {
+    if (context.hasLocal[i]) continue;
+    auto& change = recent[i];
+    // A later change-feed position can already be parked. Never replace it
+    // with less precise or older snapshot data, or request it again.
+    SyncParked::Entry parked;
+    if (SyncParked::find(change.document, parked) && parked.timestamp >= change.timestamp) continue;
+    bool alreadyKept = false;
+    for (uint8_t a = 0; a < change.aliasCount; ++a) {
+      if (SyncParked::find(change.aliases[a], parked) && parked.timestamp >= change.timestamp) {
+        alreadyKept = true;
+        break;
+      }
+    }
+    if (alreadyKept) continue;
+    if (needRich) {
+      // The list has a locator and percentage, but no structured coordinate.
+      // Binary matching can use rich positions; fetch only the qualifying
+      // unseen candidates, never every book or the whole history.
+      KOReaderProgress full{};
+      const auto detail = KOReaderSyncClient::getRecentProgressDetail(change.document, full);
+      if (detail == KOReaderSyncClient::NOT_FOUND) continue;
+      if (detail != KOReaderSyncClient::OK) {
+        // A document can have many device rows. Keep using the bounded list's
+        // locator/percentage rather than requiring an unbounded detail download.
+        LOG_INF("StatsSync", "Recent position detail unavailable (%d); keeping list position",
+                static_cast<int>(detail));
+      } else {
+        if (full.deviceId == reader || !std::isfinite(full.percentage) || full.percentage <= 0 || full.percentage >= 1)
+          continue;  // own position or finished after the snapshot
+        if (full.timestamp >= change.timestamp) {
+          change.percentage = full.percentage;
+          change.progress = std::move(full.progress);
+          change.device = std::move(full.device);
+          change.timestamp = full.timestamp;
+          change.position = std::move(full.position);
+        }
+      }
+    }
+    if (!SyncParked::parkRecent(change)) {
+      LOG_ERR("StatsSync", "Cannot keep recent position");
+      markFailed();
+      break;
+    }
+    ++kept;
+  }
+  LOG_INF("StatsSync", "Recent positions: %u candidate(s), %u kept or already covered",
+          static_cast<unsigned>(recent.size()), kept);
+}
 
 bool StatsUploadActivity::keepRemote(const KOReaderProgressChange& change) {
   if (SyncParked::park(change)) {
@@ -1689,8 +1805,8 @@ void StatsUploadActivity::render(RenderLock&&) {
                             : scope == Scope::Book       ? tr(STR_LOADING)
                                                          : flowText;
   const bool incomplete =
-      state == State::Failed ||
-      (state == State::Done && (failed || statsFailed || clippingsFailed || StatsUploadClient::failed(globalResult)));
+      state == State::Failed || (state == State::Done && (recentSeedFailed || failed || statsFailed ||
+                                                          clippingsFailed || StatsUploadClient::failed(globalResult)));
   const char* text =
       state == State::Preparing ? tr(STR_LOADING)
       : asking                  ? confirmText

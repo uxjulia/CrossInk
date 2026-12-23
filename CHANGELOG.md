@@ -2,6 +2,7 @@
 
 ### Added
 
+- **Sync Books** now also fetches up to five recent remote EPUB positions, including books you have not opened on this reader yet. Open a matching book later, even offline, to choose whether to continue from the remote position (Discussion #1047).
 - Set up to two custom HTTP headers per OPDS server for catalogs protected by services like Cloudflare Access (adapted from CrossPoint #3016).
 - Use **Settings > System > Advanced > SD Debug Logging** to collect CrossInk logs on the SD card without USB serial. Recording stops after 30 minutes of awake use or when the log reaches its size limit.
 - Choose a separator for the top or bottom reader status bar without centering its items ([Discussion #1023](https://github.com/uxjulia/CrossInk/discussions/1023)).

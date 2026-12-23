@@ -113,6 +113,8 @@ class KOReaderSyncClient {
   // Progress positions per batch request: each item is a few hundred bytes and
   // the whole body is held in RAM during the TLS request.
   static constexpr size_t MAX_PROGRESS_BATCH = 8;
+  // A manual whole-card sync backfills at most this many recent server documents.
+  static constexpr uint8_t MAX_RECENT_PROGRESS = 5;
 
   struct ChangesPage {
     uint32_t cursor = 0;  // where the next page starts
@@ -163,6 +165,12 @@ class KOReaderSyncClient {
    * @return OK, BATCH_UNSUPPORTED on servers without the route, or an error
    */
   static Error updateProgressBatch(std::vector<KOReaderProgress>& items);
+
+  // GET /api/v1/progress: newest documents first; no change-feed cursor.
+  // Returns at most MAX_RECENT_PROGRESS candidates, excluding this reader and finished books.
+  static Error getRecentProgress(std::vector<KOReaderProgressChange>& changes);
+  // The v1 document detail can carry the newest winner's full rich position.
+  static Error getRecentProgressDetail(const std::string& document, KOReaderProgress& progress);
 
   /**
    * GET /api/v1/progress/changes?since=&limit=&device=: progress changed since

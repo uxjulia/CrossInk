@@ -158,6 +158,7 @@ class StatsUploadActivity final : public Activity {
   bool pageLoaded = false;
   bool anyPageLoaded = false;
   bool pageOverflow = false;            // the server sent more than a page
+  bool recentSeedFailed = false;        // optional recent-list backfill failed; normal sync still runs
   bool walkResumed = false;             // this run continues an earlier, unfinished first walk
   KOReaderProgressChange parkedChange;  // push: the parked remote being compared
   // Push: positions queued for one batch request (at most
@@ -203,6 +204,7 @@ class StatsUploadActivity final : public Activity {
   NextBook nextPending(std::string& bookPath, uint8_t bit);
   std::string scopePath() const;
   void planIncremental();
+  void prefetchRecentPositions();
   void startLegacyWalk();
   bool beginBookWalk();
   void advanceFlow();

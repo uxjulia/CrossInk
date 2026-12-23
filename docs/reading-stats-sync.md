@@ -92,6 +92,15 @@ Later syncs can be quicker on supported CrossPoint Sync servers because progress
 sync uses the server's change history. Other servers may check each saved
 position every time.
 
+On compatible CrossPoint Sync servers, **Sync Books** also checks the five most
+recent remote progress records, including on the first run. Positions for EPUBs
+without a saved position on this reader can be kept for later, even if the EPUB
+isn't on the SD card yet. This uses the existing kept-position cache (up to 32
+unresolved positions) and leaves the regular incremental sync cursor unchanged.
+If a recent record belongs to this device, a finished book, or a book already
+opened here, the normal sync flow handles it instead. Copy the matching EPUB to
+the card before leaving connectivity if you want to continue reading offline.
+
 Press **Back** to stop. Finished transfers stay applied; a later sync continues
 or checks again as needed. Retrying does not add the same reading time twice.
 

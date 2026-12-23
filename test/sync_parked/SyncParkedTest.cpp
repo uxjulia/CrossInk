@@ -71,6 +71,44 @@ TEST_F(SyncParkedTest, ANewerChangeReplacesTheSameDocument) {
   EXPECT_FLOAT_EQ(entry.percentage, 0.75f);
 }
 
+TEST_F(SyncParkedTest, RecentSeedKeepsNewerAndRichEqualPosition) {
+  auto newer = change('a', 20, 0.75f);
+  newer.aliases[0] = hex('b');
+  newer.aliasCount = 1;
+  newer.position.emplace();
+  newer.position->spineIndex = 2;
+  ASSERT_TRUE(SyncParked::park(newer));
+  ASSERT_TRUE(SyncParked::parkRecent(change('b', 10, 0.25f)));
+  ASSERT_TRUE(SyncParked::parkRecent(change('b', 20, 0.25f)));
+  SyncParked::Entry kept;
+  ASSERT_TRUE(SyncParked::find(hex('b'), kept));
+  EXPECT_TRUE(kept.hasRich);
+  EXPECT_EQ(kept.spine, 2);
+  EXPECT_FLOAT_EQ(kept.percentage, 0.75f);
+  ASSERT_TRUE(SyncParked::parkRecent(change('a', 30, 0.8f)));
+  ASSERT_TRUE(SyncParked::find(hex('a'), kept));
+  EXPECT_FLOAT_EQ(kept.percentage, 0.8f);
+}
+
+TEST_F(SyncParkedTest, RecentSeedWillNotEvictNewerUnresolvedPosition) {
+  for (size_t i = 0; i < SyncParked::MAX_ENTRIES; ++i) {
+    auto parked = change('a', 100 + static_cast<int64_t>(i));
+    char byte[3];
+    snprintf(byte, sizeof(byte), "%02x", static_cast<unsigned>(i));
+    parked.document.clear();
+    for (int j = 0; j < 16; ++j) parked.document += byte;
+    ASSERT_TRUE(SyncParked::park(parked));
+  }
+  ASSERT_TRUE(SyncParked::parkRecent(change('f', 50)));
+  SyncParked::Entry kept;
+  EXPECT_FALSE(SyncParked::find(hex('f'), kept));
+  EXPECT_TRUE(SyncParked::find(hex('0'), kept));
+  ASSERT_TRUE(SyncParked::parkRecent(change('f', 200)));
+  EXPECT_TRUE(SyncParked::find(hex('f'), kept));
+  EXPECT_FALSE(SyncParked::find(hex('0'), kept));
+  EXPECT_EQ(usedSlots(), SyncParked::MAX_ENTRIES);
+}
+
 TEST_F(SyncParkedTest, RemoveFreesTheSlotForReuse) {
   ASSERT_TRUE(SyncParked::park(change('a', 10)));
   ASSERT_TRUE(SyncParked::park(change('b', 11)));

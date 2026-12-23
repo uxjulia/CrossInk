@@ -44,6 +44,9 @@ struct Entry {
 // only when the file could not be written; a change that can't be stored
 // (malformed id, over-long xpath) is logged and dropped.
 bool park(const KOReaderProgressChange& change);
+// A recent-list seed must not replace a newer/equal kept position (which may
+// contain richer coordinates), or evict a more recent unresolved conflict.
+bool parkRecent(const KOReaderProgressChange& change);
 // The parked entry for a book's id, if any.
 bool find(const uint8_t (&id)[16], Entry& out);
 bool find(const std::string& hexId, Entry& out);
