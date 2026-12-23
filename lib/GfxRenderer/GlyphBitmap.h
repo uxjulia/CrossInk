@@ -135,9 +135,10 @@ inline InkPaint inkPaint(bool twoBit, Plane plane, bool state, bool absolute, ui
 // Clipping happens before pixel decoding, so fully hidden glyphs cost nothing.
 template <bool Paired>
 inline void drawImpl(const uint8_t* bitmap, int width, int height, bool twoBit, Plane plane, bool state,
-                 const Target& target, Clip clip, bool absolute, uint8_t darkness, uint8_t* msb) {
+                     const Target& target, Clip clip, bool absolute, uint8_t darkness, uint8_t* msb) {
   const auto [levels, clearLevels] = inkPaint(twoBit, plane, state, absolute, darkness);
-  [[maybe_unused]] const auto second = Paired ? inkPaint(twoBit, Plane::GrayMSB, state, absolute, darkness) : InkPaint{};
+  [[maybe_unused]] const auto second =
+      Paired ? inkPaint(twoBit, Plane::GrayMSB, state, absolute, darkness) : InkPaint{};
   const auto paintPixel = [&](int destination, uint8_t ink) __attribute__((always_inline)) {
     paint(target.buffer, destination, ink, levels, clearLevels);
     if constexpr (Paired) paint(msb, destination, ink, second.levels, second.clearLevels);
@@ -199,8 +200,8 @@ inline void draw(const uint8_t* bitmap, int width, int height, bool twoBit, Plan
   drawImpl<false>(bitmap, width, height, twoBit, plane, state, target, clip, absolute, darkness, nullptr);
 }
 
-inline void drawGrayPair(const uint8_t* bitmap, int width, int height, bool twoBit, bool state,
-                         const Target& lsb, uint8_t* msb, Clip clip, uint8_t darkness) {
+inline void drawGrayPair(const uint8_t* bitmap, int width, int height, bool twoBit, bool state, const Target& lsb,
+                         uint8_t* msb, Clip clip, uint8_t darkness) {
   drawImpl<true>(bitmap, width, height, twoBit, Plane::GrayLSB, state, lsb, clip, false, darkness, msb);
 }
 
