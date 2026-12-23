@@ -1,6 +1,7 @@
 #include "Epub.h"
 
 #include <ArduinoJson.h>
+#include <BufferedFile.h>
 #include <CoverCacheWriter.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -30,6 +31,7 @@
 
 #include "Epub/ReferencePageNavigation.h"
 #include "Epub/css/CssCacheSource.h"
+#include "Epub/css/CssImports.h"
 #include "Epub/image/OptimizerCachePublish.h"
 #include "Epub/image/OptimizerIndex.h"
 #include "Epub/image/PxcHeaderSink.h"
@@ -731,29 +733,17 @@ void Epub::releaseCssFileList() {
   std::vector<std::string>().swap(cssFiles);
 }
 
-Epub::CssFileResult Epub::parseCssFile(CssParser& parser, const std::string& cssPath,
-                                       const std::string& tmpCssPath) const {
-  FsFile file;
-  if (!Storage.openFileForWrite("EBP", tmpCssPath, file)) {
-    LOG_ERR("EBP", "Could not create temporary CSS file");
-    return CssFileResult::IoError;
-  }
-  const bool read = readItemContentsToStream(cssPath, file, 1024);
-  const bool closed = file.close();
-  if (!read || !closed || !Storage.openFileForRead("EBP", tmpCssPath, file)) {
-    LOG_ERR("EBP", "Could not stage CSS: %s", cssPath.c_str());
-    Storage.remove(tmpCssPath.c_str());
-    return CssFileResult::IoError;
-  }
-  const auto slash = cssPath.find_last_of('/');
-  const auto base = slash == std::string::npos ? std::string_view{} : std::string_view(cssPath).substr(0, slash + 1);
-  const bool parsed = parser.loadFromStream(file, base);
-  file.close();
-  Storage.remove(tmpCssPath.c_str());
-  return parsed ? CssFileResult::Parsed : CssFileResult::ParseError;
+namespace {
+std::string localStylesheet(std::string_view base, std::string_view href) {
+  href = CssImports::trim(href);
+  href = href.substr(0, href.find_first_of("?#"));
+  if (href.empty() || href.size() > 1024 || href.starts_with("//") || href.find(':') != href.npos) return {};
+  auto path = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(
+      href.front() == '/' ? std::string(href.substr(1)) : std::string(base) + std::string(href)));
+  if (path.size() > 1024 || path.find('\0') != path.npos) return {};
+  return path;
 }
 
-namespace {
 struct ChapterStylesheets {
   XML_Parser parser;
   std::string_view base;
@@ -795,20 +785,13 @@ struct ChapterStylesheets {
     if (!hasToken(rel, "stylesheet") || hasToken(rel, "alternate") ||
         (!type.empty() && strcasecmp(type.data(), "text/css") != 0))
       return;
-    const auto first = href.find_first_not_of(" \r\n\t");
-    if (first == std::string_view::npos) return;
-    href = href.substr(first, href.find_last_not_of(" \r\n\t") - first + 1);
-    href = href.substr(0, href.find_first_of("?#"));
-    // Only ZIP-local links. Never fetch an external stylesheet.
-    if (href.empty() || href.starts_with("//") || href.find(':') != std::string_view::npos) return;
-    if (href.size() > 1024 || self.paths.size() >= 64 || self.pathBytes + href.size() + self.base.size() > 8192) {
+    auto path = localStylesheet(self.base, href);
+    if (path.empty()) return;
+    if (self.paths.size() >= 64 || self.pathBytes + path.size() > 8192) {
       self.tooMany = true;
       self.stop();
       return;
     }
-    auto path = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(
-        href.front() == '/' ? std::string(href.substr(1)) : std::string(self.base) + std::string(href)));
-    if (path.empty() || path.find('\0') != std::string::npos) return;
     // Retain duplicates: A, B, A may have a different cascade from A, B.
     self.pathBytes += path.size();
     self.paths.push_back(std::move(path));
@@ -819,6 +802,73 @@ struct ChapterStylesheets {
   }
 };
 }  // namespace
+
+// Walk imports depth first without recursive parser calls on the reader stack.
+// Close each parent before opening its child and resume at the next directive.
+bool Epub::parseChapterStylesheet(CssParser& parser, const std::string& path, const std::string& cacheDir,
+                                  size_t& remainingImports) const {
+  struct Sheet {
+    std::string path;
+    size_t offset;
+  };
+  constexpr size_t maxDepth = 8;
+  auto stack = makeUniqueNoThrow<Sheet[]>(maxDepth);
+  if (!stack) return false;
+  size_t depth = 1;
+  stack[0] = {path, 0};
+  const auto stage = [&](size_t index) { return cacheDir + "/.tmp" + std::to_string(index) + ".css"; };
+  while (depth && !cancelled()) {
+    auto& sheet = stack[depth - 1];
+    const auto tmp = stage(depth);
+    FsFile file;
+    if (!sheet.offset) {
+      size_t bytes = 0;
+      if (!getItemSize(sheet.path, &bytes) || bytes > CssParser::maxSourceBytes()) {
+        --depth;
+        continue;
+      }
+      if (ESP.getFreeHeap() < 64U * 1024U) parser.spillParsedRulesForHeap();
+      if (ESP.getFreeHeap() < 64U * 1024U || !Storage.openFileForWrite("EBP", tmp, file)) break;
+      const bool read = readItemContentsToStream(sheet.path, file, 1024);
+      if (!file.close() || !read) break;
+    }
+    if (!Storage.openFileForRead("EBP", tmp, file)) break;
+    const auto base = std::string_view(sheet.path).substr(0, sheet.path.find_last_of('/') + 1);
+    bool ok = true;
+    std::string child;
+    if (depth < maxDepth && remainingImports) {
+      serialization::BufferedFileReader reader(file, 512);
+      ok = reader.seek(sheet.offset);
+      while (ok && remainingImports) {
+        std::string link;
+        ok = CssImports::next(reader, file.size(), link);
+        if (!ok || link.empty()) break;
+        --remainingImports;
+        child = localStylesheet(base, link);
+        if (child.empty()) continue;
+        // A later sibling may legitimately import the same file again.
+        if (std::none_of(stack.get(), stack.get() + depth, [&](const Sheet& parent) { return parent.path == child; })) {
+          sheet.offset = reader.position();
+          break;
+        }
+        child.clear();
+      }
+    }
+    if (!child.empty()) {
+      if (!file.close()) break;
+      stack[depth++] = {std::move(child), 0};
+      continue;
+    }
+    const bool parsed = ok && file.seek(0) && parser.loadFromStream(file, base);
+    if (!file.close() || !parsed) break;
+    Storage.remove(tmp.c_str());
+    --depth;
+  }
+  if (!depth) return true;
+  LOG_ERR("EBP", "Could not compile stylesheet: %s", stack[depth - 1].path.c_str());
+  for (size_t i = 1; i <= depth; ++i) Storage.remove(stage(i).c_str());
+  return false;
+}
 
 std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string& htmlPath, const std::string& chapterHref,
                                                 const CssParser::CacheLoadMode mode, size_t fullSize,
@@ -889,7 +939,7 @@ std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string& htmlPath, con
   }
   char suffix[17];
   snprintf(suffix, sizeof(suffix), "%016llx", static_cast<unsigned long long>(hash));
-  const auto cacheDir = cachePath + "/chapter_css/" + suffix;
+  const auto cacheDir = cachePath + "/chapter_css/i" + suffix;
   auto parser = makeCssParserNoThrow(cacheDir);
   if (!parser) return nullptr;
   // Avoid a second full validation pass over the stylesheet on the warm path.
@@ -902,18 +952,9 @@ std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string& htmlPath, con
     return nullptr;
   }
   parser->allowDiskCompilation();
-  const auto tmpCss = cacheDir + "/.tmp.css";
+  size_t remainingImports = 64;
   for (const auto& path : links.paths) {
-    if (cancelled()) return nullptr;
-    size_t size = 0;
-    // Broken links and oversized resources must not make the chapter unreadable.
-    if (!getItemSize(path, &size) || size > CssParser::maxSourceBytes()) continue;
-    if (ESP.getFreeHeap() < 64U * 1024U) parser->spillParsedRulesForHeap();
-    if (ESP.getFreeHeap() < 64U * 1024U) {
-      LOG_ERR("EBP", "Insufficient heap for chapter CSS compilation");
-      return nullptr;
-    }
-    if (parseCssFile(*parser, path, tmpCss) != CssFileResult::Parsed) {
+    if (!parseChapterStylesheet(*parser, path, cacheDir, remainingImports)) {
       if (!parser->ruleLimitReached()) return nullptr;
       break;
     }

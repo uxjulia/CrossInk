@@ -35,7 +35,7 @@
 - Include enclosed characters such as ㈱, ㉑, and ㋐ when converting CJK SD fonts from a source font that has them (adapted from CrossPoint #4906).
 - Keep the generated `My Clippings.txt` off Cover Grid Home. It can still be opened from Browse Files.
 - Smooth the edges of small caps in EPUBs when text anti-aliasing is on.
-- Keep EPUB styles from leaking between chapters so **Ignore Body Font** uses your chosen font for body text.
+- Keep EPUB styles from leaking between chapters while honoring local stylesheet imports, so **Ignore Body Font** uses your chosen font for body text.
 - Render progressive JPEG illustrations with more detail in EPUBs on readers with PSRAM (#1017).
 - Keep the highlight visible when navigating or wrapping around scrolling option lists with buttons.
 - On X3, X4, X4 Classic, and X4 Pro, keep orientation-aware page-turn buttons consistent in both landscape directions (#1016).

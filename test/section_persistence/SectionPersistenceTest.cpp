@@ -22,6 +22,8 @@
 #include <Arduino.h>
 #include <GfxRenderer.h>
 
+#include "Epub/css/CssImports.h"
+
 extern uint32_t testHyphenationIdentity;
 extern bool testShapingProbeReady;
 extern std::vector<BookMetadataCache::TocEntry> testTocEntries;
@@ -70,7 +72,7 @@ std::optional<size_t> findSerializedPageMarker(const std::vector<uint8_t>& bytes
 }  // namespace
 
 namespace {
-constexpr uint8_t kFullVersion = 138;
+constexpr uint8_t kFullVersion = 139;
 constexpr uint8_t kPreDashPunctuationFullVersion = 128;
 constexpr uint8_t kPreDashPunctuationPartialVersion = 0x83;
 constexpr uint8_t kPreCaseFixFullVersion = 129;
@@ -86,7 +88,7 @@ constexpr uint8_t kPreImageAlignmentPartialVersion = 0xCF;
 constexpr uint8_t kPreFieldsetFullVersion = 93;
 constexpr uint8_t kPreFieldsetPartialVersion = 0xCE;
 constexpr uint8_t kS3BitmapFullVersion = 90;
-constexpr uint8_t kPartialVersion = 0xA5;
+constexpr uint8_t kPartialVersion = 0xA6;
 constexpr uint8_t kS3BitmapPartialVersion = 0xCB;
 constexpr uint8_t kC3BitmapFullVersion = 89;
 constexpr uint8_t kC3BitmapPartialVersion = 0xCA;
@@ -201,6 +203,27 @@ class SectionPersistenceTest : public testing::Test {
 
 void storeText(const std::string& path, const std::string& contents) {
   Storage.put(path, std::vector<uint8_t>(contents.begin(), contents.end()));
+}
+
+TEST_F(SectionPersistenceTest, ReadsLeadingImportsInOrderAndStopsAtBodyRules) {
+  const std::string path = "/cache/style.css";
+  storeText(path, R"css(@charset "UTF-8";
+    /* @import "ignore.css"; */
+    @import url("nested/base.css") screen;
+    @import "print.css" print;
+    @import url(data:text/css;base64,QUJD);
+    @IMPORT '../accent.css' all;
+    @import url(other.css);
+    p { color: black; }
+    @import "late.css";)css");
+  FsFile file;
+  ASSERT_TRUE(Storage.openFileForRead("test", path, file));
+  std::string link;
+  for (const auto expected : {"nested/base.css", "../accent.css", "other.css", ""}) {
+    ASSERT_TRUE(CssImports::next(file, file.size(), link));
+    EXPECT_EQ(link, expected);
+  }
+  file.close();
 }
 
 void createPriorCache(SectionHarness& harness) {

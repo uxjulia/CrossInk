@@ -93,10 +93,14 @@ TEST_F(BookCacheUtilsTest, ClearsDerivedFilesWhileKeepingReadingState) {
 TEST_F(BookCacheUtilsTest, ReplacementPreservesParkedReaderCheckpointAndHistory) {
   const auto txtCache = Txt("/a.txt", "/.crosspoint").getCachePath();
   fake::add("/a.txt", "updated text");
+  fake::add(txtCache + "/auto_fit_line_spacing.bin", "\x02");
+  fake::add(txtCache + "/auto_fit_line_spacing.bin.bak", "\x01");
   fake::add(txtCache + "/progress.bin.bak", "old position");
   fake::add(cachePath + "/dictionary_history.txt.bak", "prior history");
   ASSERT_TRUE(clearBookCachePreservingUserState("/a.txt"));
   ASSERT_TRUE(clearBookCachePreservingUserState("/a.epub"));
+  EXPECT_EQ(fake::files.at(txtCache + "/auto_fit_line_spacing.bin")->bytes.at(0), 2);
+  EXPECT_EQ(fake::files.at(txtCache + "/auto_fit_line_spacing.bin.bak")->bytes.at(0), 1);
   const auto& position = fake::files.at(txtCache + "/progress.bin.bak")->bytes;
   const auto& history = fake::files.at(cachePath + "/dictionary_history.txt.bak")->bytes;
   EXPECT_EQ(std::string(position.begin(), position.end()), "old position");

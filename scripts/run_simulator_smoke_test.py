@@ -405,8 +405,13 @@ def run_smoke(args: argparse.Namespace) -> int:
                                     + '<body>' + body + '</body></html>').encode()
                     destination.writestr(entry, data)
                 if args.relayout_styled:
-                    destination.writestr("OEBPS/relayout.css", css)
-                    if args.relayout_publisher:
+                    if not args.relayout_publisher:
+                        # The preview asserts bold text supplied only by the nested import.
+                        destination.writestr("OEBPS/relayout.css", '@import url("styles/base.css");')
+                        destination.writestr("OEBPS/styles/base.css", '@import "../accent.css";')
+                        destination.writestr("OEBPS/accent.css", '@import "relayout.css";' + css)
+                    else:
+                        destination.writestr("OEBPS/relayout.css", css)
                         destination.write(ROOT / "lib/EpdFont/builtinFonts/source/Bitter/Bitter-Regular.ttf",
                                           "OEBPS/relayout.ttf")
         elif args.clipping_selection and book == DEFAULT_BOOK:

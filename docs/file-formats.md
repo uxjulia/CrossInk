@@ -1360,7 +1360,14 @@ A missing or mismatched record falls back to individual chapter cache checks.
 
 ## `section.bin`
 
-### Version 138 (current development)
+### Version 139 (current development)
+
+Chapter styles include local CSS imports before the importing sheet's own rules.
+Compiled chapter CSS uses `chapter_css/i<hash>/` to skip older compiled rules.
+Complete sections use 139 and suspended sections use `0xA6`. Both rebuild
+automatically without changing the page payload or saved reading position.
+
+### Version 138
 
 Each page appends a two-byte effective Auto-fit Line Spacing readout (tenths
 of a percent; zero if not fitted). The in-memory page holds the same 16-bit

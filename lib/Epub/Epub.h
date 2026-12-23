@@ -143,8 +143,8 @@ class Epub {
                        SyncMetadata* syncMetadata = nullptr, ZipFile* sharedZip = nullptr);
   bool parseTocNcxFile(ZipFile* sharedZip = nullptr) const;
   bool parseTocNavFile(ZipFile* sharedZip = nullptr) const;
-  enum class CssFileResult : uint8_t { Parsed, IoError, ParseError };
-  CssFileResult parseCssFile(CssParser& parser, const std::string& cssPath, const std::string& tmpCssPath) const;
+  bool parseChapterStylesheet(CssParser& parser, const std::string& path, const std::string& cacheDir,
+                              size_t& remainingImports) const;
   CssParseStatus parseCssFiles(bool forceRebuild = false, bool preserveExistingPartialOnFailure = false) const;
   void discoverCssFilesFromZip(ZipFile* sharedZip = nullptr);
   void releaseCssFileList();

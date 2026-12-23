@@ -4272,63 +4272,10 @@ void EpubReaderActivity::loop() {
 
   const auto side = readerButtonShortcuts.update(mappedInput, mappedInput.buttonSampleTime());
   if (ReaderButtonShortcuts::shouldConsume(side, mappedInput)) {
-    if (side.triggered) {
-      if (side.longPress) {
-        if (side.front)
-          mappedInput.suppressNextFrontRelease(side.up ? MappedInputManager::Button::Left
-                                                       : MappedInputManager::Button::Right);
-        else
-          mappedInput.suppressNextSideRelease(side.up ? MappedInputManager::Button::Up
-                                                      : MappedInputManager::Button::Down);
-      }
-      switch (side.action) {
-        case CrossPointSettings::SIDE_PREVIOUS_CHAPTER:
-        case CrossPointSettings::SIDE_NEXT_CHAPTER: {
-          const bool next = side.action == CrossPointSettings::SIDE_NEXT_CHAPTER;
-          if (handleEndOfBookPageTurn(next)) break;
-          clearPendingManualPageTurns();
-          if (!next && isAtBookStart()) break;
-          if (!side.front && !next && section && section->currentPage > 0) {
-            section->currentPage = 0;
-          } else {
-            RenderLock lock(*this);
-            nextPageNumber = 0;
-            if (next)
-              currentSpineIndex++;
-            else if (currentSpineIndex > 0)
-              currentSpineIndex--;
-            section.reset();
-          }
-          requestUpdate();
-          break;
-        }
-        case CrossPointSettings::SIDE_INCREASE_FONT:
-        case CrossPointSettings::SIDE_DECREASE_FONT:
-          stepReaderFont(side.action == CrossPointSettings::SIDE_INCREASE_FONT, false);
-          break;
-        case CrossPointSettings::SIDE_ROTATE_COUNTERCLOCKWISE:
-        case CrossPointSettings::SIDE_ROTATE_CLOCKWISE:
-          applyOrientation(ReaderUtils::rotatedOrientation(SETTINGS.orientation,
-                                                           side.action == CrossPointSettings::SIDE_ROTATE_CLOCKWISE));
-          requestUpdate();
-          break;
-        case CrossPointSettings::SIDE_ROTATE_FLIP:
-          applyOrientation(ReaderUtils::flippedOrientation(SETTINGS.orientation));
-          requestUpdate();
-          break;
-        case CrossPointSettings::IGNORE:
-          break;
-        default: {
-          const auto action = static_cast<CrossPointSettings::SHORT_PWRBTN>(side.action);
-          if (action == CrossPointSettings::QUICK_LOCK)
-            handleGlobalPowerButtonAction(action, ReaderButtonShortcuts::quickLockTrigger(side));
-          else if (!handleShortcutAction(action))
-            handleGlobalPowerButtonAction(action);
-          break;
-        }
-      }
-    }
-    if (!side.triggered) drainPendingManualPageTurn();
+    if (side.triggered)
+      handleReaderButtonShortcut(side);
+    else
+      drainPendingManualPageTurn();
     return;
   }
 
@@ -7462,8 +7409,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     const auto mode = normalizeRenderMode(SETTINGS.epubRenderMode);
     const auto spec = readerRenderSpecForProfile(SETTINGS.getReaderFontId(), viewportWidth, viewportHeight,
                                                  buildProfileForRenderMode(mode));
-    if (readerRenderSpecSignature(spec) == readerRenderSpecSignature(relayoutWindow->spec) && renderRelayoutWindow())
+    if (readerRenderSpecSignature(spec) == readerRenderSpecSignature(relayoutWindow->spec) && renderRelayoutWindow()) {
+      showPendingSyncSaveError();
       return;
+    }
     discardRelayoutWindow(false);
   }
 
@@ -8349,10 +8298,11 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   showPendingSyncSaveError();
   if (renderQuickActionsPopup()) return;
 
-  if (pendingScreenshot) {
-    pendingScreenshot = false;
-    ScreenshotUtil::takeScreenshot(renderer);
-  }
+  takePendingScreenshot();
+}
+
+void EpubReaderActivity::takePendingScreenshot() {
+  if (std::exchange(pendingScreenshot, false)) ScreenshotUtil::takeScreenshot(renderer);
 }
 
 void EpubReaderActivity::silentIndexNextChapterIfNeeded(const uint16_t viewportWidth, const uint16_t viewportHeight) {
@@ -8577,6 +8527,18 @@ bool EpubReaderActivity::isRelayoutCatchUpComplete(const Section& candidate) con
   return positionResolved;
 }
 
+void EpubReaderActivity::clearDeferredReposition() {
+  cachedTocIndex = -1;
+  cachedChapterPageNumber = 0;
+  cachedChapterTotalPageCount = 0;
+  cachedVisibleTextOffset.reset();
+  pendingRelayoutReposition = false;
+  pendingSavedPositionResume = false;
+  cachedPageParagraphIndex = UINT16_MAX;
+  cachedPageParagraphOffset = 0;
+  cachedPageParagraphSpan = 0;
+}
+
 bool EpubReaderActivity::applyDeferredReposition(const bool resumeUsingMatchingCache,
                                                  const std::optional<uint16_t> alignedPage) {
   if ((!cachedVisibleTextOffset && cachedChapterTotalPageCount == 0) || !section) {
@@ -8666,15 +8628,7 @@ bool EpubReaderActivity::applyDeferredReposition(const bool resumeUsingMatchingC
   if (completedRelayout && statusBarRelayoutOffset && currentSpineIndex == statusBarRelayoutSpine)
     statusBarRelayoutPage = section->currentPage;
 
-  cachedTocIndex = -1;
-  cachedChapterPageNumber = 0;
-  cachedChapterTotalPageCount = 0;
-  cachedVisibleTextOffset.reset();
-  pendingRelayoutReposition = false;
-  pendingSavedPositionResume = false;
-  cachedPageParagraphIndex = UINT16_MAX;
-  cachedPageParagraphOffset = 0;
-  cachedPageParagraphSpan = 0;
+  clearDeferredReposition();
   if (completedRelayout) {
     progressSaveRequiredAfterRelayout = true;
   }
@@ -9049,6 +9003,7 @@ bool EpubReaderActivity::renderRelayoutWindow() {
   window.paintedOffset = window.visibleOffset;
   window.paintedPage = window.preview->currentPage;
   window.presented = true;
+  takePendingScreenshot();
   return true;
 }
 
@@ -9169,6 +9124,14 @@ void EpubReaderActivity::pauseRelayoutForReaderMenu() {
   LOG_DBG("ERS", "Paused EPUB reflow for reader drawer");
 }
 
+// The explicit destination wins even when it is in the same spine.
+void EpubReaderActivity::discardRelayoutForJump() {
+  relayoutWindowParagraph = 0;
+  discardRelayoutWindow(false);
+  clearDeferredReposition();
+  retainRelayoutFontMetrics = false;
+}
+
 bool EpubReaderActivity::finishRelayoutReaderMenu(const bool invalidateLayout, const bool needsExactPosition,
                                                   const bool jumping) {
   RenderLock lock(*this);
@@ -9178,14 +9141,11 @@ bool EpubReaderActivity::finishRelayoutReaderMenu(const bool invalidateLayout, c
     // rather than trying to finish a layout with a replaced font or viewport.
     // The drawer batches edits until dismissal. Cancel the superseded parser
     // but retain its start hint even when no canonical section exists yet.
-    relayoutWindowParagraph = jumping ? 0 : relayoutWindow->preview->reflowBreak();
-    discardRelayoutWindow(false);
     if (jumping) {
-      // The explicit destination wins even when it is in the same spine.
-      cachedVisibleTextOffset.reset();
-      cachedChapterTotalPageCount = 0;
-      pendingRelayoutReposition = false;
-      retainRelayoutFontMetrics = false;
+      discardRelayoutForJump();
+    } else {
+      relayoutWindowParagraph = relayoutWindow->preview->reflowBreak();
+      discardRelayoutWindow(false);
     }
     return true;
   }
@@ -9244,10 +9204,105 @@ bool EpubReaderActivity::finishIdleRelayoutWindow(const uint32_t now) {
   return true;
 }
 
+void EpubReaderActivity::handleReaderButtonShortcut(const ReaderButtonShortcuts::Result& side) {
+  if (side.longPress) {
+    if (side.front)
+      mappedInput.suppressNextFrontRelease(side.up ? MappedInputManager::Button::Left
+                                                   : MappedInputManager::Button::Right);
+    else
+      mappedInput.suppressNextSideRelease(side.up ? MappedInputManager::Button::Up : MappedInputManager::Button::Down);
+  }
+  switch (side.action) {
+    case CrossPointSettings::SIDE_PREVIOUS_CHAPTER:
+    case CrossPointSettings::SIDE_NEXT_CHAPTER: {
+      const bool next = side.action == CrossPointSettings::SIDE_NEXT_CHAPTER;
+      if (handleEndOfBookPageTurn(next)) break;
+      clearPendingManualPageTurns();
+      RenderLock lock(*this);
+      if (!next && isAtBookStart()) break;
+      // Side Previous returns to the start of this chapter first. A preview
+      // has a source offset but its page numbers are relative to the window.
+      const bool restart = !side.front && !next &&
+                           (relayoutWindow ? relayoutWindow->visibleOffset != 0 : section && section->currentPage > 0);
+      if (relayoutWindow) {
+        // The end screen has no page of its own to record. Keep the painted
+        // passage and retire pending writes from the superseded layout.
+        if (next && currentSpineIndex + 1 == epub->getSpineItemsCount()) {
+          if (!saveReadingProgress()) {
+            queueProgressSaveError();
+            requestUpdate();
+            return;
+          }
+          progressSaveDebouncer = {};
+        }
+        discardRelayoutForJump();
+      }
+      if (restart && section) {
+        section->currentPage = 0;
+      } else {
+        nextPageNumber = 0;
+        if (next)
+          currentSpineIndex++;
+        else if (!restart && currentSpineIndex > 0)
+          currentSpineIndex--;
+        section.reset();
+      }
+      requestUpdate();
+      break;
+    }
+    case CrossPointSettings::SIDE_INCREASE_FONT:
+    case CrossPointSettings::SIDE_DECREASE_FONT:
+      stepReaderFont(side.action == CrossPointSettings::SIDE_INCREASE_FONT, false);
+      break;
+    case CrossPointSettings::SIDE_ROTATE_COUNTERCLOCKWISE:
+    case CrossPointSettings::SIDE_ROTATE_CLOCKWISE:
+      applyOrientation(ReaderUtils::rotatedOrientation(SETTINGS.orientation,
+                                                       side.action == CrossPointSettings::SIDE_ROTATE_CLOCKWISE));
+      requestUpdate();
+      break;
+    case CrossPointSettings::SIDE_ROTATE_FLIP:
+      applyOrientation(ReaderUtils::flippedOrientation(SETTINGS.orientation));
+      requestUpdate();
+      break;
+    case CrossPointSettings::IGNORE:
+      break;
+    default: {
+      const auto action = static_cast<CrossPointSettings::SHORT_PWRBTN>(side.action);
+      // Global actions (including Home and sleep) already save the displayed
+      // preview on exit. Only reader commands need a canonical section.
+      if (relayoutWindowActive.load() && action != CrossPointSettings::FILE_BROWSER &&
+          !isPowerButtonActionAvailableOutsideReader(action)) {
+        RenderLock lock(*this);
+        if (relayoutWindow &&
+            (action == CrossPointSettings::PAGE_TURN || action == CrossPointSettings::PREVIOUS_PAGE)) {
+          turnRelayoutWindow(action == CrossPointSettings::PAGE_TURN);
+          return;
+        }
+        if (relayoutWindow && !resolveRelayoutWindowForSave()) {
+          requestUpdate();
+          return;
+        }
+      }
+      if (action == CrossPointSettings::QUICK_LOCK)
+        handleGlobalPowerButtonAction(action, ReaderButtonShortcuts::quickLockTrigger(side));
+      else if (!handleShortcutAction(action))
+        handleGlobalPowerButtonAction(action);
+      break;
+    }
+  }
+}
+
 void EpubReaderActivity::loopRelayoutWindow() {
 #if CROSSINK_APP_CAP_TOUCH
   if (handlePinchFontResize()) return;
 #endif
+  // Consume mapped physical actions before testing raw front releases.
+  // Injected chord releases still pass through to detectPageTurn.
+  const auto shortcut = readerButtonShortcuts.update(mappedInput, mappedInput.buttonSampleTime());
+  if (ReaderButtonShortcuts::shouldConsume(shortcut, mappedInput)) {
+    if (shortcut.triggered) handleReaderButtonShortcut(shortcut);
+    return;
+  }
   const auto touch =
       ReaderUtils::detectTouchPageTurn(renderer, mappedInput, ReaderUtils::isRtlBookLanguage(epub->getLanguage()));
   const auto [prev, next, side, tilt] = ReaderUtils::detectPageTurn(mappedInput);
@@ -9257,15 +9312,7 @@ void EpubReaderActivity::loopRelayoutWindow() {
                     (mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasHomeGesture());
   const bool menu =
       mappedInput.wasReleased(MappedInputManager::Button::Confirm) || ReaderUtils::isTouchMenuGesture(mappedInput);
-  const auto sideAction = readerButtonShortcuts.update(mappedInput, mappedInput.buttonSampleTime());
-  if (sideAction.triggered && (sideAction.action == CrossPointSettings::SIDE_INCREASE_FONT ||
-                               sideAction.action == CrossPointSettings::SIDE_DECREASE_FONT)) {
-    stepReaderFont(sideAction.action == CrossPointSettings::SIDE_INCREASE_FONT, false);
-    return;
-  }
-  const bool sidePageTurn = sideAction.triggered && (sideAction.action == CrossPointSettings::PAGE_TURN ||
-                                                     sideAction.action == CrossPointSettings::PREVIOUS_PAGE);
-  const bool turn = prev || next || touch.prev || touch.next || sidePageTurn;
+  const bool turn = prev || next || touch.prev || touch.next;
   // Never drop a release because a short background parse slice owns the lock.
   RenderLock lock(*this, back || menu || turn ? RenderLock::Mode::Blocking : RenderLock::Mode::Try);
   if (!lock.ownsLock() || !relayoutWindow || relayoutWindow->readerMenuPaused) return;
@@ -9283,8 +9330,7 @@ void EpubReaderActivity::loopRelayoutWindow() {
     return;
   }
   if (turn) {
-    turnRelayoutWindow(next || touch.next || (sidePageTurn && sideAction.action == CrossPointSettings::PAGE_TURN));
-    if (!relayoutWindow || (relayoutWindow->pendingPage < 0 && !relayoutWindow->edgeDirection)) requestUpdate();
+    turnRelayoutWindow(next || touch.next);
     return;
   }
   const uint32_t now = millis();
@@ -9314,6 +9360,7 @@ void EpubReaderActivity::turnRelayoutWindow(const bool forward) {
   }
   window.pendingPage = -1;
   selectRelayoutPreviewPage(target);
+  if (!window.edgeDirection) requestUpdate();
 }
 
 void EpubReaderActivity::selectRelayoutPreviewPage(const int target) {
@@ -9332,7 +9379,7 @@ void EpubReaderActivity::selectRelayoutPreviewPage(const int target) {
 }
 
 bool EpubReaderActivity::resolveRelayoutWindowForSave() {
-  // Only menu operations requiring an exact page may wait for catch-up.
+  // Menu operations and shortcuts requiring an exact page may wait for catch-up.
   while (!relayoutWindow->exact ||
          !relayoutWindow->exact->getPageForVisibleTextOffset(relayoutWindow->visibleOffset).has_value()) {
     if ((relayoutWindow->exact && !relayoutWindow->exact->isBuilding()) || !advanceExactRelayout()) {

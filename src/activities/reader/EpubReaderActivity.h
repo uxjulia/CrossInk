@@ -294,10 +294,12 @@ class EpubReaderActivity final : public Activity {
   bool finishRelayoutReaderMenu(bool invalidateLayout, bool needsExactPosition, bool jumping = false);
   bool advanceRelayoutPreview();
   void selectRelayoutPreviewPage(int target);
+  void handleReaderButtonShortcut(const ReaderButtonShortcuts::Result& side);
   void loopRelayoutWindow();
   bool finishIdleRelayoutWindow(uint32_t now);
   void turnRelayoutWindow(bool forward);
   bool advanceExactRelayout();
+  void discardRelayoutForJump();
   void discardRelayoutWindow(bool useExact);
   bool resolveRelayoutWindowForSave();
 
@@ -414,6 +416,7 @@ class EpubReaderActivity final : public Activity {
 #endif
   uint16_t pendingClippingIndex = UINT16_MAX;
   bool pendingScreenshot = false;
+  void takePendingScreenshot();
   static constexpr uint32_t NO_PENDING_SAVE_ERROR = static_cast<uint32_t>(StrId::_COUNT);
   std::atomic<uint32_t> pendingSyncSaveError{NO_PENDING_SAVE_ERROR};
   void queueProgressSaveError() {
@@ -647,6 +650,7 @@ class EpubReaderActivity final : public Activity {
   // (used after a settings change re-paginates a chapter). Returns true if currentPage moved.
   bool isRelayoutCatchUpComplete() const;
   bool isRelayoutCatchUpComplete(const Section& candidate) const;
+  void clearDeferredReposition();
   bool applyDeferredReposition(bool resumeUsingMatchingCache, std::optional<uint16_t> alignedPage = std::nullopt);
   // Saves are suppressed while a footnote preview is on screen so the preview's own
   // position cannot overwrite the reader's. Set allowDuringFootnotePreview for the
