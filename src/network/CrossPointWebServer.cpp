@@ -1932,6 +1932,8 @@ void CrossPointWebServer::handleGetSettings() const {
       const bool up = settingKeyIs(s, "sideButtonUpShort") || settingKeyIs(s, "sideButtonUpLong") ||
                       settingKeyIs(s, "sideButtonUpDouble");
       doc["name"] = sideButtonGroupLabel(up) + " " + I18N.get(s.nameId);
+    } else if (settingKeyIs(s, "homeButtonDoubleTapAction")) {
+      doc["name"] = I18N.get(StrId::STR_DOUBLE_TAP_HOME_SHORTCUT);
     } else {
       doc["name"] = I18N.get(s.nameId);
     }

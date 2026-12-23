@@ -2460,6 +2460,8 @@ struct StatusBarFeatureSmokeTest {
       TxtReaderActivity reader(renderer, mappedInputManager,
                                std::make_unique<Txt>("/books/tap-routing.txt", "/.crosspoint"), 1);
       reader.totalPages = 20;
+      reader.initialized = true;
+      reader.pageOffsets.resize(reader.totalPages);
       int top, right, bottom, left;
       renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
       const int topY = UITheme::getTopStatusBarY(renderer);
