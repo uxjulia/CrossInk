@@ -56,6 +56,8 @@ struct ClipAdvanceCollector {
           const auto& block = *line.block;
           for (uint16_t i = 0; i < block.wordCount(); ++i) {
             const uint8_t style = static_cast<uint8_t>(block.wordStyle(i)) & 0x03;
+            // Cppcheck 2.11 misidentifies this lambda-local value as unread; both calls below use it.
+            // cppcheck-suppress unreadVariable
             const char* word = block.wordText(i);
             self.addLogicalText(style, word);
             if (!(self.truncatedStyles & (1U << style)) && ctx.renderer.collectSdCardFontShapedRtlCodepoints(
