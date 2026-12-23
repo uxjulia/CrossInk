@@ -59,9 +59,6 @@ class FileBrowserActivity final : public Activity {
   bool pendingCompletedFeedback = false;
   bool completedFeedbackIsFinished = false;
   unsigned long completedFeedbackShowTime = 0UL;
-  // True when this activity was entered while Confirm was already held; we must swallow the next
-  // release so we don't immediately auto-open the first entry.
-  bool lockNextConfirmRelease = false;
 
   Mode mode = Mode::Books;
   StrId directoryPickerTitle;

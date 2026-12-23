@@ -455,9 +455,12 @@ void FileBrowserActivity::onEnter() {
   selectorIndex = 0;
   showFileSelection = true;
 
-  // If Confirm was held while this activity opened (typical when launched from a menu), ignore
-  // its release — otherwise we'd immediately auto-open whatever is at index 0.
-  lockNextConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
+  // Use the shared release suppression for Confirm held across activity entry,
+  // including when an OptionPopup has already armed it. A second local latch
+  // would never see the suppressed release and would swallow the next Open.
+  if (mappedInput.isPressed(MappedInputManager::Button::Confirm)) {
+    mappedInput.suppressNextConfirmRelease();
+  }
 
   auto root = Storage.open(basepath.c_str());
   if (!root) {
@@ -1011,10 +1014,6 @@ void FileBrowserActivity::openSettings() {
 }
 
 void FileBrowserActivity::activateSelected() {
-  if (lockNextConfirmRelease) {
-    lockNextConfirmRelease = false;
-    return;
-  }
   if (entryCount() == 0) return;
 
   if (mode == Mode::PickRecoveryFirmware &&

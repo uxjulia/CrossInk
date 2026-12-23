@@ -6303,7 +6303,7 @@ class SimulatorSmokeTest {
     std::filesystem::copy_file("fs_" + path, "fs_" + hidden);
 
     SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
-    APP_STATE.chargePreparationFolder = leaf;
+    APP_STATE.chargePreparationFolder = "/books";
     activityManager.replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInputManager));
     activityManager.loop();
     const auto tap = [&](MappedInputManager::Button button) {
@@ -6337,7 +6337,15 @@ class SimulatorSmokeTest {
     for (int i = 0; i < 3; ++i) tap(MappedInputManager::Button::Confirm);
     openOptions();
     const auto* picker = dynamic_cast<FileBrowserActivity*>(activityManager.simulatorCurrentActivity());
-    if (!picker || picker->simulatorFolderPath() != leaf) fail("Could not open EPUB-only folder");
+    if (!picker || picker->simulatorFolderPath() != "/books") fail("Folder picker did not retain its starting folder");
+    // Confirm opens the popup selection on press; its release must not
+    // descend, but the first subsequent Open must enter the highlighted folder.
+    tap(MappedInputManager::Button::Confirm);
+    picker = dynamic_cast<FileBrowserActivity*>(activityManager.simulatorCurrentActivity());
+    if (!picker || picker->simulatorFolderPath() != "/books/Author") fail("First Open did not enter Author folder");
+    tap(MappedInputManager::Button::Confirm);
+    picker = dynamic_cast<FileBrowserActivity*>(activityManager.simulatorCurrentActivity());
+    if (!picker || picker->simulatorFolderPath() != leaf) fail("Open did not enter nested Series folder");
     capture("charging-book-only-folder");
     tap(MappedInputManager::Button::Right);
     if (APP_STATE.chargePreparationFolder != leaf || !activityManager.isCurrentActivityNamed("Settings"))
