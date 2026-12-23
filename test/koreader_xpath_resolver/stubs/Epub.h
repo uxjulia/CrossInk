@@ -30,6 +30,7 @@ class Epub {
   explicit Epub(std::vector<std::string> spineContents) : spineContents(std::move(spineContents)) {}
 
   size_t streamChunkSize = 1024;
+  mutable size_t streamedBytes = 0;
   bool failRead = false;
   bool sourceMapRequired = false;
 
@@ -72,7 +73,9 @@ class Epub {
     return {"chapter" + std::to_string(spineIndex) + ".xhtml"};
   }
 
-  bool readItemContentsToStream(const std::string& itemHref, Print& out, const size_t chunkSize, bool = false) const {
+  enum class StreamEarlyStop { Disabled, Probe, Immediate };
+  bool readItemContentsToStream(const std::string& itemHref, Print& out, const size_t chunkSize,
+                                StreamEarlyStop earlyStop = StreamEarlyStop::Disabled) const {
     if (failRead) return false;
     for (int spineIndex = 0; spineIndex < getSpineItemsCount(); spineIndex++) {
       if (itemHref != getSpineItem(spineIndex).href) continue;
@@ -80,7 +83,9 @@ class Epub {
       size_t offset = 0;
       while (offset < contents.size()) {
         const size_t size = std::min({chunkSize, streamChunkSize, contents.size() - offset});
-        out.write(reinterpret_cast<const uint8_t*>(contents.data() + offset), size);
+        streamedBytes += size;
+        if (out.write(reinterpret_cast<const uint8_t*>(contents.data() + offset), size) != size)
+          return earlyStop != StreamEarlyStop::Disabled;
         offset += size;
       }
       return true;

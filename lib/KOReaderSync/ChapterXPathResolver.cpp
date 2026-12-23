@@ -14,6 +14,9 @@
 #include <utility>
 #include <vector>
 
+#include "Epub/VisibleTextUtils.h"
+#include "Epub/htmlEntities.h"
+
 namespace {
 std::string stripPrefix(const XML_Char* name) {
   if (!name) {
@@ -77,35 +80,9 @@ std::string buildParagraphXPath(const int spineIndex, const std::vector<PathSegm
   return xpath;
 }
 
-size_t countUtf8Codepoints(const XML_Char* data, const int len) {
-  if (!data || len <= 0) {
-    return 0;
-  }
-
-  size_t count = 0;
-  const unsigned char* ptr = reinterpret_cast<const unsigned char*>(data);
-  const unsigned char* end = ptr + len;
-  while (ptr < end) {
-    utf8NextCodepoint(&ptr);
-    count++;
-  }
-
-  return count;
-}
-
-bool equalsTag(const std::string_view name, const std::string_view tag) {
-  if (name.size() != tag.size()) return false;
-  for (size_t i = 0; i < name.size(); i++) {
-    const char c = name[i] >= 'A' && name[i] <= 'Z' ? static_cast<char>(name[i] + ('a' - 'A')) : name[i];
-    if (c != tag[i]) return false;
-  }
-  return true;
-}
-
-bool isNonVisibleTextTag(const std::string_view name) {
-  return equalsTag(name, "head") || equalsTag(name, "style") || equalsTag(name, "script") || equalsTag(name, "title") ||
-         equalsTag(name, "rp") || equalsTag(name, "rt");
-}
+using VisibleTextUtils::countCodepoints;
+using VisibleTextUtils::equalsTag;
+using VisibleTextUtils::isNonVisibleElement;
 
 class ParagraphTextCounter final : public Print {
  public:
@@ -119,6 +96,7 @@ class ParagraphTextCounter final : public Print {
     XML_SetUserData(parser, this);
     XML_SetElementHandler(parser, &ParagraphTextCounter::startElement, &ParagraphTextCounter::endElement);
     XML_SetCharacterDataHandler(parser, &ParagraphTextCounter::characterData);
+    XML_SetDefaultHandlerExpand(parser, &ParagraphTextCounter::entity);
   }
 
   ~ParagraphTextCounter() override { destroyXmlParser(parser); }
@@ -174,11 +152,17 @@ class ParagraphTextCounter final : public Print {
     self->onCharacterData(data, len);
   }
 
+  static void XMLCALL entity(void* userData, const XML_Char* data, int len) {
+    if (len < 3 || data[0] != '&' || data[len - 1] != ';') return;
+    const char* expanded = lookupHtmlEntity(data, static_cast<size_t>(len));
+    characterData(userData, expanded ? expanded : data, expanded ? static_cast<int>(strlen(expanded)) : len);
+  }
+
   void onStartElement(const XML_Char* rawName) {
     const std::string name = stripPrefix(rawName);
 
     if (!insideBody) {
-      if (name == "body") {
+      if (equalsTag(name, "body")) {
         insideBody = true;
         bodyDepth = depth;
       }
@@ -186,7 +170,7 @@ class ParagraphTextCounter final : public Print {
       return;
     }
 
-    if (nonVisibleDepth > 0 || isNonVisibleTextTag(name)) nonVisibleDepth++;
+    if (nonVisibleDepth > 0 || isNonVisibleElement(name)) nonVisibleDepth++;
     depth++;
   }
 
@@ -198,7 +182,7 @@ class ParagraphTextCounter final : public Print {
       return;
     }
 
-    if (depth == bodyDepth && name == "body") {
+    if (depth == bodyDepth && equalsTag(name, "body")) {
       insideBody = false;
       nonVisibleDepth = 0;
       return;
@@ -212,7 +196,7 @@ class ParagraphTextCounter final : public Print {
       return;
     }
 
-    visibleChars += countUtf8Codepoints(data, len);
+    visibleChars += countCodepoints(data, len);
     if (!isWhitespaceOnly(data, len)) {
       // XML whitespace is single-byte, so its byte and codepoint counts agree.
       lastTextEndChars = visibleChars - static_cast<size_t>(trailingWhitespace(data, len));
@@ -268,7 +252,7 @@ class XPathElementResolver final : public Print {
 
   size_t write(const uint8_t* buffer, size_t size) override {
     if (!parser || !parseOk || stopped) {
-      return size;
+      return stopped ? 0 : size;
     }
 
     if (XML_Parse(parser, reinterpret_cast<const char*>(buffer), static_cast<int>(size), XML_FALSE) != XML_STATUS_OK) {
@@ -279,7 +263,7 @@ class XPathElementResolver final : public Print {
       }
     }
 
-    return size;
+    return stopped ? 0 : size;
   }
 
   int spineIndex = 0;
@@ -299,7 +283,7 @@ class XPathElementResolver final : public Print {
     const std::string name = stripPrefix(rawName);
 
     if (!insideBody) {
-      if (name == "body") {
+      if (equalsTag(name, "body")) {
         insideBody = true;
         bodyDepth = depth;
         parentStates.emplace_back();
@@ -332,7 +316,7 @@ class XPathElementResolver final : public Print {
       return;
     }
 
-    if (depth == bodyDepth && name == "body") {
+    if (depth == bodyDepth && equalsTag(name, "body")) {
       insideBody = false;
       parentStates.clear();
       path.clear();
@@ -378,6 +362,7 @@ class XPathProgressResolver final : public Print {
     XML_SetUserData(parser, this);
     XML_SetElementHandler(parser, &XPathProgressResolver::startElement, &XPathProgressResolver::endElement);
     XML_SetCharacterDataHandler(parser, &XPathProgressResolver::characterData);
+    XML_SetDefaultHandlerExpand(parser, &XPathProgressResolver::entity);
     XML_SetCommentHandler(parser, &XPathProgressResolver::comment);
     XML_SetProcessingInstructionHandler(parser, &XPathProgressResolver::processingInstruction);
     XML_SetCdataSectionHandler(parser, &XPathProgressResolver::startCdataSection,
@@ -395,9 +380,38 @@ class XPathProgressResolver final : public Print {
 
     if (XML_Parse(parser, "", 0, XML_TRUE) == XML_STATUS_ERROR) {
       LOG_ERR("KOX", "Final XML parse error: %s", XML_ErrorString(XML_GetErrorCode(parser)));
+      parseError = XML_GetErrorCode(parser);
       parseOk = false;
     }
     return parseOk;
+  }
+
+  // XML syntax errors on a successfully read chapter are an unresolved
+  // locator, not a failed SD read. Fail closed for allocation, parser-state,
+  // and resource-limit errors.
+  bool malformedChapter() const {
+    switch (parseError) {
+      case XML_ERROR_SYNTAX:
+      case XML_ERROR_NO_ELEMENTS:
+      case XML_ERROR_INVALID_TOKEN:
+      case XML_ERROR_UNCLOSED_TOKEN:
+      case XML_ERROR_PARTIAL_CHAR:
+      case XML_ERROR_TAG_MISMATCH:
+      case XML_ERROR_DUPLICATE_ATTRIBUTE:
+      case XML_ERROR_JUNK_AFTER_DOC_ELEMENT:
+      case XML_ERROR_UNDEFINED_ENTITY:
+      case XML_ERROR_BAD_CHAR_REF:
+      case XML_ERROR_MISPLACED_XML_PI:
+      case XML_ERROR_UNKNOWN_ENCODING:
+      case XML_ERROR_INCORRECT_ENCODING:
+      case XML_ERROR_UNCLOSED_CDATA_SECTION:
+      case XML_ERROR_UNBOUND_PREFIX:
+      case XML_ERROR_XML_DECL:
+      case XML_ERROR_TEXT_DECL:
+        return true;
+      default:
+        return false;
+    }
   }
 
   size_t getLastEligibleEnd() const { return lastEligibleEnd; }
@@ -410,26 +424,38 @@ class XPathProgressResolver final : public Print {
 
   size_t write(const uint8_t* buffer, size_t size) override {
     if (!parser || !parseOk || stopped) {
-      return size;
+      return stopped ? 0 : size;
     }
 
     if (XML_Parse(parser, reinterpret_cast<const char*>(buffer), static_cast<int>(size), XML_FALSE) != XML_STATUS_OK) {
       const enum XML_Error error = XML_GetErrorCode(parser);
       if (error != XML_ERROR_ABORTED) {
         LOG_ERR("KOX", "XML parse error: %s", XML_ErrorString(error));
+        parseError = error;
         parseOk = false;
       }
     }
 
-    return size;
+    return stopped ? 0 : size;
   }
 
   int spineIndex = 0;
+  void configureReverse(const ChapterXPathStep* steps, int count, int paragraph, int character, int textNode,
+                        ChapterXPathLocation& output, bool explicitTextNode, bool relaxed = false) {
+    reverse = &output;
+    relaxedPath = relaxed;
+    reverseSteps = steps;
+    reverseStepCount = count;
+    reverseParagraph = paragraph;
+    reverseCharacter = character;
+    reverseTextNode = textNode;
+    reverseExplicitTextNode = explicitTextNode;
+  }
 
  private:
-  static void XMLCALL startElement(void* userData, const XML_Char* name, const XML_Char**) {
+  static void XMLCALL startElement(void* userData, const XML_Char* name, const XML_Char** atts) {
     auto* self = static_cast<XPathProgressResolver*>(userData);
-    self->onStartElement(name);
+    self->onStartElement(name, atts);
   }
 
   static void XMLCALL endElement(void* userData, const XML_Char* name) {
@@ -440,6 +466,12 @@ class XPathProgressResolver final : public Print {
   static void XMLCALL characterData(void* userData, const XML_Char* data, const int len) {
     auto* self = static_cast<XPathProgressResolver*>(userData);
     self->onCharacterData(data, len);
+  }
+
+  static void XMLCALL entity(void* userData, const XML_Char* data, int len) {
+    if (len < 3 || data[0] != '&' || data[len - 1] != ';') return;
+    const char* expanded = lookupHtmlEntity(data, static_cast<size_t>(len));
+    characterData(userData, expanded ? expanded : data, expanded ? static_cast<int>(strlen(expanded)) : len);
   }
 
   static void XMLCALL comment(void* userData, const XML_Char*) {
@@ -458,15 +490,16 @@ class XPathProgressResolver final : public Print {
     static_cast<XPathProgressResolver*>(userData)->onMarkupBoundary();
   }
 
-  void onStartElement(const XML_Char* rawName) {
+  void onStartElement(const XML_Char* rawName, const XML_Char** atts) {
     const std::string name = stripPrefix(rawName);
 
     if (!insideBody) {
-      if (name == "body") {
+      if (equalsTag(name, "body")) {
         insideBody = true;
         bodyDepth = depth;
         parentStates.emplace_back();
         textNodeIndexStack.push_back(0);
+        if (reverse && reverseStepCount == 0 && reverseParagraph == 0) matchedDepth = 0;
       }
       depth++;
       return;
@@ -478,8 +511,23 @@ class XPathProgressResolver final : public Print {
     textNodeIndexStack.push_back(0);
     pendingTextNode = true;
 
-    if (nonVisibleDepth > 0 || isNonVisibleTextTag(name)) nonVisibleDepth++;
+    if (nonVisibleDepth > 0 || isNonVisibleElement(name)) nonVisibleDepth++;
 
+    if (reverse && nonVisibleDepth == 0) {
+      if (equalsTag(name, "p")) ++paragraphCount;
+      if (equalsTag(name, "li")) ++listItemCount;
+      if (matchedDepth >= 0 && reverse->anchor.empty() && equalsTag(name, "a")) captureAnchor(atts);
+      if (!reverse->found && matchedDepth < 0 && matchesReversePath(name)) {
+        matchedDepth = static_cast<int>(path.size());
+        reverse->paragraph = paragraphCount;
+        reverse->listItem = listItemCount;
+        captureAnchor(atts);
+        if (!reverseExplicitTextNode && reverseCharacter <= 0 && reverseTextNode <= 1) {
+          reverse->targetChars = visibleChars;
+          reverse->found = true;
+        }
+      }
+    }
     depth++;
   }
 
@@ -491,7 +539,7 @@ class XPathProgressResolver final : public Print {
       return;
     }
 
-    if (depth == bodyDepth && name == "body") {
+    if (depth == bodyDepth && equalsTag(name, "body")) {
       insideBody = false;
       parentStates.clear();
       path.clear();
@@ -500,6 +548,10 @@ class XPathProgressResolver final : public Print {
       return;
     }
 
+    if (reverse && matchedDepth == static_cast<int>(path.size())) {
+      matchedDepth = -1;
+      if (!reverse->found) reverse->anchor.clear();
+    }
     if (nonVisibleDepth > 0) nonVisibleDepth--;
 
     if (!textNodeIndexStack.empty()) {
@@ -519,7 +571,7 @@ class XPathProgressResolver final : public Print {
       return;
     }
 
-    const size_t codepointCount = countUtf8Codepoints(data, len);
+    const size_t codepointCount = countCodepoints(data, len);
     if (codepointCount == 0) {
       return;
     }
@@ -540,6 +592,19 @@ class XPathProgressResolver final : public Print {
     }
 
     const size_t nextVisibleChars = visibleChars + codepointCount;
+    if (reverse) {
+      if (!reverse->found && matchedDepth == static_cast<int>(path.size()) &&
+          textNodeIndexStack.back() == reverseTextNode) {
+        const size_t wanted = static_cast<size_t>(std::max(reverseCharacter, 0));
+        if (nextVisibleChars - textNodeStartChars >= wanted) {
+          reverse->targetChars = textNodeStartChars + wanted;
+          reverse->found = true;
+        }
+      }
+      visibleChars = nextVisibleChars;
+      reverse->totalChars = visibleChars;
+      return;
+    }
     const bool targetInCurrentChunk = boundaryMode == BoundaryMode::Inclusive ? targetVisibleChar <= nextVisibleChars
                                                                               : targetVisibleChar < nextVisibleChars;
     const bool eligiblePath = path.size() >= minimumPathDepth;
@@ -577,6 +642,42 @@ class XPathProgressResolver final : public Print {
     pendingTextNode = true;
   }
 
+  bool matchesReversePath(const std::string& name) const {
+    if (reverseStepCount == 0) return equalsTag(name, "p") && paragraphCount == reverseParagraph;
+    if (path.size() < static_cast<size_t>(reverseStepCount) ||
+        (!relaxedPath && path.size() != static_cast<size_t>(reverseStepCount)))
+      return false;
+    const size_t first = path.size() - reverseStepCount;
+    for (int i = 0; i < reverseStepCount; ++i) {
+      if (!equalsTag(path[first + i].name, reverseSteps[i].tag) ||
+          path[first + i].index != reverseSteps[i].siblingIndex)
+        return false;
+    }
+    return true;
+  }
+
+  void captureAnchor(const XML_Char** atts) {
+    if (!atts) return;
+    for (int i = 0; atts[i] && atts[i + 1]; i += 2) {
+      if (strcmp(atts[i], "id") == 0) {
+        reverse->anchor.assign(atts[i + 1], std::min<size_t>(strlen(atts[i + 1]), 63));
+        return;
+      }
+    }
+  }
+
+  enum XML_Error parseError = XML_ERROR_NONE;
+  bool reverseExplicitTextNode = false;
+  bool relaxedPath = false;
+  ChapterXPathLocation* reverse = nullptr;
+  const ChapterXPathStep* reverseSteps = nullptr;
+  int reverseStepCount = 0;
+  int reverseParagraph = 0;
+  int reverseCharacter = 0;
+  int reverseTextNode = 1;
+  int matchedDepth = -1;
+  int paragraphCount = 0;
+  int listItemCount = 0;
   XML_Parser parser = nullptr;
   const size_t targetVisibleChar;
   const BoundaryMode boundaryMode;
@@ -604,7 +705,8 @@ std::string resolveVisibleOffset(const std::shared_ptr<Epub>& epub, const int sp
     XPathProgressResolver resolver(target, boundaryMode, minimumPathDepth);
     if (!resolver.ok()) return "";
     resolver.spineIndex = spineIndex;
-    if (!epub->readItemContentsToStream(href, resolver, 1024) || !resolver.finish()) return "";
+    if (!epub->readItemContentsToStream(href, resolver, 1024, Epub::StreamEarlyStop::Probe) || !resolver.finish())
+      return "";
     if (resolver.hasMatch()) return resolver.getXPath();
     if (minimumPathDepth == 0 || resolver.getLastEligibleEnd() == 0 || target > resolver.getVisibleChars()) return "";
     // Trailing container whitespace has no next child. Re-read at the last
@@ -632,7 +734,7 @@ std::string findXPathForElement(const std::shared_ptr<Epub>& epub, const int spi
   }
 
   resolver.spineIndex = spineIndex;
-  if (!epub->readItemContentsToStream(href, resolver, 1024) || !resolver.finish()) {
+  if (!epub->readItemContentsToStream(href, resolver, 1024, Epub::StreamEarlyStop::Probe) || !resolver.finish()) {
     return "";
   }
 
@@ -717,4 +819,28 @@ std::string ChapterXPathResolver::findXPathForVisibleTextOffset(const std::share
             spineIndex);
   }
   return xpath;
+}
+
+bool ChapterXPathResolver::locate(const std::shared_ptr<Epub>& epub, int spineIndex, const ChapterXPathStep* steps,
+                                  int count, int paragraph, int character, int textNode, bool explicitTextNode,
+                                  ChapterXPathLocation& location) {
+  if (!epub || spineIndex < 0 || spineIndex >= epub->getSpineItemsCount()) return false;
+  const auto href = epub->getSpineItem(spineIndex).href;
+  if (href.empty()) return false;
+  // Some older KOReader positions omit an outer wrapper. Prefer the exact
+  // ancestry, and retry a suffix match only after a successful miss.
+  for (int attempt = 0; attempt < (count > 0 ? 2 : 1); ++attempt) {
+    location = {};
+    XPathProgressResolver resolver(0);
+    resolver.configureReverse(steps, count, paragraph, character, textNode, location, explicitTextNode, attempt != 0);
+    if (!resolver.ok() || !epub->readItemContentsToStream(href, resolver, 1024)) return false;
+    if (!resolver.finish()) {
+      // Discard the partial count (and any anchor found before the error);
+      // the caller can safely use its existing percentage approximation.
+      location = {};
+      return resolver.malformedChapter();
+    }
+    if (location.found) return true;
+  }
+  return true;
 }

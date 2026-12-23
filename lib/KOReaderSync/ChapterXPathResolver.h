@@ -6,8 +6,25 @@
 #include <memory>
 #include <string>
 
+struct ChapterXPathStep {
+  char tag[12];
+  int siblingIndex;
+};
+
+struct ChapterXPathLocation {
+  bool found = false;
+  size_t targetChars = 0;
+  size_t totalChars = 0;
+  int paragraph = 0;
+  int listItem = 0;
+  std::string anchor;
+};
+
 class ChapterXPathResolver {
  public:
+  // Resolve an incoming path with the same XHTML traversal used for outgoing paths.
+  static bool locate(const std::shared_ptr<Epub>& epub, int spineIndex, const ChapterXPathStep* steps, int count,
+                     int paragraph, int character, int textNode, bool explicitTextNode, ChapterXPathLocation& location);
   /**
    * Resolve the Nth paragraph in a spine item to its real XHTML ancestry path.
    *

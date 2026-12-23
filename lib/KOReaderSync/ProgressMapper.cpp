@@ -133,10 +133,7 @@ bool isChapterStartXPath(const std::string& xpath) {
 }
 
 // Parsed representation of one step in the XPath ancestry.
-struct XPathStep {
-  char tag[12];      // element name, null-terminated
-  int siblingIndex;  // 1-based sibling index, or 0 if unspecified (treat as 1)
-};
+using XPathStep = ChapterXPathStep;
 
 static constexpr int MAX_XPATH_DEPTH = 16;
 
@@ -200,7 +197,7 @@ int parseXPathSteps(const std::string& xpath, XPathStep steps[MAX_XPATH_DEPTH]) 
     count++;
     pos = (slash < stepsEnd) ? slash + 1 : stepsEnd;
   }
-  return count;
+  return pos < stepsEnd ? 0 : count;
 }
 
 bool rewriteDocFragment(std::string& xpath, const int spineIndex) {
@@ -289,507 +286,6 @@ bool mapSourceXPathToCurrent(const std::shared_ptr<Epub>& epub, std::string& xpa
   return matchedDepth < 0 || rewriteXPathStepIndex(xpath, matchedDepth, currentSiblingIndex);
 }
 
-class ParagraphStreamer final : public Print {
-  size_t bytesWritten = 0;
-  bool globalInTag = false;
-  bool globalInEntity = false;
-  static constexpr size_t MAX_ENTITY_SIZE = 16;
-  char entityBuffer[MAX_ENTITY_SIZE] = {};
-  size_t entityLen = 0;
-
-  // Reverse mode shared state
-  int revChar;
-  bool revPFound = false;
-  bool revDone = false;
-  int revVisChars = 0;
-  size_t totalVisChars = 0;
-  size_t targetVisChars = 0;
-
-  // --- Legacy reverse mode (paragraph index only, no ancestry) ---
-  int revParagraph = 0;
-  int pCount = 0;
-  int paragraphAtMatch = 0;
-  int liCount = 0;
-  int liCountAtMatch = 0;
-  int targetTextNode = 1;
-  int currentTextNode = 0;
-  int paragraphHtmlDepth = -1;
-
-  // --- Ancestry-aware reverse mode ---
-  const XPathStep* steps = nullptr;
-  int stepCount = 0;
-  int siblingCounters[MAX_XPATH_DEPTH] = {};
-  bool insideStep[MAX_XPATH_DEPTH] = {};
-  int htmlDepth = 0;
-  int stepEnteredAtDepth[MAX_XPATH_DEPTH] = {};
-
-  // Tag name accumulation
-  enum TagParseState { TAG_IDLE, TAG_IN_NAME, TAG_ATTRS } tagState = TAG_IDLE;
-  bool tagIsClose = false;
-  char tagName[12] = {};
-  int tagNameLen = 0;
-
-  int matchedDepth = 0;
-
-  // Anchor ID capture
-  static constexpr int MAX_ANCHOR_ID = 64;
-  char capturedAnchorId[MAX_ANCHOR_ID] = {};
-  int capturedAnchorIdLen = 0;
-  bool capturingAnchorTag = false;
-  enum AnchorAttrState {
-    ATTR_FIND_NAME,
-    ATTR_READ_NAME,
-    ATTR_AFTER_NAME,
-    ATTR_BEFORE_VALUE,
-    ATTR_CAPTURE_D,
-    ATTR_CAPTURE_S
-  } attrState = ATTR_FIND_NAME;
-  uint8_t attrNameLen = 0;
-  bool currentAttrIsId = false;
-  bool inAttrQuote =
-      false;  // true while inside a quoted attribute value (prevents '/' from being treated as self-close)
-  char attrQuoteChar = 0;
-  uint8_t nonVisibleDepth = 0;
-
-  bool isNonVisibleTag() const {
-    return strcasecmp(tagName, "head") == 0 || strcasecmp(tagName, "style") == 0 ||
-           strcasecmp(tagName, "script") == 0 || strcasecmp(tagName, "title") == 0 || strcasecmp(tagName, "rp") == 0 ||
-           strcasecmp(tagName, "rt") == 0;
-  }
-
-  static bool isAttrWhitespace(uint8_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
-
-  static bool isAttrNameChar(uint8_t c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
-           c == ':' || c == '.';
-  }
-
-  void resetAnchorAttrScan() {
-    attrState = ATTR_FIND_NAME;
-    attrNameLen = 0;
-    currentAttrIsId = false;
-  }
-
-  void finishCapturedAnchorId() {
-    capturedAnchorId[capturedAnchorIdLen] = '\0';
-    capturingAnchorTag = false;
-    resetAnchorAttrScan();
-  }
-
-  void beginAnchorIdScan() {
-    capturingAnchorTag = true;
-    resetAnchorAttrScan();
-  }
-
-  void endAnchorIdScan() {
-    if (capturingAnchorTag) {
-      capturedAnchorIdLen = 0;
-    }
-    capturingAnchorTag = false;
-    resetAnchorAttrScan();
-  }
-
-  void appendCapturedAnchorId(uint8_t c) {
-    if (capturedAnchorIdLen + 1 < MAX_ANCHOR_ID) {
-      capturedAnchorId[capturedAnchorIdLen++] = c;
-    }
-  }
-
-  void scanAnchorAttribute(uint8_t c) {
-    switch (attrState) {
-      case ATTR_FIND_NAME:
-        if (isAttrNameChar(c)) {
-          attrState = ATTR_READ_NAME;
-          attrNameLen = 1;
-          currentAttrIsId = c == 'i';
-        }
-        break;
-      case ATTR_READ_NAME:
-        if (isAttrNameChar(c)) {
-          if (attrNameLen == 1) {
-            currentAttrIsId = currentAttrIsId && c == 'd';
-          } else {
-            currentAttrIsId = false;
-          }
-          attrNameLen++;
-        } else {
-          currentAttrIsId = currentAttrIsId && attrNameLen == 2;
-          if (isAttrWhitespace(c)) {
-            attrState = ATTR_AFTER_NAME;
-          } else if (c == '=') {
-            attrState = ATTR_BEFORE_VALUE;
-          } else {
-            resetAnchorAttrScan();
-          }
-        }
-        break;
-      case ATTR_AFTER_NAME:
-        if (isAttrWhitespace(c)) {
-          break;
-        }
-        if (c == '=') {
-          attrState = ATTR_BEFORE_VALUE;
-        } else if (isAttrNameChar(c)) {
-          attrState = ATTR_READ_NAME;
-          attrNameLen = 1;
-          currentAttrIsId = c == 'i';
-        } else {
-          resetAnchorAttrScan();
-        }
-        break;
-      case ATTR_BEFORE_VALUE:
-        if (isAttrWhitespace(c)) {
-          break;
-        }
-        if (currentAttrIsId && c == '"') {
-          capturedAnchorIdLen = 0;
-          attrState = ATTR_CAPTURE_D;
-        } else if (currentAttrIsId && c == '\'') {
-          capturedAnchorIdLen = 0;
-          attrState = ATTR_CAPTURE_S;
-        } else if (c == '"') {
-          attrState = ATTR_CAPTURE_D;
-        } else if (c == '\'') {
-          attrState = ATTR_CAPTURE_S;
-        } else {
-          resetAnchorAttrScan();
-        }
-        break;
-      case ATTR_CAPTURE_D:
-        if (c == '"') {
-          if (currentAttrIsId) {
-            finishCapturedAnchorId();
-          } else {
-            resetAnchorAttrScan();
-          }
-        } else if (currentAttrIsId) {
-          appendCapturedAnchorId(c);
-        }
-        break;
-      case ATTR_CAPTURE_S:
-        if (c == '\'') {
-          if (currentAttrIsId) {
-            finishCapturedAnchorId();
-          } else {
-            resetAnchorAttrScan();
-          }
-        } else if (currentAttrIsId) {
-          appendCapturedAnchorId(c);
-        }
-        break;
-    }
-  }
-
-  void onVisibleCodepoint() {
-    totalVisChars++;
-    if (revPFound && !revDone) {
-      // Ancestry mode: count only while inside the fully-matched element and in the target text node.
-      // Legacy mode: count only while still inside the matched paragraph and in the target text node.
-      const bool inTargetNode = (stepCount > 0) ? (matchedDepth == stepCount && currentTextNode == targetTextNode)
-                                                : (paragraphHtmlDepth >= 0 && currentTextNode == targetTextNode);
-      if (inTargetNode) {
-        revVisChars++;
-        if (revVisChars >= revChar) {
-          targetVisChars = totalVisChars;
-          revDone = true;
-        }
-      }
-    }
-  }
-
-  void onVisibleText(const char* text) {
-    if (!text) return;
-    const unsigned char* ptr = reinterpret_cast<const unsigned char*>(text);
-    while (*ptr != 0) {
-      utf8NextCodepoint(&ptr);
-      onVisibleCodepoint();
-    }
-  }
-
-  void flushEntityAsLiteral() {
-    for (size_t i = 0; i < entityLen; i++) onVisibleCodepoint();
-  }
-
-  void finishEntity() {
-    entityBuffer[entityLen] = '\0';
-    const char* resolved = lookupHtmlEntity(entityBuffer, entityLen);
-    if (resolved)
-      onVisibleText(resolved);
-    else
-      flushEntityAsLiteral();
-    globalInEntity = false;
-    entityLen = 0;
-  }
-
-  void onLegacyP() {
-    pCount++;
-    if (!revPFound && revParagraph > 0 && pCount >= revParagraph) {
-      revPFound = true;
-      revVisChars = 0;
-      paragraphHtmlDepth = htmlDepth;
-      currentTextNode = 1;
-      if (revChar <= 0 && targetTextNode <= 1) {
-        targetVisChars = totalVisChars;
-        revDone = true;
-      }
-    }
-  }
-
-  void onOpenTag() {
-    htmlDepth++;
-
-    if (nonVisibleDepth > 0 || isNonVisibleTag()) {
-      nonVisibleDepth++;
-      return;
-    }
-
-    if (stepCount == 0) {
-      if (strcasecmp(tagName, "p") == 0) onLegacyP();
-      return;
-    }
-
-    // Capture a child <a id> inside the fully-matched element even after target char is found.
-    if (revPFound && matchedDepth == stepCount && capturedAnchorIdLen == 0 && strcasecmp(tagName, "a") == 0) {
-      beginAnchorIdScan();
-    }
-
-    if (revDone) return;
-
-    if (strcasecmp(tagName, "p") == 0) pCount++;
-    if (strcasecmp(tagName, "li") == 0) liCount++;
-
-    if (matchedDepth < stepCount) {
-      const XPathStep& target = steps[matchedDepth];
-      if (strcasecmp(tagName, target.tag) == 0) {
-        // Count only direct children of the previously matched ancestor step.
-        // For step 0 any depth is valid; subsequent steps must be exactly one level deeper.
-        const bool atCorrectDepth = (matchedDepth == 0) || (htmlDepth == stepEnteredAtDepth[matchedDepth - 1] + 1);
-        if (!atCorrectDepth) return;
-        siblingCounters[matchedDepth]++;
-        if (siblingCounters[matchedDepth] == target.siblingIndex) {
-          insideStep[matchedDepth] = true;
-          stepEnteredAtDepth[matchedDepth] = htmlDepth;
-          matchedDepth++;
-          if (matchedDepth == stepCount) {
-            beginAnchorIdScan();
-            paragraphAtMatch = pCount;
-            liCountAtMatch = liCount;
-            revPFound = true;
-            capturedAnchorIdLen = 0;
-            revVisChars = 0;
-            currentTextNode = 1;  // Reset text node counter for this element
-            if (revChar <= 0 && targetTextNode <= 1) {
-              targetVisChars = totalVisChars;
-              revDone = true;
-            }
-          }
-        }
-      }
-    }
-  }
-
-  void onCloseTag() {
-    if (nonVisibleDepth > 0) {
-      nonVisibleDepth--;
-      if (htmlDepth > 0) htmlDepth--;
-      return;
-    }
-
-    // Legacy mode: each direct child element closing advances the text node index.
-    if (stepCount == 0 && revPFound && !revDone && paragraphHtmlDepth >= 0 && htmlDepth == paragraphHtmlDepth + 1) {
-      currentTextNode++;
-      if (currentTextNode == targetTextNode && revChar <= 0) {
-        targetVisChars = totalVisChars;
-        revDone = true;
-      }
-    }
-    // Legacy mode: stop tracking when the matched paragraph itself closes.
-    if (stepCount == 0 && revPFound && !revDone && paragraphHtmlDepth >= 0 && htmlDepth == paragraphHtmlDepth) {
-      revPFound = false;
-      paragraphHtmlDepth = -1;
-    }
-
-    // Ancestry mode: advance text node when a direct child of the fully-matched element closes.
-    if (stepCount > 0 && matchedDepth == stepCount && revPFound && !revDone) {
-      const int elementDepth = stepEnteredAtDepth[stepCount - 1];
-      if (htmlDepth == elementDepth + 1) {
-        currentTextNode++;
-        if (currentTextNode == targetTextNode && revChar <= 0) {
-          targetVisChars = totalVisChars;
-          revDone = true;
-        }
-      }
-    }
-
-    if (stepCount > 0 && matchedDepth > 0) {
-      const int step = matchedDepth - 1;
-      if (insideStep[step] && htmlDepth == stepEnteredAtDepth[step]) {
-        insideStep[step] = false;
-        matchedDepth--;
-        // If the fully-matched element just closed without finding the target, abort.
-        if (matchedDepth < stepCount && revPFound && !revDone) {
-          revPFound = false;
-        }
-        for (int i = matchedDepth + 1; i < stepCount; i++) {
-          siblingCounters[i] = 0;
-          insideStep[i] = false;
-          stepEnteredAtDepth[i] = -1;
-        }
-      }
-    }
-    if (htmlDepth > 0) htmlDepth--;
-  }
-
-  void processByteInTag(uint8_t c) {
-    switch (tagState) {
-      case TAG_IDLE:
-        if (c == '/') {
-          tagIsClose = true;
-          tagState = TAG_IN_NAME;
-        } else if (c != '!' && c != '?') {
-          tagIsClose = false;
-          tagName[0] = static_cast<char>(c);
-          tagNameLen = 1;
-          tagState = TAG_IN_NAME;
-        }
-        break;
-      case TAG_IN_NAME:
-        if (c == '>' || c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '/') {
-          tagName[tagNameLen] = '\0';
-          if (tagNameLen > 0) {
-            if (tagIsClose)
-              onCloseTag();
-            else
-              onOpenTag();
-            // Self-closing open tag (<br/>). Don't double-fire for close tags (</br/>).
-            if (c == '/' && !tagIsClose) onCloseTag();
-          }
-          tagNameLen = 0;
-          tagState = (c == '>') ? TAG_IDLE : TAG_ATTRS;
-        } else if (tagNameLen + 1 < static_cast<int>(sizeof(tagName))) {
-          tagName[tagNameLen++] = static_cast<char>(c);
-        }
-        break;
-      case TAG_ATTRS:
-        // Track quoted attribute values so '/' inside them is not mistaken for self-closing.
-        if (!inAttrQuote) {
-          if (c == '"' || c == '\'') {
-            inAttrQuote = true;
-            attrQuoteChar = c;
-          }
-        } else if (c == attrQuoteChar) {
-          inAttrQuote = false;
-          attrQuoteChar = 0;
-        }
-        if (capturingAnchorTag) {
-          scanAnchorAttribute(c);
-        }
-        // Only treat '/' as self-closing when outside a quoted attribute value.
-        if (c == '/' && !inAttrQuote) {
-          endAnchorIdScan();
-          onCloseTag();
-        }
-        break;
-    }
-  }
-
- public:
-  ParagraphStreamer(int paragraph, int charOff, int textNodeIdx = 1)
-      : revChar(charOff), revParagraph(paragraph), targetTextNode(textNodeIdx) {
-    memset(stepEnteredAtDepth, -1, sizeof(stepEnteredAtDepth));
-  }
-
-  ParagraphStreamer(const XPathStep* xpathSteps, int xpathStepCount, int charOff, int textNodeIdx = 1)
-      : revChar(charOff), targetTextNode(textNodeIdx), steps(xpathSteps), stepCount(xpathStepCount) {
-    memset(stepEnteredAtDepth, -1, sizeof(stepEnteredAtDepth));
-  }
-
-  size_t write(uint8_t c) override {
-    bytesWritten++;
-
-    if (globalInEntity) {
-      if (entityLen + 1 < MAX_ENTITY_SIZE) {
-        entityBuffer[entityLen++] = static_cast<char>(c);
-      } else {
-        flushEntityAsLiteral();
-        globalInEntity = false;
-        entityLen = 0;
-      }
-      if (globalInEntity) {
-        if (c == ';') {
-          finishEntity();
-        } else if (c == '<' || c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-          flushEntityAsLiteral();
-          globalInEntity = false;
-          entityLen = 0;
-        }
-      }
-      return 1;
-    }
-
-    if (c == '<') {
-      globalInTag = true;
-      tagState = TAG_IDLE;
-      tagNameLen = 0;
-      tagIsClose = false;
-      capturingAnchorTag = false;
-      resetAnchorAttrScan();
-      inAttrQuote = false;
-      attrQuoteChar = 0;
-    } else if (c == '>') {
-      if (tagState == TAG_ATTRS) {
-        endAnchorIdScan();
-      }
-      globalInTag = false;
-      inAttrQuote = false;
-      if (tagState == TAG_IN_NAME && tagNameLen > 0) {
-        tagName[tagNameLen] = '\0';
-        if (tagIsClose)
-          onCloseTag();
-        else
-          onOpenTag();
-        tagNameLen = 0;
-      }
-      tagState = TAG_IDLE;
-    } else if (globalInTag) {
-      processByteInTag(c);
-    } else if (nonVisibleDepth > 0) {
-      // Ignore head/style/script/title text. KOReader XPaths are body-relative, and CSS text
-      // should not contribute to intra-spine progress.
-    } else {
-      if (c == '&') {
-        globalInEntity = true;
-        entityBuffer[0] = '&';
-        entityLen = 1;
-      } else {
-        const bool startsCodepoint = (c & 0xC0) != 0x80;
-        if (startsCodepoint) onVisibleCodepoint();
-      }
-    }
-    return 1;
-  }
-
-  size_t write(const uint8_t* buffer, size_t size) override {
-    for (size_t i = 0; i < size; i++) write(buffer[i]);
-    return size;
-  }
-
-  int getParagraphAtMatch() const { return paragraphAtMatch; }
-  int getListItemAtMatch() const { return liCountAtMatch; }
-  const char* getCapturedAnchorId() const { return capturedAnchorIdLen > 0 ? capturedAnchorId : nullptr; }
-  size_t totalBytes() const { return bytesWritten; }
-  bool found() const { return revDone || revPFound; }
-  size_t getTotalVisChars() const { return totalVisChars; }
-  size_t getTargetVisChars() const { return targetVisChars; }
-  float progress() const {
-    return totalVisChars > 0 ? static_cast<float>(targetVisChars) / static_cast<float>(totalVisChars) : 0.0f;
-  }
-};
-
-bool streamSpine(const std::shared_ptr<Epub>& epub, int spineIndex, ParagraphStreamer& s) {
-  const auto href = epub->getSpineItem(spineIndex).href;
-  return !href.empty() && epub->readItemContentsToStream(href, s, 1024);
-}
 }  // namespace
 
 KOReaderPosition ProgressMapper::toKOReader(const std::shared_ptr<Epub>& epub, const CrossPointPosition& pos,
@@ -957,57 +453,41 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
 
   float intra = 0.0f;
   bool resolvedIntra = false;
-  if (useAncestry) {
-    ParagraphStreamer s(xpathSteps, xpathStepCount, xpathChar, xpathTextNode);
-    if (!streamSpine(epub, result.spineIndex, s)) {
+  const bool bodyTextNode = mappedKoPos.xpath.find("]/body/text()") != std::string::npos;
+  const bool explicitTextNode = mappedKoPos.xpath.find("/text()") != std::string::npos;
+  if (useAncestry || xpathP > 0 || bodyTextNode) {
+    ChapterXPathLocation location;
+    if (!ChapterXPathResolver::locate(epub, result.spineIndex, xpathSteps, xpathStepCount, bodyTextNode ? 0 : xpathP,
+                                      xpathChar, xpathTextNode, explicitTextNode, location)) {
       LOG_ERR("PM", "Cannot read chapter for remote progress mapping");
       result.valid = false;
       return result;
     }
-    if (s.found()) {
-      intra = s.progress();
+    if (location.found) {
+      intra = location.totalChars > 0 ? static_cast<float>(location.targetChars) / location.totalChars : 0.0f;
       resolvedIntra = true;
-      if (s.getTargetVisChars() > 0 && s.getTargetVisChars() <= UINT32_MAX) {
-        result.visibleTextOffset = static_cast<uint32_t>(s.getTargetVisChars() - 1);
+      // The resolver returns a zero-based visible-text boundary, identical to
+      // page-start offsets emitted by the outgoing resolver.
+      // Legacy paragraph-only character offsets historically used a one-based
+      // convention; retain it for those locators. Structural starts and named
+      // text-node boundaries use the exact zero-based coordinate.
+      const size_t offset = !explicitTextNode && xpathChar > 0 && location.targetChars > 0 ? location.targetChars - 1
+                                                                                           : location.targetChars;
+      if (offset <= UINT32_MAX) {
+        result.visibleTextOffset = static_cast<uint32_t>(offset);
         result.hasVisibleTextOffset = true;
       }
-      const int pAtMatch = s.getParagraphAtMatch();
-      if (pAtMatch > 0) {
-        result.paragraphIndex = static_cast<uint16_t>(pAtMatch);
+      if (useAncestry && location.paragraph > 0 && location.paragraph <= UINT16_MAX) {
+        result.paragraphIndex = static_cast<uint16_t>(location.paragraph);
         result.hasParagraphIndex = true;
       }
-      if (xpathStepCount > 0 && strcasecmp(xpathSteps[xpathStepCount - 1].tag, "li") == 0) {
-        const int liAtMatch = s.getListItemAtMatch();
-        if (liAtMatch > 0) {
-          result.liIndex = static_cast<uint16_t>(liAtMatch);
-          result.hasLiIndex = true;
-        }
+      if (useAncestry && strcasecmp(xpathSteps[xpathStepCount - 1].tag, "li") == 0 && location.listItem > 0 &&
+          location.listItem <= UINT16_MAX) {
+        result.liIndex = static_cast<uint16_t>(location.listItem);
+        result.hasLiIndex = true;
       }
-      const char* anchorId = s.getCapturedAnchorId();
-      if (anchorId) {
-        strncpy(result.xpathAnchorId, anchorId, sizeof(result.xpathAnchorId) - 1);
-      }
-      LOG_DBG("PM", "XPath ancestry(%s[%d])/text()[%d]+%d -> %.1f%% (target=%zu total=%zu p~%d li~%d anchor=%s)",
-              xpathSteps[xpathStepCount - 1].tag, xpathSteps[xpathStepCount - 1].siblingIndex, xpathTextNode, xpathChar,
-              intra * 100, s.getTargetVisChars(), s.getTotalVisChars(), pAtMatch,
-              result.hasLiIndex ? static_cast<int>(result.liIndex) : 0, anchorId ? anchorId : "none");
-    }
-  } else if (xpathP > 0) {
-    ParagraphStreamer s(xpathP, xpathChar, xpathTextNode);
-    if (!streamSpine(epub, result.spineIndex, s)) {
-      LOG_ERR("PM", "Cannot read chapter for remote progress mapping");
-      result.valid = false;
-      return result;
-    }
-    if (s.found()) {
-      intra = s.progress();
-      resolvedIntra = true;
-      if (s.getTargetVisChars() > 0 && s.getTargetVisChars() <= UINT32_MAX) {
-        result.visibleTextOffset = static_cast<uint32_t>(s.getTargetVisChars() - 1);
-        result.hasVisibleTextOffset = true;
-      }
-      LOG_DBG("PM", "XPath p[%d]/text()[%d]+%d -> %.1f%% (target=%zu total=%zu)", xpathP, xpathTextNode, xpathChar,
-              intra * 100, s.getTargetVisChars(), s.getTotalVisChars());
+      if (!location.anchor.empty())
+        strncpy(result.xpathAnchorId, location.anchor.c_str(), sizeof(result.xpathAnchorId) - 1);
     }
   }
   if (!resolvedIntra && xpathSpine >= 0 && xpathSpine < spineCount && isChapterStartXPath(mappedKoPos.xpath)) {
