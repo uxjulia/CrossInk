@@ -865,7 +865,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t writeSettings(HalFile& file, bool count_only = false) const;
 
   bool saveToFile() const;
-  bool loadFromFile();
+  // The boot inventory may prove the primary exists without transaction sidecars.
+  bool loadFromFile(bool knownCleanPrimary = false);
   static const char* getFilePath() { return "/.crosspoint/crossink-settings.json"; }
   void toJson(JsonDocument& doc) const;
   bool fromJson(JsonVariantConst doc, bool importingCrossPoint = false);

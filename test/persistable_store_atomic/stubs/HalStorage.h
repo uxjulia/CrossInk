@@ -56,12 +56,17 @@ class HalStorage {
     failWrite = false;
     failBulkRead = false;
     bulkReadAttempts = 0;
+    existsCalls = 0;
     lastReadCap = 0;
     lastReadPath.clear();
   }
 
   bool mkdir(const char*, bool = true) { return true; }
-  bool exists(const char* path) const { return files.contains(path); }
+  bool exists(const char* path) const {
+    ++existsCalls;
+    return files.contains(path);
+  }
+  mutable size_t existsCalls = 0;
   bool remove(const char* path) { return files.erase(path) > 0; }
 
   bool rename(const char* from, const char* to) {

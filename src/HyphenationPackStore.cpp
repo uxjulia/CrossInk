@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 namespace HyphenationPackStore {
 namespace {
@@ -18,6 +19,23 @@ AssetCacheStorage flash;
 AssetCacheStorage::Mapping mapping;
 hyphenation_pack::Store store;
 bool initialized = false;
+
+// Only defer on the independently wired X4 Pro / Classic path. C3 needs the
+// eager reservation for the separate Indic shaping flash cache, even for books
+// that do not use external hyphenation. Mirror these profiles in the simulator.
+#if (defined(SIMULATOR) && (defined(SIMULATOR_DEVICE_X4_PRO) || defined(SIMULATOR_DEVICE_X4_CLASSIC))) || \
+    (defined(ESP_PLATFORM) && FREEINK_SD_SDMMC && (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC))
+constexpr bool deferInitialization = true;
+using StoreMutex = std::mutex;
+#else
+constexpr bool deferInitialization = false;
+struct StoreMutex {
+  void lock() {}
+  void unlock() {}
+};
+#endif
+StoreMutex storeMutex;
+[[maybe_unused]] bool initializationAttempted = false;
 
 // Same partition, separate ownership: the last two slots belong to UI I18n.
 size_t capacity() {
@@ -41,11 +59,14 @@ bool localSupported(const char* code, uint8_t prefix, uint8_t suffix) {
   return code && code[0] >= 'a' && code[0] <= 'z' && code[1] >= 'a' && code[1] <= 'z' && !code[2] &&
          std::strcmp(code, "en") && prefix == 2 && suffix == 2;
 }
-bool initialize(bool create) {
+// Call under storeMutex. Installed bank metadata and its mappings remain
+// immutable after initialization; writes publish the inactive bank for reboot.
+bool initialize(bool create, const bool storageReady = false) {
+  if constexpr (deferInitialization) initializationAttempted = true;
   // Simulator read-only initialization can represent an erased, unprovisioned
   // image. Only an explicit install may create its backing storage later.
   if (initialized) return !create || flash.begin(true);
-  if (!flash.begin(create)) return false;
+  if (!storageReady && !flash.begin(create)) return false;
   AssetCacheReadSession reads(flash);
   if (!reads) {
     LOG_ERR("HYPH", "Cannot read installed pack cache");
@@ -75,6 +96,15 @@ bool initialize(bool create) {
   LOG_INF("HYPH", "Mapped %u packs (%u bytes)", unsigned(store.count()), unsigned(mapping.size));
   return true;
 }
+bool ensureReadInitialized() {
+  if constexpr (deferInitialization) {
+    // A failed read stays failed for the boot, as before. Do not rescan both
+    // banks on every section identity check if a card or partition is broken.
+    // Explicit install, validation and removal can still retry initialization.
+    if (!initializationAttempted) return initialize(false);
+  }
+  return initialized;
+}
 bool sourcePath(const char* code, char (&path)[64]) {
   if (!localSupported(code, 2, 2)) return false;
   std::snprintf(path, sizeof(path), "%s/hyph-%s.cphyph", DIRECTORY, code);
@@ -92,12 +122,25 @@ bool compatibleSource(HalFile& file, const char* code) {
 }  // namespace
 
 bool begin() {
+  std::lock_guard guard(storeMutex);
   setExternalHyphenationLookup(lookup);
+  if constexpr (deferInitialization) {
+    // Probe the actual backing once. An SD cache must take its potentially
+    // large PSRAM snapshot before other reader allocations fragment that heap.
+    // A compatible flash partition needs only a later mmap, not a copy.
+    if (!flash.begin(false)) {
+      initializationAttempted = true;
+      return false;
+    }
+    if (!flash.usesSd()) return true;
+    return initialize(false, true);
+  }
   return initialize(false);
 }
 bool lookup(const char* code, ExternalHyphenationPatterns& out) {
+  std::lock_guard guard(storeMutex);
   hyphenation_pack::Entry entry;
-  if (!initialized || !mapping.data || !store.find(code, entry)) return false;
+  if (!ensureReadInitialized() || !mapping.data || !store.find(code, entry)) return false;
   out.patterns = {entry.rootOffset, mapping.data + entry.offset, entry.size};
   out.identity = hyphenation_pack::identity(entry);
   return true;
@@ -119,11 +162,14 @@ bool hasSource(const char* code) {
 size_t listLocalPacks(LocalPack* out, size_t capacity) {
   if (!out || !capacity) return 0;
   size_t count = 0;
-  if (initialized) {
-    for (size_t i = 0; i < store.count() && count < capacity; ++i) {
-      hyphenation_pack::Entry entry;
-      if (store.entryAt(i, entry) && !findLanguageEntry(entry.code))
-        out[count++] = {{entry.code[0], entry.code[1], 0}, true};
+  {
+    std::lock_guard guard(storeMutex);
+    if (ensureReadInitialized()) {
+      for (size_t i = 0; i < store.count() && count < capacity; ++i) {
+        hyphenation_pack::Entry entry;
+        if (store.entryAt(i, entry) && !findLanguageEntry(entry.code))
+          out[count++] = {{entry.code[0], entry.code[1], 0}, true};
+      }
     }
   }
   auto dir = Storage.open(DIRECTORY);
@@ -159,12 +205,17 @@ hyphenation_pack::Result validateSource(const char* path, const char* code, void
   using hyphenation_pack::Result;
   const auto* language = findLanguageEntry(code);
   if (!language || language->hyphenator) return Result::Unsupported;
-  if (!initialize(false)) return Result::Unavailable;
+  size_t maxPayloadSize;
+  {
+    std::lock_guard guard(storeMutex);
+    if (!initialize(false)) return Result::Unavailable;
+    maxPayloadSize = store.availablePayloadBytes(code);
+  }
   FsFile file;
   if (!Storage.openFileForRead("HYPH", path, file)) return Result::Io;
   hyphenation_pack::ValidationOptions options;
   options.expectedCode = code;
-  options.maxPayloadSize = store.availablePayloadBytes(code);
+  options.maxPayloadSize = maxPayloadSize;
   options.context = context;
   options.continueWork = continueWork;
   hyphenation_pack::Entry entry;
@@ -177,6 +228,7 @@ hyphenation_pack::Result install(const char* code) {
   using hyphenation_pack::Result;
   char path[64];
   if (!sourcePath(code, path)) return Result::Unsupported;
+  std::lock_guard guard(storeMutex);
   if (!initialize(true)) return Result::Unavailable;
   FsFile file;
   if (!Storage.openFileForRead("HYPH", path, file)) return Result::Io;
@@ -197,7 +249,13 @@ hyphenation_pack::Result install(const char* code) {
 }
 hyphenation_pack::Result remove(const char* code) {
   // A legacy flash install may still be serving reads before the SD image exists.
-  if (isInstalled(code) && !initialize(true)) return hyphenation_pack::Result::Unavailable;
+  std::lock_guard guard(storeMutex);
+  if constexpr (deferInitialization) {
+    if (!initialize(false)) return hyphenation_pack::Result::Unavailable;
+  }
+  hyphenation_pack::Entry entry;
+  if (initialized && mapping.data && store.find(code, entry) && !initialize(true))
+    return hyphenation_pack::Result::Unavailable;
   const auto result = store.remove(code);
   if (result != hyphenation_pack::Result::Ok && result != hyphenation_pack::Result::Unchanged)
     LOG_ERR("HYPH", "%s: %s", code, hyphenation_pack::resultName(result));

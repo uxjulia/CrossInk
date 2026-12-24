@@ -16,13 +16,14 @@ setup = MAIN[MAIN.index("void setup() {"):MAIN.index("static bool handleSlideSwi
 mount = setup.index("!Storage.begin()) {\n    auto description")
 recovery = setup.index("if (recoveryFirmwareMode) {", mount)
 normal = setup.index('Storage.ensureDirectoryExists("/.crosspoint")', recovery)
-assert mount < recovery < normal < setup.index("SETTINGS.loadFromFile();", normal)
+assert mount < recovery < normal < setup.index("SETTINGS.loadFromFile(", normal)
 assert "finishBootInput();" not in setup[mount:recovery]  # SD mount failure isn't a valid boot
 assert "finishBootInput();\n    return;" in setup[recovery:normal]
 assert "builtInUiOnly=*/true" in setup[recovery:normal]
 assert "if (pending_firmware_boot::pending()) break;" in setup
 assert "!pending_firmware_boot::pending() && wakeupReason" in setup
-assert setup.index("activityManager.goHome();", setup.index("if (pending_firmware_boot::pending()) {")) < setup.index("goToCrashReport()")
+assert "const bool firmwareBootPending = pending_firmware_boot::pending();" in setup
+assert setup.index("activityManager.goHome();", setup.index("if (firmwareBootPending) {")) < setup.index("goToCrashReport()")
 finish = MAIN[MAIN.index("static void finishBootInput"):MAIN.index("void setup()")]
 assert finish.index("gpio.startButtonCapture()") < finish.index("mappedInputManager.update()") < finish.index("paintUsableBootScreen()") < finish.index("pending_firmware_boot::confirm()")
 paint = MANAGER[MANAGER.index("bool ActivityManager::paintUsableBootScreen()"):MANAGER.index("void ActivityManager::loop(")]

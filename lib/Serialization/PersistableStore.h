@@ -62,6 +62,12 @@ class PersistableStoreBase {
   // recovers that backup after an interrupted replacement.
   static bool writeDocToFileAtomically(const char* path, const JsonDocument& doc);
 
+  // Reads an already resolved authoritative file without recovery checks.
+  // Use after recovery, or immediately after a successful boot inventory has
+  // positively identified the primary and ruled out its sidecars. A failed
+  // read must not be interpreted as absence.
+  static bool readResolvedDocFromFile(const char* path, JsonDocument& doc);
+
   // Reads path and parses it into doc. Returns false silently when the file
   // does not exist (expected on first boot); logs on read/parse failure.
   static bool readDocFromFile(const char* path, JsonDocument& doc);

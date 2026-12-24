@@ -11,7 +11,7 @@ policy = "renderer.setFadingFix(SETTINGS.fadingFix && CrossPointSettings::fading
 # The render task can paint as soon as ActivityManager::begin() runs. Both
 # silent Home and network activities share the display initialization path.
 assert initializer.index("renderer.begin();") < initializer.index(policy) < initializer.index("activityManager.begin(")
-loaded = setup.index("SETTINGS.loadFromFile();")
+loaded = setup.index("SETTINGS.loadFromFile(")
 assert loaded < setup.index("setupDisplayAndFonts(true, true, true);", loaded)
 assert loaded < setup.index("setupDisplayAndFonts(SleepWakePolicy::", loaded)
 assert main.index(policy, main.index("void loop()")) > main.index("void loop()")

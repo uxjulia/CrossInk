@@ -58,11 +58,11 @@ struct CrossPointSettings {
   std::string path;
   static bool isTwoFingerSwipeActionAvailable(uint8_t, bool, bool);
   static bool normalizeTwoFingerSwipeActions(CrossPointSettings&, uint8_t CrossPointSettings::* = nullptr);
-  bool loadFromFile();
+  bool loadFromFile(bool);
 } SETTINGS;
 ''' + function(settings, 'bool CrossPointSettings::isTwoFingerSwipeActionAvailable(') + '\n' + function(
         settings, 'bool CrossPointSettings::normalizeTwoFingerSwipeActions(') + r'''
-bool CrossPointSettings::loadFromFile() {
+bool CrossPointSettings::loadFromFile(bool) {
   assert(frontlight_test::writes == 0);  // Detection must not restore the light early.
   JsonDocument doc;
   std::ifstream input(path);
@@ -99,6 +99,7 @@ int main(int argc, char** argv) {
   frontlight_test::fitted = mode != "absent";
   frontlight_test::warmChannel = mode != "mono";
   SETTINGS.path = argv[2];
+  const struct { bool cleanSettingsPrimary; } bootFiles{true};
   const bool cablePreparation = std::string(argv[3]) == "charging";
   const bool restoreLightOn = std::string(argv[3]) != "off";
 ''' + '\n'.join(calls) + r'''

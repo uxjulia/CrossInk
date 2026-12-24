@@ -1819,6 +1819,26 @@ void setup() {
       break;
   }
 
+#if !defined(SIMULATOR) && FREEINK_SD_SDMMC && (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC)
+  // A verified ordinary wake has already completed input/board selection.
+  // The X4 Pro/Classic native SDMMC and panel SPI buses are independent.
+  // Leave cable sleep, recovery, panic and new-firmware routes unchanged.
+  if (SleepWakePolicy::canOverlapDisplayWithStorage(
+          wakeupReason == HalGPIO::WakeupReason::PowerButton && rawResetReason == ESP_RST_DEEPSLEEP,
+          recoveryFirmwareMode, rebootedFromPanic, pending_firmware_boot::pending(), cablePreparation)) {
+    // Preserve card-first allocation if PSRAM is degraded or fragmented:
+    // the SDK falls back to internal RAM for failed framebuffer allocations.
+    // Reserve room for both frames plus slack, and a contiguous DMA block
+    // for the 6 KiB worker, 4 KiB SD bounce and driver/allocator headroom.
+    const size_t panelBytes = BoardConfig::panelBytes(BoardConfig::ACTIVE);
+    constexpr size_t dmaReserve = 16 * 1024;
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= panelBytes * 3 &&
+        heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) >= dmaReserve) {
+      display.startBegin();
+    }
+  }
+#endif
+
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter
   if (!cablePreparation && !Storage.begin()) {
@@ -1867,17 +1887,18 @@ void setup() {
     return;
   }
   SdDebugLog::resumeAfterSleep(rawResetReason == ESP_RST_DEEPSLEEP || usbSleepWake);
-  if (!FilePublication::recoverAtBoot()) LOG_ERR("MAIN", "Interrupted SD transfer needs recovery");
+  FilePublication::BootFileHints bootFiles;
+  if (!FilePublication::recoverAtBoot(&bootFiles)) LOG_ERR("MAIN", "Interrupted SD transfer needs recovery");
   logBootHeap("storage ready");
   display.startBegin();
 
   HalSystem::checkPanic();
 
-  if (!PluginBundle::recoverPending()) LOG_ERR("PLUG", "Plugin install recovery pending");
+  if (!bootFiles.noPluginJournal && !PluginBundle::recoverPending()) LOG_ERR("PLUG", "Plugin install recovery pending");
   // I2C light capabilities must be known before settings validate saved gestures.
   // Apply brightness and wake policy only after the saved settings are loaded.
   Frontlight.initializeHardware();
-  SETTINGS.loadFromFile();
+  SETTINGS.loadFromFile(bootFiles.cleanSettingsPrimary);
 #if FREEINK_DEVICE_EEGO_A4
   // Up + Down resets EEGO, so every boot must restore touch as the recovery path.
   SETTINGS.disableReaderTouchscreen = 0;

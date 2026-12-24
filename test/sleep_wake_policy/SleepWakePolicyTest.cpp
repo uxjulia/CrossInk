@@ -50,3 +50,13 @@ TEST(SleepWakePolicy, OnlyOrdinarySplashlessReaderWakeCanCombineStateSaves) {
   EXPECT_FALSE(canCombineSplashRearmWithReaderGuard(true, false, false, false, true, false));    // Frame recovery
   EXPECT_FALSE(canCombineSplashRearmWithReaderGuard(true, false, false, false, false, true));    // Fading fix
 }
+
+TEST(SleepWakePolicy, EarlyDisplayStartupRequiresNormalVerifiedWake) {
+  using SleepWakePolicy::canOverlapDisplayWithStorage;
+  EXPECT_TRUE(canOverlapDisplayWithStorage(true, false, false, false, false));
+  EXPECT_FALSE(canOverlapDisplayWithStorage(false, false, false, false, false));
+  EXPECT_FALSE(canOverlapDisplayWithStorage(true, true, false, false, false));
+  EXPECT_FALSE(canOverlapDisplayWithStorage(true, false, true, false, false));
+  EXPECT_FALSE(canOverlapDisplayWithStorage(true, false, false, true, false));
+  EXPECT_FALSE(canOverlapDisplayWithStorage(true, false, false, false, true));
+}

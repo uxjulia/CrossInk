@@ -31,7 +31,7 @@ def run(cxx):
                 subprocess.run([binary, uid, fitted], check=True)
     # Keep the application startup/sleep ordering contract under regression.
     startup = (ROOT / 'src/main.cpp').read_text().split('void setup() {', 1)[1]
-    assert startup.index('Frontlight.initializeHardware();') < startup.index('SETTINGS.loadFromFile();')
+    assert startup.index('Frontlight.initializeHardware();') < startup.index('SETTINGS.loadFromFile(')
     power = (ROOT / 'lib/hal/HalPowerManager.cpp').read_text().split('void HalPowerManager::startDeepSleep', 1)[1]
     assert power.index('Frontlight.setOn(false);') < power.index('gpio.prepareForDeepSleep()')
     print('PASS: 16 fitted/absent UID scenarios and startup/sleep ordering')

@@ -103,10 +103,33 @@ inline bool isSafeDestination(const char* path) {
   return hasSegment && !(inCrosspoint && depth == 1);
 }
 
+// Boot-only hints collected from the existing full parent-directory scan. The
+// caller may use them before background work starts, but only if recovery
+// positively inspected the directory and left it unchanged.
+struct BootFileHints {
+  bool cleanSettingsPrimary = false;
+  bool noPluginJournal = false;
+};
+
+struct BootFileInventory {
+  bool settingsPrimary = false;
+  bool settingsSidecar = false;
+  bool pluginJournal = false;
+
+  void observe(const char* name, const HalFile& entry) {
+    if (strcasecmp(name, "crossink-settings.json") == 0) settingsPrimary = !entry.isDirectory();
+    if (strcasecmp(name, "crossink-settings.json.bak") == 0 || strcasecmp(name, "crossink-settings.json.tmp") == 0)
+      settingsSidecar = true;
+    if (strcasecmp(name, "plugin-install.txt") == 0 || strcasecmp(name, "plugin-install.txt.old") == 0)
+      pluginJournal = true;
+  }
+};
+
 // `exists()` returns false both for a missing name and for a failed volume
 // lookup. Recovery must distinguish those cases before it removes its journal.
 // Directory iteration exposes read and allocation failures through HalFile.
-inline bool directoryContains(const char* path, const char* name, bool& contains) {
+inline bool directoryContains(const char* path, const char* name, bool& contains,
+                              BootFileInventory* inventory = nullptr) {
   contains = false;
   HalFile directory = Storage.open(path);
   if (!directory) return false;
@@ -125,6 +148,7 @@ inline bool directoryContains(const char* path, const char* name, bool& contains
     char shortName[32] = {};
     const char* entryName = nullptr;
     const bool hasName = readEntryName(entry, shortName, sizeof(shortName), entryName);
+    if (hasName && inventory) inventory->observe(entryName, entry);
     const bool closed = entry.close();
     if (!hasName || !closed) {
       ok = false;
@@ -265,23 +289,30 @@ inline bool removeStage(const char* path) {
   return true;
 }
 
-inline bool recoverAtBoot() {
+inline bool recoverAtBoot(BootFileHints* hints = nullptr) {
   std::lock_guard<std::mutex> lock(publicationMutex);
+  if (hints) *hints = {};
   BootRecoveryState boot;
   if (!recoverLocked(&boot)) return false;
 
   // The USB serial stage predates xfer and lives in its parent. Confirm its
   // absence by directory iteration, not a potentially failed file open.
   bool usbStage = false;
-  const bool inspectedUsb =
-      !boot.crosspointDirectoryExists || directoryContains("/.crosspoint", "usb-upload.tmp", usbStage);
+  BootFileInventory inventory;
+  const bool inspectedUsb = !boot.crosspointDirectoryExists ||
+                            directoryContains("/.crosspoint", "usb-upload.tmp", usbStage, hints ? &inventory : nullptr);
   if (!inspectedUsb) LOG_ERR("XFER", "Could not inspect interrupted USB transfer stage");
   // Only the positively inspected, unchanged filesystem can skip preparation
   // and the volume sync. Newly created directories and actual recovery must
   // still be persisted, and an inspection failure must never look successful.
   if (boot.transferDirectoryExists && !boot.journal && !boot.httpStage && !boot.wsStage && !boot.davStage &&
-      inspectedUsb && !usbStage)
+      inspectedUsb && !usbStage) {
+    if (hints && boot.crosspointDirectoryExists) {
+      hints->cleanSettingsPrimary = inventory.settingsPrimary && !inventory.settingsSidecar;
+      hints->noPluginJournal = !inventory.pluginJournal;
+    }
     return true;
+  }
 
   const bool cleaned = (!boot.httpStage || removeStage(HTTP_STAGE)) && (!boot.wsStage || removeStage(WS_STAGE)) &&
                        (!boot.davStage || removeStage(DAV_STAGE)) && inspectedUsb &&

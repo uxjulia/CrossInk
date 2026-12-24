@@ -705,6 +705,78 @@ TEST_P(HttpDownloaderTest, CleanBootRecoverySkipsPrepareAndFilesystemSync) {
   EXPECT_EQ(files["/.crosspoint/config.json"], "settings");
 }
 
+TEST_P(HttpDownloaderTest, BootFileHintsReuseTheCompleteCleanDirectoryScan) {
+  files["/.crosspoint/xfer/http-download/book.epub.part"] = "resumable";
+  files["/.crosspoint/CROSSINK-SETTINGS.JSON"] = "settings";
+  FilePublication::BootFileHints hints;
+  ASSERT_TRUE(FilePublication::recoverAtBoot(&hints));
+  EXPECT_TRUE(hints.cleanSettingsPrimary);
+  EXPECT_TRUE(hints.noPluginJournal);
+  EXPECT_EQ(filesystemSyncCalls, 0u);
+  EXPECT_EQ(directoryPrepareCalls, 0u);
+
+  // Either settings transaction artifact must retain normal recovery, even
+  // when the canonical primary exists. Plugin sidecars are independent.
+  for (const char* sidecar : {"/.crosspoint/crossink-settings.json.BAK", "/.crosspoint/crossink-settings.json.tmp"}) {
+    files[sidecar] = "interrupted settings";
+    ASSERT_TRUE(FilePublication::recoverAtBoot(&hints));
+    EXPECT_FALSE(hints.cleanSettingsPrimary);
+    EXPECT_TRUE(hints.noPluginJournal);
+    EXPECT_EQ(files[sidecar], "interrupted settings");
+    files.erase(sidecar);
+  }
+  for (const char* sidecar : {"/.crosspoint/plugin-install.txt", "/.crosspoint/PLUGIN-INSTALL.TXT.OLD"}) {
+    files[sidecar] = "interrupted plugin";
+    ASSERT_TRUE(FilePublication::recoverAtBoot(&hints));
+    EXPECT_TRUE(hints.cleanSettingsPrimary);
+    EXPECT_FALSE(hints.noPluginJournal);
+    EXPECT_EQ(files[sidecar], "interrupted plugin");
+    files.erase(sidecar);
+  }
+
+  // A directory occupying the name isn't an identified primary file.
+  files.erase("/.crosspoint/CROSSINK-SETTINGS.JSON");
+  files["/.crosspoint/crossink-settings.json/child"] = "not a settings file";
+  ASSERT_TRUE(FilePublication::recoverAtBoot(&hints));
+  EXPECT_FALSE(hints.cleanSettingsPrimary);
+  EXPECT_TRUE(hints.noPluginJournal);
+}
+
+TEST_P(HttpDownloaderTest, BootFileHintsAreNotPublishedAfterFailedInspectionOrRecovery) {
+  files["/.crosspoint/xfer/http-download/book.epub.part"] = "resumable";
+  files["/.crosspoint/crossink-settings.json"] = "settings";
+  for (const char* directory : {FilePublication::DIRECTORY, "/.crosspoint"}) {
+    FilePublication::BootFileHints hints{true, true};
+    failDirectoryIterationPaths.insert(directory);
+    EXPECT_FALSE(FilePublication::recoverAtBoot(&hints));
+    EXPECT_FALSE(hints.cleanSettingsPrimary);
+    EXPECT_FALSE(hints.noPluginJournal);
+    failDirectoryIterationPaths.clear();
+    failClosePaths.insert(directory);
+    hints = {true, true};
+    EXPECT_FALSE(FilePublication::recoverAtBoot(&hints));
+    EXPECT_FALSE(hints.cleanSettingsPrimary);
+    EXPECT_FALSE(hints.noPluginJournal);
+    failClosePaths.clear();
+  }
+  failGetNamePaths.insert("/.crosspoint/crossink-settings.json");
+  FilePublication::BootFileHints hints{true, true};
+  EXPECT_FALSE(FilePublication::recoverAtBoot(&hints));
+  EXPECT_FALSE(hints.cleanSettingsPrimary);
+  EXPECT_FALSE(hints.noPluginJournal);
+  failGetNamePaths.clear();
+
+  // Even successfully cleaned transfers may have changed these paths.
+  files[FilePublication::USB_SERIAL_STAGE] = "partial";
+  hints = {true, true};
+  ASSERT_TRUE(FilePublication::recoverAtBoot(&hints));
+  EXPECT_FALSE(hints.cleanSettingsPrimary);
+  EXPECT_FALSE(hints.noPluginJournal);
+  ASSERT_TRUE(FilePublication::recoverAtBoot(&hints));
+  EXPECT_TRUE(hints.cleanSettingsPrimary);
+  EXPECT_TRUE(hints.noPluginJournal);
+}
+
 TEST_P(HttpDownloaderTest, FirstBootPreparesMissingTransferDirectory) {
   files["/.crosspoint/config.json"] = "settings";
   EXPECT_TRUE(FilePublication::recoverAtBoot());

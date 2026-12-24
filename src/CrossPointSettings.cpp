@@ -1107,13 +1107,15 @@ bool CrossPointSettings::saveToFile() const {
   return PersistableStoreBase::writeDocToFileAtomic(SETTINGS_FILE_JSON, doc);
 }
 
-bool CrossPointSettings::loadFromFile() {
-  if (!PersistableStoreBase::recoverAtomicFile(SETTINGS_FILE_JSON)) return false;
+bool CrossPointSettings::loadFromFile(const bool knownCleanPrimary) {
+  if (!knownCleanPrimary && !PersistableStoreBase::recoverAtomicFile(SETTINGS_FILE_JSON)) return false;
   enum class JsonLoadStatus : uint8_t { MissingOrEmpty, Loaded, Failed };
 
-  auto loadJsonSettings = [this](const char* path, bool migrateToCurrentPath) -> JsonLoadStatus {
+  auto loadJsonSettings = [this](const char* path, bool migrateToCurrentPath,
+                                 bool knownPrimary = false) -> JsonLoadStatus {
     JsonDocument doc;
-    if (PersistableStoreBase::readDocFromFile(path, doc)) {
+    if (knownPrimary ? PersistableStoreBase::readResolvedDocFromFile(path, doc)
+                     : PersistableStoreBase::readDocFromFile(path, doc)) {
       bool result = false;
       bool resave = false;
       {
@@ -1144,8 +1146,9 @@ bool CrossPointSettings::loadFromFile() {
 
   // Prefer CrossInk's namespaced settings file. Use the old generic file only
   // as a migration fallback so other firmware can keep its own settings.json.
-  const bool hasCrossInkSettings = Storage.exists(SETTINGS_FILE_JSON) || Storage.exists(SETTINGS_FILE_JSON_BAK);
-  JsonLoadStatus jsonStatus = loadJsonSettings(SETTINGS_FILE_JSON, false);
+  const bool hasCrossInkSettings =
+      knownCleanPrimary || Storage.exists(SETTINGS_FILE_JSON) || Storage.exists(SETTINGS_FILE_JSON_BAK);
+  JsonLoadStatus jsonStatus = loadJsonSettings(SETTINGS_FILE_JSON, false, knownCleanPrimary);
   // A CrossInk-specific settings file takes precedence even when it is
   // damaged. Falling through would import another firmware's settings.json
   // and replace the user's CrossInk preferences.

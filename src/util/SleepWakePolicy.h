@@ -22,6 +22,13 @@ constexpr bool shouldInitializeSeamlessly(const Resume resume, const bool isUc82
   return resume != Resume::Splash && !(resume == Resume::SplashlessWake && isUc8279X3 && !hasValidFrame);
 }
 
+// Only a verified power-button deep-sleep wake can start an independent
+// display bus before storage. Other routes retain their original sequencing.
+constexpr bool canOverlapDisplayWithStorage(const bool verifiedSleepWake, const bool recovery, const bool panic,
+                                            const bool pendingFirmware, const bool cablePreparation) {
+  return verifiedSleepWake && !recovery && !panic && !pendingFirmware && !cablePreparation;
+}
+
 // The reader's own durable crash guard can also re-arm the splash, but only
 // when there is no intervening frame restoration, recovery or refresh.
 constexpr bool canCombineSplashRearmWithReaderGuard(const bool canResumeReader, const bool pendingFirmware,

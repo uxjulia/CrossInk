@@ -55,7 +55,9 @@ void HalDisplay::imageGrayLevels(uint8_t (&levels)[4]) const { readPanelGrayLeve
 
 void HalDisplay::startBegin() {
 #if !defined(SIMULATOR) && FREEINK_SD_SDMMC && (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC)
-  if (hardwareReady || beginDone) return;
+  // A second call may occur while the earlier worker is still writing
+  // hardwareReady. Check the main-task-owned join handle first.
+  if (beginDone || hardwareReady) return;
   beginDone = xSemaphoreCreateBinaryStatic(&beginDoneStorage);
   // Initialization uses a temporary 6 KiB stack; it is returned before rendering.
   if (xTaskCreate(

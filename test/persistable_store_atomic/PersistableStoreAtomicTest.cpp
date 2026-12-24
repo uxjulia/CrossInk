@@ -53,6 +53,26 @@ TEST_F(PersistableStoreAtomicTest, ReplacesStoreAndRemovesTemporaryFiles) {
   EXPECT_FALSE(Storage.exists((std::string(STORE_PATH) + ".bak").c_str()));
 }
 
+TEST_F(PersistableStoreAtomicTest, InventoriedPrimaryReadDoesNotRepeatRecoveryLookups) {
+  Storage.put(STORE_PATH, R"({"books":[{"path":"/old.epub"}]})");
+  JsonDocument loaded;
+  ASSERT_TRUE(PersistableStoreBase::readResolvedDocFromFile(STORE_PATH, loaded));
+  EXPECT_STREQ(firstPath(loaded), "/old.epub");
+  EXPECT_EQ(Storage.existsCalls, 0u);
+  EXPECT_EQ(Storage.bulkReadAttempts, 1u);
+}
+
+TEST_F(PersistableStoreAtomicTest, InventoriedPrimaryReadRejectsFailedOrMalformedData) {
+  Storage.put(STORE_PATH, R"({"books":[{"path":"/old.epub"}]})");
+  Storage.failNextBulkRead();
+  JsonDocument loaded;
+  EXPECT_FALSE(PersistableStoreBase::readResolvedDocFromFile(STORE_PATH, loaded));
+  EXPECT_TRUE(loaded.isNull());
+  Storage.put(STORE_PATH, "{broken");
+  EXPECT_FALSE(PersistableStoreBase::readResolvedDocFromFile(STORE_PATH, loaded));
+  EXPECT_EQ(Storage.existsCalls, 0u);
+}
+
 TEST_F(PersistableStoreAtomicTest, UsesBoundedBulkReadAtLegacySizeLimit) {
   std::string json = R"({"books":[{"path":"/old.epub"}]})";
   json.resize(50000, ' ');
