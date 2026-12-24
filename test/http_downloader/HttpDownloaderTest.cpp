@@ -24,7 +24,7 @@ class HttpDownloaderTest : public testing::TestWithParam<HttpDownloader::Transpo
     nextReply = 0;
     failWrite = failSync = failClose = failDirectoryIteration = false;
     failFilesystemSync = false;
-    filesystemSyncCalls = 0;
+    filesystemSyncCalls = directoryPrepareCalls = 0;
     cardCapacity = cardUsedBytes = 0;
     fileWriteOpens = capacityChecks = 0;
     uniqueObjectAllocations<OpdsAuthChallenge> = 0;
@@ -34,6 +34,9 @@ class HttpDownloaderTest : public testing::TestWithParam<HttpDownloader::Transpo
     failRenameSources.clear();
     failDirectoryIterationPaths.clear();
     failGetNamePaths.clear();
+    failClosePaths.clear();
+    failDirectOpenPaths.clear();
+    failDirectoryAllocationPaths.clear();
   }
 
  protected:
@@ -689,6 +692,78 @@ TEST_P(HttpDownloaderTest, BootRecoveryRemovesOnlyFixedNonresumableStages) {
 #else
   EXPECT_EQ(filesystemSyncCalls, 1u);
 #endif
+}
+
+TEST_P(HttpDownloaderTest, CleanBootRecoverySkipsPrepareAndFilesystemSync) {
+  // Unrelated resumable stages and settings are deliberately left untouched.
+  files["/.crosspoint/xfer/http-download/book.epub.part"] = "resumable";
+  files["/.crosspoint/config.json"] = "settings";
+  EXPECT_TRUE(FilePublication::recoverAtBoot());
+  EXPECT_EQ(filesystemSyncCalls, 0u);
+  EXPECT_EQ(directoryPrepareCalls, 0u);
+  EXPECT_EQ(files["/.crosspoint/xfer/http-download/book.epub.part"], "resumable");
+  EXPECT_EQ(files["/.crosspoint/config.json"], "settings");
+}
+
+TEST_P(HttpDownloaderTest, FirstBootPreparesMissingTransferDirectory) {
+  files["/.crosspoint/config.json"] = "settings";
+  EXPECT_TRUE(FilePublication::recoverAtBoot());
+  EXPECT_EQ(directoryPrepareCalls, 2u);
+#ifndef SIMULATOR
+  EXPECT_EQ(filesystemSyncCalls, 1u);
+#endif
+}
+
+TEST_P(HttpDownloaderTest, BootRecoveryCleansLegacyStageOutsideTransferDirectory) {
+  files["/.crosspoint/xfer/http-download/book.epub.part"] = "resumable";
+  files[FilePublication::USB_SERIAL_STAGE] = "partial upload";
+  EXPECT_TRUE(FilePublication::recoverAtBoot());
+  EXPECT_FALSE(files.count(FilePublication::USB_SERIAL_STAGE));
+  EXPECT_EQ(directoryPrepareCalls, 2u);
+#ifndef SIMULATOR
+  EXPECT_EQ(filesystemSyncCalls, 1u);
+#endif
+}
+
+TEST_P(HttpDownloaderTest, BootRecoveryRetainsOrphanBackup) {
+  files[FilePublication::BACKUP] = "original";
+  files[FilePublication::HTTP_STAGE] = "partial";
+  EXPECT_FALSE(FilePublication::recoverAtBoot());
+  EXPECT_EQ(files[FilePublication::BACKUP], "original");
+  EXPECT_EQ(files[FilePublication::HTTP_STAGE], "partial");
+  EXPECT_EQ(filesystemSyncCalls, 0u);
+  EXPECT_EQ(directoryPrepareCalls, 0u);
+}
+
+TEST_P(HttpDownloaderTest, BootRecoveryFailsWhenKnownStageCannotBeOpened) {
+  for (const char* path : {FilePublication::HTTP_STAGE, FilePublication::WS_STAGE, FilePublication::DAV_STAGE,
+                           FilePublication::USB_SERIAL_STAGE}) {
+    files.clear();
+    files["/.crosspoint/xfer/http-download/book.epub.part"] = "resumable";
+    files[path] = "partial";
+    failDirectOpenPaths.insert(path);
+    EXPECT_FALSE(FilePublication::recoverAtBoot()) << path;
+    EXPECT_EQ(files[path], "partial");
+    failDirectOpenPaths.clear();
+  }
+}
+
+TEST_P(HttpDownloaderTest, BootRecoveryDoesNotTreatInspectionFailureAsClean) {
+  files["/.crosspoint/xfer/http-download/book.epub.part"] = "resumable";
+  for (const char* directory : {FilePublication::DIRECTORY, "/.crosspoint"}) {
+    failDirectoryIterationPaths.insert(directory);
+    EXPECT_FALSE(FilePublication::recoverAtBoot());
+    failDirectoryIterationPaths.clear();
+    failDirectoryAllocationPaths.insert(directory);
+    EXPECT_FALSE(FilePublication::recoverAtBoot());
+    failDirectoryAllocationPaths.clear();
+    failClosePaths.insert(directory);
+    EXPECT_FALSE(FilePublication::recoverAtBoot());
+    failClosePaths.clear();
+    failDirectOpenPaths.insert(directory);
+    EXPECT_FALSE(FilePublication::recoverAtBoot());
+    failDirectOpenPaths.clear();
+  }
 }
 
 TEST_P(HttpDownloaderTest, BootCleanupWaitsForSuccessfulJournalRecovery) {

@@ -2005,6 +2005,7 @@ void setup() {
            !mappedInputManager.isPressed(MappedInputManager::Button::Back) && APP_STATE.readerActivityLoadCount == 0;
   };
 
+  bool splashRearmSaveDeferred = false;
   switch (resume) {
     case BootResume::Silent:
       // Splash skipped: the routing block below picks the target activity; the
@@ -2014,7 +2015,7 @@ void setup() {
       LOG_INF("BOOT", "Minimal network boot ready: target=%lu free=%u maxAlloc=%u",
               static_cast<unsigned long>(snapshotTarget), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
       break;
-    case BootResume::SplashlessWake:
+    case BootResume::SplashlessWake: {
       // Like upstream, clean the first Home paint unless a saved frame restores
       // the controller baseline or the recovery below already clears the panel.
       x3WakeNeedsRefresh = gpio.deviceIsX3();
@@ -2022,7 +2023,12 @@ void setup() {
       // before any painting so a hang in the blocking paint path can't strand
       // us in a splashless-with-no-frame loop on the next boot.
       APP_STATE.showBootScreen = true;
-      APP_STATE.saveToFile();
+      const bool recoverSleepFrame = isUc8279X3 && hasValidSleepFrame;
+      const bool clearWakeGhosting = shouldClearX4WakeGhosting() && SETTINGS.fadingFix != 0;
+      splashRearmSaveDeferred = SleepWakePolicy::canCombineSplashRearmWithReaderGuard(
+          resumeBook(), pending_firmware_boot::pending(), rebootedFromPanic, shouldRestoreSleepFrame, recoverSleepFrame,
+          clearWakeGhosting);
+      if (!splashRearmSaveDeferred) APP_STATE.saveToFile();
       if (shouldRestoreSleepFrame && loadSleepFrameBuffer()) {
         quickResumeFrameVisible = true;
         if (gpio.deviceIsX3()) {
@@ -2041,7 +2047,7 @@ void setup() {
           x4WakeCanFastPaint = true;
         }
 #endif
-      } else if (isUc8279X3 && hasValidSleepFrame) {
+      } else if (recoverSleepFrame) {
         // The frame passed the size preflight but could not be read after display
         // setup. Do one clean, device-specific recovery rather than painting
         // differentially against an invalid controller baseline.
@@ -2050,7 +2056,7 @@ void setup() {
         renderer.clearScreen();
         renderer.displayBuffer(HalDisplay::HALF_REFRESH);
         x3WakeNeedsRefresh = false;
-      } else if (shouldClearX4WakeGhosting() && SETTINGS.fadingFix != 0) {
+      } else if (clearWakeGhosting) {
         LOG_INF("BOOT", "X4 wake: clearing retained sleep image with half refresh");
         renderer.clearScreen();
         renderer.displayBuffer(HalDisplay::HALF_REFRESH);
@@ -2061,13 +2067,22 @@ void setup() {
         x4WakeCanFastPaint = true;
       }
       break;
+    }
     case BootResume::Splash:
       activityManager.goToBoot(!pending_firmware_boot::pending() && !rebootedFromPanic && resumeBook() &&
                                FsHelpers::hasEpubExtension(APP_STATE.openEpubPath));
       break;
   }
 
-  if (pending_firmware_boot::pending()) {
+  const bool firmwareBootPending = pending_firmware_boot::pending();
+  const bool shouldResumeReader = !firmwareBootPending && !rebootedFromPanic && resume != BootResume::Network &&
+                                  resume != BootResume::Silent && resumeBook();
+  // If the destination changed (such as Back being held), persist the re-arm
+  // before handing control to any other activity. Otherwise takeReaderResumePath
+  // saves both the re-arm and the reader load counter in one durable snapshot.
+  if (splashRearmSaveDeferred && !shouldResumeReader) APP_STATE.saveToFile();
+
+  if (firmwareBootPending) {
     // A first boot must demonstrate a usable navigator. Don't mutate the saved
     // reader position or silently reboot through a book/network resume first.
     activityManager.goHome();
@@ -2158,7 +2173,7 @@ void setup() {
     // by network screens. Keep X3's existing full refresh behavior unchanged.
     const auto homeRefreshMode = gpio.deviceIsX3() ? HalDisplay::FULL_REFRESH : HalDisplay::HALF_REFRESH;
     activityManager.goHome(HomeMenuItem::NONE, homeRefreshMode);
-  } else if (!resumeBook()) {
+  } else if (!shouldResumeReader) {
     // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
     // crashed (indicated by readerActivityLoadCount > 0)
     // Use the first Home paint to clean any retained sleep image without a restored baseline.

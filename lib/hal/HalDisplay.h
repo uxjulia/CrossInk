@@ -163,6 +163,7 @@ class HalDisplay {
 
  private:
   void beginHardware();
+  void beginHardwareOnIndependentBus();
   bool hardwareReady = false;
 #if FREEINK_FB_PSRAM && !defined(SIMULATOR)
   bool bootLogo = false;

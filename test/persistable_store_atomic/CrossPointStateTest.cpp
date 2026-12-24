@@ -147,3 +147,43 @@ TEST_F(CrossPointStateTest, ResumeRetriesGuardAndRestoresPathAfterFailedSave) {
   ASSERT_TRUE(APP_STATE.loadFromFile());
   EXPECT_EQ(APP_STATE.openEpubPath, path);
 }
+
+TEST_F(CrossPointStateTest, SplashlessReaderWakePersistsRearmAndCrashGuardTogether) {
+  APP_STATE.openEpubPath = "/book.epub";
+  APP_STATE.lastSleepFromReader = true;
+  APP_STATE.showBootScreen = false;
+  ASSERT_TRUE(APP_STATE.saveToFile());
+
+  APP_STATE.showBootScreen = true;
+  ASSERT_EQ(APP_STATE.takeReaderResumePath(), "/book.epub");
+  EXPECT_EQ(Storage.writeAttempts, 2U);  // One startup write, in addition to the sleep snapshot.
+
+  ASSERT_TRUE(APP_STATE.loadFromFile());  // Simulate a reset before the reader paints.
+  EXPECT_TRUE(APP_STATE.showBootScreen);
+  EXPECT_EQ(APP_STATE.readerActivityLoadCount, 1);
+  EXPECT_EQ(APP_STATE.openEpubPath, "/book.epub");
+}
+
+TEST_F(CrossPointStateTest, SplashlessReaderWakeRetriesBothGuardsWithEmptyPath) {
+  APP_STATE.openEpubPath = "/book.epub";
+  APP_STATE.lastSleepFromReader = true;
+  APP_STATE.showBootScreen = false;
+  ASSERT_TRUE(APP_STATE.saveToFile());
+
+  APP_STATE.showBootScreen = true;
+  Storage.failNextWrite();
+  const auto path = APP_STATE.takeReaderResumePath();
+  ASSERT_EQ(path, "/book.epub");
+  EXPECT_EQ(Storage.writeAttempts, 3U);
+
+  ASSERT_TRUE(APP_STATE.loadFromFile());
+  EXPECT_TRUE(APP_STATE.showBootScreen);
+  EXPECT_EQ(APP_STATE.readerActivityLoadCount, 1);
+  EXPECT_TRUE(APP_STATE.openEpubPath.empty());
+  APP_STATE.openEpubPath = path;
+  ASSERT_TRUE(APP_STATE.saveToFile());
+  ASSERT_TRUE(APP_STATE.loadFromFile());
+  EXPECT_EQ(APP_STATE.openEpubPath, "/book.epub");
+  EXPECT_TRUE(APP_STATE.showBootScreen);
+  EXPECT_EQ(APP_STATE.readerActivityLoadCount, 1);
+}

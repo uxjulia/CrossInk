@@ -22,4 +22,13 @@ constexpr bool shouldInitializeSeamlessly(const Resume resume, const bool isUc82
   return resume != Resume::Splash && !(resume == Resume::SplashlessWake && isUc8279X3 && !hasValidFrame);
 }
 
+// The reader's own durable crash guard can also re-arm the splash, but only
+// when there is no intervening frame restoration, recovery or refresh.
+constexpr bool canCombineSplashRearmWithReaderGuard(const bool canResumeReader, const bool pendingFirmware,
+                                                    const bool panic, const bool restoreSleepFrame,
+                                                    const bool recoverSleepFrame, const bool clearWakeGhosting) {
+  return canResumeReader && !pendingFirmware && !panic && !restoreSleepFrame && !recoverSleepFrame &&
+         !clearWakeGhosting;
+}
+
 }  // namespace SleepWakePolicy

@@ -54,14 +54,17 @@ HalDisplay::~HalDisplay() {}
 void HalDisplay::imageGrayLevels(uint8_t (&levels)[4]) const { readPanelGrayLevels(einkDisplay, levels); }
 
 void HalDisplay::startBegin() {
-#if !defined(SIMULATOR) && FREEINK_DEVICE_X4PRO
+#if !defined(SIMULATOR) && FREEINK_SD_SDMMC && (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC)
   if (hardwareReady || beginDone) return;
   beginDone = xSemaphoreCreateBinaryStatic(&beginDoneStorage);
   // Initialization uses a temporary 6 KiB stack; it is returned before rendering.
   if (xTaskCreate(
           [](void* context) {
             auto* self = static_cast<HalDisplay*>(context);
-            self->beginHardware();
+            // SDMMC is physically separate from the panel SPI bus. Only this
+            // boot worker can access the display before begin() joins it.
+            // Retain the SPI lock for normal display operations and all shared-bus boards.
+            self->beginHardwareOnIndependentBus();
             xSemaphoreGive(self->beginDone);
             vTaskDelete(nullptr);
           },
@@ -74,6 +77,10 @@ void HalDisplay::startBegin() {
 
 void HalDisplay::beginHardware() {
   HalSpiBus::Lock spiLock;
+  beginHardwareOnIndependentBus();
+}
+
+void HalDisplay::beginHardwareOnIndependentBus() {
 #if !defined(SIMULATOR) && !FREEINK_MCU_C3
   freeink::applyXteinkDisplayController();
 #endif

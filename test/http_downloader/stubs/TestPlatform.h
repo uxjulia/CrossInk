@@ -56,12 +56,12 @@ inline constexpr int O_WRONLY = 1, O_APPEND = 2;
 inline std::map<std::string, std::string> files;
 inline bool failWrite = false, failSync = false, failClose = false, failDirectoryIteration = false;
 inline bool failFilesystemSync = false;
-inline size_t filesystemSyncCalls = 0;
+inline size_t filesystemSyncCalls = 0, directoryPrepareCalls = 0;
 inline uint64_t cardCapacity = 0, cardUsedBytes = 0;
 inline size_t fileWriteOpens = 0, capacityChecks = 0;
 inline std::map<std::string, size_t> fileSyncCallsByPath;
 inline std::set<std::string> failRemovePaths, failRenameSources, failDirectoryIterationPaths, failClosePaths,
-    failGetNamePaths;
+    failGetNamePaths, failDirectOpenPaths, failDirectoryAllocationPaths;
 struct FsFile {
   std::string path;
   bool opened = false;
@@ -101,12 +101,16 @@ struct FsFile {
 };
 using HalFile = FsFile;
 struct StorageFake {
-  bool ensureDirectoryExists(const char*) { return true; }
+  bool ensureDirectoryExists(const char*) {
+    ++directoryPrepareCalls;
+    return true;
+  }
   bool syncFilesystem() {
     ++filesystemSyncCalls;
     return !failFilesystemSync;
   }
   FsFile open(const char* p);
+  FsFile openEntry(const char* p);
   bool readFileToString(const char*, const std::string& p, size_t cap, std::string& out) {
     if (!exists(p.c_str()) || files[p].size() > cap) return false;
     out = files[p];
@@ -142,6 +146,10 @@ struct StorageFake {
 };
 inline StorageFake Storage;
 inline FsFile StorageFake::open(const char* path) {
+  if (failDirectOpenPaths.count(path)) return {};
+  return openEntry(path);
+}
+inline FsFile StorageFake::openEntry(const char* path) {
   const std::string prefix = std::string(path) == "/" ? "/" : std::string(path) + "/";
   bool hasChildren = false;
   for (const auto& [candidate, value] : files) {
@@ -156,6 +164,10 @@ inline FsFile StorageFake::open(const char* path) {
 }
 inline FsFile FsFile::openNextFile() {
   if (!opened || !directory) return {};
+  if (failDirectoryAllocationPaths.count(path)) {
+    allocationFailedState = true;
+    return {};
+  }
   if (failDirectoryIteration || failDirectoryIterationPaths.count(path)) {
     iterationFailedState = true;
     return {};
@@ -171,7 +183,7 @@ inline FsFile FsFile::openNextFile() {
   if (nextChild >= children.size()) return {};
   auto child = children.begin();
   std::advance(child, nextChild++);
-  return Storage.open(child->c_str());
+  return Storage.openEntry(child->c_str());
 }
 struct Reply {
   int status = 200;
