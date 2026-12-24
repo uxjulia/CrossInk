@@ -229,7 +229,7 @@ bool shape(const Face& face, const Scale& scale, const Plan& plan, const uint32_
 }
 
 unsigned maxRunLength(const Buffer& buffer) {
-  const size_t capacity = buffer.info.capacity();
+  const size_t capacity = buffer.capacity();
   return capacity < MAX_LENGTH_EXTRA ? 0 : static_cast<unsigned>((capacity - MAX_LENGTH_EXTRA) / MAX_LENGTH_FACTOR);
 }
 

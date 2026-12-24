@@ -78,6 +78,28 @@ TEST_F(TextLayoutBackingTest, SameSerializedLinesAcrossPoolsFontsAndReadingAids)
     }
 }
 #ifndef PSRAM_REFERENCE
+TEST_F(TextLayoutBackingTest, FragmentedIndicScratchPreservesSerializedLines) {
+  const auto paragraph = [] {
+    ParsedText text(false);
+    for (int i = 0; i < 103; ++i) {
+      text.addWord(i % 3 ? "শক্তি" : "ক্ষ", EpdFontFamily::REGULAR, false, false, false, 0, i * 16);
+    }
+    GfxRenderer renderer;
+    FsFile output;
+    EXPECT_TRUE(Storage.openFileForWrite("test", "indic-layout", output));
+    EXPECT_TRUE(text.layoutAndExtractLines(renderer, 0, 240, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
+      EXPECT_TRUE(block->serialize(output));
+    }));
+    output.close();
+    return Storage.bytes("indic-layout");
+  };
+  const auto expected = paragraph();
+  ASSERT_FALSE(expected.empty());
+  fakeheap::reset(false);
+  fakeheap::internal.largest = 1500;  // Permit chained 1 KiB slabs, refuse a 4 KiB slab.
+  EXPECT_EQ(paragraph(), expected);
+}
+
 TEST_F(TextLayoutBackingTest, AllocationFailureReturnsWithoutPartialLinesOrLeaks) {
   fakeheap::external.fail = 1000;
   fakeheap::internal.largest = 1;

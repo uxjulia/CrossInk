@@ -1,5 +1,7 @@
 #include "OtPlan.h"
 
+#include <algorithm>
+
 namespace ot {
 
 namespace {
@@ -140,7 +142,9 @@ bool Plan::read(const Face& face, const Script s, const uint32_t* languageTags) 
     at += 4;
     const uint32_t bytes = stageCount * cppl::STAGE_BYTES + lookupCount * cppl::LOOKUP_BYTES;
     if (lookupCount > MAX_PLANNED_LOOKUPS || !body.has(at, bytes)) return false;
-    if (!heapAvailable(lookupCount * sizeof(PlannedLookup) + stageCount * sizeof(Stage))) return false;
+    const size_t lookupBytes = lookupCount * sizeof(PlannedLookup);
+    const size_t stageBytes = stageCount * sizeof(Stage);
+    if (!heapAvailable(lookupBytes + stageBytes, std::max(lookupBytes, stageBytes))) return false;
     stages[t].clear();
     stages[t].reserve(stageCount);
     for (uint16_t i = 0; i < stageCount; i++, at += cppl::STAGE_BYTES) {
@@ -153,6 +157,7 @@ bool Plan::read(const Face& face, const Script s, const uint32_t* languageTags) 
       stages[t].push_back(stage);
     }
     lookups[t].clear();
+    if (lookupBytes && !heapAvailable(lookupBytes)) return false;
     lookups[t].reserve(lookupCount);
     for (uint16_t i = 0; i < lookupCount; i++, at += cppl::LOOKUP_BYTES) {
       const uint16_t index = body.u16(at);

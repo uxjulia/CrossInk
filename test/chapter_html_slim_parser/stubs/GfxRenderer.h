@@ -14,7 +14,8 @@ enum class BidiBaseDir : signed char { AUTO = -1, LTR = 0, RTL = 1 };
 class GfxRenderer {
  public:
   struct ShapingMemoScope {
-    explicit ShapingMemoScope(bool) {}
+    bool critical = false;
+    explicit ShapingMemoScope(bool, bool) {}
   };
   bool resolveForDisplay(int, const char*, EpdFontFamily::Style, BidiUtils::BidiBaseDir, std::string&) const {
     return false;

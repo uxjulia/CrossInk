@@ -134,13 +134,11 @@ class ComplexShaper {
   // bytes freed.
   static size_t releaseAll();
 
-  // Layout memo: between beginMemo() and endMemo() every shaped run is also
-  // kept in a scope-sized arena, so a paragraph that is measured and then
-  // shaped again for its page cache runs the shaper once per distinct run,
-  // and a text that failed to shape fails again rather than shaping once
-  // memory frees up. Scopes nest; the memo is freed when the outermost one
-  // ends (releaseAll() leaves it alone).
-  static void beginMemo();
+  // Remember measured runs and fallbacks until the outermost scope ends.
+  // Under pressure, single-face paragraphs may recompute successful runs
+  // beyond a smaller limit using the same warm face and scratch buffers.
+  // Returns true when layout should use its smallest scratch slab.
+  static bool beginMemo(bool singleFace);
   static void endMemo();
 
  private:

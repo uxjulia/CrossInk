@@ -15,7 +15,8 @@ class GfxRenderer {
   enum RenderMode { BW };
   RenderMode getRenderMode() const { return BW; }
   struct ShapingMemoScope {
-    explicit ShapingMemoScope(bool) {}
+    bool critical = false;
+    explicit ShapingMemoScope(bool, bool) {}
   };
   bool resolveForDisplay(int, const char*, EpdFontFamily::Style, BidiUtils::BidiBaseDir, std::string&) const {
     return false;

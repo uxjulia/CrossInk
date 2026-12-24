@@ -3611,9 +3611,8 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
   return size.scale(widthPx);
 }
 
-GfxRenderer::ShapingMemoScope::ShapingMemoScope(bool enabled) : enabled_(enabled) {
-  if (enabled_) ComplexShaper::beginMemo();
-}
+GfxRenderer::ShapingMemoScope::ShapingMemoScope(bool enabled, bool singleFace)
+    : enabled_(enabled), critical(enabled && ComplexShaper::beginMemo(singleFace)) {}
 GfxRenderer::ShapingMemoScope::~ShapingMemoScope() {
   if (enabled_) ComplexShaper::endMemo();
 }

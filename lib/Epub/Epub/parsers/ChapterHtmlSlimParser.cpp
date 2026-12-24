@@ -1,6 +1,7 @@
 #include "ChapterHtmlSlimParser.h"
 
 #include <Arduino.h>
+#include <ComplexShaper.h>
 #include <Epub/RuledLineLayout.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -602,6 +603,9 @@ bool ChapterHtmlSlimParser::shouldAbortForLowMemory(const char* stage) {
   }
 
   if (!attemptedTextLayoutFontCacheRelease) {
+    ComplexShaper::releaseCache();
+    heap = MemoryBudget::snapshot();
+    if (MemoryBudget::hasHeapForEpubTextLayoutStart(heap)) return false;
     attemptedTextLayoutFontCacheRelease = true;
     if (renderer.releaseSdCardFontForLowMemory(fontId)) {
       const auto afterRelease = MemoryBudget::snapshot();

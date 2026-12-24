@@ -127,7 +127,22 @@ TEST(OtShaperFilters, ConverterFiltersMatchWhatTheShaperComputes) {
 // Allows the plan's lookup lists (one reservation each for GSUB and GPOS)
 // and refuses the lookup filters Plan::build() computes after them.
 int gPlanReservationsLeft = 0;
-bool refuseFilterHeap(size_t) { return gPlanReservationsLeft-- > 0; }
+bool refuseFilterHeap(size_t, size_t) { return gPlanReservationsLeft-- > 0; }
+
+TEST(OtShaperBuffer, PartialGrowthKeepsOnlyTheCommonCapacityUsable) {
+  ot::Buffer buffer;
+  ASSERT_TRUE(buffer.prepare(24));
+  const auto warm = ot::maxRunLength(buffer);
+  gPlanReservationsLeft = 2;  // Admit the group and first vector, then run out of blocks.
+  ot::setHeapCheck(refuseFilterHeap);
+  EXPECT_FALSE(buffer.prepare(64));
+  EXPECT_EQ(ot::maxRunLength(buffer), warm);
+  EXPECT_TRUE(buffer.prepare(24));
+  EXPECT_FALSE(buffer.prepare(64));
+  ot::setHeapCheck(nullptr);
+  EXPECT_TRUE(buffer.prepare(64));
+  EXPECT_GE(buffer.capacity(), 64u);
+}
 
 TEST(OtShaperFilters, ShapingIsTheSameWithStoredComputedOrNoFilters) {
   for (const Fixture& fx : fixtures()) {

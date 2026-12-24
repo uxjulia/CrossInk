@@ -37,6 +37,7 @@ constexpr size_t MIN_JUSTIFY_GAPS = 1;
 constexpr char GUIDE_DOT_UTF8[] = "\xc2\xb7";
 constexpr uint32_t GUIDE_DOT_CODEPOINT = 0x00B7;
 constexpr size_t LAYOUT_ARENA_SLAB_BYTES = 4096;
+constexpr size_t CRITICAL_LAYOUT_SLAB_BYTES = 1024;
 constexpr size_t INITIAL_TOKEN_VECTOR_RESERVE = 16;
 
 // Returns the first rendered codepoint of a word (skipping leading soft hyphens and variation selectors).
@@ -1053,8 +1054,12 @@ bool ParsedText::layoutAndExtractLines(
     return true;
   }
 
-  Arena layoutArena(psramHeapAvailable() ? ArenaBacking::PsramPreferred : ArenaBacking::Default);
-  if (!layoutArena.init(LAYOUT_ARENA_SLAB_BYTES)) {
+  const bool psram = psramHeapAvailable();
+  Arena layoutArena(psram ? ArenaBacking::PsramPreferred : ArenaBacking::Default);
+  // Preserve the budget seen by SD font prewarming (including kerning).
+  // On fragmented readers retry with smaller slabs if the normal one won't fit.
+  if (!layoutArena.init(LAYOUT_ARENA_SLAB_BYTES) &&
+      (!hasIndicWords || psram || !layoutArena.init(CRITICAL_LAYOUT_SLAB_BYTES))) {
     LOG_ERR("PTX", "Failed to allocate layout scratch arena (%u bytes)",
             static_cast<unsigned>(LAYOUT_ARENA_SLAB_BYTES));
     return false;
@@ -1075,6 +1080,7 @@ bool ParsedText::layoutAndExtractLines(
   // entirely — no heap allocation. For SD card fonts this reads glyph metadata
   // (advanceX only, no bitmaps) for all unique codepoints in this paragraph so
   // that calculateWordWidths() can measure text without on-demand SD I/O.
+  bool singleFace = false;
   if (renderer.isSdCardFont(fontId)) {
     // Style mask: only ask the SD font to load advances for styles actually
     // used in this paragraph. Style index is the low two bits (regular/bold/
@@ -1089,6 +1095,10 @@ bool ParsedText::layoutAndExtractLines(
       }
     }
     if (styleMask == 0) styleMask = 0x01;  // defensive: regular only
+    // Mixed styles or publisher fonts can evict a measured face before
+    // extraction. Keep their usual memo so replay need not reload that face.
+    singleFace =
+        (styleMask & (styleMask - 1)) == 0 && wordFontFamilies.empty() && wordFontSizes.empty() && rubyTexts.empty();
     renderer.ensureSdCardFontReady(fontId, words, hyphenationEnabled, styleMask);
     if (!rubyTexts.empty()) {
       renderer.ensureSdCardFontReady(fontId, rubyTexts, false, 0x01);
@@ -1098,7 +1108,13 @@ bool ParsedText::layoutAndExtractLines(
     }
   }
 
-  const GfxRenderer::ShapingMemoScope memo(hasIndicWords);
+  const GfxRenderer::ShapingMemoScope memo(hasIndicWords, singleFace);
+  // The arena is still empty. Return spare space before shaping the first word.
+  if (memo.critical && layoutArena.slabSize > CRITICAL_LAYOUT_SLAB_BYTES &&
+      !layoutArena.init(CRITICAL_LAYOUT_SLAB_BYTES)) {
+    LOG_ERR("PTX", "Failed to allocate Indic layout scratch");
+    return false;
+  }
   const int pageWidth = viewportWidth;
   ArenaVector<uint16_t> wordWidths(layoutArena);
   if (!calculateWordWidths(wordWidths, renderer, fontId)) {
@@ -1127,11 +1143,13 @@ bool ParsedText::layoutAndExtractLines(
   const bool allLinesComputed = lineBreakIndices[lineBreakIndices.size() - 1] == words.size();
   const size_t lineCount = lineBreakIndices.size() - (!includeLastLine && allLinesComputed ? 1 : 0);
 
+  const auto lineScratch = layoutArena.save();
   for (size_t i = 0; i < lineCount; ++i) {
     if (!extractLine(layoutArena, i, pageWidth, wordWidths, wordContinues, wordNoSpaceBefore, naturalGaps, gapSlots,
                      lineBreakIndices, processLine, renderer, fontId)) {
       return false;
     }
+    layoutArena.restore(lineScratch);
   }
 
   // Remove consumed words so size() reflects only remaining words
@@ -1409,11 +1427,12 @@ bool ParsedText::computeLineBreaks(Arena& scratchArena, const GfxRenderer& rende
 
   const size_t totalWordCount = words.size();
 
-  // DP table to store the minimum badness (cost) of lines starting at index i
+  // Reuse the result storage for the last word of the optimal line starting at i.
+  auto& ans = lineBreakIndices;
+  if (!ans.resize(totalWordCount)) return false;
+  const auto costScratch = scratchArena.save();
   ArenaVector<int> dp(scratchArena);
-  // 'ans[i]' stores the index 'j' of the *last word* in the optimal line starting at 'i'
-  ArenaVector<size_t> ans(scratchArena);
-  if (!dp.resize(totalWordCount) || !ans.resize(totalWordCount)) {
+  if (!dp.resize(totalWordCount)) {
     LOG_ERR("PTX", "OOM allocating line-break scratch (%u words)", static_cast<unsigned>(totalWordCount));
     return false;
   }
@@ -1491,6 +1510,9 @@ bool ParsedText::computeLineBreaks(Arena& scratchArena, const GfxRenderer& rende
     }
   }
 
+  scratchArena.restore(costScratch);
+  // Each break consumes at least one word, so writes never overtake unread answers.
+  size_t lineCount = 0;
   size_t currentWordIndex = 0;
 
   while (currentWordIndex < totalWordCount) {
@@ -1502,14 +1524,11 @@ bool ParsedText::computeLineBreaks(Arena& scratchArena, const GfxRenderer& rende
       nextBreakIndex = currentWordIndex + 1;
     }
 
-    if (!lineBreakIndices.push_back(nextBreakIndex)) {
-      LOG_ERR("PTX", "OOM growing line-break result scratch");
-      return false;
-    }
+    lineBreakIndices[lineCount++] = nextBreakIndex;
     currentWordIndex = nextBreakIndex;
   }
 
-  return !lineBreakIndices.empty();
+  return lineBreakIndices.resize(lineCount);
 }
 
 // Builds break indices while opportunistically splitting the word that would overflow the current line.

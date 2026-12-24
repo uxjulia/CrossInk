@@ -545,7 +545,8 @@ class GfxRenderer {
     bool enabled_;
 
    public:
-    explicit ShapingMemoScope(bool enabled);
+    const bool critical;
+    explicit ShapingMemoScope(bool enabled, bool singleFace);
     ~ShapingMemoScope();
     ShapingMemoScope(const ShapingMemoScope&) = delete;
     ShapingMemoScope& operator=(const ShapingMemoScope&) = delete;

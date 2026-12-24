@@ -11,7 +11,9 @@ constexpr unsigned DIGEST_SHIFTS[3] = {4, 0, 6};  // hb_set_digest_shifts
 }  // namespace
 
 void setHeapCheck(const HeapCheck check) { gHeapCheck = check; }
-bool heapAvailable(const size_t bytes) { return gHeapCheck == nullptr || gHeapCheck(bytes); }
+bool heapAvailable(const size_t bytes, const size_t largestBlock) {
+  return gHeapCheck == nullptr || gHeapCheck(bytes, largestBlock ? largestBlock : bytes);
+}
 
 void Digest::add(const uint32_t g) {
   for (int i = 0; i < 3; i++) masks[i] |= 1ull << ((g >> DIGEST_SHIFTS[i]) & 63);
@@ -57,6 +59,11 @@ bool digestRecordMayHave(const uint8_t* record, const uint32_t glyph) {
   return true;
 }
 
+size_t Buffer::capacity() const {
+  // A later allocation can fail after an earlier vector has grown.
+  return std::min({info.capacity(), scratch.capacity(), pos.capacity(), indices.capacity()});
+}
+
 bool Buffer::prepare(const unsigned maxGlyphs) {
   info.clear();
   pos.clear();
@@ -70,15 +77,22 @@ bool Buffer::prepare(const unsigned maxGlyphs) {
   hasDefaultIgnorables = hasBrokenSyllable = hasGposAttachment = false;
   digest = Digest();
   if (maxGlyphs > UINT16_MAX + 1u) return false;  // `indices` holds glyph positions as uint16_t
-  if (info.capacity() >= maxGlyphs) return true;
-  const size_t bytes =
-      static_cast<size_t>(maxGlyphs) * (2 * sizeof(GlyphInfo) + sizeof(GlyphPosition) + sizeof(uint16_t));
-  if (!heapAvailable(bytes)) return false;
-  info.reserve(maxGlyphs);
-  scratch.reserve(maxGlyphs);
-  pos.reserve(maxGlyphs);
-  indices.reserve(maxGlyphs);
-  return true;
+  if (capacity() >= maxGlyphs) return true;
+  const auto growth = [maxGlyphs](const auto& v) {
+    return v.capacity() < maxGlyphs ? maxGlyphs * sizeof(v[0]) : size_t{0};
+  };
+  const size_t total = growth(info) + growth(scratch) + growth(pos) + growth(indices);
+  // Recheck the largest free block after each allocation. On a fragmented
+  // heap another vector of the same size may no longer fit.
+  const auto reserve = [&](auto& v) {
+    const size_t bytes = growth(v);
+    if (!bytes) return true;
+    if (!heapAvailable(bytes)) return false;
+    v.reserve(maxGlyphs);
+    return true;
+  };
+  return heapAvailable(total, std::max({growth(info), growth(scratch), growth(pos), growth(indices)})) &&
+         reserve(info) && reserve(scratch) && reserve(pos) && reserve(indices);
 }
 
 uint8_t Buffer::allocateLigId() {

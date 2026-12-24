@@ -33,9 +33,10 @@ constexpr bool isMark(const uint8_t cat) { return cat >= SPACING_MARK && cat <= 
 // Asked before the shaper takes heap memory that depends on the font or the
 // text (plan filters, buffer growth): whether `bytes` more may be allocated.
 // The default allows any size. Global; set it once, before shaping.
-using HeapCheck = bool (*)(size_t bytes);
+// A group of vectors needs the total free bytes but only one block per vector.
+using HeapCheck = bool (*)(size_t bytes, size_t largestBlock);
 void setHeapCheck(HeapCheck check);
-bool heapAvailable(size_t bytes);
+bool heapAvailable(size_t bytes, size_t largestBlock = 0);
 
 // HarfBuzz's set digest: a three-mask Bloom filter over glyph IDs. Whether a
 // lookup "would substitute" depends on it for some subtable formats, so it is
@@ -175,6 +176,7 @@ struct Buffer {
   // Match positions per nesting level (row 0: the top-level lookup).
   uint16_t matchStack[MAX_NESTING_LEVEL + 1][MAX_CONTEXT_LENGTH];
 
+  size_t capacity() const;
   unsigned len() const { return static_cast<unsigned>(info.size()); }
   GlyphInfo& cur() { return info[idx]; }
 

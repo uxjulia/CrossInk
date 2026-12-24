@@ -225,7 +225,7 @@ TEST_F(ComplexShaperTest, CopiesTextAroundRunsVerbatim) {
 TEST_F(ComplexShaperTest, MemoReusesRunsWithinAScope) {
   const char* word = kBengaliShaping[5].utf8;  // শকুন্তলা
   std::string first, second;
-  ComplexShaper::beginMemo();
+  ComplexShaper::beginMemo(/*singleFace=*/true);
   const auto before = ComplexShaper::memoryStats();
   ASSERT_TRUE(shaper.shape(word, first));
   ComplexShaper::releaseCache();  // only the memo can serve the repeat now
@@ -242,7 +242,7 @@ TEST_F(ComplexShaperTest, MemoRepeatsAFailureUntilTheScopeEnds) {
   // agree even when memory frees up in between.
   const char* word = kBengaliShaping[1].utf8;
   std::string out;
-  ComplexShaper::beginMemo();
+  ComplexShaper::beginMemo(/*singleFace=*/true);
   ComplexShaper::setMemoryBudget(16 * 1024);  // smaller than the layout tables
   EXPECT_FALSE(shaper.shape(word, out));
   ComplexShaper::setMemoryBudget(4 << 20);
@@ -563,6 +563,203 @@ TEST_F(ComplexShaperTest, ShapesARunLongerThanTheBufferInSyllablesWhenTheHeapIsT
   EXPECT_EQ(ComplexShaper::memoryStats().reusedRuns, reused) << "a run shaped in pieces must not be cached";
   EXPECT_EQ(out, whole);
 }
+
+TEST_F(ComplexShaperTest, MemoLimitsSuccessfulRunsOnlyUnderPressureOnSmallReaders) {
+  std::string word, first, second;
+  for (int i = 0; i < 120; ++i) word += "ক্ষ";
+  ASSERT_TRUE(shaper.shape(word.c_str(), first));
+  ASSERT_EQ(word.size() + first.size(), 2040u);
+  for (bool tight : {true, false}) {
+    ESP = {};
+    ComplexShaper::beginMemo(/*singleFace=*/true);
+    EXPECT_TRUE(shaper.shape(word.c_str(), second));
+    ComplexShaper::releaseCache();
+    if (tight) ESP.freeHeap = 40 * 1024;  // The next insertion would grow the arena.
+    EXPECT_TRUE(shaper.shape("ক্ষি", second));
+    ComplexShaper::releaseCache();
+    if (tight) ESP.empty = true;  // Recompute with only the warm face, buffers and output capacity.
+    const auto before = ComplexShaper::memoryStats();
+    EXPECT_TRUE(shaper.shape(word.c_str(), second));
+    EXPECT_EQ(first, second);
+    EXPECT_TRUE(shaper.shape("ক্ষি", second));
+    EXPECT_EQ(glyphIds(second), glyphIds(kBengaliShaping[12]));
+    const auto after = ComplexShaper::memoryStats();
+    ComplexShaper::endMemo();
+#if CROSSINK_SCALABLE_FONTS
+    constexpr bool limited = false;
+#else
+    const bool limited = tight;
+#endif
+    EXPECT_EQ(after.reusedRuns - before.reusedRuns, limited ? 1u : 2u);
+    EXPECT_EQ(after.shapedRuns - before.shapedRuns, limited ? 1u : 0u);
+  }
+}
+
+TEST_F(ComplexShaperTest, MixedStylesCanReplayPastTwoKiBAfterFaceEviction) {
+  std::string word, out, expected;
+  for (int i = 0; i < 120; ++i) word += "ক্ষ";
+  ASSERT_TRUE(shaper.shape(word.c_str(), out));
+  ESP.freeHeap = 40 * 1024;
+  ComplexShaper::beginMemo(/*singleFace=*/false);
+  EXPECT_TRUE(shaper.shape(word.c_str(), out));
+  EXPECT_TRUE(shaper.shape("ক্ষি", expected));
+  ComplexShaper::releaseAll();
+  ESP.empty = true;
+  EXPECT_TRUE(shaper.shape("ক্ষি", out));
+  EXPECT_EQ(out, expected);
+  ComplexShaper::endMemo();
+}
+
+TEST_F(ComplexShaperTest, CriticalMemoSkipsRepeatableRunsOnlyForSingleFaceSmallReaders) {
+  std::string first, second;
+  ASSERT_TRUE(shaper.shape("ক্ষ", first));
+  for (bool singleFace : {false, true}) {
+    for (size_t extra : {0u, 1u}) {
+      ESP.freeHeap = 42 * 1024 + extra;  // After the 4 KiB layout slab.
+      ComplexShaper::releaseCache();
+      const bool critical = ComplexShaper::beginMemo(singleFace);
+#if CROSSINK_SCALABLE_FONTS
+      EXPECT_FALSE(critical);
+#else
+      EXPECT_EQ(critical, singleFace && extra == 0);
+#endif
+      EXPECT_TRUE(shaper.shape("ক্ষ", first));
+      ComplexShaper::releaseCache();
+      const auto before = ComplexShaper::memoryStats();
+      ESP = {};  // The policy is stable until both passes finish.
+      EXPECT_TRUE(shaper.shape("ক্ষ", second));
+      EXPECT_EQ(first, second);
+      EXPECT_EQ(ComplexShaper::memoryStats().shapedRuns - before.shapedRuns, critical ? 1u : 0u);
+      ComplexShaper::endMemo();
+    }
+  }
+}
+
+TEST_F(ComplexShaperTest, CompactMemoRecordsFallbackBeyondTwoKiB) {
+  std::string word, out;
+  for (int i = 0; i < 230; ++i) word += "ক্ষ";
+  ASSERT_GT(word.size(), 2048u);
+  ESP.freeHeap = 40 * 1024;
+  ComplexShaper::beginMemo(/*singleFace=*/true);
+  ComplexShaper::setMemoryBudget(16 * 1024);
+  EXPECT_FALSE(shaper.shape(word.c_str(), out));
+  ComplexShaper::setMemoryBudget(4 << 20);
+  ESP = {};
+  hostMillis += 1000;
+  EXPECT_FALSE(shaper.shape(word.c_str(), out));
+  ComplexShaper::endMemo();
+  EXPECT_TRUE(shaper.shape(word.c_str(), out));
+}
+
+TEST_F(ComplexShaperTest, BengaliConjunctFitsSeparateBlocksWithMappedTables) {
+  shaper.setBlobSource(
+      [](void*, ComplexShaper::Blob* out) {
+        *out = {fixture().data(), static_cast<uint32_t>(fixture().size()), [](void*) {}};
+        return true;
+      },
+      nullptr, kFixtureKey);
+  ESP.freeHeap = 50000;
+  ESP.maxAlloc = 1800;  // Enough for each vector but less than the padded sum for ক্ষি.
+  std::string out;
+  ASSERT_TRUE(shaper.shape("ক্ষি", out));
+  EXPECT_EQ(glyphIds(out), glyphIds(kBengaliShaping[12]));
+}
+
+#if !CROSSINK_SCALABLE_FONTS
+TEST_F(ComplexShaperTest, CompactMemoRetainsRunsShapedInPiecesPastTwoKiB) {
+  std::string word, measured, replay;
+  for (int i = 0; i < 125; ++i) word += "ক্ষ";
+  ASSERT_TRUE(shaper.shape(kBengaliShaping[5].utf8, measured));
+  ESP.freeHeap = 40 * 1024;
+  ESP.maxAlloc = 4096;  // Fits the memo but not the full glyph buffer.
+  ComplexShaper::beginMemo(/*singleFace=*/true);
+  EXPECT_TRUE(shaper.shape(word.c_str(), measured));
+  EXPECT_GT(word.size() + measured.size(), 2048u);
+  ComplexShaper::releaseAll();
+  replay.reserve(measured.size());
+  ESP.empty = true;
+  EXPECT_TRUE(shaper.shape(word.c_str(), replay));
+  EXPECT_EQ(measured, replay);
+  ComplexShaper::endMemo();
+}
+
+TEST_F(ComplexShaperTest, FragmentedMemoServesAConjunctAfterBuffersAreReleased) {
+  std::string first, second;
+  ASSERT_TRUE(shaper.shape("ক্ষ", first));
+  ESP.freeHeap = 50000;
+  ESP.maxAlloc = 1800;
+  ComplexShaper::beginMemo(/*singleFace=*/true);
+  EXPECT_TRUE(shaper.shape("ক্ষি", first));
+  ComplexShaper::releaseAll();
+  ESP.empty = true;
+  EXPECT_TRUE(shaper.shape("ক্ষি", second));
+  EXPECT_EQ(first, second);
+  ComplexShaper::endMemo();
+}
+
+TEST_F(ComplexShaperTest, FragmentedMemoCanGrowPastOneKiBWithoutATwoKiBBlock) {
+  std::string word, first, second;
+  for (int i = 0; i < 70; ++i) word += "ক্ষ";
+  ASSERT_TRUE(shaper.shape(word.c_str(), first));  // Warm the vectors before fragmenting.
+  ASSERT_GT(first.size() + word.size(), 1024u);
+  ESP.maxAlloc = 1800;
+  ComplexShaper::beginMemo(/*singleFace=*/true);
+  EXPECT_TRUE(shaper.shape(word.c_str(), first));
+  ComplexShaper::releaseAll();
+  ESP.empty = true;
+  second.reserve(first.size());
+  EXPECT_TRUE(shaper.shape(word.c_str(), second));
+  EXPECT_EQ(first, second);
+  ComplexShaper::endMemo();
+}
+
+TEST_F(ComplexShaperTest, RetriesTransientSourceAfterReleasingOptionalCache) {
+  std::string out;
+  ASSERT_TRUE(shaper.shape("ক্ষ", out));
+  FlakySource source{1, true};
+  ComplexShaper other;
+  other.setBlobSource(loadFlakyBlob, &source, kFixtureKey + 2);
+  other.setScale(kFixturePpem26_6);
+  EXPECT_TRUE(other.shape("ক্ষ", out));
+  const int loads = gLoads;
+  EXPECT_TRUE(shaper.shape("ক্ষি", out));
+  EXPECT_EQ(gLoads, loads);
+}
+
+TEST_F(ComplexShaperTest, TightParagraphReclaimsOptionalCacheAndKeepsBothPassesConsistent) {
+  std::string first, second;
+  ASSERT_TRUE(shaper.shape("ক্ষ", first));
+  const auto warm = ComplexShaper::memoryStats();
+  ESP.freeHeap = 44 * 1024;
+  ComplexShaper::beginMemo(/*singleFace=*/true);
+  EXPECT_TRUE(shaper.shape("ক্ষ", first));
+  const auto compact = ComplexShaper::memoryStats();
+  EXPECT_LT(compact.current, warm.current);
+  EXPECT_EQ(gLoads, 1);
+  ESP.freeHeap = 20 * 1024;
+  EXPECT_TRUE(shaper.shape("ক্ষ", second));
+  EXPECT_EQ(first, second);
+  EXPECT_EQ(ComplexShaper::memoryStats().reusedRuns, compact.reusedRuns + 1);
+  ComplexShaper::endMemo();
+  ESP = {};
+  EXPECT_TRUE(shaper.shape("ক্ষ", second));
+  EXPECT_EQ(ComplexShaper::memoryStats().current, warm.current);
+}
+
+TEST_F(ComplexShaperTest, CacheIsReleasedBeforeAnotherFaceIsEvicted) {
+  std::string out;
+  ASSERT_TRUE(shaper.shape("ক্ষ", out));
+  const auto warm = ComplexShaper::memoryStats().current;
+  ComplexShaper::setMemoryBudget(warm + fixture().size() - 1);
+  ComplexShaper other;
+  other.setBlobSource(loadFixture, nullptr, kFixtureKey + 2);
+  other.setScale(kFixturePpem26_6);
+  ASSERT_TRUE(other.shape("ক্ষ", out));
+  const int loads = gLoads;
+  ASSERT_TRUE(shaper.shape("ক্ষি", out));
+  EXPECT_EQ(gLoads, loads);
+}
+#endif
 
 TEST_F(ComplexShaperTest, RefusesCodepointGrowthOnAFragmentedHeapAndRecovers) {
   std::string out;

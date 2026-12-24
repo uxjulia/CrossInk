@@ -26,6 +26,7 @@ target_include_directories(ChapterHtmlSlimParserTest PRIVATE
 )
 
 target_link_libraries(ChapterHtmlSlimParserTest PRIVATE
+  host_indic_shaper
   crosspoint_test_common
   GTest::gtest_main
   expat

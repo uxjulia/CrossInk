@@ -97,10 +97,11 @@ void noteFailure([[maybe_unused]] const size_t size) {
 // heap independently of the explicitly PSRAM-capable table budget.
 constexpr size_t kOrdinaryInternalReserve = 20 * 1024;
 
-bool internalAllocationFits(const size_t bytes) {
+bool internalAllocationFits(const size_t bytes, const size_t largestBlock = 0) {
   if (!bytes) return true;
   const uint64_t padded = static_cast<uint64_t>(bytes) + bytes / 4 + kHeader;
-  if (bytes <= UINT32_MAX && ESP.getFreeHeap() >= padded + kOrdinaryInternalReserve && ESP.getMaxAllocHeap() >= padded)
+  const uint64_t block = largestBlock ? static_cast<uint64_t>(largestBlock) + largestBlock / 4 + kHeader : padded;
+  if (bytes <= UINT32_MAX && ESP.getFreeHeap() >= padded + kOrdinaryInternalReserve && ESP.getMaxAllocHeap() >= block)
     return true;
   noteFailure(bytes);
   return false;
@@ -212,7 +213,13 @@ CacheSlot* gSlots = nullptr;
 uint8_t* gArena = nullptr;
 uint32_t gArenaHead = 0;
 
+// Keep the paragraph memo ahead of the optional cross-paragraph cache.
+bool gCompactMemo = false;
+bool gCriticalMemo = false;
+bool gSingleFaceMemo = false;
+
 bool ensureCache() {
+  if (gCompactMemo) return false;
   if (gSlots != nullptr) return true;
   gSlots = static_cast<CacheSlot*>(budgetedMalloc(sizeof(CacheSlot) * kCacheSlots));
   gArena = static_cast<uint8_t*>(budgetedMalloc(kCacheArenaBytes));
@@ -310,22 +317,69 @@ const CacheSlot* memoFind(const ComplexShaper* owner, const uint32_t scale, cons
   return nullptr;
 }
 
+void adaptMemoToHeap([[maybe_unused]] size_t nextBlock, [[maybe_unused]] bool atScopeStart = false) {
+#if !CROSSINK_SCALABLE_FONTS
+  // Keep enough room for the rest of the paragraph memo and glyph scratch.
+  // Stay compact through both passes, even if releasing the cache frees space.
+  if (gCompactMemo) return;
+  const size_t remaining = (kMemoMaxEntries - gMemoCapacity) * sizeof(CacheSlot) + kMemoMaxBytes - gMemoArenaCapacity;
+  constexpr size_t glyphHeadroom = 4 * 1024;
+  const size_t freeHeap = ESP.getFreeHeap();
+  // Keep 22 KiB above the reserve for cold shaping and the accumulating page.
+  if (atScopeStart && gSingleFaceMemo && freeHeap <= kInternalReserve + 22 * 1024) {
+    gCriticalMemo = true;
+  }
+  if (gCriticalMemo || freeHeap < kInternalReserve + remaining + glyphHeadroom ||
+      ESP.getMaxAllocHeap() < nextBlock + kHeader) {
+    gCompactMemo = true;
+    ComplexShaper::releaseCache();
+  }
+#endif
+}
+
+// Avoid rounding a growth request past the largest usable block. The
+// allocator still checks the total budget, reserve and actual allocation.
+uint32_t compactCapacity(uint32_t needed, uint32_t rounded, size_t elementSize) {
+  const size_t block = ESP.getMaxAllocHeap();
+  const size_t available = block > kHeader ? (block - kHeader) / elementSize : 0;
+  return std::max(needed, std::min<uint32_t>(rounded, available));
+}
+
 void memoStore(const ComplexShaper* owner, const uint32_t scale, const uint32_t hash, const char* run,
-               const size_t length, const char* shaped, const size_t shapedLength) {
+               const size_t length, const char* shaped, const size_t shapedLength, const bool wholeRun) {
   const size_t need = length + shapedLength;
   if (gMemoDepth == 0 || length > UINT16_MAX || shapedLength > UINT16_MAX) return;
   if (gMemoCount == kMemoMaxEntries || gMemoBytes + need > kMemoMaxBytes) return;
-  if (gMemoCount == gMemoCapacity) {
-    const uint32_t capacity = std::min<uint32_t>(gMemoCapacity ? gMemoCapacity * 2 : 64, kMemoMaxEntries);
-    auto* grown = static_cast<CacheSlot*>(budgetedRealloc(gMemo, sizeof(CacheSlot) * capacity));
+
+  const uint32_t needed = gMemoBytes + need;
+  const bool growSlots = gMemoCount == gMemoCapacity;
+  uint32_t slots = growSlots ? std::min<uint32_t>(gMemoCapacity ? gMemoCapacity * 2 : 64, kMemoMaxEntries) : 0;
+  uint32_t capacity = 0;
+  if (needed > gMemoArenaCapacity) {
+    capacity = gMemoArenaCapacity ? gMemoArenaCapacity * 2 : 2048;
+    while (capacity < needed) capacity *= 2;
+    capacity = std::min(capacity, kMemoMaxBytes);
+  }
+  if (growSlots || capacity) adaptMemoToHeap(std::max<size_t>(slots * sizeof(CacheSlot), capacity));
+
+  // Leave room for display strings as the page fills. Preserve failures and
+  // split runs, whose syllable boundaries depend on available scratch space.
+  constexpr uint32_t compactSuccessLimit = 2 * 1024;
+  if (gCompactMemo && gSingleFaceMemo && wholeRun && (gCriticalMemo || needed > compactSuccessLimit)) return;
+
+  if (growSlots) {
+    if (gCompactMemo)
+      slots = compactCapacity(gMemoCount + 1, std::min(gMemoCapacity + 32, kMemoMaxEntries), sizeof(CacheSlot));
+    auto* grown = static_cast<CacheSlot*>(budgetedRealloc(gMemo, sizeof(CacheSlot) * slots));
     if (grown == nullptr) return;
     gMemo = grown;
-    gMemoCapacity = capacity;
+    gMemoCapacity = slots;
   }
-  if (gMemoBytes + need > gMemoArenaCapacity) {
-    uint32_t capacity = gMemoArenaCapacity ? gMemoArenaCapacity * 2 : 2048;
-    while (capacity < gMemoBytes + need) capacity *= 2;
-    if (capacity > kMemoMaxBytes) capacity = kMemoMaxBytes;
+  if (capacity) {
+    if (gCompactMemo) {
+      constexpr uint32_t step = 1024;
+      capacity = compactCapacity(needed, std::min(((needed + step - 1) / step) * step, kMemoMaxBytes), 1);
+    }
     auto* grown = static_cast<uint8_t*>(budgetedRealloc(gMemoArena, capacity));
     if (grown == nullptr) return;
     gMemoArena = grown;
@@ -357,6 +411,8 @@ void memoFree() {
   }
   gMemoLookups = gMemoHits = gMemoEntriesScanned = gMemoMaxScan = 0;
 #endif
+  gCompactMemo = false;
+  gCriticalMemo = false;
   budgetedFree(gMemo);
   budgetedFree(gMemoArena);
   gMemo = nullptr;
@@ -726,9 +782,21 @@ bool ComplexShaper::ensureFace() {
 }
 
 bool ComplexShaper::ensureFaceMakingRoom() {
-  const uint32_t failuresBefore = gFailures;
+  uint32_t failuresBefore = gFailures;
+  const auto beforeLoad = transientFailures();
   if (ensureFace()) return true;
-  if (gFailures == failuresBefore) return false;  // not for lack of memory
+  if (transientFailures() == beforeLoad || blockedFlash_) return false;
+#if !CROSSINK_SCALABLE_FONTS
+  // Loading a flash slot also needs a temporary copy buffer. A transient
+  // source failure can mean that allocation failed outside our allocator.
+  if (gSlots) {
+    releaseCache();
+    retryBackoff_ = 0;
+    failuresBefore = gFailures;
+    if (ensureFace()) return true;
+  }
+#endif
+  if (gFailures == failuresBefore) return false;  // Only evict faces on allocation failure.
   releaseEveryFaceLocked();
   retryBackoff_ = 0;
   return ensureFace();
@@ -762,7 +830,8 @@ bool ComplexShaper::appendShapedRun(const char* run, const size_t length, const 
     if (!reserveOutput(out, hit->outLength)) return false;
     out.append(reinterpret_cast<const char*>(gArena + hit->offset + hit->inLength), hit->outLength);
     gReusedRuns++;
-    memoStore(this, scale26_6_, hash, run, length, out.data() + out.size() - hit->outLength, hit->outLength);
+    memoStore(this, scale26_6_, hash, run, length, out.data() + out.size() - hit->outLength, hit->outLength,
+              /*wholeRun=*/true);
     return true;
   }
 
@@ -770,7 +839,7 @@ bool ComplexShaper::appendShapedRun(const char* run, const size_t length, const 
   const ot::Plan* plan = planFor(face_, script);
   if (plan == nullptr) return false;
   if (gBuffer == nullptr) {
-    if (!internalAllocationFits(sizeof(ot::Buffer) + sizeof(std::vector<uint32_t>))) return false;
+    if (!internalAllocationFits(sizeof(ot::Buffer) + sizeof(std::vector<uint32_t>), sizeof(ot::Buffer))) return false;
     gBuffer = new (std::nothrow) ot::Buffer();
     gCodepoints = new (std::nothrow) std::vector<uint32_t>();
     if (gBuffer == nullptr || gCodepoints == nullptr) {
@@ -829,7 +898,8 @@ bool ComplexShaper::appendShapedRun(const char* run, const size_t length, const 
   const size_t start = out.size();
   const auto count = static_cast<unsigned>(codepoints.size());
   gShapedRuns++;
-  if (ot::shape(face_->face, scale, *plan, codepoints.data(), count, buffer)) {
+  const bool wholeRun = ot::shape(face_->face, scale, *plan, codepoints.data(), count, buffer);
+  if (wholeRun) {
     if (!appendGlyphs()) return false;
     cacheStore(this, scale26_6_, hash, run, length, out.data() + start, out.size() - start);
   } else {
@@ -891,8 +961,7 @@ bool ComplexShaper::appendShapedRun(const char* run, const size_t length, const 
       begin = end;
     }
   }
-  // The memo keeps either form: a scope's second pass must match its first.
-  memoStore(this, scale26_6_, hash, run, length, out.data() + start, out.size() - start);
+  memoStore(this, scale26_6_, hash, run, length, out.data() + start, out.size() - start, wholeRun);
   return true;
 }
 
@@ -906,7 +975,7 @@ bool ComplexShaper::shape(const char* utf8, std::string& out) {
   const uint32_t hash = fnv1a::hash(utf8, length);
   if (memoFind(this, scale26_6_, hash, utf8, length, /*failed=*/true) != nullptr) return false;
   if (shapeRuns(utf8, out)) return true;
-  memoStore(this, scale26_6_, hash, utf8, length, "", 0);
+  memoStore(this, scale26_6_, hash, utf8, length, "", 0, /*wholeRun=*/false);
   return false;
 }
 
@@ -1073,9 +1142,12 @@ void ComplexShaper::setDocumentLanguage(const char* bcp47) {
   forgetAllRuns();
 }
 
-void ComplexShaper::beginMemo() {
+bool ComplexShaper::beginMemo(bool singleFace) {
   std::lock_guard<std::recursive_mutex> lock(shaperMutex());
+  gSingleFaceMemo = gMemoDepth == 0 ? singleFace : gSingleFaceMemo && singleFace;
   gMemoDepth++;
+  if (gMemoDepth == 1) adaptMemoToHeap(kCacheArenaBytes, /*atScopeStart=*/true);
+  return gCriticalMemo && gSingleFaceMemo;
 }
 
 void ComplexShaper::endMemo() {
