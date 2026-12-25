@@ -35,7 +35,7 @@ constexpr size_t PixelBytes = 512 * 1024;
 constexpr size_t PixelRegionBytes = PixelBytes / 2;
 constexpr size_t PixelCacheSlots = 512;
 constexpr size_t MetricCacheSlots = 512;
-constexpr size_t KerningCacheSlots = 512;
+constexpr size_t KerningCacheSlots = 2048;  // 32 KiB of PSRAM.
 constexpr uint32_t AdapterRevision = 11;
 constexpr uint32_t SfntChecksumMagic = 0xB1B0AFBAu;
 // Unicode ends at 0x10FFFF, so the high bit safely marks a shaped glyph ID in
@@ -113,13 +113,14 @@ struct MetricEntry {
 };
 
 struct KerningEntry {
-  uint64_t leftKey = 0;
-  uint32_t rightGlyph = 0;
+  uint64_t key = 0;    // Left and right codepoints.
+  uint32_t owner = 0;  // Face and point size; zero marks an empty slot.
   int8_t value = 0;
 };
 
 constexpr size_t PixelTableBytes = alignSize(sizeof(PixelEntry) * PixelCacheSlots, alignof(std::max_align_t));
 constexpr size_t MetricTableBytes = alignSize(sizeof(MetricEntry) * MetricCacheSlots, alignof(std::max_align_t));
+static_assert(sizeof(KerningEntry) == 16);
 constexpr size_t KerningTableBytes = alignSize(sizeof(KerningEntry) * KerningCacheSlots, alignof(std::max_align_t));
 constexpr size_t CacheTableBytes = PixelTableBytes + MetricTableBytes + KerningTableBytes;
 constexpr size_t PixelArenaBytes = CacheTableBytes + PixelBytes;
@@ -243,16 +244,36 @@ struct Runtime {
     return true;
   }
 
-  int8_t kerning(freeink::font::FtFont& font, const uint32_t cacheId, const uint32_t leftGlyph,
-                 const uint32_t rightGlyph, const uint8_t points) {
-    if (!leftGlyph || !rightGlyph) return 0;
-    const uint64_t leftKey = cacheKey(cacheId, leftGlyph, points);
-    auto& entry = kerningEntries[(leftGlyph * 31u + rightGlyph * 17u + points * 7u + cacheId) % KerningCacheSlots];
-    if (entry.leftKey == leftKey && entry.rightGlyph == rightGlyph) return entry.value;
+  // Keyed by codepoint, so a hit skips both character-map searches. `glyphFor`
+  // turns a codepoint into a glyph ID and only runs on a miss.
+  template <typename GlyphFor>
+  int8_t kerning(freeink::font::FtFont& font, const uint32_t cacheId, const uint32_t left, const uint32_t right,
+                 const uint8_t points, const GlyphFor& glyphFor) {
+    // A page uses several hundred letter pairs per style. A pair that loses its
+    // slot searches the font's GPOS tables again every time it appears.
+    constexpr size_t ways = 4;
+    const uint64_t key = (uint64_t(left) << 32) | right;
+    const uint32_t owner = (cacheId << 8) | points;
+    const uint32_t mixed = ((left * 8191u + right) * 31u + points * 7u + cacheId) * 0x9E3779B1u;
+    const size_t index = (mixed >> 16) % KerningCacheSlots;
+    const size_t first = index & ~(ways - 1);
+    KerningEntry* empty = nullptr;
+    for (size_t i = first; i < first + ways; ++i) {
+      auto& entry = kerningEntries[i];
+      if (entry.key == key && entry.owner == owner) return entry.value;
+      if (!entry.owner && !empty) empty = &entry;
+    }
 
+    const uint32_t leftGlyph = glyphFor(left);
+    const uint32_t rightGlyph = glyphFor(right);
+    if (!leftGlyph || !rightGlyph) return 0;
     const auto measured = font.kerningGlyphs26_6(leftGlyph, rightGlyph, scalableFontPixelSize26_6(points));
     const auto value = int8_t(std::clamp<int32_t>(round26_6To16(measured), -128, 127));
-    if (!idlePrewarm || entry.leftKey == 0) entry = {leftKey, rightGlyph, value};
+    // Idle lookahead may fill empty slots but never evicts a pair in use.
+    if (empty)
+      *empty = {key, owner, value};
+    else if (!idlePrewarm)
+      kerningEntries[index] = {key, owner, value};
     return value;
   }
 
@@ -1121,7 +1142,7 @@ int8_t HalScalableFont::kerning(void* ctx, uint32_t a, uint32_t b) {
     const auto ligature = cp >= 0xfb00 && cp <= 0xfb04 ? s.owner->ligatureGlyphs_[cp - 0xfb00] : 0;
     return ligature ? ligature : s.owner->font_.glyphId(cp);
   };
-  return runtime().kerning(s.owner->font_, s.owner->cacheId_, glyph(a), glyph(b), s.points);
+  return runtime().kerning(s.owner->font_, s.owner->cacheId_, a, b, s.points, glyph);
 }
 uint32_t HalScalableFont::ligature(void* ctx, uint32_t a, uint32_t b) {
   ScalableFontAccess access;

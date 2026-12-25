@@ -33,6 +33,7 @@
 - When a dictionary lookup misses, automatically look for alternative forms and label the match ([#1038](https://github.com/uxjulia/CrossInk/issues/1038)).
 - Reduce firmware size by sharing menu setup and removing unused UI styling code (adapted from CrossPoint #4916).
 - Reduce memory retained when displaying book and chapter progress in the reader (adapted from CrossPoint #4954).
+- Lay out and draw EPUB text faster with scalable fonts on PSRAM readers, especially pages with mixed regular, bold and italic text (adapted from [Discussion #1057](https://github.com/uxjulia/CrossInk/discussions/1057) and [#1059](https://github.com/uxjulia/CrossInk/discussions/1059)).
 
 ### Fixed
 

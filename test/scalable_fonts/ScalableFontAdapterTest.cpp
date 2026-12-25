@@ -160,6 +160,51 @@ int main(int argc, char** argv) {
                 emphasized, lost);
     assert(lost == 0);
   }
+  // Measure every pair a page of prose can use, erase the font's kerning table, then
+  // ask again. Remembered pairs keep their spacing; forgotten ones must search the
+  // erased table and return 0.
+  {
+    std::vector<uint8_t> font = bytes[0];
+    HalScalableFont face;
+    assert(face.openMemory(font.data(), font.size()));
+    const auto* data = face.atSize(14)->data;
+    struct Pair {
+      uint32_t left, right;
+      int8_t value;
+    };
+    std::vector<Pair> pairs;
+    for (uint32_t left = 'A'; left <= 'z'; ++left) {
+      if (left > 'Z' && left < 'a') continue;
+      for (uint32_t right = 'a'; right <= 'z'; ++right)
+        pairs.push_back({left, right, data->kerningHandler(data->glyphMissCtx, left, right)});
+    }
+    const size_t tables = (size_t(font[4]) << 8) | font[5];
+    bool erased = false;
+    for (size_t i = 0; i < tables; ++i) {
+      const uint8_t* record = font.data() + 12 + i * 16;
+      if (std::memcmp(record, "GPOS", 4) != 0) continue;
+      const auto field = [&](size_t at) {
+        return size_t(record[at]) << 24 | size_t(record[at + 1]) << 16 | size_t(record[at + 2]) << 8 | record[at + 3];
+      };
+      std::fill_n(font.begin() + field(8), field(12), uint8_t(0));
+      erased = true;
+    }
+    assert(erased);
+    size_t kerned = 0;
+    size_t forgotten = 0;
+    // Later lookups must not refill the cache with erased spacing before it is checked.
+    HalScalableFont::IdlePrewarmScope keepCache;
+    for (const auto& pair : pairs) {
+      if (!pair.value) continue;
+      ++kerned;
+      const auto again = data->kerningHandler(data->glyphMissCtx, pair.left, pair.right);
+      assert(again == pair.value || again == 0);
+      if (again != pair.value) ++forgotten;
+    }
+    std::printf("Letter pairs: %zu measured, %zu with kerning, %zu forgotten\n", pairs.size(), kerned, forgotten);
+    assert(kerned > 100);
+    assert(forgotten * 10 < kerned);
+  }
   // Cross the 512 KiB arena budget with unique foreground glyphs, keeping a
   // small sample from the recent region. Those bitmaps should still be cache
   // hits after the next region turns over; the former flush-all policy lost
