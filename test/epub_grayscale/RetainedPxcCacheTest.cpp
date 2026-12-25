@@ -351,3 +351,39 @@ TEST_F(RetainedPxcCacheTest, MemoryImageFailureFallsBackToSdExtraction) {
   EXPECT_FALSE(decoder.memory);
   EXPECT_EQ(decoder.calls, 1);
 }
+
+TEST_F(RetainedPxcCacheTest, ZoomRebuildsTruncatedFilesAndPansWithoutPsramOrAnotherDecode) {
+  struct ZoomDecoder : SourceDecoder {
+    bool decodeToFramebuffer(const std::string&, GfxRenderer&, const RenderConfig& config) override {
+      ++calls;
+      EXPECT_TRUE(config.cacheOnly);
+      EXPECT_TRUE(config.validOutput());
+      Storage.put(config.cachePath, cache(config.maxWidth, config.maxHeight));
+      return true;
+    }
+  } decoder;
+  fakeheap::reset(false);
+  testDecoder = &decoder;
+  Storage.put("map.jpg", {42});
+  constexpr auto path = "map_zoom_960x1600.pxc";
+  Storage.put(path, {192, 3, 64, 6});
+  ImageBlock image("map.jpg", "", 480, 800);
+  GfxRenderer renderer(100, 80);
+  renderer.orientation = GfxRenderer::LandscapeCounterClockwise;
+  ASSERT_TRUE(image.prepareZoomCache(renderer, path, 960, 1600));
+  ASSERT_TRUE(image.prepareZoomCache(renderer, path, 960, 1600));
+  const auto before = Storage.data(path).readBytes;
+  ASSERT_TRUE(ImageBlock::drawZoomCache(renderer, path, -77, -123, 960, 1600, true));
+  EXPECT_EQ(Storage.data(path).readBytes - before, 4u + 240u * renderer.getScreenHeight());
+  EXPECT_EQ(decoder.calls, 1);
+  EXPECT_EQ(fakeheap::external.attempts, 0u);
+}
+
+TEST_F(RetainedPxcCacheTest, ZoomSourceFollowsTheEpubPathAcrossLayoutChanges) {
+  ImageBlock first("/book/img_0_0.jpg", "art/map.jpg", 200, 300);
+  ImageBlock next("/book/img_0_0.jpg", "art/chart.jpg", 200, 300);
+  ImageBlock same("/book/img_0_1.jpg", "art/map.jpg", 200, 300);
+  EXPECT_NE(first.zoomSource().getImagePath(), next.zoomSource().getImagePath());
+  EXPECT_EQ(first.zoomSource().getImagePath(), same.zoomSource().getImagePath());
+  EXPECT_TRUE(first.zoomSource().getImagePath().ends_with(".jpg"));
+}

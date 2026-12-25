@@ -457,7 +457,7 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
     const char* dictionaryFontFamilyName, const uint8_t dictionaryFontPointSize, const bool hasDictionaryFontOverride,
     DictionaryFontChangedCallback dictionaryFontChangedCallback, void* dictionaryFontChangedContext,
     const ReaderDrawerState& initialState, std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel,
-    const bool hasBookReaderOverrides)
+    const bool hasBookReaderOverrides, const bool canZoomImage)
     : Activity("EpubReaderDrawer", renderer, mappedInput),
       epub(std::move(epub)),
       previewModel(previewModel),
@@ -483,6 +483,7 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
       isBookCompleted(isBookCompleted),
       showReadingPaceReset(showReadingPaceReset),
       hasBookReaderOverrides(hasBookReaderOverrides),
+      canZoomImage(canZoomImage),
       automaticPageTurnActive(automaticPageTurnActive),
       autoPageTurnIntervalSeconds(
           autoPageTurnInterval::secondsFor(autoPageTurnInterval::slotFor(autoPageTurnIntervalSeconds))),
@@ -516,7 +517,7 @@ void EpubReaderDrawerActivity::refreshRootRows() {
   const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(
       {hasFootnotes, hasDictionary, hasBookmarks, hasClippings, showReadingPaceReset, stablePageCount > 0,
        !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled, hasBookReaderOverrides,
-       CrossPointSettings::fullSectionIndexingAvailable()});
+       CrossPointSettings::fullSectionIndexingAvailable(), canZoomImage});
   for (size_t tab = 0; tab < rootRows.size(); ++tab) {
     rootRows[tab].reserve(catalog[tab].count);
     rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);
@@ -2069,6 +2070,9 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::ViewClippings:
       action = EpubReaderMenuAction::VIEW_CLIPPINGS;
       break;
+    case RowId::ZoomImage:
+      action = EpubReaderMenuAction::ZOOM_IMAGE;
+      break;
     case RowId::ResetReadingPace:
       action = EpubReaderMenuAction::RESET_READING_PACE;
       break;
@@ -3367,6 +3371,8 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_GO_TO_PERCENT);
     case RowId::GoToStablePage:
       return tr(STR_GO_TO_STABLE_PAGE);
+    case RowId::ZoomImage:
+      return tr(STR_ZOOM_IMAGE);
     case RowId::BookmarkToggle:
       if (!isCurrentPageBookmarked.has_value()) return tr(STR_TOGGLE_BOOKMARK);
       return *isCurrentPageBookmarked ? tr(STR_REMOVE_BOOKMARK) : tr(STR_ADD_BOOKMARK);

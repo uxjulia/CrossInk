@@ -36,7 +36,7 @@ int main() {
         reference.init(scalarTarget, true, mono);
         {
           DecodePixelWriter selected;
-          selected.init(packedTarget, true, mono, 2, 25, 1, 29);
+          selected.init(packedTarget, false, true, mono, 2, 25, 1, 29);
           for (int y = 1; y < 29; ++y) {
             selected.beginRow(y);
             reference.beginRow(y);
@@ -47,6 +47,15 @@ int main() {
               reference.writePixel(x, level);
               selected.writePixel(x, level);
             }
+          }
+        }
+        assert(actual == expected);
+        {
+          DecodePixelWriter offscreen;
+          offscreen.init(packedTarget, true, true, mono, 2, 25, 1, 29);
+          for (int y = 1; y < 29; ++y) {
+            offscreen.beginRow(y);
+            for (int x = 2; x < 25; ++x) offscreen.writePixel(x, 0);
           }
         }
         assert(actual == expected);

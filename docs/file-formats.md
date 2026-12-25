@@ -2155,6 +2155,11 @@ lengths/CRCs and resizes rows into `img_*.pxc.optimizer.tmp`. It checks size and
 syncs/closes before publishing. On filesystems that cannot rename over an existing
 file, `.optimizer.previous` retains the previous cache until publication succeeds;
 failed rollback leaves that backup available for recovery on the next attempt. PXC2 never needs a full raw source temporary file.
+The button image viewer saves each requested JPEG or PNG zoom level beside
+the extracted image as `<stem>_zoom_<width>x<height>.pxc`. For sources with a known EPUB path, the stem is `img_zoom_v1_<href-hash>` so layout changes cannot swap pictures. These disposable files use
+the same packed grayscale rows as other local images. The viewer checks the
+header and payload length before reuse and regenerates incomplete copies.
+
 The local raw PXC layout remains two `u16` dimensions plus packed rows. No section
 cache version change is required. Hardware heap and visual results remain device
 acceptance checks, not implied by host workspace accounting.

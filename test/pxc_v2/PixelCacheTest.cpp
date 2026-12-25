@@ -20,6 +20,15 @@ TEST(PixelCache, RejectsDecodeBandAboveMemoryCeiling) {
   EXPECT_FALSE(Storage.exists("/large.pxc"));
 }
 
+TEST(PixelCache, ZoomAllowsOneLargeJpegBlockButKeepsABoundedBand) {
+  Storage.reset();
+  PixelCache cache;
+  EXPECT_FALSE(cache.begin("/too-big.pxc", 1920, 3200, 0, 0, 150, true));
+  ASSERT_TRUE(cache.begin("/zoom.pxc", 1920, 3200, 0, 0, 100, true));
+  EXPECT_EQ(cache.bandRows, 100);
+  cache.abort();
+}
+
 TEST(PixelCache, FailedCloseDiscardsIncompleteImage) {
   Storage.reset();
   PixelCache cache;
@@ -61,4 +70,22 @@ TEST(PixelCache, KeepsWholeJpegBlocksInBandAndZeroFillsUncoveredTail) {
   }
   ASSERT_TRUE(cache.finalize());
   EXPECT_EQ(Storage.bytes("/block.pxc"), expected);
+}
+
+TEST(PixelCache, ExternalBufferHoldsWholeImageAndStaysWithCaller) {
+  Storage.reset();
+  std::vector<uint8_t> pixels(2 * 100, 0xFF);
+  {
+    PixelCache cache;
+    cache.beginExternal(pixels.data(), 5, 100);
+    for (int y = 0; y < 100; ++y) {
+      ASSERT_TRUE(cache.advanceTo(y));
+      cache.buffer[(y - cache.bandStart) * cache.bytesPerRow] = static_cast<uint8_t>(y);
+    }
+    EXPECT_TRUE(cache.finalize());
+  }
+  for (int y = 0; y < 100; ++y) {
+    EXPECT_EQ(pixels[y * 2], y);
+    EXPECT_EQ(pixels[y * 2 + 1], 0xFF);
+  }
 }

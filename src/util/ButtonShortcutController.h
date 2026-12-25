@@ -47,6 +47,7 @@ class ButtonShortcutController {
     TogglePageTurnGestures = 36,
     RotateCCW = 37,
     RotateCW = 38,
+    ZoomImage = 40,
   };
 
   enum class Event : uint8_t { None, QuickLockChanged, Screenshot, PageTurn, ConfiguredAction, TouchscreenEscapeHatch };

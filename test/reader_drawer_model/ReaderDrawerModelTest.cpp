@@ -451,3 +451,27 @@ TEST(TxtLineSpacingFit, DistributesRemainderWithoutMovingTheFirstLineOrGrowingLa
   EXPECT_EQ(extraAfter(2, 4, 8), 3);
   EXPECT_EQ(extraAfter(3, 4, 8), 0);
 }
+
+TEST(ReaderDrawerModel, ZoomImageAppearsFirstOnlyForZoomableVisiblePages) {
+  for (const bool buttonDevice : {false, true}) {
+    ReaderDrawerAvailability available{};
+    available.buttonDevice = buttonDevice;
+    available.hasDictionary = true;
+    available.hasFootnotes = true;
+    available.hasStablePageNumbers = true;
+    const auto tab = static_cast<size_t>(ReaderDrawerTab::More);
+    const auto textPage = makeReaderDrawerCatalog(available)[tab];
+    for (size_t i = 0; i < textPage.count; ++i) EXPECT_NE(textPage.items[i], ReaderDrawerCatalogItem::ZoomImage);
+
+    available.canZoomImage = true;
+    const auto imagePage = makeReaderDrawerCatalog(available)[tab];
+    ASSERT_EQ(imagePage.count, textPage.count + 1);
+    EXPECT_EQ(imagePage.items[0], ReaderDrawerCatalogItem::ZoomImage);
+    for (size_t i = 0; i < textPage.count; ++i) EXPECT_EQ(imagePage.items[i + 1], textPage.items[i]);
+
+    available.canZoomImage = false;
+    const auto nextPage = makeReaderDrawerCatalog(available)[tab];
+    EXPECT_EQ(nextPage.count, textPage.count);
+    EXPECT_EQ(nextPage.items, textPage.items);
+  }
+}

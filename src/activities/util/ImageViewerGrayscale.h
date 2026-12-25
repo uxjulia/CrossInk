@@ -8,15 +8,18 @@
 // Complete frames include chrome; overlay masks must contain only image shades.
 // Re-decoding avoids a second full framebuffer and keeps PNG memory bounded.
 template <typename DrawFrame>
-bool renderImageViewerGrayscale(GfxRenderer& renderer, DrawFrame&& drawFrame) {
+bool renderImageViewerGrayscale(GfxRenderer& renderer, DrawFrame&& drawFrame,
+                                decltype(HalDisplay::FAST_REFRESH) refresh = HalDisplay::FAST_REFRESH,
+                                bool allowGrayscale = true) {
   const auto monochrome = [&]() {
     renderer.setRenderMode(GfxRenderer::BW);
     renderer.clearScreen();
     if (!drawFrame(false, true)) return false;
     renderer.cleanupGrayscaleWithFrameBuffer();
-    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    renderer.displayBuffer(refresh);
     return true;
   };
+  if (!allowGrayscale) return monochrome();
   const bool absolute = !renderer.isDisplayInverted() && renderer.supportsAbsoluteGrayscale();
   const bool grayscale = absolute || (!renderer.isDisplayInverted() && renderer.supportsTextGrayscale());
   if (!grayscale) return monochrome();
@@ -29,7 +32,7 @@ bool renderImageViewerGrayscale(GfxRenderer& renderer, DrawFrame&& drawFrame) {
                          renderer.displayAbsoluteGrayscaleBase();
     if (!started) return monochrome();
   } else {
-    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+    renderer.displayGrayscaleBase(refresh);
   }
   for (const auto mode : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
     renderer.setRenderMode(mode);

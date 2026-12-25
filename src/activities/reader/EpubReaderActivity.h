@@ -2,6 +2,7 @@
 #include <Epub.h>
 #include <Epub/FootnoteEntry.h>
 #include <Epub/Section.h>
+#include <Epub/blocks/ImageBlock.h>
 #include <I18nKeys.h>
 #include <Memory.h>
 
@@ -492,6 +493,12 @@ class EpubReaderActivity final : public Activity {
   };
   std::array<NavigationDocumentProbe, 4> navigationDocumentProbes{};
 #if CROSSINK_APP_CAP_TOUCH
+  struct ImageTarget {
+    int x, y;
+    ImageBlock image;
+  };
+  std::vector<ImageTarget> imageTargets;
+
   ReaderPinchGesture pinchFontGesture;
   std::atomic<int> topStatusBarTapHeight{0};
   std::atomic<int> bottomStatusBarTapHeight{0};
@@ -743,7 +750,11 @@ class EpubReaderActivity final : public Activity {
   bool executeShortPowerButtonAction();
   bool executeLongPowerButtonAction();
   void handleClippingJump(const ClippingJumpResult& clipping);
-  bool handleTouchDictionaryLookup();
+  bool handleReaderLongPress();
+  bool openImageZoom(bool automatic = false, int x = -1, int y = -1);
+#if !CROSSINK_APP_CAP_TOUCH
+  std::unique_ptr<ImageBlock> largestImage;
+#endif
   void openWordSelect(bool framebufferContainsPage, int initialTouchX = -1, int initialTouchY = -1,
                       bool autoLookupInitialWord = false);
   std::unique_ptr<Page> reloadDictionaryLookupPage(int pageOffset = 0);

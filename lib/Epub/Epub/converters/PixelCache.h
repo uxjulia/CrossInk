@@ -39,6 +39,7 @@ struct PixelCache {
   HalFile file;
   std::string cachePathStr;
   bool ok;
+  bool external = false;  // buffer is the caller's full-size image: nothing is streamed or freed
 
   PixelCache()
       : buffer(nullptr),
@@ -57,9 +58,19 @@ struct PixelCache {
   static constexpr int MIN_BAND_ROWS = 16;
   static constexpr size_t MAX_BAND_BYTES = 24 * 1024;  // band working-set ceiling
 
+  void beginExternal(uint8_t* pixels, int w, int h) {
+    buffer = pixels;
+    width = w;
+    height = h;
+    bytesPerRow = (w + 3) / 4;
+    bandRows = h;
+    external = true;
+    ok = true;
+  }
+
   // Open the cache file, write the header, and allocate a band buffer big enough
   // to hold the tallest single decode block (maxBlockDstRows output rows).
-  bool begin(const std::string& cachePath, int w, int h, int ox, int oy, int maxBlockDstRows) {
+  bool begin(const std::string& cachePath, int w, int h, int ox, int oy, int maxBlockDstRows, bool zoom = false) {
     width = w;
     height = h;
     originX = ox;
@@ -77,6 +88,12 @@ struct PixelCache {
     size_t maxRowsByMem = MAX_BAND_BYTES / (size_t)bytesPerRow;
     if (maxRowsByMem < 1) maxRowsByMem = 1;
     if ((size_t)wantRows > maxRowsByMem) wantRows = (int)maxRowsByMem;
+
+    // An enlarged JPEG block can span more rows than a normal page cache.
+    // Only zoom may grow the band, and only to fit one block plus the spare row.
+    if (zoom && wantRows < maxBlockDstRows && (size_t)(maxBlockDstRows + 1) * bytesPerRow <= 64U * 1024U) {
+      wantRows = maxBlockDstRows;
+    }
 
     // A single decode block must fit inside the band, otherwise streaming would
     // drop rows. This only fails for pathological upscales that could not be
@@ -121,6 +138,7 @@ struct PixelCache {
   // existing band until the next decoder block would no longer fit.
   bool advanceTo(int newTopRow) {
     if (!ok) return false;
+    if (external) return true;
     if (newTopRow <= bandStart + bandRows - maxBlockRows) return true;
     if (newTopRow > height) newTopRow = height;
     if (!flushThrough(newTopRow)) return false;
@@ -147,6 +165,7 @@ struct PixelCache {
   }
 
   bool finalize() {
+    if (external) return ok;
     if (!ok || !flushThrough(height)) {
       abort();
       return false;
@@ -176,7 +195,7 @@ struct PixelCache {
       // Drop the partial cache so we leave no corrupt file behind.
       abort();
     }
-    if (buffer) {
+    if (buffer && !external) {
       free(buffer);
       buffer = nullptr;
     }

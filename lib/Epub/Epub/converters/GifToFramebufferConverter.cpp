@@ -238,6 +238,7 @@ bool GifToFramebufferConverter::getDimensionsStatic(const std::string& imagePath
 
 bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath, GfxRenderer& renderer,
                                                     const RenderConfig& config) {
+  if (!config.validOutput()) return false;
   LOG_DBG("GIF", "Decoding GIF: %s", imagePath.c_str());
 
   GifBasicInfo info;
@@ -280,8 +281,8 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
   GifContext& ctx = *ctxPtr;
   ctx.renderer = &renderer;
   ctx.config = &config;
-  ctx.screenWidth = renderer.getScreenWidth();
-  ctx.screenHeight = renderer.getScreenHeight();
+  ctx.screenWidth = config.pixels ? config.maxWidth : renderer.getScreenWidth();
+  ctx.screenHeight = config.pixels ? config.maxHeight : renderer.getScreenHeight();
   ctx.srcWidth = sourceDimensions.width;
   ctx.srcHeight = sourceDimensions.height;
 
@@ -328,8 +329,10 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     return false;
   }
 
-  ctx.caching = !config.cachePath.empty();
-  if (ctx.caching) {
+  ctx.caching = config.pixels || (!config.cachePath.empty());
+  if (config.pixels) {
+    ctx.cache.beginExternal(config.pixels, ctx.dstWidth, ctx.dstHeight);
+  } else if (ctx.caching) {
     if (!ctx.cache.begin(config.cachePath, ctx.dstWidth, ctx.dstHeight, config.x, config.y, 1)) {
       LOG_ERR("GIF", "Failed to start cache stream");
       return false;
@@ -337,8 +340,8 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
   }
 
   int delayMs = 0;
-  ctx.pixelWriter.init(renderer, config.useGrayscale, config.finalMonochrome, std::max(0, config.x),
-                       std::min(ctx.screenWidth, config.x + ctx.dstWidth), std::max(0, config.y),
+  ctx.pixelWriter.init(renderer, config.pixels != nullptr, config.useGrayscale, config.finalMonochrome,
+                       std::max(0, config.x), std::min(ctx.screenWidth, config.x + ctx.dstWidth), std::max(0, config.y),
                        std::min(ctx.screenHeight, config.y + ctx.dstHeight));
   ctx.lastYieldMs = millis();
   const int frameState = gif->playFrame(false, &delayMs, &ctx);

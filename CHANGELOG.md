@@ -14,6 +14,7 @@
 - Assign **Rotate Page CCW** or **Rotate Page CW** to reader shortcuts, including Quick Actions, button presses and chords, and touch gestures ([Discussion #1032](https://github.com/uxjulia/CrossInk/discussions/1032)).
 - Adjust **Long-Press Duration** and **Double-Press Threshold** under **Settings > System > Advanced**. Defaults preserve existing button timings.
 - Install Dessen apps on the SD card and choose a custom Home launcher under **Settings > Display > Home Launcher**. The built-in Home remains the default and fallback (adapted from CrossPoint #4559).
+- Zoom and pan EPUB illustrations up to 4× with buttons or touch. **Zoom Image** appears first under **More** when the page has a zoomable illustration, and can also be assigned to Quick Actions or a shortcut. Adapted from [TatsukiJane’s touch viewer](https://github.com/uxjulia/CrossInk/discussions/1027) and [Dustan Holland’s CrossMoe](https://github.com/thefamousmoe/CrossMoe/tree/v1.3.0-rc.1).
 
 ### Changed
 

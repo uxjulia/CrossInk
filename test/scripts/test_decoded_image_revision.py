@@ -42,6 +42,9 @@ with tempfile.TemporaryDirectory(prefix="crossink-image-revision-") as directory
 #include <set>
 #include <string>
 #include "lib/GfxRenderer/ImageToneProfile.h"
+#include "test/epub_grayscale/raster_stubs/FsHelpers.h"
+bool psram = false;
+bool psramHeapAvailable() { return psram; }
 constexpr int kDefaultThumbHeight = 180;
 constexpr char kWidthPlaceholder[] = "[WIDTH]";
 constexpr char kHeightPlaceholder[] = "[HEIGHT]";
@@ -92,6 +95,10 @@ int main() {
     assert(gray == stem + "_gray_v4.pxc" && !Storage.exists(gray.c_str()));
     assert(mono == stem + "_mono_v1.pxc" && !Storage.exists(mono.c_str()));
   }
+  psram = true;
+  assert(getCachePath("/cache/img_0_1.jpg", true) == "/cache/img_0_1_gray_jpeg_v1.pxc");
+  assert(getCachePath("/cache/img_0_1.jpg", false) == "/cache/img_0_1_mono_jpeg_v1.pxc");
+  assert(getCachePath("/cache/img_0_2.png", true) == "/cache/img_0_2_gray_v4.pxc");
   assert(Storage.exists("/cache/img_0_1.pxc"));  // Legacy pixels remain bypassed.
   RecentBook book{"/book.epub", "Saved title", "Saved author", "/cache/thumb_[WIDTH]x[HEIGHT].bmp"};
   refreshEpubCoverPath(book);

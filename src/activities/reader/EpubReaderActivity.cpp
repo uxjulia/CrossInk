@@ -54,6 +54,7 @@
 #include "BookFontSystem.h"
 #include "BookStatsActivity.h"
 #include "BookStatsTracking.h"
+#include "ButtonImageZoomActivity.h"
 #include "ClipAdvanceCollector.h"
 #include "ClipSelectionActivity.h"
 #include "ClippingStore.h"
@@ -74,6 +75,7 @@
 #include "GlobalActions.h"
 #include "HapticFeedback.h"
 #include "HyphenationPackStore.h"
+#include "ImageZoomActivity.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderSyncActivity.h"
 #include "LookedUpWordsActivity.h"
@@ -127,7 +129,7 @@ void idleReaderDisplayDuringBuild() {
 #endif
 }
 
-constexpr unsigned long TOUCH_DICTIONARY_LOOKUP_HOLD_MS = 1000;
+constexpr unsigned long READER_LONG_PRESS_MS = 1000;
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
 constexpr uint16_t DEFAULT_AUTO_PAGE_TURN_INTERVAL_S = 30;
 constexpr uint16_t MIN_AUTO_PAGE_TURN_INTERVAL_S = autoPageTurnInterval::MIN_SECONDS;
@@ -3015,6 +3017,7 @@ void EpubReaderActivity::openReaderMenu() {
   bool isBookCompleted;
   bool previewActive = false;
   bool hasFootnotes = false;
+  bool canZoomImage = false;
   uint16_t fittedSpacing = 0;
   // Only the button menu has a book header to show it in.
   const bool showChapterTitle = !mappedInput.hasTouchHardware();
@@ -3035,6 +3038,12 @@ void EpubReaderActivity::openReaderMenu() {
         section && lastPresentedSpine == currentSpineIndex && lastPresentedPage == section->currentPage;
     if (!previewActive && (showingReflowPage || showingSectionPage)) {
       fittedSpacing = lastPresentedFittedSpacing;
+      // Use the actual visible page's existing zoom targets, not the chapter's image list.
+#if CROSSINK_APP_CAP_TOUCH
+      canZoomImage = !imageTargets.empty();
+#else
+      canZoomImage = largestImage != nullptr;
+#endif
     }
     totalPages = section ? section->estimatedTotalPages() : reflowPaused ? cachedChapterTotalPageCount : 0;
     chapterPageCount = totalPages;
@@ -3097,7 +3106,7 @@ void EpubReaderActivity::openReaderMenu() {
       beginGlobalSettingsEditForBookReader, this, endGlobalSettingsEditForBookReader, this,
       bookSettings.dictionarySdFontFamilyName, bookSettings.dictionaryFontPointSize,
       bookSettings.hasDictionaryFontOverride, saveDictionaryFontForBookReader, this, touchReaderDrawerState,
-      std::move(buttonPreviewModel), bookHasCustomReaderSettings);
+      std::move(buttonPreviewModel), bookHasCustomReaderSettings, canZoomImage);
   if (!menuActivity) {
     LOG_ERR("ERS", "Could not allocate reader drawer");
     finishRelayoutReaderMenu(false, false);
@@ -3194,7 +3203,8 @@ void EpubReaderActivity::openReaderMenu() {
       return;
     }
     if (!finishRelayoutReaderMenu(changedLayout || menu->orientation != beforeOrientation,
-                                  !result.isCancelled && menu->action >= 0)) {
+                                  !result.isCancelled && menu->action >= 0 &&
+                                      menu->action != static_cast<int>(EpubReaderMenuAction::ZOOM_IMAGE))) {
       resumeReadingPaceTimer("reader_menu_reflow_failed");
       requestUpdate();
       return;
@@ -4234,6 +4244,12 @@ void EpubReaderActivity::loop() {
     return;
   }
 
+  if (!endOfBookMenuOpen && longPressMenuAction == CrossPointSettings::LONG_MENU_OFF &&
+      (confirmReleased || mappedInput.isPressed(MappedInputManager::Button::Confirm)) &&
+      mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
+    if (openImageZoom(true)) return;
+  }
+
   // Enter reader menu activity.
   if (!endOfBookMenuOpen && (confirmReleased || ReaderUtils::isTouchMenuGesture(mappedInput))) {
     if (confirmReleased ? mappedInput.isCapacitiveFrontEdge(MappedInputManager::Button::Confirm, true)
@@ -4243,7 +4259,7 @@ void EpubReaderActivity::loop() {
     openReaderMenu();
   }
 
-  if (!endOfBookMenuOpen && handleTouchDictionaryLookup()) {
+  if (!endOfBookMenuOpen && handleReaderLongPress()) {
     return;
   }
 
@@ -4387,6 +4403,9 @@ bool EpubReaderActivity::handleTwoFingerSwipeAction(const CrossPointSettings::TW
   if (!epub) return false;
 
   switch (action) {
+    case CrossPointSettings::TWO_FINGER_SWIPE_ZOOM_IMAGE:
+      openImageZoom();
+      return true;
     case CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
       return true;
@@ -4577,13 +4596,72 @@ bool EpubReaderActivity::handlePinchFontResize() {
 void EpubReaderActivity::resetPinchFontGesture() { pinchFontGesture.reset(); }
 #endif
 
+bool EpubReaderActivity::openImageZoom(bool automatic, int x, int y) {
+  const bool pointed = x >= 0 && y >= 0;
+  RenderLock lock(*this, pointed ? RenderLock::Mode::Try : RenderLock::Mode::Blocking);
+  if (!lock.ownsLock()) return true;  // Retry the held touch after refresh.
+  const ImageBlock* selected = nullptr;
+#if CROSSINK_APP_CAP_TOUCH
+  for (const auto& target : imageTargets) {
+    if (pointed && (x < target.x || x >= target.x + target.image.getWidth() || y < target.y ||
+                    y >= target.y + target.image.getHeight()))
+      continue;
+    if (!selected || target.image.getWidth() * target.image.getHeight() > selected->getWidth() * selected->getHeight())
+      selected = &target.image;
+    if (pointed) break;
+  }
+#else
+  selected = largestImage.get();
+#endif
+  if (!selected || activeFootnotePreview ||
+      (!relayoutWindowActive.load() &&
+       (!section || lastPresentedSpine != currentSpineIndex || lastPresentedPage != section->currentPage))) {
+    if (automatic) return false;
+    drawToast(renderer, tr(STR_NO_IMAGE_ON_PAGE));
+    lock.unlock();
+    delay(900);
+    requestUpdate();
+    return true;
+  }
+  if (pointed) mappedInput.suppressCurrentTouchContact();
+  std::unique_ptr<Activity> viewer;
+#if CROSSINK_APP_CAP_TOUCH
+  if (mappedInput.hasTouchHardware())
+    viewer = makeUniqueNoThrow<ImageZoomActivity>(renderer, mappedInput, *selected);
+  else
+#endif
+    viewer = makeUniqueNoThrow<ButtonImageZoomActivity>(renderer, mappedInput, *selected);
+  if (!viewer) {
+    LOG_ERR("ERS", "Could not allocate image viewer");
+    GUI.drawPopup(renderer, tr(STR_MEMORY_ERROR));
+    requestUpdate();
+    return true;
+  }
+  lock.unlock();
+  // A held shortcut must not also operate the viewer on release.
+  using Button = MappedInputManager::Button;
+  for (auto button : {Button::Back, Button::Confirm, Button::Left, Button::Right})
+    if (mappedInput.isPressed(button)) mappedInput.suppressNextFrontRelease(button);
+  for (auto button : {Button::Up, Button::Down})
+    if (mappedInput.isPressed(button)) mappedInput.suppressNextSideRelease(button);
+  if (mappedInput.isPressed(Button::Power)) suppressPowerShortcutRelease();
+  pauseReadingPaceTimer("image_zoom");
+  startActivityForResult(std::move(viewer), [this](const ActivityResult&) {
+    resumeReadingPaceTimer("image_zoom_return");
+    lastPageTurnTime = millis();
+    pagesUntilFullRefresh = 1;
+    requestUpdate();
+  });
+  return true;
+}
+
 bool EpubReaderActivity::handleTwoFingerRotation(const bool clockwise) {
   applyOrientation(ReaderUtils::rotatedOrientation(SETTINGS.orientation, clockwise));
   requestUpdate();
   return true;
 }
 
-bool EpubReaderActivity::handleTouchDictionaryLookup() {
+bool EpubReaderActivity::handleReaderLongPress() {
   if (!mappedInput.hasTouch() || RenderLock::peek() || activeFootnotePreview || !epub) {
     return false;
   }
@@ -4595,10 +4673,13 @@ bool EpubReaderActivity::handleTouchDictionaryLookup() {
     touchDictionaryLookupHandled = false;
     return false;
   }
-  if (touchDictionaryLookupHandled || heldMs < TOUCH_DICTIONARY_LOOKUP_HOLD_MS) {
+  if (touchDictionaryLookupHandled || heldMs < READER_LONG_PRESS_MS) {
     return false;
   }
 
+#if CROSSINK_APP_CAP_TOUCH
+  if (openImageZoom(true, touchX, touchY)) return true;
+#endif
   touchDictionaryLookupHandled = true;
   openWordSelect(/*framebufferContainsPage=*/true, touchX, touchY, /*autoLookupInitialWord=*/true);
   return true;
@@ -4837,6 +4918,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       });
       break;
     }
+    case EpubReaderMenuAction::ZOOM_IMAGE:
+      openImageZoom();
+      break;
     case EpubReaderMenuAction::DISPLAY_QR: {
       if (section && section->currentPage >= 0 && section->currentPage < section->pageCount) {
         auto p = section->loadPage(section->currentPage);
@@ -6184,6 +6268,9 @@ void EpubReaderActivity::executeReaderQuickAction(CrossPointSettings::LONG_PRESS
       requestUpdate();
       break;
     }
+    case CrossPointSettings::LONG_MENU_ZOOM_IMAGE:
+      openImageZoom();
+      break;
     case CrossPointSettings::LONG_MENU_FOOTNOTES:
       executeFootnoteQuickAction();
       break;
@@ -6303,6 +6390,9 @@ bool EpubReaderActivity::handleShortcutAction(const uint8_t rawAction, const boo
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_DARK_MODE:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_TOGGLE_DARK_MODE);
       return true;
+    case CrossPointSettings::SHORT_PWRBTN::ZOOM_IMAGE:
+      openImageZoom();
+      return true;
     case CrossPointSettings::SHORT_PWRBTN::FOOTNOTES:
       executeFootnoteQuickAction();
       return true;
@@ -6416,6 +6506,9 @@ bool EpubReaderActivity::handleShortcutAction(const CrossPointSettings::SHORT_PW
       return true;
     case CrossPointSettings::SHORT_PWRBTN::LOOKUP_WORD:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_LOOKUP_WORD);
+      return true;
+    case CrossPointSettings::SHORT_PWRBTN::ZOOM_IMAGE:
+      openImageZoom();
       return true;
     case CrossPointSettings::SHORT_PWRBTN::FOOTNOTES:
       executeFootnoteQuickAction();
@@ -6635,6 +6728,9 @@ bool EpubReaderActivity::executeShortPowerButtonAction() {
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_DARK_MODE:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_TOGGLE_DARK_MODE);
       return true;
+    case CrossPointSettings::SHORT_PWRBTN::ZOOM_IMAGE:
+      openImageZoom();
+      return true;
     case CrossPointSettings::SHORT_PWRBTN::FOOTNOTES:
       executeFootnoteQuickAction();
       return true;
@@ -6760,6 +6856,9 @@ bool EpubReaderActivity::executeLongPowerButtonAction() {
       return true;
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_DARK_MODE:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_TOGGLE_DARK_MODE);
+      return true;
+    case CrossPointSettings::SHORT_PWRBTN::ZOOM_IMAGE:
+      openImageZoom();
       return true;
     case CrossPointSettings::SHORT_PWRBTN::FOOTNOTES:
       executeFootnoteQuickAction(/*suppressInitialPowerRelease=*/true);
@@ -7261,11 +7360,6 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
 void EpubReaderActivity::render(RenderLock&& lock) {
   relayoutWindowExitPendingPaint = false;
   suspendNextChapterBuild();
-  lastPresentedPage = -1;
-  lastPresentedFittedSpacing = 0;
-#if CROSSINK_APP_CAP_TOUCH
-  ++footnoteTouchFrame;
-#endif
   idleChapterWork.store(IdleChapterWork::None, std::memory_order_relaxed);
   chapterCountRefreshPending = false;
 #if CROSSINK_SCALABLE_FONTS
@@ -7313,6 +7407,16 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   if (renderQuickActionsPopup()) {
     return;
   }
+
+  // Quick Actions overlays the current page. Keep its image targets until a new page is rendered.
+  lastPresentedPage = -1;
+  lastPresentedFittedSpacing = 0;
+#if CROSSINK_APP_CAP_TOUCH
+  ++footnoteTouchFrame;
+  imageTargets.clear();
+#else
+  largestImage.reset();
+#endif
 
   const auto showPendingSyncSaveError = [this]() {
     const auto error = pendingSyncSaveError.exchange(NO_PENDING_SAVE_ERROR, std::memory_order_relaxed);
@@ -9333,6 +9437,7 @@ void EpubReaderActivity::handleReaderButtonShortcut(const ReaderButtonShortcuts:
           deviceUsesMetalioFrontButtons() && side.front && side.doublePress &&
           (action == CrossPointSettings::SYNC_PROGRESS || action == CrossPointSettings::SCREENSHOT);
       if (relayoutWindowActive.load() && action != CrossPointSettings::FILE_BROWSER &&
+          action != CrossPointSettings::ZOOM_IMAGE &&
           (exactDoubleTap || !isPowerButtonActionAvailableOutsideReader(action))) {
         RenderLock lock(*this);
         if (relayoutWindow && (relayoutWindow->readerMenuPaused || !resolveRelayoutWindowForSave())) {
@@ -9367,8 +9472,15 @@ void EpubReaderActivity::loopRelayoutWindow() {
   // Match the normal reader: an allowed page turn wins while reflow is active.
   const bool back = !touch.prev && !touch.next &&
                     (mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasHomeGesture());
-  const bool menu =
-      mappedInput.wasReleased(MappedInputManager::Button::Confirm) || ReaderUtils::isTouchMenuGesture(mappedInput);
+  const bool confirm = mappedInput.wasReleased(MappedInputManager::Button::Confirm);
+  const auto longPressMenuAction = SETTINGS.effectiveLongPressMenuAction();
+  if (!back && (confirm || mappedInput.isPressed(MappedInputManager::Button::Confirm)) &&
+      mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration() &&
+      (longPressMenuAction == CrossPointSettings::LONG_MENU_OFF ||
+       longPressMenuAction == CrossPointSettings::LONG_MENU_ZOOM_IMAGE) &&
+      openImageZoom(longPressMenuAction == CrossPointSettings::LONG_MENU_OFF))
+    return;
+  const bool menu = confirm || ReaderUtils::isTouchMenuGesture(mappedInput);
   const bool turn = prev || next || touch.prev || touch.next;
   // Never drop a release because a short background parse slice owns the lock.
   RenderLock lock(*this, back || menu || turn ? RenderLock::Mode::Blocking : RenderLock::Mode::Try);
@@ -9700,6 +9812,30 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #endif
 
   const bool pageHasImages = page->hasImages();
+  if (updatePanel && !activeFootnotePreview && pageHasImages &&
+      SETTINGS.imageRendering == CrossPointSettings::IMAGES_DISPLAY) {
+    const int minSide = std::min(renderer.getScreenWidth(), renderer.getScreenHeight()) / 8;
+#if !CROSSINK_APP_CAP_TOUCH
+    const ImageBlock* largest = nullptr;
+#endif
+    for (const auto& element : page->elements) {
+      if (element->getTag() != TAG_PageImage) continue;
+      const auto& item = static_cast<const PageImage&>(*element);
+      const auto& image = item.getImageBlock();
+      if (item.isInlineImage() || std::min(image.getWidth(), image.getHeight()) < minSide) continue;
+#if CROSSINK_APP_CAP_TOUCH
+      imageTargets.push_back({orientedMarginLeft + item.xPos, orientedMarginTop + item.yPos, image});
+#else
+      const auto path = std::string_view(image.getImagePath());
+      if (!FsHelpers::hasJpgExtension(path) && !FsHelpers::hasPngExtension(path)) continue;
+      if (!largest || image.getWidth() * image.getHeight() > largest->getWidth() * largest->getHeight())
+        largest = &image;
+#endif
+    }
+#if !CROSSINK_APP_CAP_TOUCH
+    if (largest) largestImage = makeUniqueNoThrow<ImageBlock>(*largest);
+#endif
+  }
   const auto refreshContent = pageHasImages ? GfxRenderer::RefreshContent::Image
                                             : ReaderUtils::ReaderRefreshScope::text(SETTINGS.twoToneTextAA);
   const ReaderUtils::ReaderRefreshScope readerRefresh(renderer, refreshContent, updatePanel);

@@ -29,9 +29,14 @@ class DecodePixelWriter {
  public:
   ~DecodePixelWriter() { finishRow(); }
 
-  void init(GfxRenderer& renderer, bool grayscale, bool mono, int x0, int x1, int y0, int y1,
+  void init(GfxRenderer& renderer, bool bufferOnly, bool grayscale, bool mono, int x0, int x1, int y0, int y1,
             DecodePixelScratch* scratch = nullptr) {
     scalar.init(renderer, grayscale, mono);
+    // Buffer-only decodes feed DirectCacheWriter. Disable both the scalar and packed framebuffer paths.
+    if (bufferOnly) {
+      scalar.clipRows = 0;
+      return;
+    }
     x0_ = x0;
     width_ = x1 - x0;
     if (!scalar.grayscale || scalar.finalMonochrome || width_ <= 0 || width_ > 2048 || scalar.phyXStepX != 0 ||
@@ -109,8 +114,9 @@ class DecodePixelWriter {
 };
 #else
 struct DecodePixelWriter : DirectPixelWriter {
-  void init(GfxRenderer& renderer, bool grayscale, bool mono, int, int, int, int) {
+  void init(GfxRenderer& renderer, bool bufferOnly, bool grayscale, bool mono, int, int, int, int) {
     DirectPixelWriter::init(renderer, grayscale, mono);
+    if (bufferOnly) clipRows = 0;
   }
 };
 #endif

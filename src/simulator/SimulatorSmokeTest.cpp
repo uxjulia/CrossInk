@@ -91,6 +91,7 @@
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/BookStatsActivity.h"
 #include "activities/reader/BookStatsView.h"
+#include "activities/reader/ButtonImageZoomActivity.h"
 #include "activities/reader/ControlsOptionsActivity.h"
 #include "activities/reader/DictionaryDefinitionActivity.h"
 #include "activities/reader/DictionaryWordSelectActivity.h"
@@ -163,6 +164,28 @@ extern CrossPointSettings::SHORT_PWRBTN getPowerButtonAction();
 // Use a detached reader so these boundary checks cannot race its render task.
 struct EpubReaderCompletionSmokeTest {
   static std::optional<uint32_t> statusAnchor;
+
+  static bool zoomPopupKeepsPage() {
+    auto book = std::make_unique<Epub>("/map.epub", "/.crosspoint");
+    EpubReaderActivity reader(renderer, mappedInputManager, std::move(book), {}, 1);
+    reader.lastPresentedPage = 7;
+    reader.pageBufferStale = false;
+    ImageBlock image("/map.jpg", "", 320, 480);
+#if CROSSINK_APP_CAP_TOUCH
+    reader.imageTargets.push_back({0, 0, image});
+#else
+    reader.largestImage = std::make_unique<ImageBlock>(image);
+#endif
+    reader.openQuickActionsPopup();
+    RenderLock lock;
+    reader.render(std::move(lock));
+    if (!reader.quickActionsPopup.isActive() || reader.lastPresentedPage != 7) return false;
+#if CROSSINK_APP_CAP_TOUCH
+    return reader.imageTargets.size() == 1;
+#else
+    return reader.largestImage != nullptr;
+#endif
+  }
 
   static bool deferredRecents(const char* path) {
     auto book = std::make_unique<Epub>(path, "/.crosspoint");
@@ -6374,8 +6397,8 @@ class SimulatorSmokeTest {
     JsonDocument original;
     SETTINGS.toJson(original);
     SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
-    for (const auto rotate :
-         {CrossPointSettings::ROTATE_FLIP, CrossPointSettings::ROTATE_CCW, CrossPointSettings::ROTATE_CW}) {
+    for (const auto choice : {CrossPointSettings::ROTATE_FLIP, CrossPointSettings::ROTATE_CCW,
+                              CrossPointSettings::ROTATE_CW, CrossPointSettings::ZOOM_IMAGE}) {
       std::fill(std::begin(SETTINGS.quickActionSlots), std::end(SETTINGS.quickActionSlots), CrossPointSettings::IGNORE);
       RenderLock lock;
       QuickActionsActivity editor(renderer, mappedInputManager);
@@ -6395,28 +6418,30 @@ class SimulatorSmokeTest {
       bool found = false;
       for (const auto action : QuickActions::shortcutActionOrder) {
         if (!QuickActions::isQuickActionSlotActionAvailable(action)) continue;
-        if (action == rotate) {
+        if (action == choice) {
           found = true;
           break;
         }
         press(down);
       }
-      if (!found) fail("Rotation missing from Quick Action slots");
+      if (!found) fail("Reader action missing from Quick Action slots");
       editor.render(std::move(lock));
-      captureStatusBarScreen("rotate-quick-action-picker");
+      captureStatusBarScreen(choice == CrossPointSettings::ZOOM_IMAGE ? "zoom-quick-action-picker"
+                                                                      : "rotate-quick-action-picker");
       press(MappedInputManager::Button::Confirm);
       editor.render(std::move(lock));
-      captureStatusBarScreen("rotate-quick-action-assigned");
+      captureStatusBarScreen(choice == CrossPointSettings::ZOOM_IMAGE ? "zoom-quick-action-assigned"
+                                                                      : "rotate-quick-action-assigned");
       // The overview starts on Shortcut; move past all five slots to Save.
       for (int i = 0; i < 6; ++i) press(down);
       press(MappedInputManager::Button::Confirm);
       editor.onExit();
-      if (SETTINGS.quickActionSlots[0] != rotate) fail("Quick Action picker did not save rotation");
+      if (SETTINGS.quickActionSlots[0] != choice) fail("Quick Action picker did not save reader action");
       JsonDocument saved;
       SETTINGS.toJson(saved);
       SETTINGS.quickActionSlots[0] = CrossPointSettings::IGNORE;
       SETTINGS.fromJson(saved.as<JsonVariantConst>());
-      if (SETTINGS.quickActionSlots[0] != rotate) fail("Rotation Quick Action did not survive reload");
+      if (SETTINGS.quickActionSlots[0] != choice) fail("Reader Quick Action did not survive reload");
     }
     const auto all = getSettingsList();
     const auto controls = buildControlsSettingsParentList(all);
@@ -7737,8 +7762,8 @@ class SimulatorSmokeTest {
       fail("Quick Actions is missing from the Power + Up chord setting");
     }
     if (CrossPointSettings::HOME_READER != 36 || CrossPointSettings::SELECT_CHAPTER != 38 ||
-        CrossPointSettings::SHORT_PWRBTN_COUNT != 43 || CrossPointSettings::CHORD_HOME_READER != 32 ||
-        CrossPointSettings::CHORD_SELECT_CHAPTER != 34 || CrossPointSettings::POWER_CHORD_ACTION_COUNT != 39) {
+        CrossPointSettings::SHORT_PWRBTN_COUNT != 45 || CrossPointSettings::CHORD_HOME_READER != 32 ||
+        CrossPointSettings::CHORD_SELECT_CHAPTER != 34 || CrossPointSettings::POWER_CHORD_ACTION_COUNT != 41) {
       fail("Home/Reader changed persisted shortcut IDs or counts");
     }
     if (QuickActions::actionLabel(CrossPointSettings::HOME_READER) != StrId::STR_HOME_READER) {
@@ -8027,10 +8052,14 @@ class SimulatorSmokeTest {
       fail("Library is missing from Quick Actions choices");
     }
 
-    const auto verifyChapterChoice = [&](const char* key, const uint8_t raw) {
+    const auto verifyReaderChoices = [&](const char* key, const uint8_t raw, const uint8_t zoom) {
       const auto setting = std::find_if(allSettings.begin(), allSettings.end(),
                                         [key](const SettingInfo& candidate) { return settingKeyIs(candidate, key); });
       if (setting == allSettings.end()) fail("Missing shortcut setting: %s", key);
+      const auto image = std::find(setting->enumRawValues.begin(), setting->enumRawValues.end(), zoom);
+      if (image == setting->enumRawValues.end() ||
+          setting->enumValues[image - setting->enumRawValues.begin()] != StrId::STR_ZOOM_IMAGE)
+        fail("Zoom Image missing or mislabeled in %s", key);
       const auto choice = std::find(setting->enumRawValues.begin(), setting->enumRawValues.end(), raw);
       if (choice == setting->enumRawValues.end() ||
           setting->enumValues[static_cast<size_t>(choice - setting->enumRawValues.begin())] !=
@@ -8040,20 +8069,26 @@ class SimulatorSmokeTest {
     };
     for (const char* key : {"shortPwrBtn", "longPwrBtn", "sideButtonUpShort", "sideButtonUpLong", "sideButtonDownShort",
                             "sideButtonDownLong"}) {
-      verifyChapterChoice(key, CrossPointSettings::SELECT_CHAPTER);
+      verifyReaderChoices(key, CrossPointSettings::SELECT_CHAPTER, CrossPointSettings::ZOOM_IMAGE);
     }
-    verifyChapterChoice("powerChordAction", CrossPointSettings::CHORD_SELECT_CHAPTER);
-    verifyChapterChoice("longPressMenuAction", CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
-    verifyChapterChoice("longPressBackAction", CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
-    if (hasSideButtonChord) verifyChapterChoice("sideButtonChordAction", CrossPointSettings::CHORD_SELECT_CHAPTER);
+    verifyReaderChoices("powerChordAction", CrossPointSettings::CHORD_SELECT_CHAPTER,
+                        CrossPointSettings::CHORD_ZOOM_IMAGE);
+    verifyReaderChoices("longPressMenuAction", CrossPointSettings::LONG_MENU_SELECT_CHAPTER,
+                        CrossPointSettings::LONG_MENU_ZOOM_IMAGE);
+    verifyReaderChoices("longPressBackAction", CrossPointSettings::LONG_MENU_SELECT_CHAPTER,
+                        CrossPointSettings::LONG_MENU_ZOOM_IMAGE);
+    if (hasSideButtonChord)
+      verifyReaderChoices("sideButtonChordAction", CrossPointSettings::CHORD_SELECT_CHAPTER,
+                          CrossPointSettings::CHORD_ZOOM_IMAGE);
     if (gpio.hasHomeKey()) {
       for (const char* key : {"homeButtonTapAction", "homeButtonLongPressAction", "homeButtonDoubleTapAction"})
-        verifyChapterChoice(key, CrossPointSettings::SELECT_CHAPTER);
+        verifyReaderChoices(key, CrossPointSettings::SELECT_CHAPTER, CrossPointSettings::ZOOM_IMAGE);
     }
     if (gpio.hasTouch()) {
       for (const char* key : {"twoFingerSwipeUp", "twoFingerSwipeDown", "twoFingerSwipeLeft", "twoFingerSwipeRight",
                               "leftEdgeUp", "leftEdgeDown", "rightEdgeUp", "rightEdgeDown"})
-        verifyChapterChoice(key, CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER);
+        verifyReaderChoices(key, CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER,
+                            CrossPointSettings::TWO_FINGER_SWIPE_ZOOM_IMAGE);
     }
     if (!QuickActions::isQuickActionSlotActionAvailable(CrossPointSettings::SELECT_CHAPTER) ||
         QuickActions::actionLabel(CrossPointSettings::SELECT_CHAPTER) != StrId::STR_SELECT_CHAPTER) {
@@ -13564,6 +13599,36 @@ class SimulatorSmokeTest {
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_TILT_SETTINGS")) {
           verifyTiltPageTurnSettings();
+          std::_Exit(0);
+        }
+        if (const auto* path = std::getenv("CROSSINK_SIMULATOR_SMOKE_IMAGE_ZOOM")) {
+          using B = MappedInputManager::Button;
+          SETTINGS.quickActionSlots[0] = CrossPointSettings::ZOOM_IMAGE;
+          if (!EpubReaderCompletionSmokeTest::zoomPopupKeepsPage()) fail("Quick Actions lost the image");
+          captureStatusBarScreen("zoom-popup");
+          ButtonImageZoomActivity viewer(renderer, mappedInputManager, ImageBlock(path, "", 320, 480));
+          viewer.onEnter();
+          const auto show = [&](const char* name) {
+            RenderLock lock;
+            viewer.render(std::move(lock));
+            captureStatusBarScreen(name);
+          };
+          const auto press = [&](B button) {
+            mappedInputManager.simulatorInjectRelease(button);
+            viewer.loop();
+            mappedInputManager.simulatorClearInputFrame();
+          };
+          show("zoom-2");
+          press(B::Right);
+          press(B::Down);
+          show("zoom-pan");
+          press(B::Confirm);
+          show("zoom-3");
+          press(B::Confirm);
+          show("zoom-4");
+          press(B::Back);
+          show("zoom-back");
+          viewer.onExit();
           std::_Exit(0);
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_ROTATE_SHORTCUTS")) {

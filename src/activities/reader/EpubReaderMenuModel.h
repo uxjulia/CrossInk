@@ -9,6 +9,7 @@ enum class EpubReaderMenuAction : uint8_t {
   FOOTNOTES,
   GO_TO_PERCENT,
   GO_TO_STABLE_PAGE,
+  ZOOM_IMAGE,
   AUTO_PAGE_TURN,
   ROTATE_SCREEN,
   SCREENSHOT,
@@ -117,6 +118,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   SelectChapter,
   GoToPercent,
   GoToStablePage,
+  ZoomImage,
   BookmarkToggle,
   ViewBookmarks,
   Screenshot,
@@ -172,6 +174,7 @@ struct ReaderDrawerAvailability {
   bool bookStatsEnabled = true;
   bool hasBookReaderOverrides = false;
   bool fullSectionIndexingAvailable = true;
+  bool canZoomImage = false;
 };
 
 struct ReaderDrawerTabCatalog {
@@ -214,6 +217,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   layout.add(ReaderDrawerCatalogItem::EmbeddedStyle);
 
   auto& more = catalog[static_cast<size_t>(ReaderDrawerTab::More)];
+  if (available.canZoomImage) more.add(ReaderDrawerCatalogItem::ZoomImage);
   if (available.hasDictionary) {
     more.add(ReaderDrawerCatalogItem::Lookup);
     more.add(ReaderDrawerCatalogItem::LookupHistory);

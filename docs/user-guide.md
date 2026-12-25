@@ -687,12 +687,28 @@ other devices keep their existing touch setting. For the different touch
 selection gestures used by [dictionary
 lookup](./dictionary.md#looking-up-a-word) and [clippings](./reader-features.md#clippings-and-highlights), see those feature guides.
 
+In an EPUB, **Zoom Image** appears first under **More** in the reader menu when
+the visible page contains a zoomable illustration. You can also assign
+**Zoom Image** to Quick Actions or a shortcut. This opens the largest illustration
+on the page. With **Long-press Menu** set to **Ignore**, holding Menu on an
+illustrated page opens it directly. Other Menu assignments keep their usual action.
+
+- **Buttons** — JPEG and PNG illustrations open at 2×. Press Confirm for 3×
+  and 4×. Use the front and side buttons to pan. Back steps out and returns
+  to the book from 2×. The first visit to a level can take a few seconds
+  while the reader saves a copy on the SD card.
+- **Touch** — Hold a specific illustration for one second to open it full screen.
+  Tap to cycle through 2×, 3×, 4× and fit. Drag to pan or pinch on multitouch
+  devices. Press Back, or return to fit and swipe from the left edge.
+
+Small ornaments and inline images keep their usual reader controls.
+
 On devices with multi-touch support, you can also assign actions to two-finger
 swipes from **Settings > Controls > Taps & Gestures > Two-finger Swipe**. Set an
 action for **Swipe Up**, **Swipe Down**, **Swipe Left**, or **Swipe Right**, then
 move two fingers together in that direction while reading. Available actions
 are **Not Set**, **Increase Brightness**, **Decrease Brightness**, **Increase
-Warmth**, **Decrease Warmth**, **Select Chapter**, **Next Chapter**, **Previous Chapter**, **Increase
+Warmth**, **Decrease Warmth**, **Select Chapter**, **Zoom Image**, **Next Chapter**, **Previous Chapter**, **Increase
 Font Size**, and **Decrease Font Size**. Brightness and warmth options appear
 only when the hardware supports them; Select Chapter opens the chapter list in EPUB and XTC books, Next/Previous Chapter apply to EPUBs, and font
 size options apply to EPUB and TXT books. Each direction starts as **Not Set**,
@@ -753,7 +769,7 @@ EPUB books use the same five icon tabs on touch and button devices:
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Font** (letters)       | Reader Font (family, size, character spacing), Dictionary Font, Line/Word Spacing, Text Anti-Aliasing, Focus Reading, Guide Dots                                |
 | **Layout** (text lines)  | Margins, Orientation, Alignment, Images, Hyphenation, Publisher Page Numbers, paragraph spacing and publisher styling                                           |
-| **More** (three dots)    | Word lookup, Select Chapter, Go to %, Go to Stable Page when available, Auto Page Turn, Footnotes; Reading Stats on button devices when tracking is enabled     |
+| **More** (three dots)    | Zoom Image (when an illustration is visible), Word lookup, Select Chapter, Go to %, Go to Stable Page when available, Auto Page Turn, Footnotes; Reading Stats on button devices when tracking is enabled     |
 | **Bookmarks** (bookmark) | Add/remove and view bookmarks, create/view clippings, screenshot, position QR; Sync Book, Nearby Position Sync, and Send Nearby Book on button devices          |
 | **Settings** (gear)      | Status Bars, Controls, Book Dictionary, EPUB Render Mode, Indexing Method, finished status, Track Reading Stats, cache/stats resets, Reset Book Reader Settings, Set as Default Reader Settings |
 

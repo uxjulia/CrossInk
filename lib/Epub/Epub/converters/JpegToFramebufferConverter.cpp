@@ -240,8 +240,8 @@ int drawGrayBlock(JpegContext* ctx, int blockX, int blockY, int stride, int vali
 
   // Pre-compute orientation and render-mode state once per callback invocation
   DecodePixelWriter pw;
-  pw.init(renderer, ctx->config->useGrayscale, ctx->config->finalMonochrome, cfgX + dstXStart, cfgX + dstXEnd,
-          cfgY + dstYStart, cfgY + dstYEnd
+  pw.init(renderer, ctx->config->offscreen(), ctx->config->useGrayscale, ctx->config->finalMonochrome, cfgX + dstXStart,
+          cfgX + dstXEnd, cfgY + dstYStart, cfgY + dstYEnd
 #if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
           ,
           &ctx->packedScratch
@@ -563,6 +563,7 @@ bool JpegToFramebufferConverter::getDimensionsStatic(const std::string& imagePat
 
 bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath, GfxRenderer& renderer,
                                                      const RenderConfig& config) {
+  if (!config.validOutput()) return false;
   HeapObject<JPEGDEC> jpeg;
   if (!initJpegDecoder(jpeg, imagePath.c_str())) {
     LOG_ERR("JPG", "Failed to allocate JPEG decoder");
@@ -572,8 +573,8 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
   JpegContext ctx;
   ctx.renderer = &renderer;
   ctx.config = &config;
-  ctx.screenWidth = renderer.getScreenWidth();
-  ctx.screenHeight = renderer.getScreenHeight();
+  ctx.screenWidth = config.offscreen() ? config.maxWidth : renderer.getScreenWidth();
+  ctx.screenHeight = config.offscreen() ? config.maxHeight : renderer.getScreenHeight();
 
   // Keep exactly one close after every attempted open, including malformed
   // JPEGs where JPEGDEC returns from JPEGInit without closing its file handle.
@@ -694,17 +695,25 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
   // rows tall, which our fine scale maps to this many output rows.
   // A temporary PSRAM shortage should not leave a blocky image in the
   // detailed JPEG cache. C3 retains its original cache behavior.
-  ctx.caching = !config.cachePath.empty() && (!attemptedProgressive || fullProgressive);
-  if (ctx.caching) {
+  ctx.caching = config.pixels || (!config.cachePath.empty() && (!attemptedProgressive || fullProgressive));
+  if (config.pixels) {
+    ctx.cache.beginExternal(config.pixels, destWidth, destHeight);
+  } else if (ctx.caching) {
     const int maxBlockDstRows = (int)(((int64_t)16 * ctx.fineScaleFPY) >> FP_SHIFT) + 2;
-    if (!ctx.cache.begin(config.cachePath, destWidth, destHeight, config.x, config.y, maxBlockDstRows)) {
+    if (config.cacheOnly) {
+      const size_t rows = std::min(destHeight, std::max(PixelCache::MIN_BAND_ROWS, maxBlockDstRows + 2));
+      const size_t bytes = (rows + 1) * ((destWidth + 3) / 4);
+      if (!MemoryBudget::canAllocateInternal(bytes, MemoryBudget::IMAGE_DECODER_HEADROOM)) return false;
+    }
+    if (!ctx.cache.begin(config.cachePath, destWidth, destHeight, config.x, config.y, maxBlockDstRows,
+                         config.cacheOnly)) {
       LOG_ERR("JPG", "Failed to start cache stream, continuing without caching");
       ctx.caching = false;
     }
   }
 
 #if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
-  if (config.useGrayscale && !config.finalMonochrome && !renderer.isDisplayInverted() &&
+  if (!config.offscreen() && config.useGrayscale && !config.finalMonochrome && !renderer.isDisplayInverted() &&
       (renderer.getOrientation() == GfxRenderer::Portrait ||
        renderer.getOrientation() == GfxRenderer::PortraitInverted)) {
     const int visibleWidth = std::min(ctx.screenWidth, config.x + destWidth) - std::max(0, config.x);
@@ -739,11 +748,8 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
 
   // Finalize the streamed cache file. Note: a flush failure mid-decode clears
   // ctx.caching (the partial file is dropped), so re-read the flag here.
-  if (ctx.caching) {
-    ctx.cache.finalize();
-  }
-
-  return true;
+  const bool cacheComplete = ctx.caching && ctx.cache.finalize();
+  return !config.cacheOnly || cacheComplete;
 }
 
 bool JpegToFramebufferConverter::supportsFormat(const std::string& extension) {

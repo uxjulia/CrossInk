@@ -451,6 +451,8 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return Chord::CHORD_TOGGLE_DARK_MODE;
         case Action::FOOTNOTES:
           return Chord::CHORD_FOOTNOTES;
+        case Action::ZOOM_IMAGE:
+          return Chord::CHORD_ZOOM_IMAGE;
         case Action::FILE_BROWSER:
           return Chord::CHORD_FILE_BROWSER;
         case Action::CREATE_CLIPPING:
@@ -519,6 +521,8 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return LongPress::LONG_MENU_TOGGLE_DARK_MODE;
         case Action::FOOTNOTES:
           return LongPress::LONG_MENU_FOOTNOTES;
+        case Action::ZOOM_IMAGE:
+          return LongPress::LONG_MENU_ZOOM_IMAGE;
         case Action::FILE_BROWSER:
           return LongPress::LONG_MENU_FILE_BROWSER;
         case Action::CREATE_CLIPPING:

@@ -908,6 +908,8 @@ CrossPointSettings::SHORT_PWRBTN chordPowerAction(const ButtonShortcutController
       return Power::TOGGLE_DARK_MODE;
     case Chord::Footnotes:
       return Power::FOOTNOTES;
+    case Chord::ZoomImage:
+      return Power::ZOOM_IMAGE;
     case Chord::FileBrowser:
       return Power::FILE_BROWSER;
     case Chord::CreateClipping:

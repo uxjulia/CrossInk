@@ -129,3 +129,31 @@ TEST_F(JpegDecoderPolicyTest, RejectsWideJpegsOutsideDownsampleLimits) {
   config.maxHeight = 0;
   expectRejected(4638, 289);  // Full-size decode.
 }
+
+TEST_F(JpegDecoderPolicyTest, RejectsInvalidZoomOutputBeforeOpeningSource) {
+  GfxRenderer renderer;
+  JpegToFramebufferConverter converter;
+  uint8_t pixels[4]{};
+  RenderConfig config{};
+  config.maxWidth = 5;
+  config.maxHeight = 2;
+  config.useExactDimensions = true;
+  config.pixels = pixels;
+  config.pixelCapacity = sizeof(pixels) - 1;
+  EXPECT_FALSE(converter.decodeToFramebuffer("image.jpg", renderer, config));
+  config.pixelCapacity = sizeof(pixels);
+  EXPECT_TRUE(config.validOutput());
+  config.x = 1;
+  EXPECT_FALSE(config.validOutput());
+  config.x = 0;
+  config.cachePath = "page.pxc";
+  EXPECT_FALSE(config.validOutput());
+  config.cacheOnly = true;
+  EXPECT_FALSE(config.validOutput());
+  config.pixels = nullptr;
+  EXPECT_TRUE(config.validOutput());
+  EXPECT_TRUE(config.offscreen());
+  config.cachePath.clear();
+  EXPECT_FALSE(config.validOutput());
+  EXPECT_EQ(jpegdec_test::closeCalls, 0);
+}

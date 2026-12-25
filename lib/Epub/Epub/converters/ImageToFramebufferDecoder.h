@@ -24,6 +24,19 @@ struct RenderConfig {
   const uint8_t* sourceData = nullptr;  // borrowed only for this decode
   size_t sourceSize = 0;
   std::string cachePath;  // If non-empty, decoder will write pixel cache to this path
+  // If set, the decoder fills this maxWidth x maxHeight buffer with packed 2-bit pixels (PixelCache row layout)
+  // and leaves the framebuffer alone. Needs x = y = 0, useExactDimensions and no cachePath.
+  uint8_t* pixels = nullptr;
+  size_t pixelCapacity = 0;
+  // The viewer can stream into an SD cache instead of allocating all the pixels.
+  bool cacheOnly = false;
+  bool offscreen() const { return pixels || cacheOnly; }
+  bool validOutput() const {
+    if (cacheOnly)
+      return !pixels && !cachePath.empty() && useExactDimensions && x == 0 && y == 0 && maxWidth > 0 && maxHeight > 0;
+    return !pixels || (useExactDimensions && x == 0 && y == 0 && cachePath.empty() && maxWidth > 0 && maxHeight > 0 &&
+                       (static_cast<size_t>(maxWidth) + 3) / 4 <= pixelCapacity / maxHeight);
+  }
 };
 
 class ImageToFramebufferDecoder {

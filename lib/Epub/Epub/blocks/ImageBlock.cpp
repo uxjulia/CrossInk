@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <utility>
 
 #include "Epub/converters/DirectPixelWriter.h"
@@ -362,14 +363,15 @@ class CoverRows final : public Print {
 };
 
 bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint16_t cachedWidth,
-                        const uint16_t cachedHeight, const int x, const int y, const bool imageGrayscale) {
+                        const uint16_t cachedHeight, const int x, const int y, const bool imageGrayscale,
+                        const bool finalMonochrome) {
   if (!pixels) return false;
   const auto clip = cachedImageClip(renderer, x, y, cachedWidth, cachedHeight);
   if (clip.empty()) return true;
 
   const int bytesPerRow = (cachedWidth + 3) / 4;
   DirectPixelWriter pw;
-  pw.init(renderer, imageGrayscale, !imageGrayscale);
+  pw.init(renderer, imageGrayscale, finalMonochrome);
 #if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
   auto packed = packedCacheWriter(renderer, pw, cachedWidth, clip, x, y);
 #endif
@@ -393,13 +395,14 @@ bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint
 }
 
 bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x, int y, int expectedWidth,
-                     int expectedHeight, const bool imageGrayscale = true) {
+                     int expectedHeight, const bool imageGrayscale = true, bool fourLevelSource = false) {
+  const bool finalMono = !imageGrayscale && !fourLevelSource;
   // Cache generation invalidates retained entries before overwriting a PXC
   // path, so repeated grayscale strips can avoid storage I/O entirely.
   if (auto* retained = findRetainedPxcEntry(cachePath, expectedWidth, expectedHeight)) {
     touchRetainedPxcEntry(*retained);
-    return renderCachedPixels(renderer, retained->pixels.get(), retained->width, retained->height, x, y,
-                              imageGrayscale);
+    return renderCachedPixels(renderer, retained->pixels.get(), retained->width, retained->height, x, y, imageGrayscale,
+                              finalMono);
   }
 
   FsFile cacheFile;
@@ -438,7 +441,8 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
       LOG_INF("EPS", "Retained PXC in PSRAM: bytes=%u total=%u entries=2 dimensions=%ux%u",
               static_cast<unsigned>(pixelBytes), static_cast<unsigned>(retainedPxcCapacity), cachedWidth, cachedHeight);
       MemoryBudget::logEpubHeapPools("pxc retained");
-      return renderCachedPixels(renderer, retained->pixels.get(), cachedWidth, cachedHeight, x, y, imageGrayscale);
+      return renderCachedPixels(renderer, retained->pixels.get(), cachedWidth, cachedHeight, x, y, imageGrayscale,
+                                finalMono);
     }
     // A short read must never leave an entry that could be mistaken for a
     // complete cache payload. Keep its allocation for a later retry.
@@ -472,7 +476,7 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
   }
 
   DirectPixelWriter pw;
-  pw.init(renderer, imageGrayscale, !imageGrayscale);
+  pw.init(renderer, imageGrayscale, finalMono);
 #if defined(CROSSINK_ACCELERATED_IMAGES) && CROSSINK_ACCELERATED_IMAGES
   auto packed = packedCacheWriter(renderer, pw, cachedWidth, clip, x, y);
 #endif
@@ -531,8 +535,51 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
 
 }  // namespace
 
-bool ImageBlock::hasValidCache(const bool grayscale) const {
-  const auto cachePath = getCachePath(imagePath, grayscale);
+ImageBlock ImageBlock::zoomSource() const {
+  // Page filenames are ordinal. A style change can hide a preceding picture
+  // and reuse its ordinal, so key the viewer's source and levels by EPUB href.
+  if (sourcePath.empty()) return *this;
+  const auto dot = imagePath.rfind('.');
+  if (dot == std::string::npos) return *this;
+  const auto name = imagePath.substr(0, imagePath.rfind('/') + 1) + "img_zoom_v1_" +
+                    std::to_string(std::hash<std::string>{}(sourcePath)) + imagePath.substr(dot);
+  return ImageBlock(name, sourcePath, width, height);
+}
+
+bool ImageBlock::ensureSourceFile() const {
+  if (Storage.exists(imagePath.c_str())) return true;
+  if (!sourcePath.empty() && extractFn && extractFn(extractContext, sourcePath.c_str(), imagePath.c_str())) return true;
+  LOG_ERR("IMG", "Image source unavailable: %s", sourcePath.c_str());
+  return false;
+}
+
+bool ImageBlock::getSourceDimensions(ImageDimensions& dimensions) const {
+  if (!ensureSourceFile()) return false;
+  const auto* decoder = ImageDecoderFactory::getDecoder(imagePath);
+  return decoder && decoder->getDimensions(imagePath, dimensions);
+}
+
+bool ImageBlock::decodePixels(GfxRenderer& renderer, const int targetWidth, const int targetHeight, uint8_t* pixels,
+                              size_t capacity) const {
+  if (!ensureSourceFile()) return false;
+  auto* decoder = ImageDecoderFactory::getDecoder(imagePath);
+  if (!decoder) return false;
+  RenderConfig config{};
+  config.maxWidth = targetWidth;
+  config.maxHeight = targetHeight;
+  config.useExactDimensions = true;
+  config.pixels = pixels;
+  config.pixelCapacity = capacity;
+  return decoder->decodeToFramebuffer(imagePath, renderer, config);
+}
+
+void ImageBlock::drawPixels(GfxRenderer& renderer, const uint8_t* pixels, const int pixelWidth, const int pixelHeight,
+                            const int x, const int y, const bool grayscale) {
+  // Four-level pixels: without grayscale the writer dithers them to black and white.
+  renderCachedPixels(renderer, pixels, pixelWidth, pixelHeight, x, y, grayscale, /*finalMonochrome=*/false);
+}
+
+static bool validPixelCache(const std::string& cachePath, int width, int height) {
   FsFile cacheFile;
   if (!Storage.openFileForRead("IMG", cachePath, cacheFile)) {
     return false;
@@ -542,6 +589,50 @@ bool ImageBlock::hasValidCache(const bool grayscale) const {
   const bool valid = readValidCacheHeader(cacheFile, width, height, cachedWidth, cachedHeight);
   cacheFile.close();
   return valid;
+}
+
+bool ImageBlock::hasValidCache(const bool grayscale) const {
+  return validPixelCache(getCachePath(imagePath, grayscale), width, height);
+}
+
+bool ImageBlock::prepareZoomCache(GfxRenderer& renderer, const std::string& path, int w, int h) const {
+  if (Storage.exists(path.c_str())) {
+    if (validPixelCache(path, w, h)) return true;
+    Storage.remove(path.c_str());
+  }
+  if (!ensureSourceFile()) return false;
+  auto* decoder = ImageDecoderFactory::getDecoder(imagePath);
+  if (!decoder) return false;
+  RenderConfig config{};
+  config.maxWidth = w;
+  config.maxHeight = h;
+  config.useExactDimensions = true;
+  config.cacheOnly = true;
+  config.cachePath = path;
+  invalidateRetainedPxcPath(path);
+  if (decoder->decodeToFramebuffer(imagePath, renderer, config) && validPixelCache(path, w, h)) return true;
+  Storage.remove(path.c_str());
+  return false;
+}
+
+bool ImageBlock::drawZoomCache(GfxRenderer& renderer, const std::string& path, int x, int y, int w, int h,
+                               bool grayscale) {
+  return renderFromCache(renderer, path, x, y, w, h, grayscale, /*fourLevelSource=*/true);
+}
+
+bool ImageBlock::drawFittedImage(GfxRenderer& renderer, int x, int y, int w, int h) const {
+  if (!ensureSourceFile()) return false;
+  auto* decoder = ImageDecoderFactory::getDecoder(imagePath);
+  if (!decoder) return false;
+  RenderConfig config{};
+  config.x = x;
+  config.y = y;
+  config.maxWidth = w;
+  config.maxHeight = h;
+  config.useExactDimensions = true;
+  config.useGrayscale = false;
+  config.finalMonochrome = true;
+  return decoder->decodeToFramebuffer(imagePath, renderer, config);
 }
 
 void ImageBlock::prepareCache(const bool grayscale) const {
