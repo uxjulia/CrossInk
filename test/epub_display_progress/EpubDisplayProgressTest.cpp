@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <limits>
+
 #include "util/EpubDisplayProgress.h"
 
 using namespace EpubDisplayProgress;
@@ -33,4 +36,29 @@ TEST(EpubDisplayProgress, SamePageEndForReaderAndHome) {
   EXPECT_FLOAT_EQ(pageEndFraction(0, 0), 0.0f);
   EXPECT_FLOAT_EQ(pageEndFraction(-1, 3), 0.0f);
   EXPECT_FLOAT_EQ(pageEndFraction(20, 7), 1.0f);
+}
+
+TEST(EpubDisplayProgress, StatusPercentageMatchesFloatPrintfAtRoundingBoundaries) {
+  for (int precision = 0; precision <= 2; ++precision) {
+    const int scale = precision == 0 ? 1 : precision == 1 ? 10 : 100;
+    auto check = [precision](float value) {
+      char expected[32], actual[32];
+      std::snprintf(expected, sizeof(expected), "%.*f%%", precision, static_cast<double>(value));
+      formatStatusPercentage(actual, sizeof(actual), value, precision);
+      EXPECT_STREQ(actual, expected) << value << " at precision " << precision;
+    };
+    check(0.0f);
+    check(100.0f);
+    check(-0.0f);
+    check(-1.25f);
+    check(100.125f);
+    check(std::numeric_limits<float>::infinity());
+    check(std::numeric_limits<float>::quiet_NaN());
+    for (int i = 0; i < 100 * scale; ++i) {
+      const float boundary = (i + 0.5f) / scale;
+      check(std::nextafter(boundary, 0.0f));
+      check(boundary);
+      check(std::nextafter(boundary, 100.0f));
+    }
+  }
 }

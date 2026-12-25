@@ -59,6 +59,9 @@ void adjustDateByDays(uint16_t& year, uint8_t& month, uint8_t& day, const int da
 }  // namespace
 
 void HalClock::begin() {
+  // Allocate ESP-IDF's persistent time locks early, before reader allocations
+  // can turn them into holes in the largest free internal-memory block.
+  (void)time(nullptr);
   _available = _sdkRtc.begin();
   LOG_INF("CLK", _available ? "SDK RTC found" : "RTC not found");
 }

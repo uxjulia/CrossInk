@@ -964,14 +964,16 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
         return scratch;
       case ReaderStatusBarItem::BookProgressPercentage:
         if (!content.showProgress) return nullptr;
-        snprintf(scratch, len, "%.*f%%", static_cast<int>(config.percentageFormat),
-                 content.capEpubBookProgress
-                     ? EpubDisplayProgress::percent(content.bookProgress, false, config.percentageFormat)
-                     : content.bookProgress);
+        EpubDisplayProgress::formatStatusPercentage(
+            scratch, len,
+            content.capEpubBookProgress
+                ? EpubDisplayProgress::percent(content.bookProgress, false, config.percentageFormat)
+                : content.bookProgress,
+            config.percentageFormat);
         return scratch;
       case ReaderStatusBarItem::ChapterProgressPercentage:
         if (!content.showProgress || (content.chapterProgress < 0 && content.chapterPageCount <= 0)) return nullptr;
-        snprintf(scratch, len, "%.*f%%", static_cast<int>(config.percentageFormat), chapterProgress);
+        EpubDisplayProgress::formatStatusPercentage(scratch, len, chapterProgress, config.percentageFormat);
         return scratch;
       case ReaderStatusBarItem::TitleBook:
         return content.bookTitle;

@@ -28,6 +28,7 @@
 - Start reading TXT files while the remaining pages are counted. TXT and XTC readers prepare sleep covers and update Recents after opening.
 - When a dictionary lookup misses, automatically look for alternative forms and label the match ([#1038](https://github.com/uxjulia/CrossInk/issues/1038)).
 - Reduce firmware size by sharing menu setup and removing unused UI styling code (adapted from CrossPoint #4916).
+- Reduce memory retained when displaying book and chapter progress in the reader (adapted from CrossPoint #4954).
 
 ### Fixed
 
