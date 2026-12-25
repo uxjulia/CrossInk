@@ -45,7 +45,8 @@ class ScopedOpenClose final {
 
 constexpr uint32_t ZIP_CENTRAL_DIR_SIGNATURE = 0x02014b50;
 constexpr size_t ZIP_CENTRAL_DIR_HEADER_SIZE = 46;
-constexpr size_t ZIP_CENTRAL_DIR_CHUNK_SIZE = 1024;
+constexpr size_t ZIP_CENTRAL_DIR_CHUNK_SIZE = 2048;
+constexpr size_t SD_SECTOR_SIZE = 512;
 constexpr uint16_t ZIP_MAX_STORED_NAME_LEN = 255;  // callers pass a 256-byte name buffer
 
 struct CentralDirEntry {
@@ -62,7 +63,7 @@ struct CentralDirEntry {
 // Sequential reader for the ZIP central directory. The previous loops made
 // ~13 locked SD calls per entry (nine 2-4 byte reads plus seeks); every chapter,
 // image and stylesheet lookup scans this directory from the start, so large
-// EPUBs paid that thousands of times per lookup. This reads 1 KiB chunks and
+// EPUBs paid that thousands of times per lookup. This reads 2 KiB chunks and
 // parses entries from RAM; if the buffer cannot be allocated it falls back to
 // one header read, one name read and one seek per entry.
 class CentralDirCursor final {
@@ -141,7 +142,12 @@ class CentralDirCursor final {
     fill -= off;
     off = 0;
     while (fill < count) {
-      const int got = file.read(buf.get() + fill, ZIP_CENTRAL_DIR_CHUNK_SIZE - fill);
+      // End on a sector boundary, so that every later chunk is one transfer of
+      // whole sectors. A split sector costs SdFat another card command.
+      size_t wanted = ZIP_CENTRAL_DIR_CHUNK_SIZE - fill;
+      const size_t split = (filePos + wanted) % SD_SECTOR_SIZE;
+      if (wanted > split) wanted -= split;
+      const int got = file.read(buf.get() + fill, wanted);
       if (got <= 0) return false;
       fill += static_cast<size_t>(got);
       filePos += static_cast<uint32_t>(got);

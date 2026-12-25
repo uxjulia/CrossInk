@@ -90,7 +90,7 @@ std::vector<TestEntry> makeEntries() {
     TestEntry entry;
     entry.name = "OEBPS/Text/chapter-" + std::to_string(i) + ".xhtml";
     entry.data = std::string(static_cast<size_t>(i % 37 + 1), static_cast<char>('a' + i % 26));
-    // Vary trailing field sizes so entries straddle the cursor's 1 KiB chunks.
+    // Vary trailing field sizes so entries straddle the cursor's chunks.
     entry.extraLen = static_cast<uint16_t>((i * 7) % 61);
     entry.commentLen = static_cast<uint16_t>(i % 5 == 0 ? 900 + i % 300 : 0);
     entry.crc = 0x10000000u + static_cast<uint32_t>(i);
@@ -472,4 +472,15 @@ TEST_F(ZipCentralDirectory, SpineUsesSdForUnderstatedDirectoryOrEmbeddedNull) {
     EXPECT_TRUE(zip.getInflatedFileSize("b", &size));
     EXPECT_EQ(size, 2u);
   }
+}
+
+TEST_F(ZipCentralDirectory, DirectoryScanEndsEveryReadOnASectorBoundary) {
+  // Without PSRAM each lookup scans the directory on the card.
+  fakeheap::reset(false);
+  size_t size = 0;
+  EXPECT_FALSE(ZipFile(path).getInflatedFileSize("OEBPS/missing.xhtml", &size));
+  EXPECT_TRUE(ZipFile(path).getInflatedFileSize(entries[599].name.c_str(), &size));
+  RecordProperty("read_calls", static_cast<int>(Storage.readCalls(path)));
+  RecordProperty("split_sector_reads", static_cast<int>(Storage.splitSectorReads(path)));
+  EXPECT_EQ(Storage.splitSectorReads(path), 0u);
 }
