@@ -65,6 +65,10 @@ class GfxRenderer {
   static void setBwBufferAllocatorForTest(BwBufferAllocateForTest allocate, BwBufferFreeForTest release);
 #endif
 
+  struct ScreenRect {
+    int x, y, width, height;
+  };
+
   enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
 
   // Logical screen orientation from the perspective of callers
@@ -83,6 +87,18 @@ class GfxRenderer {
   bool darkImageFrameActive_ = false;
 #endif
   HalDisplay& display;
+#if CROSSINK_HAS_NATIVE_GRAY16
+  // Lazy PSRAM allocations: one byte per pixel while composing UI edges,
+  // and four bits per pixel for submission to FreeInk.
+  mutable uint8_t* nativeGrayInk_ = nullptr;
+  mutable uint8_t* nativeGrayImage_ = nullptr;
+  mutable bool nativeGrayActive_ = false;
+  mutable bool nativeGrayUiLevels_ = false;
+  bool ensureNativeGrayImage() const;
+  bool displayNativeGrayFrame(HalDisplay::RefreshMode refreshMode) const;
+  void resetNativeGrayInk(int x0, int y0, int x1, int y1) const;
+#endif
+
   RenderMode renderMode;
   uint8_t textDarkness_ = 0;
   mutable bool absoluteGrayPlanes = false;
@@ -227,6 +243,10 @@ class GfxRenderer {
   ~GfxRenderer() {
     freeBwBufferChunks();
     freeBitmapScratchBuffers();
+#if CROSSINK_HAS_NATIVE_GRAY16
+    free(nativeGrayInk_);
+    free(nativeGrayImage_);
+#endif
   }
 
   static constexpr int VIEWABLE_MARGIN_TOP = ScreenInsets{}.edges[0];
@@ -615,6 +635,16 @@ class GfxRenderer {
   // does not define it.
   bool supportsDirectGrayscale() const;
   bool displayDirectGrayscaleBase(HalDisplay::RefreshMode fallback = HalDisplay::HALF_REFRESH) const;
+#if CROSSINK_HAS_NATIVE_GRAY16
+  bool supportsNativeGray16() const { return display.supportsNativeGray16(); }
+  bool beginNativeGrayFrame() const;
+  void endNativeGrayFrame() const { nativeGrayActive_ = false; }
+  bool nativeGrayFrameActive() const { return nativeGrayActive_; }
+  void drawNativeGrayGlyphPixel(int x, int y, uint8_t coverage, bool black) const;
+  bool displayNativeGrayBitmap(const Bitmap& bitmap, int x, int y, int maxWidth, int maxHeight, float cropX,
+                               float cropY, const ScreenRect* monochromeOverlay = nullptr) const;
+#endif
+
   RenderMode getRenderMode() const { return renderMode; }
   uint8_t getTextDarkness() const { return textDarkness_; }
 

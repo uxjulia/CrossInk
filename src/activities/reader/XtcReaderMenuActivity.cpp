@@ -217,7 +217,7 @@ void XtcReaderMenuActivity::render(RenderLock&&) {
   const bool touchHeader = mappedInput.hasTouchHardware();
   const Rect standardHeader = touchHeader ? TouchHeaderBackButton::headerRect(renderer, mappedInput)
                                           : UITheme::getHeaderRect(renderer, metrics.headerHeight);
-  const auto navigation = TouchHeaderBackButton::layout(standardHeader);
+  const auto navigation = TouchHeaderBackButton::navigationLayout(renderer, standardHeader);
   const int titleX = touchHeader ? navigation.titleX : standardHeader.x + metrics.contentSidePadding;
   const int titleMaxWidth = std::max(
       0, standardHeader.x + standardHeader.width - titleX - metrics.contentSidePadding - kBatteryTextReserveWidth);

@@ -154,6 +154,7 @@ inline ImageTonePalette paletteFor(ImageToneProfile profile) {
     case ImageToneProfile::Legacy:
       return legacyTonePalette;
     case ImageToneProfile::Even:
+    case ImageToneProfile::Native16:
       return evenTonePalette;
     case ImageToneProfile::PiccoCover:
     case ImageToneProfile::Panel: {

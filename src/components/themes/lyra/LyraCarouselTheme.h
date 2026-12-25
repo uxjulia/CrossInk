@@ -2,6 +2,11 @@
 
 #pragma once
 
+#ifdef SIMULATOR
+#include <EInkDisplay.h>
+#endif
+
+#include "components/DeviceUiPanelClass.h"
 #include "components/themes/lyra/LyraTheme.h"
 
 class GfxRenderer;
@@ -9,7 +14,7 @@ class GfxRenderer;
 // Lyra Carousel theme metrics (zero runtime cost)
 namespace LyraCarouselMetrics {
 constexpr ThemeMetrics makeValues() {
-  ThemeMetrics v = LyraMetrics::values;
+  ThemeMetrics v = LyraMetrics::rawDef;
   v.listRowHeight = 35;
   v.menuRowHeight = 64;
   v.menuSpacing = 8;
@@ -22,7 +27,17 @@ constexpr ThemeMetrics makeValues() {
   return v;
 }
 
-constexpr ThemeMetrics values = makeValues();
+#if defined(SIMULATOR)
+constexpr bool roomyCoverStack = device_ui::isRoomyPanel(EInkDisplay::DISPLAY_WIDTH, EInkDisplay::DISPLAY_HEIGHT);
+#elif __has_include(<BoardConfig.h>)
+constexpr bool roomyCoverStack =
+    device_ui::isRoomyPanel(BoardConfig::DEFAULT_DEVICE.displayWidth, BoardConfig::DEFAULT_DEVICE.displayHeight);
+#else
+constexpr bool roomyCoverStack = false;
+#endif
+
+constexpr ThemeMetrics rawDef = makeValues();
+constexpr ThemeMetrics values = scaleDeviceUiMetrics(rawDef);
 }  // namespace LyraCarouselMetrics
 
 class LyraCarouselTheme : public LyraTheme {
@@ -37,10 +52,15 @@ class LyraCarouselTheme : public LyraTheme {
       ((kBaseDisplayCenterW + 24) < kCenterCoverW) ? (kBaseDisplayCenterW + 24) : kCenterCoverW;
   static constexpr int kDisplayCenterH =
       ((kBaseDisplayCenterH + 24) < kCenterCoverH) ? (kBaseDisplayCenterH + 24) : kCenterCoverH;
-  // Actual center image rect after the visual inset; using this for the cached
-  // thumbnail avoids scaling an already-dithered BMP at draw time.
-  static constexpr int kCenterThumbW = kDisplayCenterW - kCenterCoverVisualInset * 2;  // 296
-  static constexpr int kCenterThumbH = kDisplayCenterH - kCenterCoverVisualInset * 2;  // 468
+  // The roomy screen class has a larger preferred stack. The renderer still
+  // fits it to the viewport and the space above the footer.
+  static constexpr int kPreferredCenterW =
+      LyraCarouselMetrics::roomyCoverStack ? kDisplayCenterW * 29 / 20 : kDisplayCenterW;
+  static constexpr int kPreferredCenterH = kPreferredCenterW * kDisplayCenterH / kDisplayCenterW;
+  // Store a thumbnail at the preferred display size; its dimensions also
+  // invalidate older cached carousel frames when the artwork size changes.
+  static constexpr int kCenterThumbW = kPreferredCenterW - kCenterCoverVisualInset * 2;
+  static constexpr int kCenterThumbH = kPreferredCenterH - kCenterCoverVisualInset * 2;
   static constexpr int kSideCoverW = 200;
   static constexpr int kSideCoverH = LyraCarouselMetrics::values.homeCoverHeight - 210;  // 390
 

@@ -302,6 +302,23 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   }
 
   // --- Controls ---
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+  {
+    static constexpr SettingDef rows[] = {
+        toggle(StrId::STR_HAPTIC_PAGE_TURNS, &CrossPointSettings::hapticPageTurns, "hapticPageTurns",
+               StrId::STR_CAT_CONTROLS),
+        toggle(StrId::STR_HAPTIC_MENUS, &CrossPointSettings::hapticMenus, "hapticMenus", StrId::STR_CAT_CONTROLS),
+        {.name = StrId::STR_HAPTIC_STRENGTH,
+         .type = SettingType::ENUM,
+         .field = &CrossPointSettings::hapticStrength,
+         .labels = {StrId::STR_SENSITIVITY_LOW, StrId::STR_MEDIUM, StrId::STR_SENSITIVITY_HIGH},
+         .key = "hapticStrength",
+         .category = StrId::STR_CAT_CONTROLS},
+    };
+    static_assert(validDefinitions(rows));
+    emitDefinitions(rows, visitor, context);
+  }
+#endif
 #if CROSSINK_APP_CAP_TOUCH
   {
     static constexpr SettingDef rows[] = {
@@ -450,12 +467,23 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                                    "sideButtonDownShort"));
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::sideButtonDownLong,
                                    "sideButtonDownLong"));
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    add(buildShortcutSetting(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::sideShortcutPressAction,
+                             "sideShortcutPressAction", ShortcutOptionCatalog::SideShortcut));
+    add(buildShortcutSetting(StrId::STR_DOUBLE_PRESS_ACTION, &CrossPointSettings::sideShortcutDoubleTapAction,
+                             "sideShortcutDoubleTapAction", ShortcutOptionCatalog::SideShortcutOptional));
+    add(buildShortcutSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::sideShortcutLongPressAction,
+                             "sideShortcutLongPressAction", ShortcutOptionCatalog::SideShortcutOptional));
+  }
   {
+    static constexpr std::initializer_list<StrId> metalioLabels = {StrId::STR_OFF, StrId::STR_ON};
+    static constexpr std::initializer_list<StrId> standardLabels = {StrId::STR_NO, StrId::STR_NAV_BUTTONS,
+                                                                    StrId::STR_ALL_BUTTONS};
     static constexpr SettingDef rows[] = {
         {.name = StrId::STR_ORIENTATION_AWARE,
          .type = SettingType::ENUM,
          .field = &CrossPointSettings::frontButtonOrientationAware,
-         .labels = {StrId::STR_NO, StrId::STR_NAV_BUTTONS, StrId::STR_ALL_BUTTONS},
+         .labels = deviceUsesMetalioFrontButtons() ? metalioLabels : standardLabels,
          .key = "frontButtonOrientationAware",
          .category = StrId::STR_CAT_CONTROLS},
     };
@@ -541,6 +569,23 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                                    "homeButtonDoubleTapAction"));
   add(buildHomeButtonActionSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::homeButtonLongPressAction,
                                    "homeButtonLongPressAction"));
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    const auto addFrontAction = [&](StrId label, uint8_t CrossPointSettings::* member, const char* key) {
+      auto setting = buildSideButtonActionSetting(label, member, key);
+      // These require a registered Quick Actions/Quick Lock trigger.
+      removeEnumRawValue(setting, CrossPointSettings::QUICK_ACTIONS);
+      removeEnumRawValue(setting, CrossPointSettings::QUICK_LOCK);
+      add(std::move(setting));
+    };
+    addFrontAction(StrId::STR_HOME_BUTTON_DOUBLE_TAP, &CrossPointSettings::frontButtonLeftDouble,
+                   "frontButtonLeftDouble");
+    addFrontAction(StrId::STR_SHORT_PRESS_LEFT_ACTION, &CrossPointSettings::frontButtonLeftShort,
+                   "frontButtonLeftShort");
+    addFrontAction(StrId::STR_HOME_BUTTON_DOUBLE_TAP, &CrossPointSettings::frontButtonRightDouble,
+                   "frontButtonRightDouble");
+    addFrontAction(StrId::STR_SHORT_PRESS_RIGHT_ACTION, &CrossPointSettings::frontButtonRightShort,
+                   "frontButtonRightShort");
+  }
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_LEFT_ACTION, &CrossPointSettings::frontButtonLeftLong,
                                    "frontButtonLeftLong"));
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_RIGHT_ACTION, &CrossPointSettings::frontButtonRightLong,

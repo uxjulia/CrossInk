@@ -10,6 +10,7 @@
 #include <iosfwd>
 #include <mutex>
 
+#include "BoardFontSizes.h"
 #include "ReaderFontSizeStep.h"
 #include "TiltSensitivity.h"
 #include "util/ButtonPressTiming.h"
@@ -579,6 +580,16 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Up + Down shortcut action. On touch hardware, while the reader touchscreen
   // is disabled, this chord instead opens Settings as the recovery route.
   uint8_t sideButtonChordAction = CHORD_DISABLED;
+  enum HAPTIC_STRENGTH : uint8_t { HAPTIC_LOW = 0, HAPTIC_MEDIUM = 1, HAPTIC_HIGH = 2 };
+  uint8_t hapticPageTurns = 0;
+  uint8_t hapticMenus = 0;
+  uint8_t hapticStrength = HAPTIC_HIGH;
+  // Outside the shared shortcut action IDs; preserve Select on older settings.
+  static constexpr uint8_t SIDE_SHORTCUT_SELECT = 255;
+  static constexpr uint8_t SIDE_SHORTCUT_READER_MENU = 254;
+  uint8_t sideShortcutPressAction = SIDE_SHORTCUT_SELECT;
+  uint8_t sideShortcutDoubleTapAction = IGNORE;
+  uint8_t sideShortcutLongPressAction = IGNORE;
   // X4 Pro capacitive Home-key actions. Values below SHORT_PWRBTN_COUNT map
   // directly to the matching power-button shortcut action.
   uint8_t homeButtonTapAction = HOME_BUTTON_BACK_HOME;
@@ -626,7 +637,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t fontFamily = LEXENDDECA;
   // The physical reader size selected by the user. Built-in and SD-card font
   // families resolve this to their closest available file.
-  uint8_t readerFontPointSize = 14;
+  uint8_t readerFontPointSize = DEFAULT_READER_POINT_SIZE;
   // Transient compatibility state for JSON settings written before fontSize
   // stored a point size. SdCardFontSystem resolves it once the family catalog
   // is available, then persists readerFontPointSize.
@@ -662,7 +673,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Legacy Hide Battery % choice, read only to migrate into per-bar battery styles.
   uint8_t hideBatteryPercentage = HIDE_NEVER;
   // Long-press page turn button behavior
-  uint8_t longPressButtonBehavior = OFF;  // Legacy binary migration only.
+  uint8_t longPressButtonBehavior = OFF;         // Legacy binary migration only.
+  uint8_t frontButtonLeftShort = PREVIOUS_PAGE;  // Metalio reader only.
+  uint8_t frontButtonRightShort = PAGE_TURN;
+  uint8_t frontButtonLeftDouble = IGNORE;
+  uint8_t frontButtonRightDouble = IGNORE;
   uint8_t frontButtonLeftLong = IGNORE;
   uint8_t frontButtonRightLong = IGNORE;
   // UI Theme
@@ -734,6 +749,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t imageGrayscale = 1;
   // Long-press Confirm (menu button) quick action in reader (0 = off)
   uint8_t longPressMenuAction = LONG_MENU_OFF;
+  // Keep the saved value portable without using it for Metalio’s separate Select/Home keys.
+  uint8_t effectiveLongPressMenuAction() const;
   // Long-press Back quick action in reader (defaults to the historical file browser shortcut)
   uint8_t longPressBackAction = LONG_MENU_FILE_BROWSER;
   // Five reusable reader commands and their single owning shortcut. Keep these
@@ -750,7 +767,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // category-less entries so they stay out of the Settings screen. Writes are
   // debounced by the panel (saved once on exit), not per slider tick.
   uint8_t frontlightBrightness = 60;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+  uint8_t frontlightWarmth = 75;  // The Plus looks cool at the generic midpoint.
+#else
   uint8_t frontlightWarmth = 50;  // 0 = cool .. 100 = warm
+#endif
   uint8_t frontlightOn = 0;
 #if FREEINK_DEVICE_PICCO
   enum class SlideSwitchAction : uint8_t { Light, NightMode, TouchControls, TiltPageTurn };
@@ -830,6 +851,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   bool shouldTrackReadingStats() const { return trackReadingStats != 0; }
   static const char* getDefaultDeviceName();
   const char* getEffectiveDeviceName() const;
+  const char* getShortDeviceName() const;
   uint16_t getReadingIdleTimeThresholdSeconds() const;
 
   // Callback to resolve SD card font IDs. Set by SdCardFontSystem::begin().

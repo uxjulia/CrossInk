@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <utility>
 
+#include "DeviceUiScale.h"
 #include "MappedInputManager.h"
 #include "TouchRegistry.h"
 #include "UITheme.h"
@@ -18,7 +19,7 @@
 namespace fui = freeink::ui;
 namespace {
 constexpr fui::ActionId SELECT = 1;
-constexpr int16_t COVER_CELL_INSET = 6;
+constexpr int16_t COVER_CELL_INSET = device_ui::pixels(6);
 }  // namespace
 
 CoverGridHomeUi::CoverGridHomeUi(GfxRenderer& renderer)
@@ -108,13 +109,13 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
                                                 left});
   const int16_t hInset = std::max<int16_t>(
       0, static_cast<int16_t>(UITheme::getInstance().getMetrics().headerSidePadding - COVER_CELL_INSET - left));
-  const int16_t topInset =
-      BoardConfig::hasTouch() ? static_cast<int16_t>(theme.spaceLg) : static_cast<int16_t>(theme.spaceSm + 4);
+  const int16_t topInset = BoardConfig::hasTouch() ? static_cast<int16_t>(theme.spaceLg)
+                                                   : static_cast<int16_t>(theme.spaceSm + device_ui::pixels(4));
   screen.insetContent(fui::Insets{topInset, hInset, theme.spaceSm, hInset});
   const bool landscape = renderer.getScreenWidth() > renderer.getScreenHeight();
   screen.takeTop(UITheme::getInstance().getMetrics().batteryBarHeight, theme.spaceSm);
-  const int16_t tabGap = BoardConfig::hasTouch() ? theme.spaceSm : static_cast<int16_t>(4);
-  auto tabRect = screen.takeBottom(72, tabGap);
+  const int16_t tabGap = BoardConfig::hasTouch() ? theme.spaceSm : static_cast<int16_t>(device_ui::pixels(4));
+  auto tabRect = screen.takeBottom(device_ui::pixels(72), tabGap);
   const auto fitTabs = [&](const fui::Rect& rect) {
     const auto fitted = panel.tabs(rect.x, rect.y, rect.width, rect.height, safe.y + safe.height);
     const int tabLeft = std::max(fitted[0], corners[3]);
@@ -129,12 +130,13 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
     return;
   }
   const fui::Rect body = screen.body();
-  const int rowGap = std::max<int>(4, body.width / 100);
+  const int rowGap = std::max<int>(device_ui::pixels(4), body.width / 100);
   grid.gap = grid.rowGap = rowGap;
   const int coverRowHeight = std::max(1, (body.height - theme.spaceSm - rowGap) / 3);
   const int16_t featuredHeight = std::min<int>(
-      body.height, std::max<int>(coverRowHeight, screen.target().lineHeight(theme.bodyText.font) * (landscape ? 1 : 2) +
-                                                     screen.target().lineHeight(theme.smallText.font) * 2 + 32));
+      body.height,
+      std::max<int>(coverRowHeight, screen.target().lineHeight(theme.bodyText.font) * (landscape ? 1 : 2) +
+                                        screen.target().lineHeight(theme.smallText.font) * 2 + device_ui::pixels(32)));
   const auto featuredRect = screen.takeTop(featuredHeight, theme.spaceSm);
   const int gridRowHeight = std::max(1, (screen.body().height - rowGap) / GRID_ROWS);
   drawCurrent(screen, featuredRect, std::min(coverRowHeight, gridRowHeight));

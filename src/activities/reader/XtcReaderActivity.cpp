@@ -22,8 +22,10 @@
 #include "BookStatsTracking.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DeviceCapabilities.h"
 #include "EpubReaderPercentSelectionActivity.h"
 #include "GlobalActions.h"
+#include "HapticFeedback.h"
 #include "MappedInputManager.h"
 #include "QuickActions.h"
 #include "ReaderRefreshScope.h"
@@ -239,13 +241,13 @@ void XtcReaderActivity::loop() {
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
 
   bool shortcutPageTurn = shortcutPageTurnPending;
-  bool shortcutPageTurnFromSide = shortcutPageTurnPendingFromSide;
+  bool shortcutPageTurnFromTouch = shortcutPageTurnPendingFromTouch;
   shortcutPageTurnPending = false;
-  shortcutPageTurnPendingFromSide = false;
+  shortcutPageTurnPendingFromTouch = false;
   bool shortcutPreviousPage = shortcutPreviousPagePending;
-  bool shortcutPreviousPageFromSide = shortcutPreviousPagePendingFromSide;
+  bool shortcutPreviousPageFromTouch = shortcutPreviousPagePendingFromTouch;
   shortcutPreviousPagePending = false;
-  shortcutPreviousPagePendingFromSide = false;
+  shortcutPreviousPagePendingFromTouch = false;
 
   const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput);
   const int bottomHeight = UITheme::getReaderStatusBarHeight(ReaderStatusBarPosition::Bottom, renderer);
@@ -329,7 +331,7 @@ void XtcReaderActivity::loop() {
   }
 
   const auto longPressMenuAction =
-      static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.longPressMenuAction);
+      static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.effectiveLongPressMenuAction());
   if (longPressMenuAction == CrossPointSettings::LONG_MENU_QUICK_LOCK &&
       mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
       mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
@@ -361,7 +363,11 @@ void XtcReaderActivity::loop() {
     return;
   }
 
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || ReaderUtils::isTouchMenuGesture(mappedInput)) {
+  const bool menuConfirm = mappedInput.wasReleased(MappedInputManager::Button::Confirm);
+  if (menuConfirm || ReaderUtils::isTouchMenuGesture(mappedInput)) {
+    if (!menuConfirm || mappedInput.isCapacitiveFrontEdge(MappedInputManager::Button::Confirm, true)) {
+      haptic_feedback::touch(!menuConfirm && mappedInput.wasReaderMenuHold());
+    }
     openReaderMenu();
     return;
   }
@@ -403,11 +409,11 @@ void XtcReaderActivity::loop() {
       switch (side.action) {
         case CrossPointSettings::PAGE_TURN:
           shortcutPageTurn = true;
-          shortcutPageTurnFromSide = true;
+          shortcutPageTurnFromTouch = side.front && deviceUsesMetalioFrontButtons();
           break;
         case CrossPointSettings::PREVIOUS_PAGE:
           shortcutPreviousPage = true;
-          shortcutPreviousPageFromSide = true;
+          shortcutPreviousPageFromTouch = side.front && deviceUsesMetalioFrontButtons();
           break;
         case CrossPointSettings::SIDE_PREVIOUS_CHAPTER:
         case CrossPointSettings::SIDE_NEXT_CHAPTER: {
@@ -432,10 +438,14 @@ void XtcReaderActivity::loop() {
               if (recordForward) recordForwardPageTurn(forwardReadSeconds, false);
             }
           }
-          if (goHome)
+          if (goHome) {
             onGoHome();
-          else
+          } else {
+            haptic_feedback::pageTurn(side.front && deviceUsesMetalioFrontButtons()
+                                          ? haptic_feedback::PageInput::Touch
+                                          : haptic_feedback::PageInput::Mechanical);
             requestUpdate();
+          }
           break;
         }
         case CrossPointSettings::SIDE_INCREASE_FONT:
@@ -460,7 +470,7 @@ void XtcReaderActivity::loop() {
   }
 
   const auto tilt = detectReaderTiltPageTurn(halTiltSensor, SETTINGS.tiltPageTurn, SETTINGS.tiltNextPageOnly);
-  const bool frontPrev = mappedInput.wasReleased(MappedInputManager::Button::Left);
+  const bool frontPrev = ReaderUtils::frontPageTurnFallback(mappedInput, MappedInputManager::Button::Left);
   const bool powerReleased = mappedInput.wasReleased(MappedInputManager::Button::Power);
   if (longPowerPageTurnHandled && (powerReleased || !mappedInput.isPressed(MappedInputManager::Button::Power))) {
     longPowerPageTurnHandled = false;
@@ -492,7 +502,8 @@ void XtcReaderActivity::loop() {
     longPowerPageTurnHandled = true;
   }
   const bool powerPageTurn = shortPowerTurn || longPowerTurn || timedLongPowerTurn;
-  const bool frontNext = mappedInput.wasReleased(MappedInputManager::Button::Right) || powerPageTurn;
+  const bool frontNext =
+      ReaderUtils::frontPageTurnFallback(mappedInput, MappedInputManager::Button::Right) || powerPageTurn;
 
   const bool prevTriggered = tilt.prev || frontPrev || touch.prev || shortcutPreviousPage;
   const bool nextTriggered = tilt.next || frontNext || touch.next || shortcutPageTurn;
@@ -508,9 +519,9 @@ void XtcReaderActivity::loop() {
   const unsigned long now = millis();
   if (RenderLock::peek() || (now - lastPageTurnTime) < kMinManualTurnGapMs) {
     shortcutPageTurnPending = shortcutPageTurnPending || shortcutPageTurn;
-    shortcutPageTurnPendingFromSide = shortcutPageTurnPendingFromSide || shortcutPageTurnFromSide;
+    shortcutPageTurnPendingFromTouch = shortcutPageTurnPendingFromTouch || shortcutPageTurnFromTouch;
     shortcutPreviousPagePending = shortcutPreviousPagePending || shortcutPreviousPage;
-    shortcutPreviousPagePendingFromSide = shortcutPreviousPagePendingFromSide || shortcutPreviousPageFromSide;
+    shortcutPreviousPagePendingFromTouch = shortcutPreviousPagePendingFromTouch || shortcutPreviousPageFromTouch;
     return;
   }
   lastPageTurnTime = now;
@@ -563,6 +574,11 @@ void XtcReaderActivity::loop() {
   if (goHome) {
     onGoHome();
   } else if (needsUpdate) {
+    const auto button = prevTriggered ? MappedInputManager::Button::Left : MappedInputManager::Button::Right;
+    const bool fromTouch =
+        (prevTriggered ? (touch.prev || shortcutPreviousPageFromTouch) : (touch.next || shortcutPageTurnFromTouch)) ||
+        mappedInput.isCapacitiveFrontEdge(button, true);
+    haptic_feedback::pageTurn(fromTouch ? haptic_feedback::PageInput::Touch : haptic_feedback::PageInput::Mechanical);
     requestUpdate();
   }
 }
@@ -584,7 +600,6 @@ void XtcReaderActivity::toggleHomeButtonInReader() {
   if (!SETTINGS.saveToFile()) {
     LOG_ERR("XTR", "Failed to save Home button reader setting");
   }
-  mappedInput.clearDeferredHomeGesture();
   drawToast(renderer, SETTINGS.homeButtonInReaderEnabled ? tr(STR_HOME_BUTTON_ENABLED) : tr(STR_HOME_BUTTON_DISABLED));
   delay(1000);
   requestUpdate();
@@ -638,7 +653,7 @@ bool XtcReaderActivity::handleQuickLockUnlock(const QuickLockTrigger trigger) {
       }
       return true;
     }
-    if (SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_QUICK_LOCK &&
+    if (SETTINGS.effectiveLongPressMenuAction() == CrossPointSettings::LONG_MENU_QUICK_LOCK &&
         mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
         mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
       longPressMenuHandled = true;
@@ -1157,6 +1172,20 @@ bool XtcReaderActivity::supportsQuickAction(const CrossPointSettings::SHORT_PWRB
     default:
       return false;
   }
+}
+
+bool XtcReaderActivity::handleShortcutAction(const uint8_t action, const bool fromTouch) {
+  if (action == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN) {
+    shortcutPageTurnPending = true;
+    shortcutPageTurnPendingFromTouch = fromTouch;
+    return true;
+  }
+  if (action == CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE) {
+    shortcutPreviousPagePending = true;
+    shortcutPreviousPagePendingFromTouch = fromTouch;
+    return true;
+  }
+  return false;
 }
 
 bool XtcReaderActivity::executeReaderShortcutAction(const CrossPointSettings::SHORT_PWRBTN action) {

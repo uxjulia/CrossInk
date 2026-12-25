@@ -17,7 +17,9 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DeviceCapabilities.h"
 #include "GlobalActions.h"
+#include "HapticFeedback.h"
 #include "MappedInputManager.h"
 #include "QuickActions.h"
 #include "ReaderRefreshScope.h"
@@ -246,6 +248,7 @@ void TxtReaderActivity::loop() {
 #if CROSSINK_APP_CAP_TOUCH
   // TXT has no reader drawer: the bottom edge exits directly on every touch device.
   if (mappedInput.wasBottomEdgeUpSwipe()) {
+    haptic_feedback::touch();
     onGoHome();
     return;
   }
@@ -289,16 +292,17 @@ void TxtReaderActivity::loop() {
     return;
   }
 
-  if ((SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_CCW ||
-       SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_CW) &&
+  const uint8_t longPressMenuAction = SETTINGS.effectiveLongPressMenuAction();
+  if ((longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_CCW ||
+       longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_CW) &&
       mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration() &&
       (mappedInput.isPressed(MappedInputManager::Button::Confirm) || confirmReleased)) {
     longPressMenuHandled = !confirmReleased;
-    handleTwoFingerRotation(SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_CW);
+    handleTwoFingerRotation(longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_CW);
     return;
   }
 
-  if (SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_FLIP &&
+  if (longPressMenuAction == CrossPointSettings::LONG_MENU_ROTATE_FLIP &&
       mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
       mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
     longPressMenuHandled = true;
@@ -306,7 +310,7 @@ void TxtReaderActivity::loop() {
     return;
   }
 
-  if (SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_CHANGE_FONT &&
+  if (longPressMenuAction == CrossPointSettings::LONG_MENU_CHANGE_FONT &&
       mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
       mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
     longPressMenuHandled = true;
@@ -314,13 +318,13 @@ void TxtReaderActivity::loop() {
     return;
   }
 
-  if ((SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_LIBRARY ||
-       ReaderUtils::isNavigationLongPressAction(SETTINGS.longPressMenuAction)) &&
+  if ((longPressMenuAction == CrossPointSettings::LONG_MENU_LIBRARY ||
+       ReaderUtils::isNavigationLongPressAction(longPressMenuAction)) &&
       mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration() &&
       (mappedInput.isPressed(MappedInputManager::Button::Confirm) || confirmReleased)) {
     longPressMenuHandled = mappedInput.isPressed(MappedInputManager::Button::Confirm);
     mappedInput.suppressNextConfirmRelease();
-    if (!ReaderUtils::dispatchNavigationLongPressAction(SETTINGS.longPressMenuAction)) activityManager.goToLibrary();
+    if (!ReaderUtils::dispatchNavigationLongPressAction(longPressMenuAction)) activityManager.goToLibrary();
     return;
   }
 
@@ -366,8 +370,13 @@ void TxtReaderActivity::loop() {
       }
       switch (side.action) {
         case CrossPointSettings::PAGE_TURN:
-          requestPageTurn(false, true);
+        case CrossPointSettings::PREVIOUS_PAGE: {
+          const bool previous = side.action == CrossPointSettings::PREVIOUS_PAGE;
+          requestPageTurn(previous, !previous,
+                          side.front && deviceUsesMetalioFrontButtons() ? haptic_feedback::PageInput::Touch
+                                                                        : haptic_feedback::PageInput::Mechanical);
           break;
+        }
         case CrossPointSettings::SIDE_INCREASE_FONT:
         case CrossPointSettings::SIDE_DECREASE_FONT:
           changeReaderFontSize(side.action == CrossPointSettings::SIDE_INCREASE_FONT);
@@ -406,16 +415,23 @@ void TxtReaderActivity::loop() {
     return;
   }
 
-  requestPageTurn(prevTriggered, nextTriggered);
+  const bool fromTouch =
+      (prevTriggered ? touch.prev : touch.next) ||
+      mappedInput.isCapacitiveFrontEdge(
+          prevTriggered ? MappedInputManager::Button::Left : MappedInputManager::Button::Right, true);
+  requestPageTurn(prevTriggered, nextTriggered,
+                  fromTouch ? haptic_feedback::PageInput::Touch : haptic_feedback::PageInput::Mechanical);
 }
 
-void TxtReaderActivity::requestPageTurn(const bool previous, const bool next) {
+void TxtReaderActivity::requestPageTurn(const bool previous, const bool next, const haptic_feedback::PageInput input) {
+  bool retrying;
   {
     // Indexing publishes the page count on the render task. Retain this turn
     // until that work finishes, then check bounds while holding its lock.
     RenderLock lock(*this);
 
-    if (next && pageReadFailed) {
+    retrying = next && pageReadFailed;
+    if (retrying) {
       // Retry the failed page, including a position we could not reach.
       if (resumeFailed) initialized = false;
     } else if (previous && currentPage > 0) {
@@ -429,6 +445,7 @@ void TxtReaderActivity::requestPageTurn(const bool previous, const bool next) {
     }
     fittedSpacingTenths = 0;
   }
+  if (!retrying) haptic_feedback::pageTurn(input);
   requestUpdate();
 }
 
@@ -654,7 +671,6 @@ void TxtReaderActivity::toggleHomeButtonInReader() {
   if (!SETTINGS.saveToFile()) {
     LOG_ERR("TXT", "Failed to save Home button reader setting");
   }
-  mappedInput.clearDeferredHomeGesture();
   drawToast(renderer, SETTINGS.homeButtonInReaderEnabled ? tr(STR_HOME_BUTTON_ENABLED) : tr(STR_HOME_BUTTON_DISABLED));
   delay(1000);
   requestUpdate();
@@ -741,7 +757,13 @@ void TxtReaderActivity::showAutoFitLineSpacingOptions() {
   requestUpdate();
 }
 
-bool TxtReaderActivity::handleShortcutAction(const uint8_t action) {
+bool TxtReaderActivity::handleShortcutAction(const uint8_t action, const bool fromTouch) {
+  if (fromTouch && (action == CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE ||
+                    action == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN)) {
+    const bool prev = action == CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE;
+    requestPageTurn(prev, !prev, haptic_feedback::PageInput::Touch);
+    return true;
+  }
   return executeReaderShortcutAction(static_cast<CrossPointSettings::SHORT_PWRBTN>(action));
 }
 

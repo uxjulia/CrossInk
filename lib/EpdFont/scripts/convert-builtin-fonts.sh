@@ -5,8 +5,8 @@ set -e
 cd "$(dirname "$0")"
 
 case "${1:-}" in
-  ""|--ui-only) ;;
-  *) echo "Usage: $0 [--ui-only]" >&2; exit 2 ;;
+  ""|--ui-only|--metalio-ui-only) ;;
+  *) echo "Usage: $0 [--ui-only|--metalio-ui-only]" >&2; exit 2 ;;
 esac
 
 SYMBOLS_FONT="../builtinFonts/source/NotoSymbols/NotoSansSymbols-Regular.ttf"
@@ -173,7 +173,7 @@ generate_reading_fonts() {
   echo ""
 }
 
-if [[ "${1:-}" != "--ui-only" ]]; then
+if [[ -z "${1:-}" ]]; then
   # Built-in reader fonts retain the PHM fallback ranges, but exclude emoticons.
   generate_reading_fonts
 
@@ -250,12 +250,23 @@ generate_inter_ui() {
   echo "Generated ../builtinFonts/${font_name}.h"
 }
 
-for size in "${UI_FONT_SIZES[@]}"; do
+if [[ "${1:-}" != --metalio-ui-only ]]; then
+  for size in "${UI_FONT_SIZES[@]}"; do
+    for style in "${UI_FONT_STYLES[@]}"; do
+      generate_inter_ui "$size" "$style"
+    done
+  done
+  generate_inter_ui 8 Regular
+fi
+
+# Native-size UI faces for the 1.5x Metalio Plus profile. The status/small slot
+# can share the existing 12 pt regular face without loading a second copy.
+for size in 15 18; do
   for style in "${UI_FONT_STYLES[@]}"; do
     generate_inter_ui "$size" "$style"
   done
 done
-generate_inter_ui 8 Regular
+bash ./generate-ui-symbols.sh 15
 
 echo ""
 echo "Running compression verification..."

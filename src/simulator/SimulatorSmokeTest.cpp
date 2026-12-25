@@ -47,6 +47,7 @@
 
 #include "FontInstaller.h"
 #include "TtfRenderProfileStore.h"
+#include "activities/settings/TtfRenderOptionsActivity.h"
 #endif
 #include <AppVersion.h>
 #include <ArduinoJson.h>
@@ -114,6 +115,7 @@
 #include "activities/reader/XtcReaderMenuActivity.h"
 #include "activities/settings/AboutActivity.h"
 #include "activities/settings/AssetDownloadActivity.h"
+#include "activities/settings/ButtonRemapActivity.h"
 #include "activities/settings/DictionarySelectActivity.h"
 #include "activities/settings/FontDownloadActivity.h"
 #include "activities/settings/FontSelectionActivity.h"
@@ -135,9 +137,11 @@
 #include "activities/util/OptionSelectionActivity.h"
 #include "components/CompactHeader.h"
 #include "components/CoverGridHomeUi.h"
+#include "components/DeviceUiScale.h"
 #include "components/HeaderDate.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/TouchRegistry.h"
+#include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/minimal/MinimalTheme.h"
@@ -1518,6 +1522,11 @@ struct ReaderDrawerLayoutSmokeTest {
     const auto savedTheme = SETTINGS.uiTheme;
     const auto savedScale = SETTINGS.uiScale;
     const auto savedStatusSize = SETTINGS.displayStatusBarTextSize;
+    const auto savedStatusBar = SETTINGS.displayStatusBar;
+    const auto savedClockSync = SETTINGS.clockDateHasBeenSynced;
+    SETTINGS.displayStatusBar.slots = {ReaderStatusBarItem::Date, ReaderStatusBarItem::Clock,
+                                       ReaderStatusBarItem::Battery};
+    SETTINGS.clockDateHasBeenSynced = true;
     bool valid = true;
     unsigned cases = 0;
     for (uint8_t theme = 0; theme < CrossPointSettings::UI_THEME_COUNT; ++theme) {
@@ -1539,7 +1548,13 @@ struct ReaderDrawerLayoutSmokeTest {
             const auto back = TouchHeaderBackButton::layout(header).touchRect;
             const auto standardBackHeader = TouchHeaderBackButton::headerRect(renderer, mappedInputManager);
             valid &= header.y == standardBackHeader.y && header.height == standardBackHeader.height;
-            valid &= header.height == 81 + UITheme::getDisplayStatusBarHeightIncrease();
+            const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, false, false);
+            const bool usesExpandedHeader = device_ui::scaled && std::min(safe.width, safe.height) >= 608;
+            if (usesExpandedHeader) {
+              valid &= header.height > CompactHeader::height(UITheme::getInstance().getMetrics());
+            } else if (!device_ui::scaled) {
+              valid &= header.height == CompactHeader::height(UITheme::getInstance().getMetrics());
+            }
             valid &= back.height >= 80 && back.y + back.height < header.y + header.height;
             valid &= TouchHeaderBackButton::contentTop(renderer, mappedInputManager) == header.y + header.height;
             const auto arrowBand = [&]() {
@@ -1601,9 +1616,9 @@ struct ReaderDrawerLayoutSmokeTest {
               editor.openSubmenu(SettingAction::ControlsTapsGestures);
               editor.render(std::move(lock));
               // The end of the visible heading is also part of the Back target.
-              const int titleEnd = TouchHeaderBackButton::layout(header).titleX +
-                                   renderer.getTextWidth(UI_12_FONT_ID, tr(STR_SETTINGS_TITLE), EpdFontFamily::BOLD) -
-                                   1;
+              const int titleEnd =
+                  TouchHeaderBackButton::layout(header).titleX +
+                  renderer.getTextWidth(uiScaleSpec().titleFontId, tr(STR_SETTINGS_TITLE), EpdFontFamily::BOLD) - 1;
               tap(titleEnd, tab.rect.y - 32);
               valid &= editor.selectedCategoryIndex == 2 && editor.activeSubmenu == SettingAction::None;
               editor.render(std::move(lock));
@@ -1632,6 +1647,17 @@ struct ReaderDrawerLayoutSmokeTest {
             {
               AboutActivity screen(renderer, mappedInputManager);
               verifyScreen(screen, "about");
+            }
+            renderer.clearScreen();
+            renderGlobalStatsPage(renderer, &mappedInputManager, tr(STR_READING_STATS), GlobalReadingStats{}, true,
+                                  false);
+            if (arrowBand() != expectedArrowBand) {
+              LOG_ERR("SMOKE", "Reading Stats header shifted: theme=%u orientation=%u scale=%u status=%u", theme,
+                      orientation, scale, statusSize);
+              valid = false;
+            }
+            if (scale == 0 && statusSize == 0 && theme == CrossPointSettings::DASHBOARD) {
+              capture("back-header-reading-stats-orientation-" + std::to_string(orientation));
             }
             {
               KeyboardLayoutsActivity screen(renderer, mappedInputManager);
@@ -1684,10 +1710,12 @@ struct ReaderDrawerLayoutSmokeTest {
     SETTINGS.uiTheme = savedTheme;
     SETTINGS.uiScale = savedScale;
     SETTINGS.displayStatusBarTextSize = savedStatusSize;
+    SETTINGS.displayStatusBar = savedStatusBar;
+    SETTINGS.clockDateHasBeenSynced = savedClockSync;
     UITheme::getInstance().reload();
     renderer.setViewableInsets(savedInsets);
     renderer.setOrientation(savedOrientation);
-    LOG_INF("SMOKE", "Back header consistency checked: %u configurations across 10 screens", cases);
+    LOG_INF("SMOKE", "Back header consistency checked: %u configurations across 11 screens", cases);
     return valid;
   }
 #endif
@@ -4521,6 +4549,7 @@ class SimulatorSmokeTest {
     EnableReaderTouch,
     TouchDown,
     TouchDrawerHandle,
+    TouchReaderDrawerAction,
     TouchFrontlightQuickAction,
     TouchReaderTopDrawerHome,
     TouchMove,
@@ -4665,6 +4694,103 @@ class SimulatorSmokeTest {
     Dictionary::clearLookupDictPathOverride();
     LOG_INF("SMOKE", "Simulator smoke test passed: French dictionary elisions and exact-match priority");
     std::_Exit(0);
+  }
+
+  static void tickHomeKeyNavigation() {
+#if CROSSINK_SCALABLE_FONTS
+    static unsigned step = 0;
+    static unsigned long nextAt = 0;
+    static Activity* reader = nullptr;
+    static bool returnedFontResult = false;
+    constexpr unsigned long settle = 1200;  // Includes Home double-tap window and the next activity loop.
+    if (millis() < nextAt) return;
+    auto tapHome = [] {
+      if constexpr (deviceUsesMetalioFrontButtons()) {
+        for (const auto type : {SDL_KEYDOWN, SDL_KEYUP}) {
+          SDL_Event event{};
+          event.type = type;
+          event.key.keysym.scancode = SDL_SCANCODE_H;
+          if (SDL_PushEvent(&event) != 1) fail("Cannot inject the Metalio Home key");
+        }
+      } else {
+        simulatorHomeKeyInput.injectTap();
+      }
+    };
+    switch (step++) {
+      case 0:
+        if (!mappedInputManager.hasHomeKey()) fail("Home-key navigation fixture requires a Home key");
+        SETTINGS.homeButtonInReaderEnabled = true;
+        SETTINGS.homeButtonTapAction = CrossPointSettings::HOME_BUTTON_BACK_HOME;
+        activityManager.goToSettings();
+        break;
+      case 1:
+        if (!activityManager.isCurrentActivityNamed("Settings")) fail("Global Settings did not open");
+        activityManager.simulatorCurrentActivity()->startActivityForResult(
+            std::make_unique<TtfRenderOptionsActivity>(renderer, mappedInputManager, "", false),
+            [](const ActivityResult& result) {
+              returnedFontResult = std::holds_alternative<TtfRenderOptionsResult>(result.data);
+            });
+        break;
+      case 2:
+        if (!activityManager.isCurrentActivityNamed("TtfRenderOptions")) fail("Font rendering settings did not open");
+        tapHome();
+        break;
+      case 3:
+        if (!activityManager.isCurrentActivityNamed("Settings") || !returnedFontResult)
+          fail("Back/Home did not back out of font rendering with its result");
+        tapHome();
+        break;
+      case 4: {
+        if (!activityManager.isHomeActivity()) fail("Back/Home from Global Settings did not return Home");
+        const char* path = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
+        if (!path || !Storage.exists(path)) fail("Home-key reader fixture is missing");
+        activityManager.goToReader(path, true);
+        break;
+      }
+      case 5:
+        reader = activityManager.simulatorCurrentActivity();
+        if (!reader || !reader->isBookReaderActivity() || !activityManager.openReaderMenuFromShortcut())
+          fail("Cannot open the reader drawer");
+        break;
+      case 6:
+        if (!activityManager.isCurrentActivityNamed("EpubReaderDrawer")) fail("The EPUB drawer did not open");
+        tapHome();
+        break;
+      case 7:
+        if (activityManager.simulatorCurrentActivity() != reader)
+          fail("Back/Home from the drawer did not return to the open book");
+        SETTINGS.homeButtonTapAction = CrossPointSettings::HOME_READER;
+        if (!activityManager.openReaderMenuFromShortcut()) fail("Cannot reopen the reader drawer");
+        break;
+      case 8:
+        if (!activityManager.isCurrentActivityNamed("EpubReaderDrawer")) fail("The EPUB drawer did not reopen");
+        activityManager.simulatorCurrentActivity()->startActivityForResult(
+            std::make_unique<TtfRenderOptionsActivity>(renderer, mappedInputManager, "", true),
+            [](const ActivityResult& result) {
+              returnedFontResult = result.isCancelled && std::holds_alternative<TtfRenderOptionsResult>(result.data);
+            });
+        returnedFontResult = false;
+        break;
+      case 9:
+        if (!activityManager.isCurrentActivityNamed("TtfRenderOptions")) fail("Nested font settings did not open");
+        tapHome();
+        break;
+      case 10:
+        if (activityManager.simulatorCurrentActivity() != reader || !returnedFontResult)
+          fail("Home/Reader did not unwind nested settings to the existing book");
+        tapHome();
+        break;
+      case 11:
+        if (!activityManager.isHomeActivity()) fail("Home/Reader from the open book did not return Home");
+        LOG_INF("SMOKE", "Physical Back/Home and Home/Reader passed: settings, font options, drawer and reader");
+        std::_Exit(0);
+      default:
+        fail("Unexpected Home-key navigation smoke step");
+    }
+    nextAt = millis() + settle;
+#else
+    fail("Home-key navigation fixture requires scalable fonts");
+#endif
   }
 
   static bool enabled() { return std::getenv("CROSSINK_SIMULATOR_SMOKE_TEST") != nullptr; }
@@ -5314,6 +5440,32 @@ class SimulatorSmokeTest {
     if (deviceSupportsPageTurnDirections(gpio)) {
       const auto settings = getSettingsList();
       const auto directions = buildPageTurnDirectionsSettingsList(settings);
+      if (deviceHasFrontButtons()) {
+        const auto front = buildControlsFrontButtonSettingsList(settings);
+        const auto option = std::find_if(front.begin(), front.end(), [](const SettingInfo& row) {
+          return settingKeyIs(row, "frontButtonOrientationAware");
+        });
+        const auto expectedChoices = deviceUsesMetalioFrontButtons()
+                                         ? std::vector{StrId::STR_OFF, StrId::STR_ON}
+                                         : std::vector{StrId::STR_NO, StrId::STR_NAV_BUTTONS, StrId::STR_ALL_BUTTONS};
+        if (option == front.end() || option->enumValues != expectedChoices)
+          fail("Unexpected Front Buttons Orientation Aware choices");
+        for (const uint8_t mode : {C::FRONT_ORIENTATION_AWARE_OFF, C::FRONT_ORIENTATION_AWARE_NAV_BUTTONS,
+                                   C::FRONT_ORIENTATION_AWARE_ALL_BUTTONS}) {
+          JsonDocument saved;
+          SETTINGS.toJson(saved);
+          saved["frontButtonOrientationAware"] = mode;
+          SETTINGS.fromJson(saved.as<JsonVariantConst>());
+          const uint8_t expected = deviceUsesMetalioFrontButtons() && mode == C::FRONT_ORIENTATION_AWARE_ALL_BUTTONS
+                                       ? static_cast<uint8_t>(C::FRONT_ORIENTATION_AWARE_NAV_BUTTONS)
+                                       : mode;
+          JsonDocument roundTrip;
+          SETTINGS.toJson(roundTrip);
+          if (SETTINGS.frontButtonOrientationAware != expected ||
+              roundTrip["frontButtonOrientationAware"].as<uint8_t>() != expected)
+            fail("Front Buttons Orientation Aware did not preserve its saved preference");
+        }
+      }
       const auto findDirections = [](const std::vector<SettingInfo>& rows) {
         return std::find_if(rows.begin(), rows.end(), [](const SettingInfo& row) {
           return row.action == SettingAction::ControlsPageTurnDirections;
@@ -5493,7 +5645,7 @@ class SimulatorSmokeTest {
         }
       }
 
-      if (deviceHasFrontButtons()) {
+      if (deviceHasFrontButtons() && !deviceUsesMetalioFrontButtons()) {
         SETTINGS.frontButtonOrientationAware = C::FRONT_ORIENTATION_AWARE_ALL_BUTTONS;
         SETTINGS.orientation = C::INVERTED;
         renderer.setOrientation(GfxRenderer::PortraitInverted);
@@ -5570,6 +5722,7 @@ class SimulatorSmokeTest {
     const bool xteinkLandscape = gpio.isXteinkDevice();
 #endif
     // Include custom front slots and reader-specific assignments, not just the defaults.
+    constexpr bool metalio = deviceUsesMetalioFrontButtons();
     for (const bool custom : {false, true}) {
       SETTINGS.frontButtonBack = custom ? HalGPIO::BTN_CONFIRM : HalGPIO::BTN_BACK;
       SETTINGS.frontButtonConfirm = custom ? HalGPIO::BTN_BACK : HalGPIO::BTN_CONFIRM;
@@ -5579,6 +5732,16 @@ class SimulatorSmokeTest {
       SETTINGS.readerFrontButtonConfirm = HalGPIO::BTN_RIGHT;
       SETTINGS.readerFrontButtonLeft = HalGPIO::BTN_BACK;
       SETTINGS.readerFrontButtonRight = HalGPIO::BTN_CONFIRM;
+      if constexpr (metalio) {
+        SETTINGS.frontButtonBack = HalGPIO::BTN_BACK;
+        SETTINGS.frontButtonConfirm = HalGPIO::BTN_CONFIRM;
+        SETTINGS.frontButtonLeft = custom ? HalGPIO::BTN_RIGHT : HalGPIO::BTN_LEFT;
+        SETTINGS.frontButtonRight = custom ? HalGPIO::BTN_LEFT : HalGPIO::BTN_RIGHT;
+        SETTINGS.readerFrontButtonBack = HalGPIO::BTN_BACK;
+        SETTINGS.readerFrontButtonConfirm = HalGPIO::BTN_RIGHT;
+        SETTINGS.readerFrontButtonLeft = HalGPIO::BTN_LEFT;
+        SETTINGS.readerFrontButtonRight = HalGPIO::BTN_CONFIRM;
+      }
       for (const bool reader : {false, true}) {
         input.setReaderMode(reader);
         for (const bool readerMapping : {false, true}) {
@@ -5606,7 +5769,10 @@ class SimulatorSmokeTest {
                 const char* physicalLabels[] = {labels.btn1, labels.btn2, labels.btn3, labels.btn4};
                 constexpr const char* names[] = {"Back", "Confirm", "Up", "Down"};
                 constexpr B logical[] = {B::Back, B::Confirm, B::Left, B::Right};
-                for (size_t i = 0; i < 4; ++i) {
+                if constexpr (metalio) {
+                  if (*physicalLabels[HalGPIO::BTN_BACK] != '\0') fail("Metalio has no physical Back hint");
+                }
+                for (size_t i = metalio ? 1u : 0u; i < 4; ++i) {
                   if (std::strcmp(physicalLabels[expected[i]], names[i]) != 0) fail("Menu label rotation mismatch");
                   for (const bool pressed : {true, false}) {
                     edge(expected[i], pressed);
@@ -5642,7 +5808,8 @@ class SimulatorSmokeTest {
                 input.setMenuMode(false);
                 SETTINGS.orientation = rotation;
                 const bool readerSideSwap =
-                    reader && sideAware && (xteinkLandscape ? sideSwap : rotation != GfxRenderer::Portrait);
+                    reader && sideAware &&
+                    ((metalio || xteinkLandscape) ? sideSwap : rotation != GfxRenderer::Portrait);
                 edge(readerSideSwap ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP, true);
                 if (!input.wasPressed(B::Up)) fail("Reader side-button preference changed");
                 edge(readerSideSwap ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP, false);
@@ -5677,22 +5844,28 @@ class SimulatorSmokeTest {
                 checks += 2;
                 const auto pageLabels = input.mapLabels("Back", "Confirm", "Previous", "Next");
                 const char* pagePhysical[] = {pageLabels.btn1, pageLabels.btn2, pageLabels.btn3, pageLabels.btn4};
-                uint8_t pageLeft = left;
+                const uint8_t readerLeft = metalio && reader ? HalGPIO::BTN_LEFT : left;
+                const uint8_t readerRight = metalio && reader ? HalGPIO::BTN_RIGHT : right;
+                uint8_t pageLeft = readerLeft;
                 if (reader && aware == C::FRONT_ORIENTATION_AWARE_ALL_BUTTONS &&
                     rotation == GfxRenderer::PortraitInverted) {
                   constexpr uint8_t inverted[] = {3, 2, 1, 0};
-                  pageLeft = inverted[left];
+                  constexpr uint8_t metalioInverted[] = {0, 1, 3, 2};
+                  pageLeft = metalio ? metalioInverted[readerLeft] : inverted[readerLeft];
                 } else if (reader && aware != C::FRONT_ORIENTATION_AWARE_OFF &&
-                           ((landscape && (!xteinkLandscape || rotation == GfxRenderer::LandscapeCounterClockwise)) ||
+                           ((landscape &&
+                             (!(metalio || xteinkLandscape) || rotation == GfxRenderer::LandscapeCounterClockwise)) ||
                             rotation == GfxRenderer::PortraitInverted)) {
-                  pageLeft = right;
+                  pageLeft = readerRight;
                 }
                 if (std::strcmp(pagePhysical[pageLeft], "Previous") != 0) fail("Reader page-turn preference changed");
                 edge(pageLeft, true);
-                if (!input.wasPressed(B::Left)) fail("Reader front page-back press did not rotate");
+                if (!input.wasPressed(B::Left) || input.wasPressed(B::Right))
+                  fail("Reader front page-back press disagrees with its Previous hint");
                 edge(pageLeft, false);
-                if (!input.wasReleased(B::Left)) fail("Reader front page-back release did not rotate");
-                ++checks;
+                if (!input.wasReleased(B::Left) || input.wasReleased(B::Right))
+                  fail("Reader front page-back release disagrees with its Previous hint");
+                checks += 3;
               }
             }
           }
@@ -5747,10 +5920,16 @@ class SimulatorSmokeTest {
         popup.handleInput(input, [] {});
       }
       if (popup.simulatorSelectedIndex() != initial) fail("Popup top side button did not move up");
-      edge(HalGPIO::BTN_BACK, true);
-      popup.handleInput(input, [] {});
-      edge(HalGPIO::BTN_BACK, false);
-      popup.handleInput(input, [] {});
+      if constexpr (metalio) {
+        input.simulatorInjectRelease(B::Back);
+        popup.handleInput(input, [] {});
+        input.simulatorClearInputFrame();
+      } else {
+        edge(HalGPIO::BTN_BACK, true);
+        popup.handleInput(input, [] {});
+        edge(HalGPIO::BTN_BACK, false);
+        popup.handleInput(input, [] {});
+      }
       input.setMenuMode(reader.usesMenuButtonOrientation());
       if (input.isMenuMode()) fail("Closing reader popup did not restore page mapping");
       input.update();
@@ -6154,6 +6333,48 @@ class SimulatorSmokeTest {
     gpio.beginFrame();
     LOG_INF("SMOKE", "Verified %s side-button layout in menus and embedded reader popups",
             deviceUsesHorizontalSideButtonsForMenus(gpio) ? "opposite-edge" : "stacked");
+    if constexpr (metalio) {
+      const auto front = buildControlsFrontButtonSettingsList(getSettingsList());
+      if (front.size() != 9 || !settingKeyIs(front[0], "frontButtonOrientationAware") ||
+          front[1].type != SettingType::SECTION_HEADER || front[1].nameId != StrId::STR_DIR_LEFT ||
+          !settingKeyIs(front[2], "frontButtonLeftShort") || front[2].nameId != StrId::STR_HOME_BUTTON_TAP ||
+          !settingKeyIs(front[3], "frontButtonLeftDouble") || front[3].nameId != StrId::STR_HOME_BUTTON_DOUBLE_TAP ||
+          !settingKeyIs(front[4], "frontButtonLeftLong") || front[4].nameId != StrId::STR_LONG_PRESS_ACTION ||
+          front[5].type != SettingType::SECTION_HEADER || front[5].nameId != StrId::STR_DIR_RIGHT ||
+          !settingKeyIs(front[6], "frontButtonRightShort") || front[6].nameId != StrId::STR_HOME_BUTTON_TAP ||
+          !settingKeyIs(front[7], "frontButtonRightDouble") || front[7].nameId != StrId::STR_HOME_BUTTON_DOUBLE_TAP ||
+          !settingKeyIs(front[8], "frontButtonRightLong") || front[8].nameId != StrId::STR_LONG_PRESS_ACTION)
+        fail("Metalio Front Buttons menu has the wrong groups, labels, or mapping keys");
+      JsonDocument old;
+      old["frontButtonLeft"] = C::FRONT_HW_RIGHT;
+      old["frontButtonRight"] = C::FRONT_HW_LEFT;
+      old["frontButtonLeftLong"] = C::FORCE_REFRESH;
+      SETTINGS.fromJson(old.as<JsonVariantConst>());
+      if (SETTINGS.frontButtonLeftShort != C::PAGE_TURN || SETTINGS.frontButtonRightShort != C::PREVIOUS_PAGE ||
+          SETTINGS.frontButtonRightLong != C::FORCE_REFRESH)
+        fail("Metalio lost previous assignments migrating to short-press settings");
+      SETTINGS.frontButtonLeftShort = C::IGNORE;
+      SETTINGS.frontButtonRightShort = C::LIBRARY;
+      SETTINGS.frontButtonLeftDouble = C::SIDE_NEXT_CHAPTER;
+      SETTINGS.frontButtonRightDouble = C::FORCE_REFRESH;
+      SETTINGS.sideShortcutDoubleTapAction = C::SIDE_SHORTCUT_READER_MENU;
+      JsonDocument updated;
+      SETTINGS.toJson(updated);
+      SETTINGS.fromJson(old.as<JsonVariantConst>());
+      if (SETTINGS.frontButtonLeftDouble != C::IGNORE || SETTINGS.frontButtonRightDouble != C::IGNORE ||
+          SETTINGS.sideShortcutDoubleTapAction != C::IGNORE)
+        fail("Old Metalio settings should disable Double Tap");
+      SETTINGS.fromJson(updated.as<JsonVariantConst>());
+      if (SETTINGS.frontButtonLeftDouble != C::SIDE_NEXT_CHAPTER ||
+          SETTINGS.frontButtonRightDouble != C::FORCE_REFRESH ||
+          SETTINGS.sideShortcutDoubleTapAction != C::SIDE_SHORTCUT_READER_MENU)
+        fail("Metalio Double Tap settings lost");
+      if (SETTINGS.frontButtonLeftShort != C::IGNORE || SETTINGS.frontButtonRightShort != C::LIBRARY ||
+          SETTINGS.frontButtonRightLong != C::FORCE_REFRESH)
+        fail("Metalio short-press settings did not persist independently");
+      SETTINGS.fromJson(original.as<JsonVariantConst>());
+      LOG_INF("SMOKE", "Metalio Front Buttons row order, migration, and persistence passed");
+    }
     LOG_INF("SMOKE", "Menu orientation labels/actions and reader preferences passed (%u checks)",
             static_cast<unsigned>(checks));
   }
@@ -7491,6 +7712,18 @@ class SimulatorSmokeTest {
 
   static void verifyUpDownShortcutAvailability() {
     const auto allSettings = getSettingsList();
+    const auto frontSettings = buildControlsFrontButtonSettingsList(allSettings);
+    const bool hasMenuHold = hasSettingByName(frontSettings, StrId::STR_LONG_PRESS_MENU_ACTION);
+    if (hasMenuHold == deviceUsesMetalioFrontButtons()) fail("Front Menu hold does not match the device layout");
+    if constexpr (deviceUsesMetalioFrontButtons()) {
+      if (QuickActionsActivityTest::isTriggerAvailable(QuickActions::Trigger::LongMenu))
+        fail("Metalio exposes the obsolete Menu hold trigger");
+      const auto legacy = SETTINGS.longPressMenuAction;
+      SETTINGS.longPressMenuAction = CrossPointSettings::LONG_MENU_QUICK_LOCK;
+      if (SETTINGS.effectiveLongPressMenuAction() != CrossPointSettings::LONG_MENU_OFF)
+        fail("Metalio executes obsolete Menu hold action");
+      SETTINGS.longPressMenuAction = legacy;
+    }
     const auto sideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
     const bool hasSideButtonChord =
         std::any_of(sideButtonSettings.begin(), sideButtonSettings.end(),
@@ -7906,9 +8139,11 @@ class SimulatorSmokeTest {
     SETTINGS.fromJson(original.as<JsonVariantConst>());
     const auto sideSettings = buildControlsSideButtonSettingsList(getSettingsList());
     const size_t expected = 9 + (deviceSupportsSideButtonChord(gpio) ? 1u : 0u) +
+                            (deviceUsesMetalioFrontButtons() ? 4u : 0u) +
                             (deviceSupportsPageTurnDirections(gpio) && SETTINGS.sideButtonOrientationAware ? 1u : 0u);
     if (sideSettings.size() != expected) fail("Side-button menu row count mismatch");
-    for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonDownShort", "sideButtonDownLong"}) {
+    for (const char* key : {"sideButtonUpShort", "sideButtonUpDouble", "sideButtonUpLong", "sideButtonDownShort",
+                            "sideButtonDownDouble", "sideButtonDownLong"}) {
       if (std::find_if(sideSettings.begin(), sideSettings.end(),
                        [key](const SettingInfo& setting) { return settingKeyIs(setting, key); }) == sideSettings.end())
         fail("Side-button menu is missing an individual shortcut");
@@ -7998,6 +8233,53 @@ class SimulatorSmokeTest {
     if (tap(MappedInputManager::Button::Up, 9000).triggered) fail("First Up fired");
     mappedInputManager.cancelDoublePressContext();
     if (shortcuts.update(mappedInputManager, 9430).triggered) fail("Side single survived context change");
+    if constexpr (deviceUsesMetalioFrontButtons()) {
+      using C = CrossPointSettings;
+      using B = MappedInputManager::Button;
+      if (!settingKeyIs(sideSettings[expected - 2], "sideShortcutDoubleTapAction") ||
+          sideSettings[expected - 2].nameId != StrId::STR_DOUBLE_PRESS_ACTION)
+        fail("Missing Metalio Side Shortcut Double Tap");
+      SETTINGS.frontButtonLeftDouble = C::LIBRARY;
+      SETTINGS.frontButtonRightDouble = C::FORCE_REFRESH;
+      for (const auto button : {B::Left, B::Right}) {
+        if (tap(button, 10000).triggered) fail("Front single fired before deadline");
+        const auto result = tap(button, 10100);
+        if (!result.triggered || !result.front || !result.doublePress ||
+            result.action != (button == B::Left ? C::LIBRARY : C::FORCE_REFRESH))
+          fail("Wrong Metalio front Double Tap action");
+      }
+      if (tap(B::Left, 11000).triggered) fail("Front single fired on release");
+      mappedInputManager.cancelDoublePressContext();
+      if (shortcuts.update(mappedInputManager, 11600).triggered) fail("Stale Metalio front tap");
+
+      SideShortcutRouting route;
+      SideShortcutRouting::Context context{&route, C::SIDE_SHORTCUT_SELECT, true, false, true, C::LIBRARY,
+                                           true,   C::FORCE_REFRESH,        true};
+      const auto frame = [&](uint32_t time, bool down = false, bool release = false) {
+        return route.update(context, down, down, release, time, 400, 200);
+      };
+      const auto sideTap = [&](uint32_t time) {
+        if (!frame(time, true).suppressSelect) fail("Side Shortcut leaked press to Select");
+        const auto result = frame(time + 20, false, true);
+        if (!result.suppressSelect) fail("Side Shortcut leaked release to Select");
+        return result;
+      };
+      if (sideTap(0).dispatchAssigned || frame(219).dispatchAssigned) fail("Side Shortcut fired early");
+      const auto select = frame(220);
+      if (!select.dispatchAssigned || select.action != C::SIDE_SHORTCUT_SELECT) fail("Lost delayed Select");
+      if (sideTap(300).dispatchAssigned) fail("Side Shortcut first tap fired");
+      const auto twice = sideTap(400);
+      if (!twice.dispatchAssigned || twice.action != C::FORCE_REFRESH || frame(700).dispatchAssigned)
+        fail("Side Shortcut Double Tap did not fire exactly once");
+      sideTap(800);
+      frame(900, true);
+      const auto hold = frame(1400, false, true);
+      if (!hold.dispatchAssigned || hold.action != C::LIBRARY || frame(1700).dispatchAssigned)
+        fail("Side Shortcut hold did not cancel first tap");
+      sideTap(1800);
+      ++context.inputEpoch;
+      if (frame(2100).dispatchAssigned) fail("Stale Side Shortcut fired");
+    }
     SETTINGS.fromJson(original.as<JsonVariantConst>());
     LOG_INF("SMOKE", "Side-button migration, persistence and single/double/long presses passed");
   }
@@ -8056,7 +8338,37 @@ class SimulatorSmokeTest {
     step = nextStep;
   }
 
+  static void verifyBatteryLevel() {
+    renderer.setOrientation(GfxRenderer::Portrait);
+    const auto& metrics = UITheme::getInstance().getMetrics();
+    for (const int width : {StatusBarMetrics::batteryWidth, metrics.batteryWidth}) {
+      const Rect icon{20, 20, width, metrics.batteryHeight};
+      for (const bool foregroundBlack : {true, false}) {
+        for (const int percentage : {0, 25, 55, 100}) {
+          renderer.clearScreen(foregroundBlack ? 0xff : 0x00);
+          BaseTheme::drawBatteryLevel(renderer, icon, percentage, foregroundBlack);
+          int runs = 0;
+          bool lastFilled = false;
+          for (int x = icon.x + 2; x <= icon.x + icon.width - 3; ++x) {
+            const bool filled = renderer.isPixelBlack(x, icon.y + icon.height / 2) == foregroundBlack;
+            if (filled && !lastFilled) ++runs;
+            lastFilled = filled;
+          }
+          const int expectedRuns = (percentage > 10) + (percentage > 40) + (percentage > 70);
+          if (runs != expectedRuns || lastFilled != (percentage == 100))
+            fail("Battery fill does not fit its %dpx outline at %d%%", icon.width, percentage);
+        }
+      }
+    }
+  }
+
   void verifyStatusBarFeature() {
+    const auto displayTextFits = [&] {
+      // Larger displays use their own header metrics instead of the 19px legacy lane.
+      const int available = device_ui::scaled ? UITheme::getInstance().getMetrics().batteryBarHeight
+                                              : 19 + UITheme::getDisplayStatusBarHeightIncrease();
+      return UITheme::getDisplayStatusBarTextHeight(renderer) <= available;
+    };
     JsonDocument original;
     SETTINGS.toJson(original);
     const auto originalOrientation = renderer.getOrientation();
@@ -8175,8 +8487,7 @@ class SimulatorSmokeTest {
             SETTINGS.displayStatusBarTextSize = size;
             const auto& metrics = UITheme::getInstance().getMetrics();
             const auto name = stem + "-global-" + std::to_string(size);
-            if (UITheme::getDisplayStatusBarTextHeight(renderer) > 19 + UITheme::getDisplayStatusBarHeightIncrease())
-              fail("Global metric enlargement is smaller than the measured font lane");
+            if (!displayTextFits()) fail("Global metric enlargement is smaller than the measured font lane");
             const int readerHeight = UITheme::getReaderStatusBarHeight(ReaderStatusBarPosition::Bottom, renderer);
             renderer.clearScreen();
             GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight},
@@ -8194,7 +8505,7 @@ class SimulatorSmokeTest {
               TouchHeaderBackButton::drawCompact(renderer, longTitle, false, true);
             else
               CompactHeader::drawTitle(renderer, longTitle, true);
-            const int contentTop = CompactHeader::contentTop(metrics);
+            const int contentTop = TouchHeaderBackButton::compactContentTop(renderer, mappedInputManager);
             renderer.drawRect(0, contentTop, renderer.getScreenWidth(), 38);
             capture(name + "-content");
             // The clock can change minutes during this large matrix. Keep
@@ -8223,7 +8534,13 @@ class SimulatorSmokeTest {
               fail("Global text size changed the reader's reserved space");
             if (mappedInputManager.hasTouchHardware()) {
               const auto header = TouchHeaderBackButton::compactHeaderRect(renderer);
-              const auto target = TouchHeaderBackButton::layout(header);
+              const auto base = CompactHeader::headerRect(renderer);
+              const auto target = TouchHeaderBackButton::navigationLayout(renderer, header);
+              const auto baseTarget = TouchHeaderBackButton::layout(base);
+              const int added = header.height - base.height;
+              if (header.y != base.y || target.iconRect.y - baseTarget.iconRect.y != added ||
+                  contentTop - CompactHeader::contentTop(renderer) != added)
+                fail("Touch header did not put all added space above its navigation row");
               if (target.touchRect.height < 68 || target.iconRect.y + target.iconRect.height > header.y + header.height)
                 fail("Enlarged global status strip broke the Back/search action target");
             }
@@ -8260,8 +8577,7 @@ class SimulatorSmokeTest {
         renderer.setOrientation(orientation);
         for (const uint8_t size : {0, 2}) {
           SETTINGS.displayStatusBarTextSize = size;
-          if (UITheme::getDisplayStatusBarTextHeight(renderer) > 19 + UITheme::getDisplayStatusBarHeightIncrease())
-            fail("Localized status text exceeds the global font lane");
+          if (!displayTextFits()) fail("Localized status text exceeds the global font lane");
           renderer.clearScreen();
           if (mappedInputManager.hasTouchHardware())
             TouchHeaderBackButton::drawCompact(renderer, tr(STR_STATUS_BAR_TEXT_SIZE), false, true);
@@ -12614,6 +12930,11 @@ class SimulatorSmokeTest {
       return;
     }
 
+    if (std::getenv("CROSSINK_SIMULATOR_SMOKE_HOME_KEY_NAVIGATION")) {
+      tickHomeKeyNavigation();
+      return;
+    }
+
     switch (step) {
       case SmokeStep::Start:
         LOG_INF("SMOKE", "Starting simulator smoke test");
@@ -13171,6 +13492,12 @@ class SimulatorSmokeTest {
           LOG_INF("SMOKE", "Simulator smoke test passed: centered status bar");
           std::_Exit(0);
         }
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_BATTERY_ICON")) {
+          RenderLock lock;
+          verifyBatteryLevel();
+          LOG_INF("SMOKE", "Simulator smoke test passed: battery icon");
+          std::_Exit(0);
+        }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_LIST_FOCUS")) {
           RenderLock lock;
           const auto capture = [&](const std::string& name) { captureStatusBarScreen(name.c_str()); };
@@ -13612,7 +13939,7 @@ class SimulatorSmokeTest {
         if (!activityManager.isHomeActivity()) fail("Back/Home from the reader did not return Home");
         savedNavigationMenu = SETTINGS.longPressMenuAction;
         savedNavigationBack = SETTINGS.longPressBackAction;
-        navigationLongPass = 0;
+        navigationLongPass = deviceUsesMetalioFrontButtons() ? 2 : 0;
         activityManager.goToReader(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), true);
         queueStep("Navigation long-press reader", SmokeStep::NavigationLongReader, 8);
         break;
@@ -14763,8 +15090,11 @@ class SimulatorSmokeTest {
   static ScriptAction touchDown(const int x, const int y) {
     return {ScriptActionType::TouchDown, MappedInputManager::Button::Back, nullptr, 0, x, y};
   }
-  static ScriptAction touchDrawerHandle() {
-    return {ScriptActionType::TouchDrawerHandle, MappedInputManager::Button::Back, nullptr, 0, 0, 0};
+  static ScriptAction touchDrawerHandle(const bool tap = false) {
+    return {ScriptActionType::TouchDrawerHandle, MappedInputManager::Button::Back, nullptr, 0, tap ? 1 : 0, 0};
+  }
+  static ScriptAction touchReaderDrawerAction(const int row) {
+    return {ScriptActionType::TouchReaderDrawerAction, MappedInputManager::Button::Back, nullptr, 0, row, 0};
   }
   static ScriptAction touchFrontlightQuickAction(const int index) {
     return {ScriptActionType::TouchFrontlightQuickAction, MappedInputManager::Button::Back, nullptr, 0, index, 0};
@@ -14959,16 +15289,18 @@ class SimulatorSmokeTest {
         {ScriptActionType::AssertActivity, MappedInputManager::Button::Back, "EpubReaderChapterSelection", 0, 0, 0});
     addTap(MappedInputManager::Button::Back);
     inputScript.push_back(render("Reader after long Power chapter shortcut", 4));
-    inputScript.push_back(press(MappedInputManager::Button::Confirm));
-    inputScript.push_back(
-        {ScriptActionType::WaitForMenuLongPress, MappedInputManager::Button::Confirm, nullptr, 0, 0, 0});
-    inputScript.push_back(render("Select Chapter from long Menu", 4));
-    inputScript.push_back(release(MappedInputManager::Button::Confirm));
-    inputScript.push_back(render("Chapter selection after Menu release", 4));
-    inputScript.push_back(
-        {ScriptActionType::AssertActivity, MappedInputManager::Button::Back, "EpubReaderChapterSelection", 0, 0, 0});
-    addTap(MappedInputManager::Button::Back);
-    inputScript.push_back(render("Reader after long Menu chapter shortcut", 4));
+    if constexpr (!deviceUsesMetalioFrontButtons()) {
+      inputScript.push_back(press(MappedInputManager::Button::Confirm));
+      inputScript.push_back(
+          {ScriptActionType::WaitForMenuLongPress, MappedInputManager::Button::Confirm, nullptr, 0, 0, 0});
+      inputScript.push_back(render("Select Chapter from long Menu", 4));
+      inputScript.push_back(release(MappedInputManager::Button::Confirm));
+      inputScript.push_back(render("Chapter selection after Menu release", 4));
+      inputScript.push_back(
+          {ScriptActionType::AssertActivity, MappedInputManager::Button::Back, "EpubReaderChapterSelection", 0, 0, 0});
+      addTap(MappedInputManager::Button::Back);
+      inputScript.push_back(render("Reader after long Menu chapter shortcut", 4));
+    }
     if (mappedInputManager.hasHomeKey()) {
       for (const auto action : {ScriptActionType::HomeTap, ScriptActionType::HomeLongPress}) {
         inputScript.push_back({action, MappedInputManager::Button::Power, nullptr, 0, 0, 0});
@@ -15225,33 +15557,25 @@ class SimulatorSmokeTest {
       }
 
       const int moreTabX = width / 2;
-      const int drawerTop = height / 2;
-      constexpr int rootRowStep = 60;
-      constexpr int rootRowCenterOffset = 31;
       inputScript.push_back(touchDown(moreTabX, tabY));
       inputScript.push_back(touchRelease(moreTabX, tabY));
       inputScript.push_back(render("Touch Reader Menu More tab", 3));
-      inputScript.push_back(touchDown(width / 2, drawerTop + rootRowStep + rootRowCenterOffset));
-      inputScript.push_back(touchRelease(width / 2, drawerTop + rootRowStep + rootRowCenterOffset));
+      inputScript.push_back(touchReaderDrawerAction(1));
       inputScript.push_back(render("Touch Reader Go to Percent pane", 4));
       inputScript.push_back(assertActivity("EpubReaderDrawer"));
-      inputScript.push_back(touchDown(20, drawerTop + 26));
-      inputScript.push_back(touchRelease(20, drawerTop + 26));
+      inputScript.push_back(touchReaderDrawerAction(-1));
       inputScript.push_back(render("Touch Reader More tab restored", 3));
-      inputScript.push_back(touchDown(width / 2, drawerTop + rootRowStep * 2 + rootRowCenterOffset));
-      inputScript.push_back(touchRelease(width / 2, drawerTop + rootRowStep * 2 + rootRowCenterOffset));
+      inputScript.push_back(touchReaderDrawerAction(2));
       inputScript.push_back(render("Touch Reader Auto Page Turn pane", 4));
       inputScript.push_back(assertActivity("EpubReaderDrawer"));
-      inputScript.push_back(touchDown(20, drawerTop + 26));
-      inputScript.push_back(touchRelease(20, drawerTop + 26));
+      inputScript.push_back(touchReaderDrawerAction(-1));
       inputScript.push_back(render("Touch Reader More tab restored", 3));
       inputScript.push_back(touchDown(width / 2, height * 3 / 4));
       inputScript.push_back(touchMove(width / 2, height - 8));
       inputScript.push_back(touchRelease(width / 2, height - 8));
       inputScript.push_back(render("Reader Menu remains open after in-drawer swipe down", 4));
       inputScript.push_back(assertActivity("EpubReaderDrawer"));
-      inputScript.push_back(touchDown(width / 2, drawerTop - 14));
-      inputScript.push_back(touchRelease(width / 2, drawerTop - 14));
+      inputScript.push_back(touchDrawerHandle(/*tap=*/true));
       inputScript.push_back(render("Reader restored after drawer handle tap", 4));
       inputScript.push_back(assertActivity("EpubReader"));
 
@@ -15482,12 +15806,10 @@ class SimulatorSmokeTest {
       inputScript.push_back(touchRelease(width / 2, height / 4));
       inputScript.push_back(render("Frontlight Panel opened outside Reader", 4));
       inputScript.push_back(assertActivity("FrontlightPanel"));
-      inputScript.push_back(touchDown(width * 9 / 10, height / 2));
-      inputScript.push_back(touchRelease(width * 9 / 10, height / 2));
+      inputScript.push_back(touchFrontlightQuickAction(4));
       inputScript.push_back(render("Reader touchscreen disabled from Frontlight Panel outside Reader", 4));
       inputScript.push_back(assertActivity("FrontlightPanel"));
-      inputScript.push_back(touchDown(width / 2, height - 60));
-      inputScript.push_back(touchRelease(width / 2, height - 60));
+      inputScript.push_back(touchDrawerHandle(/*tap=*/true));
       inputScript.push_back(render("File Browser restored after disabling reader touchscreen", 4));
       inputScript.push_back(assertActivity("FileBrowser"));
       inputScript.push_back(assertTouchscreenDisabled());
@@ -15496,12 +15818,10 @@ class SimulatorSmokeTest {
       inputScript.push_back(touchRelease(width / 2, height / 4));
       inputScript.push_back(render("Frontlight Panel reopened outside Reader", 4));
       inputScript.push_back(assertActivity("FrontlightPanel"));
-      inputScript.push_back(touchDown(width * 9 / 10, height / 2));
-      inputScript.push_back(touchRelease(width * 9 / 10, height / 2));
+      inputScript.push_back(touchFrontlightQuickAction(4));
       inputScript.push_back(render("Reader touchscreen enabled from Frontlight Panel outside Reader", 4));
       inputScript.push_back(assertActivity("FrontlightPanel"));
-      inputScript.push_back(touchDown(width / 2, height - 60));
-      inputScript.push_back(touchRelease(width / 2, height - 60));
+      inputScript.push_back(touchDrawerHandle(/*tap=*/true));
       inputScript.push_back(render("File Browser restored after enabling reader touchscreen", 4));
       inputScript.push_back(assertActivity("FileBrowser"));
       inputScript.push_back(assertTouchscreenEnabled());
@@ -15771,16 +16091,36 @@ class SimulatorSmokeTest {
         mappedInputManager.simulatorInjectTouchDown(action.x, action.y);
 #endif
         break;
-      case ScriptActionType::TouchDrawerHandle:
+      case ScriptActionType::TouchDrawerHandle: {
 #if CROSSINK_APP_CAP_TOUCH
+        const auto touchHandle = [&](const auto& handle) {
+          if (handle.width <= 0 || handle.height <= 0) fail("Drawer handle has no published target");
+          const int x = handle.x + handle.width / 2;
+          const int y = handle.y + handle.height / 2;
+          mappedInputManager.simulatorInjectTouchDown(x, y);
+          if (action.x) inputScript.insert(inputScript.begin() + scriptIndex, touchRelease(x, y));
+        };
         if (auto* panel = dynamic_cast<FrontlightPanelActivity*>(activityManager.simulatorCurrentActivity())) {
-          const auto handle = panel->simulatorHandleRect();
-          mappedInputManager.simulatorInjectTouchDown(handle.x + handle.width / 2, handle.y + handle.height / 2);
+          touchHandle(panel->simulatorHandleRect());
         } else if (auto* drawer = dynamic_cast<EpubReaderDrawerActivity*>(activityManager.simulatorCurrentActivity())) {
-          const auto handle = drawer->simulatorHandleRect();
-          mappedInputManager.simulatorInjectTouchDown(handle.x + handle.width / 2, handle.y + handle.height / 2);
+          touchHandle(drawer->simulatorHandleRect());
         } else {
           fail("No visible drawer handle for touch gesture");
+        }
+#endif
+        break;
+      }
+      case ScriptActionType::TouchReaderDrawerAction:
+#if CROSSINK_APP_CAP_TOUCH
+        if (auto* drawer = dynamic_cast<EpubReaderDrawerActivity*>(activityManager.simulatorCurrentActivity())) {
+          const auto hit = drawer->simulatorActionRect(action.x);
+          if (hit.width <= 0 || hit.height <= 0) fail("Reader drawer action has no published target");
+          const int x = hit.x + hit.width / 2;
+          const int y = hit.y + hit.height / 2;
+          mappedInputManager.simulatorInjectTouchDown(x, y);
+          inputScript.insert(inputScript.begin() + scriptIndex, touchRelease(x, y));
+        } else {
+          fail("No reader drawer for its touch action");
         }
 #endif
         break;

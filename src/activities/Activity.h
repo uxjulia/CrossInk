@@ -43,6 +43,10 @@ class Activity {
   virtual void loop() {}
 
   virtual void render(RenderLock&&) {}
+#if CROSSINK_HAS_NATIVE_GRAY16
+  // Book pages and full-screen images keep their own display transactions.
+  virtual bool wantsNativeGrayFrame() const { return !isReaderActivity(); }
+#endif
   // Optional work on the render task with the render lock held. The current
   // frame and touch targets stay in place.
   virtual void renderIdle() {}
@@ -99,11 +103,23 @@ class Activity {
   virtual bool allowGlobalHomeGesture() const { return true; }
   // Activities with a modal can keep global gestures from acting behind it.
   virtual bool blocksGlobalInput() const { return false; }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Only overlays opened by a live drag may inherit the outgoing screen's touch.
+  virtual bool continuesTouchOnPush() const { return false; }
+#endif
   // Lists that own vertical swipes can opt out of the global bottom-edge
   // Home gesture while retaining the capacitive Home key on X4 Pro.
   virtual bool allowGlobalHomeSwipeGesture() const { return true; }
   // Let overlays consume the global Home gesture as a dismiss action.
   virtual bool handleHomeGesture() { return false; }
+  // Unwind all the way to the book without accepting a dialog. Editors that
+  // already saved changes can still pass their relayout payload to the parent.
+  virtual void cancelForHomeReader() {
+    ActivityResult cancelled;
+    cancelled.isCancelled = true;
+    setResult(std::move(cancelled));
+    finish();
+  }
   virtual bool canSnapshotForSleepOverlay() const { return false; }
   // Activity-specific swipe actions (chapter and font commands). Global
   // frontlight commands are handled by ActivityManager before this callback.
@@ -117,7 +133,7 @@ class Activity {
   virtual void cancelPendingReaderPinch() {}
 #endif
   virtual bool openReaderSettingsMenu() { return false; }
-  virtual bool handleShortcutAction(uint8_t) { return false; }
+  virtual bool handleShortcutAction(uint8_t, bool = false) { return false; }
   virtual bool handleShortcutAction(CrossPointSettings::SHORT_PWRBTN) { return false; }
   virtual std::string getCurrentBookPath() const { return {}; }
   virtual std::string getCurrentBookTitle() const { return {}; }

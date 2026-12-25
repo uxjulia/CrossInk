@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "DeviceUiScale.h"
 #include "themes/BaseTheme.h"
 
 class GfxRenderer;
@@ -13,7 +14,9 @@ class GfxRenderer;
 namespace TouchActionButtons {
 
 constexpr size_t kMaxButtons = 4;
-constexpr int kDefaultHeight = 56;
+// Scale the tap rectangle with display density, leaving labels unchanged.
+constexpr int heightForDensity(const int standardHeight) { return device_ui::pixels(standardHeight); }
+constexpr int kDefaultHeight = heightForDensity(56);
 constexpr int kDefaultGap = 16;
 
 struct Layout {

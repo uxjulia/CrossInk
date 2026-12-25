@@ -202,7 +202,14 @@ bool HalClock::writeDateTimeToRTC(uint16_t year, uint8_t month, uint8_t day, uin
   dt.hour = hour;
   dt.minute = minute;
   dt.second = second;
-  if (!_sdkRtc.set(dt)) {
+  bool wroteRtc = _sdkRtc.set(dt);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (!wroteRtc) {
+    delay(10);
+    wroteRtc = _sdkRtc.set(dt);
+  }
+#endif
+  if (!wroteRtc) {
     LOG_ERR("CLK", "Failed to write date/time to SDK RTC");
     return false;
   }

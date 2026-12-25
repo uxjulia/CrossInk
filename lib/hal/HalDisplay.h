@@ -6,6 +6,13 @@
 #include <freertos/semphr.h>
 #endif
 
+// The S31 SDK exposes native packed grayscale. Other panels keep their existing paths.
+#if !defined(SIMULATOR) && defined(FREEINK_HAS_GRAY16) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+#define CROSSINK_HAS_NATIVE_GRAY16 1
+#else
+#define CROSSINK_HAS_NATIVE_GRAY16 0
+#endif
+
 class HalDisplay {
  public:
   using GrayscaleMode = freeink::GrayscaleMode;
@@ -26,6 +33,12 @@ class HalDisplay {
     HALF_REFRESH,  // Half refresh (1720ms) - balanced quality and speed
     FAST_REFRESH   // Fast refresh using custom LUT
   };
+
+#if CROSSINK_HAS_NATIVE_GRAY16
+  bool supportsNativeGray16() const;
+  bool displayNativeGray16(uint8_t* pixels, bool fast);
+  bool setNativeGray16Levels(const uint8_t (*levels)[3]);
+#endif
 
   bool displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, bool turnOffScreen = false);
 

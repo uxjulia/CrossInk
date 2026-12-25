@@ -1,4 +1,5 @@
 #pragma once
+
 #include <Epub/RuledLineLayout.h>
 #include <Txt.h>
 
@@ -9,6 +10,7 @@
 #include "BookLoadingFeedback.h"
 #include "CrossPointSettings.h"
 #include "DeferredGrayscale.h"
+#include "HapticFeedback.h"
 #include "PluginReaderEvents.h"
 #include "ReaderButtonShortcuts.h"
 #include "ReaderProgressSaveDebouncer.h"
@@ -83,7 +85,8 @@ class TxtReaderActivity final : public Activity {
 
   void renderPage();
   void renderStatusBar() const;
-  void requestPageTurn(bool previous, bool next);
+  void requestPageTurn(bool previous, bool next,
+                       haptic_feedback::PageInput input = haptic_feedback::PageInput::Mechanical);
 
   void initializeReader();
   static size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOffset, size_t fileSize,
@@ -171,7 +174,7 @@ class TxtReaderActivity final : public Activity {
   bool canSnapshotForSleepOverlay() const override { return true; }
   bool allowPowerAsConfirmInReaderMode() const override { return quickActionsPopup.isActive(); }
   bool blocksGlobalInput() const override { return quickActionsPopup.isActive(); }
-  bool handleShortcutAction(uint8_t action) override;
+  bool handleShortcutAction(uint8_t action, bool fromTouch = false) override;
   bool handleShortcutAction(CrossPointSettings::SHORT_PWRBTN action) override;
   std::string getCurrentBookPath() const override { return txt ? txt->getPath() : std::string{}; }
   std::string getCurrentBookTitle() const override { return txt ? txt->getTitle() : std::string{}; }

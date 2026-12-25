@@ -150,6 +150,9 @@ uint8_t enumDisplayIndexForWeb(const SettingInfo& setting, uint8_t rawValue) {
 }
 
 bool isWebSettingAvailable(const SettingInfo& setting) {
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    if (setting.valuePtr == &CrossPointSettings::longPressMenuAction) return false;
+  }
   if (setting.nameId == StrId::STR_INDEXING_METHOD && !CrossPointSettings::fullSectionIndexingAvailable()) return false;
   if (isTiltPageTurnSetting(setting) && !QuickActions::supportsTiltPageTurn()) return false;
   // These on-device sliders include an explicit Default notch, not a raw millisecond range.
@@ -1935,6 +1938,12 @@ void CrossPointWebServer::handleGetSettings() const {
       doc["name"] = sideButtonGroupLabel(up) + " " + I18N.get(s.nameId);
     } else if (settingKeyIs(s, "homeButtonDoubleTapAction")) {
       doc["name"] = I18N.get(StrId::STR_DOUBLE_TAP_HOME_SHORTCUT);
+    } else if (settingKeyIs(s, "frontButtonLeftDouble") || settingKeyIs(s, "frontButtonRightDouble")) {
+      const auto direction = settingKeyIs(s, "frontButtonLeftDouble") ? StrId::STR_DIR_LEFT : StrId::STR_DIR_RIGHT;
+      doc["name"] = std::string(I18N.get(s.nameId)) + " " + I18N.get(direction);
+    } else if (settingKeyIs(s, "sideShortcutPressAction") || settingKeyIs(s, "sideShortcutDoubleTapAction") ||
+               settingKeyIs(s, "sideShortcutLongPressAction")) {
+      doc["name"] = std::string(I18N.get(StrId::STR_SIDE_SHORTCUT)) + " " + I18N.get(s.nameId);
     } else {
       doc["name"] = I18N.get(s.nameId);
     }

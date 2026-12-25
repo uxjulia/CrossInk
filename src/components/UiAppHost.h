@@ -37,7 +37,7 @@ class UiAppHost {
     if (!ready.load(std::memory_order_acquire)) return false;
     const auto snapshot = touchSnapshotFrom(input);
     if (!snapshot.touchPressed && !snapshot.touchReleased && !snapshot.touchHeld) return false;
-    event = app.route(snapshot);
+    event = routeUiWithHaptics(app, snapshot);
     return true;
   }
 

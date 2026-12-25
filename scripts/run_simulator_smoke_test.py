@@ -620,6 +620,8 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSPOINT_SIM_INPUT_SCRIPT"] = "5000:POWER:80;6000:POWER:80;8000:POWER:80;8420:POWER:80"
         if args.centered_status_bar:
             env["CROSSINK_SIMULATOR_SMOKE_CENTERED_STATUS_BAR"] = "1"
+        if args.battery_icon:
+            env["CROSSINK_SIMULATOR_SMOKE_BATTERY_ICON"] = "1"
         if args.status_bar_feature:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_FEATURE"] = "1"
         if args.status_bar_captures:
@@ -1030,7 +1032,7 @@ def parse_args() -> argparse.Namespace:
                         help="Bold-only EPUB whose regular body face initially fails to load")
     parser.add_argument("--publisher-font-recovery-book",
                         help="Same EPUB after repairing the regular body face")
-    parser.add_argument("--env", choices=("simulator", "simulator-X3", "x4-classic-simulator", "sticky-simulator", "x4-pro-simulator"), default="simulator",
+    parser.add_argument("--env", choices=("simulator", "simulator-X3", "x4-classic-simulator", "sticky-simulator", "x4-pro-simulator", "metalio-eink4-plus-simulator"), default="simulator",
                         help="PlatformIO simulator environment to build and run")
     parser.add_argument("--status-bar-lifecycle", action="store_true", help="Exercise reader settings return and reflow")
     charging = parser.add_mutually_exclusive_group()
@@ -1046,6 +1048,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chapter-percentage", action="store_true", help="Check chapter percentage slot selection, removal, reload and rendered formats")
     parser.add_argument("--double-press-shortcuts", action="store_true", help="Check Power and Side double-press shortcut handling")
     parser.add_argument("--centered-status-bar", action="store_true", help="Check Center Status Bar and Separator rows, popups and persistence")
+    parser.add_argument("--battery-icon", action="store_true", help="Check battery fill at standard and device-scaled sizes")
     parser.add_argument("--status-bar-feature", action="store_true", help="Check status bar visibility, independent sizes, disk reload and rendered theme/orientation matrix")
     parser.add_argument("--theme-calibration", action="store_true", help="Check Minimal/Dashboard home and sleep artwork against calibrated bounds")
     parser.add_argument("--screen-calibration", action="store_true", help="Check screen calibration button/touch editing, save, cancel, reset and rotations")
@@ -1125,7 +1128,7 @@ def parse_args() -> argparse.Namespace:
         args.book = str(ROOT / "test" / "epubs" / "font-prewarm-benchmark.epub")
     if args.touch_availability and args.env not in ("sticky-simulator", "x4-pro-simulator"):
         parser.error("--touch-availability requires a touch simulator")
-    if args.settings_back and args.env not in ("x4-pro-simulator", "sticky-simulator"):
+    if args.settings_back and args.env not in ("x4-pro-simulator", "sticky-simulator", "metalio-eink4-plus-simulator"):
         parser.error("--settings-back requires a touch simulator profile")
     if args.font_browser_return and (not args.font_dir or not args.font_family):
         parser.error("--font-browser-return requires --font-dir and --font-family")

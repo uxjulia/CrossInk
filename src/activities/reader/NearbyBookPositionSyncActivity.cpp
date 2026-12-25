@@ -1057,7 +1057,7 @@ bool NearbyBookPositionSyncActivity::sendPacket(const PacketType type, const uin
   } else if (type == PacketType::POSITION || type == PacketType::APPLY) {
     if (!serializePosition(localPosition_, payload, packet.size() - PACKET_HEADER_BYTES, payloadLength)) return false;
   } else if (type == PacketType::NAME) {
-    const char* name = SETTINGS.getEffectiveDeviceName();
+    const char* name = SETTINGS.getShortDeviceName();
     payloadLength = std::min(std::strlen(name), MAX_DEVICE_NAME_BYTES);
     if (payloadLength < CrossPointSettings::MIN_DEVICE_NAME_LENGTH) return false;
     memcpy(payload, name, payloadLength);

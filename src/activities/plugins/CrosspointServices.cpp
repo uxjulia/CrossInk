@@ -594,13 +594,14 @@ int CrosspointServices::bookCover(const char* path, uint32_t height, uint8_t* ou
   uint8_t* px = out + 4;
   memset(px, 0, stride * static_cast<uint32_t>(h));
   static const uint8_t BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  const size_t rowCapacity = static_cast<size_t>(w) * 4 + 16;
   auto gray = makeUniqueNoThrow<uint8_t[]>(w);
-  auto rowbuf = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(w) * 4 + 16);
+  auto rowbuf = makeUniqueNoThrow<uint8_t[]>(rowCapacity);
   if (!gray || !rowbuf) return DSN_ERR_IO;
   for (int y = 0; y < h; ++y) {
     // A mid-image row failure would otherwise return a half-zeroed bitmap as
     // complete; fall back to the placeholder like every other failure here.
-    if (bmp.readRowGray(y, gray.get(), rowbuf.get()) != BmpReaderError::Ok)
+    if (bmp.readRowGray(y, gray.get(), static_cast<size_t>(w), rowbuf.get(), rowCapacity) != BmpReaderError::Ok)
       return packPlaceholderCover(out, cap, pw, ph);
     uint8_t* line = px + static_cast<uint32_t>(y) * stride;
     for (int x = 0; x < w; ++x)

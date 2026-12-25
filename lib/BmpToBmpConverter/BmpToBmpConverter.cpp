@@ -115,7 +115,8 @@ bool BmpToBmpConverter::bmpFileToBmpStream(HalFile& bmpFile, Print& bmpOut, cons
     if (loaded[0] == y) return rows[0];
     if (loaded[1] == y) return rows[1];
     const int slot = loaded[0] == keep ? 1 : 0;
-    if (src.readRowGray(layout.sourceY + y, rows[slot], raw.get()) != BmpReaderError::Ok) {
+    if (src.readRowGray(layout.sourceY + y, rows[slot], src.getWidth(), raw.get(), src.getRowBytes()) !=
+        BmpReaderError::Ok) {
       LOG_ERR("BMP", "Failed to read source row %d", y);
       return nullptr;
     }

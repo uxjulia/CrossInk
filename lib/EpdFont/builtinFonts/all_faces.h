@@ -45,3 +45,8 @@
 #include <builtinFonts/inter_12_bold.h>
 #include <builtinFonts/inter_12_regular.h>
 #include <builtinFonts/inter_8_regular.h>
+#include <builtinFonts/inter_15_bold.h>
+#include <builtinFonts/inter_15_regular.h>
+#include <builtinFonts/inter_18_bold.h>
+#include <builtinFonts/inter_18_regular.h>
+#include <builtinFonts/ui_symbols_15.h>

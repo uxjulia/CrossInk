@@ -1,0 +1,5 @@
+# Native high-density masks. Regenerate from the same pinned SVGs as touchHeaderIcons.h:
+# python3 scripts/generate_icons.py --library lucide --sizes 48 --stroke-width 3 --manifest src/components/icons/denseTouchHeaderIcons.manifest --out src/components/icons/denseTouchHeaderIcons.h
+# clang-format -i the output.
+back = chevron-left
+close = x

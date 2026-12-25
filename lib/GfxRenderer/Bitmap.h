@@ -72,7 +72,9 @@ class Bitmap {
   BmpReaderError readNextRow(uint8_t* data, uint8_t* rowBuffer) const;
   BmpReaderError rewindToData() const;
   // Unprocessed luminance of display-order row y (0 = top), without changing dither state.
-  BmpReaderError readRowGray(int y, uint8_t* gray, uint8_t* rowBuffer) const;
+  BmpReaderError readRowGray(int y, uint8_t* gray, size_t grayCapacity, uint8_t* rowBuffer, size_t rowCapacity) const;
+  int getSourceWidth() const { return width; }
+  int getSourceHeight() const { return height; }
   bool hasNativePalette() const { return nativePalette; }
   // Downsample high-color images before error diffusion. This is intentionally
   // limited to smaller output dimensions; the renderer still handles upscale.

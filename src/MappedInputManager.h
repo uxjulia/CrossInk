@@ -80,6 +80,13 @@ class MappedInputManager {
   // Publish while holding RenderLock, before drawing can temporarily rotate the renderer.
   void setMenuMode(bool enabled);
   bool isMenuMode() const { return navigationContext.load(std::memory_order_relaxed) & MENU_MODE; }
+  // The main loop claims only the physical Side Shortcut while its global
+  // action is enabled. Other inputs still follow their ordinary mappings.
+  void setSideShortcutFrame(bool claimed, bool replaySelect) {
+    sideShortcutClaimed = claimed;
+    sideShortcutReplaySelect = replaySelect;
+  }
+  bool wasSideShortcutSelectReleased() const;
   void setPowerAsConfirmInReaderMode(bool enabled) { powerAsConfirmInReaderMode = enabled; }
 #if CROSSINK_APP_CAP_TOUCH
   void setReaderTouchscreenOverride(bool enabled) { readerTouchscreenOverride = enabled; }
@@ -114,6 +121,9 @@ class MappedInputManager {
   bool wasPressed(Button button) const;
   bool wasReleased(Button button) const;
   void injectRelease(Button button) const { injectedReleases[static_cast<size_t>(button)] = true; }
+  // True only for a Metalio front capacitive key, not an emulated screen
+  // button, an injected shortcut or a mechanical fallback for the same action.
+  bool isCapacitiveFrontEdge(Button button, bool released) const;
   bool hasInjectedRelease(Button button) const { return injectedReleases[static_cast<size_t>(button)]; }
   void clearInjectedReleases() const { injectedReleases.fill(false); }
   bool isPressed(Button button) const;
@@ -196,8 +206,6 @@ class MappedInputManager {
   // key's press edge; everywhere else it's the bottom-edge up-swipe.
   bool wasHomeGesture() const;
   // Deliver a delayed capacitive Home-key tap through the usual activity route.
-  void queueDeferredHomeGesture() { deferredHomeGesture = true; }
-  void clearDeferredHomeGesture() const { deferredHomeGesture = false; }
   // Contextual menu intent: X4 Pro and Picco use the bottom-edge up-swipe;
   // other boards keep the top-edge down-swipe.
   bool wasMenuGesture() const;
@@ -253,8 +261,6 @@ class MappedInputManager {
   constexpr bool wasLeftEdgeGesture() const { return false; }
   constexpr bool wasBottomEdgeUpSwipe() const { return false; }
   constexpr bool wasHomeGesture() const { return false; }
-  constexpr void queueDeferredHomeGesture() {}
-  constexpr void clearDeferredHomeGesture() const {}
   constexpr bool wasMenuGesture() const { return false; }
   constexpr bool wasLightPanelGesture() const { return false; }
   constexpr bool wasReaderMenuGesture() const { return false; }
@@ -282,6 +288,7 @@ class MappedInputManager {
   uint32_t buttonSampleTime() const;
   bool isSideButtonSwapActive() const;
   // Resolve the long-press action for the physical key behind a reader navigation direction.
+  uint8_t readerFrontDoubleAction(Button button) const;
   uint8_t readerNavigationLongAction(Button button) const;
   // Resolve only short page turns; menu input and long-press shortcuts keep their mappings.
   uint8_t readerPageTurnAction(Button button, uint8_t originalAction) const;
@@ -315,6 +322,8 @@ class MappedInputManager {
   // One atomic snapshot keeps the input context and its stable screen rotation together.
   std::atomic<uint8_t> navigationContext{0};
   uint8_t menuOrientation() const { return navigationContext.load(std::memory_order_relaxed) & (MENU_MODE - 1); }
+  bool sideShortcutClaimed = false;
+  bool sideShortcutReplaySelect = false;
   bool powerAsConfirmInReaderMode = false;
 #if CROSSINK_APP_CAP_TOUCH
   bool usesFrontlightSwipeLayout() const;
@@ -345,7 +354,6 @@ class MappedInputManager {
   mutable std::array<bool, BUTTON_COUNT> injectedReleases{};
 #if CROSSINK_APP_CAP_TOUCH
   mutable bool suppressTouchTap = false;
-  mutable bool deferredHomeGesture = false;
 #endif
 #ifdef SIMULATOR
   std::array<bool, BUTTON_COUNT> simulatorPressed{};

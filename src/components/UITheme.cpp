@@ -40,9 +40,9 @@ int displayStatusBarHeightIncrease(const uint8_t textSize) {
   // Keep metric consumers independent of renderer initialization and reader size.
   switch (textSize) {
     case 1:
-      return 25 + 4 - 19;
+      return device_ui::pixels(25 + 4 - 19);
     case 2:
-      return 30 + 4 - 19;
+      return device_ui::pixels(30 + 4 - 19);
     default:
       return 0;
   }
@@ -335,7 +335,9 @@ int UITheme::getDisplayStatusBarHeightIncrease() {
 int UITheme::getDisplayStatusBarTextHeight(const GfxRenderer& renderer) {
   const int baseline = getInstance().getMetrics().statusBarVerticalMargin;
   const int fontId = getDisplayStatusBarFontId();
-  return fontId == SMALL_FONT_ID ? baseline : std::max(baseline, renderer.getLineHeight(fontId) + 4);
+  return !device_ui::scaled && fontId == SMALL_FONT_ID
+             ? baseline
+             : std::max(baseline, renderer.getLineHeight(fontId) + device_ui::pixels(4));
 }
 
 int UITheme::getReaderStatusBarFontId() {
@@ -352,9 +354,9 @@ int UITheme::getReaderStatusBarFontId() {
 int UITheme::getReaderStatusBarTextHeight(const GfxRenderer& renderer) {
   const int defaultHeight = getInstance().getMetrics().statusBarVerticalMargin;
   const int fontId = getReaderStatusBarFontId();
-  if (fontId == SMALL_FONT_ID) return defaultHeight;
+  if (!device_ui::scaled && fontId == SMALL_FONT_ID) return defaultHeight;
   // Include ascenders and descenders, with room to center the line in the bar.
-  constexpr int textPadding = 4;
+  constexpr int textPadding = device_ui::pixels(4);
   return std::max(defaultHeight, renderer.getLineHeight(fontId) + textPadding);
 }
 
@@ -368,9 +370,10 @@ int UITheme::getReaderStatusBarHeight(const ReaderStatusBarPosition position, co
   const auto config = overrideConfig ? *overrideConfig : SETTINGS.readerStatusBar(position);
   if (config.hidden) return 0;
   const bool hasText = config.hasTextItems(halClock.isAvailable());
-  const int progressSpace = config.progressBar != CrossPointSettings::HIDE_PROGRESS
-                                ? static_cast<int>((config.progressBarThickness + 1) * 2) + metrics.progressBarMarginTop
-                                : 0;
+  const int progressSpace =
+      config.progressBar != CrossPointSettings::HIDE_PROGRESS
+          ? device_ui::pixels((config.progressBarThickness + 1) * 2) + metrics.progressBarMarginTop
+          : 0;
   return readerStatusBarTotalHeight(position, hasText, progressSpace, getReaderStatusBarTextHeight(renderer));
 }
 
@@ -380,7 +383,7 @@ int UITheme::getReaderProgressBarHeight(const ReaderStatusBarPosition position) 
   const ThemeMetrics& metrics = UITheme::getInstance().getMetrics();
   const auto config = SETTINGS.readerStatusBar(position);
   return !config.hidden && config.progressBar != CrossPointSettings::HIDE_PROGRESS
-             ? static_cast<int>((config.progressBarThickness + 1) * 2) + metrics.progressBarMarginTop
+             ? device_ui::pixels((config.progressBarThickness + 1) * 2) + metrics.progressBarMarginTop
              : 0;
 }
 

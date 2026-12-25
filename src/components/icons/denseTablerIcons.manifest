@@ -1,0 +1,4 @@
+# Native high-density masks from the same pinned sources as tablerIcons.h.
+# python3 scripts/generate_icons.py --library tabler-filled --sizes 36 --manifest src/components/icons/denseTablerIcons.manifest --out src/components/icons/denseTablerIcons.h
+# clang-format -i the output.
+tabler-moon-filled = moon

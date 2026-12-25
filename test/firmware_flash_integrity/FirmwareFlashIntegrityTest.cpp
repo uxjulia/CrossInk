@@ -3,6 +3,9 @@
 #include <HalStorage.h>
 #include <OtaBootSwitch.h>
 #include <esp_ota_ops.h>
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <esp_app_desc.h>
+#endif
 #include <openssl/sha.h>
 
 #include <algorithm>
@@ -28,6 +31,10 @@ esp_ota_img_states_t runningState;
 std::vector<uint8_t> bytes;
 std::array<uint8_t, slotSize> inactive;
 int cases;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr char matchedIdf[] = "v6.1-803-g94639ab7251";
+const char* installedIdf;
+#endif
 
 void reset(bool fromB = false) {
   a = {0, 16, 0x10000, slotSize, "ota0"};
@@ -45,6 +52,9 @@ void reset(bool fromB = false) {
   runningMagic = 0xe9;
   inactive.fill(0xa5);
   Storage.sd = &bytes;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  installedIdf = matchedIdf;
+#endif
 }
 
 void prepare(bool trailer = true, unsigned candidateChip = chip, const char* tag = board_tag::TAG) {
@@ -56,6 +66,12 @@ void prepare(bool trailer = true, unsigned candidateChip = chip, const char* tag
   bytes[23] = trailer;
   std::memcpy(&bytes[28], &payload, sizeof(payload));
   for (size_t i = 32; i < bytes.size(); ++i) bytes[i] = static_cast<uint8_t>(i + i / 256);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  esp_app_desc_t desc{};
+  desc.magic_word = ESP_APP_DESC_MAGIC_WORD;
+  std::memcpy(desc.idf_ver, matchedIdf, sizeof(matchedIdf));
+  std::memcpy(bytes.data() + 32, &desc, sizeof(desc));
+#endif
   if (tag) std::memcpy(bytes.data() + 32 + 4090, tag, strlen(tag));  // split tag between reads
   uint8_t checksum = 0xef;
   for (size_t i = 32; i < bytes.size(); ++i) checksum ^= bytes[i];
@@ -84,6 +100,12 @@ void healthyImages() {
       for (bool tagged : {false, true}) {
         reset(fromB);
         prepare(trailer, chip, tagged ? board_tag::TAG : nullptr);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        if (!tagged) {
+          expectPath(Result::WRONG_BOARD, true);
+          continue;
+        }
+#endif
         expectPath(Result::OK);
         assert(std::equal(bytes.begin(), bytes.end(), inactive.begin()));
         assert(writes == reads && reads > 16);
@@ -93,6 +115,14 @@ void healthyImages() {
 }
 
 void independentTargetAndValidation() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  for (const char* version : {"v6.1-incompatible", static_cast<const char*>(nullptr)}) {
+    reset();
+    installedIdf = version;
+    prepare();
+    expectPath(Result::BOOTLOADER_MISMATCH, true);
+  }
+#endif
   const unsigned otherChip = chip == 5 ? 9 : 5;
   for (unsigned problem = 0; problem < 3; ++problem) {
     for (bool correct : {false, true}) {
@@ -254,6 +284,15 @@ void ioAndInterruption() {
   }
 }
 }  // namespace
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+int esp_ota_get_bootloader_description(const esp_partition_t* bootloader, esp_bootloader_desc_t* desc) {
+  assert(!bootloader);  // The primary bootloader, not the running app partition.
+  if (!installedIdf) return ESP_ERR_NOT_FOUND;
+  std::strncpy(desc->idf_ver, installedIdf, sizeof(desc->idf_ver));
+  return ESP_OK;
+}
+#endif
 
 const esp_partition_t* esp_ota_get_running_partition() { return running; }
 const esp_partition_t* esp_ota_get_boot_partition() { return boot; }

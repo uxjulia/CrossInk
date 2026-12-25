@@ -5,7 +5,7 @@
 class GfxRenderer;
 
 namespace RoundedRaffMetrics {
-constexpr ThemeMetrics values = {.batteryWidth = 15,
+constexpr ThemeMetrics rawDef = {.batteryWidth = 15,
                                  .batteryHeight = 12,
                                  .topPadding = 0,
                                  .batteryBarHeight = 45,
@@ -84,7 +84,8 @@ constexpr ThemeMetrics values = {.batteryWidth = 15,
                                  .textFieldNormalThickness = 2,
                                  .textFieldCursorThickness = 3,
                                  .textFieldLineEndOffset = -1};
-}
+constexpr ThemeMetrics values = scaleDeviceUiMetrics(rawDef);
+}  // namespace RoundedRaffMetrics
 
 class RoundedRaffTheme : public BaseTheme {
  public:

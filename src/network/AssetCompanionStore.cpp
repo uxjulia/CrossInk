@@ -4,9 +4,9 @@
 #include <AssetCompanionIndex.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <MbedTlsSha256.h>
 #include <Memory.h>
 #include <TransferWriteCheckpoint.h>
-#include <mbedtls/sha256.h>
 
 #include <cstdio>
 #include <cstring>

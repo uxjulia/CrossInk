@@ -10,7 +10,7 @@ constexpr int coverWidthForHeight(const int coverHeight) {
 }
 
 constexpr ThemeMetrics makeValues() {
-  ThemeMetrics v = LyraMetrics::values;
+  ThemeMetrics v = LyraMetrics::rawDef;
   v.homeTopPadding = 50;
   v.homeCoverHeight = 583;
   v.homeCoverTileHeight = 690;
@@ -21,7 +21,8 @@ constexpr ThemeMetrics makeValues() {
   return v;
 }
 
-constexpr ThemeMetrics values = makeValues();
+constexpr ThemeMetrics rawDef = makeValues();
+constexpr ThemeMetrics values = scaleDeviceUiMetrics(rawDef);
 constexpr int homeCoverWidth = coverWidthForHeight(values.homeCoverHeight);
 constexpr int homeCoverImageWidth = homeCoverWidth;
 constexpr int homeCoverImageHeight = 525;

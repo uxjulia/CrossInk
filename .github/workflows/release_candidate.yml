@@ -34,6 +34,8 @@ jobs:
             firmware: firmware-picco
           - environment: eego_a4
             firmware: firmware-eego_a4
+          - environment: metalio-eink4-plus
+            firmware: firmware-metalio-eink4-plus
     env:
       RC_BRANCH: ${{ github.ref_name }}
       RC_HASH: ${{ inputs.source_commit || github.sha }}
@@ -49,14 +51,10 @@ jobs:
           ref: ${{ github.sha }}
           path: .release-verifier
           persist-credentials: false
-          sparse-checkout: scripts/verify_release_firmware.py
+          sparse-checkout: |
+            scripts/verify_release_firmware.py
+            .github/actions/setup-platformio
           sparse-checkout-cone-mode: false
-
-      # Resolve the action from this workflow's commit, even for older firmware sources.
-      - uses: $/.github/actions/setup-platformio
-        with:
-          cache-scope: ${{ matrix.environment }}
-          cache-packages: 'false'
 
       - name: Resolve release-candidate metadata
         id: metadata
@@ -76,13 +74,35 @@ jobs:
           echo "RC_HASH_SHORT=$hash_short" >> "$GITHUB_ENV"
           echo "RC_TAG=$rc_tag" >> "$GITHUB_ENV"
 
+      - name: Check whether this source has the selected device
+        id: env-support
+        shell: bash
+        env:
+          BUILD_ENV: ${{ matrix.environment }}
+        run: |
+          if [ "$BUILD_ENV" = metalio-eink4-plus ] && ! grep -Fxq '[env:metalio-eink4-plus]' platformio.ini; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Resolve the action from this workflow's commit, even for older firmware sources.
+      - if: steps.env-support.outputs.enabled == 'true'
+        uses: ./.release-verifier/.github/actions/setup-platformio
+        with:
+          cache-scope: ${{ matrix.environment }}
+          core-version: ${{ matrix.environment == 'metalio-eink4-plus' && '6.2.0' || '6.1.19' }}
+          cache-packages: 'false'
+
       - name: Set version from branch
+        if: steps.env-support.outputs.enabled == 'true'
         shell: bash
         run: |
           # Use the ignored PlatformIO override so About reports the checkout's Git state.
           printf '[crossink]\nversion = %s-RC\n' "$RC_BRANCH_RAW" > platformio.local.ini
 
       - name: Build CrossInk
+        if: steps.env-support.outputs.enabled == 'true'
         shell: bash
         env:
           CROSSINK_RELEASE_VERSION: "1"
@@ -90,9 +110,15 @@ jobs:
           CROSSINK_FONT_BASE_URL: ${{ vars.CROSSINK_FONT_BASE_URL }}
           CROSSINK_RC_BRANCH: ${{ env.RC_BRANCH_RAW }}
           CROSSINK_RC_HASH: ${{ env.RC_HASH_SHORT }}
-        run: pio run -j1 -e ${{ matrix.environment }}
+        run: |
+          if [ "${{ matrix.environment }}" = metalio-eink4-plus ]; then
+            pio run -j1 -e ${{ matrix.environment }} -t buildprog -t release-boot-app0
+          else
+            pio run -j1 -e ${{ matrix.environment }}
+          fi
 
       - name: Verify firmware and record build provenance
+        if: steps.env-support.outputs.enabled == 'true'
         env:
           BUILD_ENV: ${{ matrix.environment }}
           FIRMWARE: ${{ matrix.firmware }}
@@ -103,22 +129,40 @@ jobs:
           CROSSINK_RC_HASH: ${{ env.RC_HASH_SHORT }}
         run: |
           build=".pio/build/$BUILD_ENV"
+          boot_app0_args=()
+          if [ "$BUILD_ENV" = metalio-eink4-plus ]; then
+            cp "$build/boot_app0.bin" "$build/boot-app0-$BUILD_ENV-$RC_TAG.bin"
+            boot_app0_args=(--boot-app0 "$build/boot-app0-$BUILD_ENV-$RC_TAG.bin")
+          fi
+          filename="$FIRMWARE-$RC_BRANCH_SAFE-$RC_HASH_SHORT-RC.bin"
+          if [ "$BUILD_ENV" = metalio-eink4-plus ]; then
+            cp "$build/$filename" "$build/$FIRMWARE-$RC_TAG.bin"
+            filename="$FIRMWARE-$RC_TAG.bin"
+            cp "$build/bootloader.bin" "$build/bootloader-$BUILD_ENV-$RC_TAG.bin"
+            cp "$build/partitions.bin" "$build/partitions-$BUILD_ENV-$RC_TAG.bin"
+          fi
+          echo "RC_FIRMWARE_ASSET=$filename" >> "$GITHUB_ENV"
           python3 .release-verifier/scripts/verify_release_firmware.py record \
             --source "$RC_HASH" --environment "$BUILD_ENV" \
-            --binary "$build/$FIRMWARE-$RC_BRANCH_SAFE-$RC_HASH_SHORT-RC.bin" \
+            --binary "$build/$filename" \
             --elf "$build/firmware.elf" --partitions "$build/partitions.bin" \
-            --bootloader "$build/bootloader.bin"
+            --bootloader "$build/bootloader.bin" "${boot_app0_args[@]}"
 
       - name: Upload firmware artifact
+        if: steps.env-support.outputs.enabled == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: release-candidate-firmware-${{ matrix.environment }}
           path: |
-            .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
-            .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin.provenance.json
+            .pio/build/${{ matrix.environment }}/${{ env.RC_FIRMWARE_ASSET }}
+            .pio/build/${{ matrix.environment }}/${{ env.RC_FIRMWARE_ASSET }}.provenance.json
+            .pio/build/${{ matrix.environment }}/bootloader-${{ matrix.environment }}-${{ env.RC_TAG }}.bin
+            .pio/build/${{ matrix.environment }}/partitions-${{ matrix.environment }}-${{ env.RC_TAG }}.bin
+            .pio/build/${{ matrix.environment }}/boot-app0-${{ matrix.environment }}-${{ env.RC_TAG }}.bin
           if-no-files-found: error
 
       - name: Upload matching symbols and configuration
+        if: steps.env-support.outputs.enabled == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: release-candidate-symbols-${{ matrix.environment }}
@@ -196,10 +240,17 @@ jobs:
           path: release-candidate-firmware
 
       - name: Reverify downloaded firmware before publishing
+        id: verify
         run: |
           python3 .release-verifier/scripts/verify_release_firmware.py verify \
             --source "$RC_HASH" --directory release-candidate-firmware \
-            --suffix "$RC_BRANCH_SAFE-$RC_HASH_SHORT-RC"
+            --suffix "$RC_BRANCH_SAFE-$RC_HASH_SHORT-RC" --companion-suffix "$RC_TAG" --package-inky
+          # Workflow-only builds of older sources may have no Metalio target.
+          if [[ -f "release-candidate-firmware/metalio-eink4-plus-inky-asset-$RC_TAG.zip" ]]; then
+            echo "metalio_app=release-candidate-firmware/firmware-metalio-eink4-plus-$RC_TAG.bin" >> "$GITHUB_OUTPUT"
+            echo "metalio_archive=release-candidate-firmware/metalio-eink4-plus-inky-asset-$RC_TAG.zip" >> "$GITHUB_OUTPUT"
+            echo "metalio_notice=For first-time Metalio 4 Plus installs, use Inky. The Metalio firmware BIN alone is for updates on an existing compatible CrossInk installation; the Inky asset ZIP is downloaded automatically by Inky." >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Package SD language files
         run: |
@@ -218,8 +269,11 @@ jobs:
           name: RC ${{ env.RC_BRANCH_SAFE }} ${{ env.RC_HASH_SHORT }}
           body: |
             Draft release candidate build from `release/${{ env.RC_BRANCH_RAW }}` at `${{ env.RC_HASH_SHORT }}`.
+
+            ${{ steps.verify.outputs.metalio_notice }}
           draft: true
           prerelease: true
+          fail_on_unmatched_files: true
           files: |
             release-candidate-firmware/crossink-languages-${{ env.RC_TAG }}.zip
             release-candidate-firmware/language-template/english_template.yaml
@@ -230,3 +284,5 @@ jobs:
             release-candidate-firmware/firmware-x4-classic-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
             release-candidate-firmware/firmware-picco-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
             release-candidate-firmware/firmware-eego_a4-${{ env.RC_BRANCH_SAFE }}-${{ env.RC_HASH_SHORT }}-RC.bin
+            ${{ steps.verify.outputs.metalio_app }}
+            ${{ steps.verify.outputs.metalio_archive }}

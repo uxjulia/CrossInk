@@ -34,6 +34,7 @@ class Scanner {
   // callers may abort a download as soon as this turns true.
   bool mismatch() const { return mismatchFound; }
   // Board name from the offending tag, for logging (empty until mismatch()).
+  bool hasMatchingTag() const { return matchingFound; }
   const char* foundName() const { return mismatchFound ? captured : ""; }
 
  private:
@@ -43,6 +44,7 @@ class Scanner {
   size_t magicMatched = 0;
   bool capturing = false;
   bool mismatchFound = false;
+  bool matchingFound = false;
 };
 
 }  // namespace board_tag

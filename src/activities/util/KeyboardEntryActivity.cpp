@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <type_traits>
 
 #include "DeviceCapabilities.h"
 #include "KeyboardLayoutSet.h"
@@ -1134,7 +1135,20 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const auto safeBottom = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const int calibratedBottom = safeBottom.y + safeBottom.height;
   props.bottomHitOverflow = static_cast<int16_t>(std::max(0, calibratedBottom - keysRect.bottom()));
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+  // The pinned SDK uses a property. Newer SDKs select BlackFill at compile time.
+  const auto drawWithBlackFlash = [&](auto& keyProps) {
+    if constexpr (requires { keyProps.flashStyle; }) {
+      keyProps.flashStyle = decltype(keyProps.flashStyle)::BlackFill;
+      fui::keyboard(frame, keysRect, keyProps);
+    } else {
+      fui::keyboard(frame, keysRect, keyProps, std::true_type{});
+    }
+  };
+  drawWithBlackFlash(props);
+#else
   fui::keyboard(frame, keysRect, props);
+#endif
 #if CROSSINK_APP_CAP_TOUCH
   interactions.beginPublishCycle();
   interactions.clear();

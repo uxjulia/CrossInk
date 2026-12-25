@@ -23,6 +23,10 @@
 #include <Utf8.h>
 #include <freertos/task.h>
 
+#if CROSSINK_HAS_NATIVE_GRAY16
+#include <esp_heap_caps.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 
@@ -118,6 +122,12 @@ int scaled75SourceEnd(const int dst, const int srcLimit) {
 
 void draw2BitFontPixel(const GfxRenderer& renderer, const GfxRenderer::RenderMode renderMode, const int x, const int y,
                        uint8_t raw, const bool pixelState) {
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (renderMode == GfxRenderer::BW && renderer.nativeGrayFrameActive()) {
+    renderer.drawNativeGrayGlyphPixel(x, y, raw, pixelState);
+    return;
+  }
+#endif
   if (renderMode != GfxRenderer::BW) raw = textDarkness::coverage(raw, renderer.getTextDarkness());
 #if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
   if (renderer.isGrayPairTargetActive()) {
@@ -1128,6 +1138,21 @@ void GfxRenderer::drawGlyphBitmap(const uint8_t* bitmap, const int width, const 
     glyphBitmap::clipToRect(frame, textClipLeft_, textClipTop_, textClipRight_, textClipBottom_, clip);
   }
 
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (nativeGrayActive_ && mode == BW) {
+    for (int row = clip.top; row < clip.bottom; ++row) {
+      for (int col = clip.left; col < clip.right; ++col) {
+        const int i = row * width + col;
+        const uint8_t coverage =
+            twoBit ? (bitmap[i >> 2] >> (6 - (i & 3) * 2)) & 3 : ((bitmap[i >> 3] & (0x80 >> (i & 7))) ? 3 : 0);
+        if (coverage == 0) continue;
+        drawNativeGrayGlyphPixel(frame.x + col * frame.dxX + row * frame.dyX,
+                                 frame.y + col * frame.dxY + row * frame.dyY, coverage, state);
+      }
+    }
+    return;
+  }
+#endif
   const auto target = glyphTarget(*this, frame, orientation, panelWidth, panelHeight, panelWidthBytes);
 #if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
   if (grayPairMsb_) {
@@ -1242,6 +1267,10 @@ void GfxRenderer::drawPixel(const int x, const int y, const bool state) const {
     target = _stripBuf;
     rowY = static_cast<uint32_t>(phyY - _stripY0);
   }
+
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (nativeGrayActive_ && !_stripActive) nativeGrayInk_[static_cast<size_t>(phyY) * panelWidth + phyX] = 0xff;
+#endif
 
   // Calculate byte position and bit position
   const uint32_t byteIndex = rowY * panelWidthBytes + (phyX / 8);
@@ -2058,6 +2087,10 @@ void GfxRenderer::fillRectImpl(const int x, const int y, const int width, const 
   phyY1 = std::min(phyY1, originY + writeRows - 1);
   if (phyY0 > phyY1) return;
 
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (nativeGrayActive_ && !_stripActive) resetNativeGrayInk(phyX0, phyY0, phyX1, phyY1);
+#endif
+
   // Bit/byte layout: MSB-first within a byte, so phyX → bit (7 - (phyX & 7)).
   // Head and tail masks cover only the in-rect bits of the first/last byte.
   const int byteStart = phyX0 >> 3;
@@ -2801,6 +2834,9 @@ void GfxRenderer::clearScreen(const uint8_t color) const {
 #endif
     return;
   }
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (nativeGrayActive_) memset(nativeGrayInk_, 0xff, static_cast<size_t>(panelWidth) * panelHeight);
+#endif
   display.clearScreen(color);
 }
 
@@ -2894,6 +2930,14 @@ bool GfxRenderer::glyphIntersectsStrip(int x0, int y0, int x1, int y1) const {
 }
 
 void GfxRenderer::invertScreen() const {
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (nativeGrayActive_) {
+    const auto pixels = static_cast<size_t>(panelWidth) * panelHeight;
+    for (size_t i = 0; i < pixels; ++i) {
+      if (nativeGrayInk_[i] != 0xff) nativeGrayInk_[i] = 15 - nativeGrayInk_[i];
+    }
+  }
+#endif
   for (uint32_t i = 0; i < frameBufferSize; i++) {
     frameBuffer[i] = ~frameBuffer[i];
   }
@@ -2956,9 +3000,160 @@ void GfxRenderer::invertRect(const int x, const int y, const int width, const in
   }
 }
 
+#if CROSSINK_HAS_NATIVE_GRAY16
+namespace {
+// CrossPoint's settling table for UI edges. Large images use the SDK's
+// normal picture waveform rather than building up shallow UI edge ink.
+constexpr uint8_t kNativeUiLevels[16][3] = {{1, 2, 1},  {1, 0, 8},  {1, 0, 8},  {1, 0, 8}, {1, 0, 8}, {1, 0, 8},
+                                            {1, 0, 8},  {1, 0, 8},  {1, 0, 8},  {1, 0, 8}, {2, 0, 9}, {2, 0, 9},
+                                            {3, 0, 10}, {3, 0, 10}, {5, 0, 11}, {8, 0, 11}};
+constexpr uint8_t kNativeEdgeInk[16] = {0, 0, 0, 0, 9, 9, 9, 9, 9, 12, 12, 12, 12, 12, 15, 15};
+constexpr uint8_t kNativeImageDither[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+}  // namespace
+
+bool GfxRenderer::ensureNativeGrayImage() const {
+  if (panelWidth == 0 || panelHeight == 0 || (panelWidth & 1)) return false;
+  if (!nativeGrayImage_) {
+    nativeGrayImage_ = static_cast<uint8_t*>(
+        heap_caps_malloc(static_cast<size_t>(panelWidth / 2) * panelHeight, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  }
+  return nativeGrayImage_ != nullptr;
+}
+
+bool GfxRenderer::beginNativeGrayFrame() const {
+  if (nativeGrayActive_ || !frameBuffer || _stripActive || renderMode != BW || !supportsNativeGray16() ||
+      !ensureNativeGrayImage())
+    return false;
+  const size_t pixels = static_cast<size_t>(panelWidth) * panelHeight;
+  if (!nativeGrayInk_) {
+    nativeGrayInk_ = static_cast<uint8_t*>(heap_caps_malloc(pixels, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!nativeGrayInk_) {
+      free(nativeGrayImage_);
+      nativeGrayImage_ = nullptr;
+      return false;
+    }
+  }
+  memset(nativeGrayInk_, 0xff, pixels);
+  nativeGrayActive_ = true;
+  return true;
+}
+
+void GfxRenderer::resetNativeGrayInk(const int x0, const int y0, const int x1, const int y1) const {
+  for (int py = y0; py <= y1; ++py) {
+    memset(nativeGrayInk_ + static_cast<size_t>(py) * panelWidth + x0, 0xff, x1 - x0 + 1);
+  }
+}
+
+void GfxRenderer::drawNativeGrayGlyphPixel(const int x, const int y, const uint8_t coverage, const bool black) const {
+  if (coverage == 0) return;
+  if (textClipActive_ && (x < textClipLeft_ || x >= textClipRight_ || y < textClipTop_ || y >= textClipBottom_)) return;
+  if (coverage >= 3) {
+    drawPixel(x, y, black);
+    return;
+  }
+  int px, py;
+  rotateCoordinates(orientation, x, y, &px, &py, panelWidth, panelHeight);
+  if (px < 0 || px >= panelWidth || py < 0 || py >= panelHeight) return;
+  uint8_t& ink = nativeGrayInk_[static_cast<size_t>(py) * panelWidth + px];
+  const uint8_t under = ink == 0xff ? (isPixelBlack(x, y) ? 15 : 0) : ink;
+  // Retain the standard binary rendering as the fallback, including when
+  // the SDK refuses a frame. Only the additional plane carries edge levels.
+  drawPixel(x, y, black);
+  ink = static_cast<uint8_t>((under * (3 - coverage) + (black ? 15 : 0) * coverage + 1) / 3);
+}
+
+bool GfxRenderer::displayNativeGrayFrame(const HalDisplay::RefreshMode refreshMode) const {
+  if (!nativeGrayUiLevels_) {
+    nativeGrayUiLevels_ = display.setNativeGray16Levels(kNativeUiLevels);
+    if (!nativeGrayUiLevels_) return false;
+  }
+  const bool inverted = display.isInverted();
+  for (int y = 0; y < panelHeight; ++y) {
+    const uint8_t* monochrome = frameBuffer + static_cast<size_t>(y) * panelWidthBytes;
+    const uint8_t* gray = nativeGrayInk_ + static_cast<size_t>(y) * panelWidth;
+    uint8_t* packed = nativeGrayImage_ + static_cast<size_t>(y) * (panelWidth / 2);
+    const auto level = [&](const int x) {
+      const uint8_t ink = gray[x];
+      if (ink == 0xff) return (monochrome[x >> 3] & (0x80 >> (x & 7))) ? 0 : 15;
+      return inverted ? 15 - kNativeEdgeInk[15 - ink] : kNativeEdgeInk[ink];
+    };
+    for (int x = 0; x < panelWidth; x += 2) {
+      packed[x / 2] = static_cast<uint8_t>((level(x) << 4) | level(x + 1));
+    }
+  }
+  return display.displayNativeGray16(nativeGrayImage_, refreshMode == HalDisplay::FAST_REFRESH);
+}
+
+bool GfxRenderer::displayNativeGrayBitmap(const Bitmap& bitmap, const int x, const int y, const int maxWidth,
+                                          const int maxHeight, const float cropX, const float cropY,
+                                          const ScreenRect* monochromeOverlay) const {
+  if (!supportsNativeGray16() || display.isInverted() || bitmap.getBpp() < 8 || !ensureNativeGrayImage()) return false;
+  BitmapScratchLock scratchLock(*this);
+  const int width = bitmap.getSourceWidth();
+  const int height = bitmap.getSourceHeight();
+  if (width <= 0 || height <= 0 || !scratchLock.isLocked() || !ensureBitmapScratchBuffers(width, bitmap.getRowBytes()))
+    return false;
+  const int stride = panelWidth / 2;
+  memset(nativeGrayImage_, 0, static_cast<size_t>(stride) * panelHeight);
+
+  const auto writeLevel = [&](const int px, const int py, const int level) {
+    uint8_t& byte = nativeGrayImage_[static_cast<size_t>(py) * stride + (px >> 1)];
+    const int shift = (px & 1) ? 0 : 4;
+    byte = static_cast<uint8_t>((byte & ~(0x0f << shift)) | (level << shift));
+  };
+  // Match standard BMP crop/fit geometry, but read undithered luminance.
+  const int cropPixX = static_cast<int>(std::floor(width * cropX / 2.0f));
+  const int cropPixY = static_cast<int>(std::floor(height * cropY / 2.0f));
+  const float scale = std::min({1.0f, maxWidth / (width * (1.0f - cropX)), maxHeight / (height * (1.0f - cropY))});
+  const int screenWidth = getScreenWidth();
+  const int screenHeight = getScreenHeight();
+  for (int row = cropPixY; row < height - cropPixY; ++row) {
+    const int screenY = y + static_cast<int>(std::floor((row - cropPixY) * scale));
+    if (screenY < 0) continue;
+    if (screenY >= screenHeight) break;
+    if (bitmap.readRowGray(row, bitmapScratchOutputRow_, bitmapScratchOutputRowSize_, bitmapScratchRowBytes_,
+                           bitmapScratchRowBytesSize_) != BmpReaderError::Ok)
+      return false;
+    for (int col = cropPixX; col < width - cropPixX; ++col) {
+      const int screenX = x + static_cast<int>(std::floor((col - cropPixX) * scale));
+      if (screenX < 0) continue;
+      if (screenX >= screenWidth) break;
+      int px, py;
+      rotateCoordinates(orientation, screenX, screenY, &px, &py, panelWidth, panelHeight);
+      const int fine = (255 - bitmapScratchOutputRow_[col]) * 15;
+      const int ink = fine / 255 + ((fine % 255) * 32 > (kNativeImageDither[py & 3][px & 3] * 2 + 1) * 255);
+      writeLevel(px, py, ink);
+    }
+  }
+  // Transfer just the opaque badge from the existing BW buffer. This avoids
+  // allocating a second full-screen grayscale plane or refreshing over the cover.
+  if (monochromeOverlay) {
+    const auto& overlay = *monochromeOverlay;
+    const int right = std::min(screenWidth, overlay.x + overlay.width);
+    const int bottom = std::min(screenHeight, overlay.y + overlay.height);
+    for (int sy = std::max(0, overlay.y); sy < bottom; ++sy) {
+      for (int sx = std::max(0, overlay.x); sx < right; ++sx) {
+        int px, py;
+        rotateCoordinates(orientation, sx, sy, &px, &py, panelWidth, panelHeight);
+        writeLevel(px, py, isPixelBlack(sx, sy) ? 15 : 0);
+      }
+    }
+  }
+  // The previous table stays valid until the full image is ready to submit.
+  if (nativeGrayUiLevels_) {
+    if (!display.setNativeGray16Levels(nullptr)) return false;
+    nativeGrayUiLevels_ = false;
+  }
+  return display.displayNativeGray16(nativeGrayImage_, false);
+}
+#endif
+
 void GfxRenderer::displayBuffer(const HalDisplay::RefreshMode refreshMode, const bool turnOffScreen) const {
 #if defined(CROSSINK_LANGUAGE_BENCHMARK)
   language_benchmark::DisplayScope timing;
+#endif
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (nativeGrayActive_ && renderMode == BW && !_stripActive && displayNativeGrayFrame(refreshMode)) return;
 #endif
   display.displayBuffer(refreshMode, fadingFix || turnOffScreen);
 }

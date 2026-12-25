@@ -25,6 +25,8 @@ class DessenAppActivity final : public Activity {
   void onExit() override;
   bool isHomeActivity() const override { return homeLauncher; }
   bool isUsableBootScreen() const override { return false; }
+  // A guest redraw may be incremental; its retained overlay snapshot contains only BW.
+  bool wantsNativeGrayFrame() const override { return false; }
   bool allowGlobalHomeSwipeGesture() const override { return false; }
   bool allowFrontlightPanelGesture() const override { return frameStored; }
   void loop() override;
@@ -66,6 +68,9 @@ class DessenAppActivity final : public Activity {
   // until the app next draws.
   std::atomic<bool> frameStored{false};
   bool loaded = false;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool firstRefresh = true;
+#endif
   HeapByteBuffer savedFrame;
   // A frame the app refreshed while the Back that stopped its download was
   // on the way: kept off the panel, shown only if that Back draws nothing.

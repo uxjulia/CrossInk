@@ -10,6 +10,7 @@
 #include <cctype>
 #include <string_view>
 
+#include "DeviceCapabilities.h"
 #include "GlobalActions.h"
 #include "MappedInputManager.h"
 #include "ReaderGrayscale.h"
@@ -230,17 +231,23 @@ inline bool isTouchMenuDismissGesture(const MappedInputManager& input) {
   return input.hasTouch() && input.hasHomeKey() && input.wasLightPanelGesture();
 }
 
+inline bool frontPageTurnFallback(const MappedInputManager& input, const MappedInputManager::Button button) {
+  // A Metalio physical release must not skip its configured shortcut (even Ignore).
+  // Programmatic page turns still use injected releases.
+  return (!deviceUsesMetalioFrontButtons() || input.hasInjectedRelease(button)) && input.wasReleased(button);
+}
+
 inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
   const auto tilt = detectReaderTiltPageTurn(halTiltSensor, SETTINGS.tiltPageTurn, SETTINGS.tiltNextPageOnly);
 
-  const bool frontPrev = input.wasReleased(MappedInputManager::Button::Left);
+  const bool frontPrev = frontPageTurnFallback(input, MappedInputManager::Button::Left);
   const bool powerReleased = input.wasReleased(MappedInputManager::Button::Power);
   const bool shortPowerTurn = SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && powerReleased &&
                               input.getPowerHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
   const bool longPowerTurn = SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && powerReleased &&
                              input.getPowerHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
   const bool powerTurn = shortPowerTurn || longPowerTurn;
-  const bool frontNext = input.wasReleased(MappedInputManager::Button::Right) || powerTurn;
+  const bool frontNext = frontPageTurnFallback(input, MappedInputManager::Button::Right) || powerTurn;
 
   // Side-button actions are resolved by ReaderButtonShortcuts in each reader.
   return {tilt.prev || frontPrev, tilt.next || frontNext, false, tilt.prev || tilt.next};

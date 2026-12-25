@@ -33,7 +33,7 @@ Rect clippingHeaderRect(const GfxRenderer& renderer, const Rect& safe, const Map
 }
 
 #if CROSSINK_APP_CAP_TOUCH
-constexpr int TOUCH_DETAIL_BUTTON_HEIGHT = 52;
+constexpr int TOUCH_DETAIL_BUTTON_HEIGHT = TouchActionButtons::heightForDensity(52);
 constexpr int TOUCH_DETAIL_PAGE_LABEL_RESERVE = 24;
 
 constexpr int TOUCH_DETAIL_OPEN = 0;

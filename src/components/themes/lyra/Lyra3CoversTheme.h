@@ -7,8 +7,8 @@
 class GfxRenderer;
 
 namespace Lyra3CoversMetrics {
-constexpr ThemeMetrics values = [] {
-  ThemeMetrics v = LyraMetrics::values;
+constexpr ThemeMetrics rawDef = [] {
+  ThemeMetrics v = LyraMetrics::rawDef;
   v.menuRowHeight = 46;
   v.homeCoverTileHeight = 300;
   v.homeRecentBooksCount = 3;
@@ -16,6 +16,7 @@ constexpr ThemeMetrics values = [] {
   v.keyboardCenteredText = true;
   return v;
 }();
+constexpr ThemeMetrics values = scaleDeviceUiMetrics(rawDef);
 }  // namespace Lyra3CoversMetrics
 
 class Lyra3CoversTheme : public LyraTheme {

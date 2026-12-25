@@ -7,6 +7,7 @@
 #include <Memory.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 
 #include "CrossPointSettings.h"
@@ -23,6 +24,10 @@
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
+#include "components/icons/denseFrontlightHeaderIcons.h"
+#include "components/icons/denseReadingStatsIcons.h"
+#include "components/icons/denseTablerIcons.h"
+#include "components/icons/denseTouchscreenStateIcons.h"
 #include "components/icons/frontlightHeaderIcons.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/readingStatsIcons.h"
@@ -43,10 +48,19 @@ constexpr fui::ActionId ACTION_QUICK = 6;
 constexpr fui::ActionId ACTION_DISMISS = 7;
 constexpr int BRIGHTNESS_STEP = 5;
 constexpr int FINE_STEP = 1;
-constexpr int HEADER_ICON_SIZE = 24;
-constexpr int HEADER_BUTTON_WIDTH = 64;
+constexpr int HEADER_BUTTON_WIDTH = device_ui::pixels(64);
 constexpr int HEADER_CONTENT_BOTTOM_GAP = 8;
-constexpr int ACTION_BAR_HEIGHT = 58;
+// Add the extra native icon height without consuming all the space a 1.5x
+// action bar would take on a short landscape viewport.
+constexpr int ACTION_BAR_HEIGHT = 58 + device_ui::pixels(24) - 24;
+
+const freeink::Icon& panelIcon(const freeink::Icon& standard, const freeink::Icon& dense, const int maxSide) {
+  if constexpr (device_ui::scaled) {
+    const int desired = device_ui::pixels(standard.w);
+    if (maxSide >= dense.w && 2 * desired >= standard.w + dense.w) return dense;
+  }
+  return standard;
+}
 
 uint8_t percentFromPermille(const int16_t permille) {
   int value = (static_cast<int>(permille) * 100 + 500) / 1000;
@@ -319,11 +333,13 @@ void FrontlightPanelActivity::loop() {
   const Rect homeButton = homeButtonRect();
   if (context.activeReaderBook &&
       mappedInput.wasTapInRect(homeButton.x, homeButton.y, homeButton.width, homeButton.height)) {
+    haptic_feedback::touch();
     activityManager.goHome();
     return;
   }
 
   if (DrawerHandle::wasDismissSwipe(mappedInput, drawerHandleRect, fui::SheetEdge::Top)) {
+    haptic_feedback::touch();
     close();
     return;
   }
@@ -331,7 +347,7 @@ void FrontlightPanelActivity::loop() {
   if (uiReady) {
     const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
     if (snap.touchPressed || snap.touchHeld || snap.touchReleased) {
-      const auto event = app.route(snap);
+      const auto event = routeUiWithHaptics(app, snap);
       if (app.invalidated()) requestUpdate();
       if (event) {
         if (event.dragPermille >= 0) draggingSlider = true;
@@ -365,7 +381,8 @@ void FrontlightPanelActivity::loop() {
 
 Rect FrontlightPanelActivity::homeButtonRect() const {
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  return Rect{header.x + header.width - HEADER_BUTTON_WIDTH, header.y, HEADER_BUTTON_WIDTH, header.height};
+  const int width = std::min(header.width, HEADER_BUTTON_WIDTH);
+  return Rect{header.x + header.width - width, header.y, width, header.height};
 }
 
 int FrontlightPanelActivity::computePanelBottom() {
@@ -512,10 +529,15 @@ void FrontlightPanelActivity::buildPanelScreen(UiApp::ScreenType& screen) {
   const bool showStats = context.showReadingStatsAction;
   const int16_t slotCount = showStats ? 5 : 4;
   const int16_t slotWidth = static_cast<int16_t>(actionBar.width / slotCount);
+  const int iconSpace = std::min(slotWidth, actionBar.height) - 2 * device_ui::pixels(4);
+  const bool touchDisabled = SETTINGS.disableReaderTouchscreen;
   const std::array<fui::BitmapRef, 5> icons = {
-      fui::bitmapFromIcon(icon_reading_stats_24), fui::bitmapFromIcon(icon_transfer_24),
-      fui::bitmapFromIcon(icon_tabler_moon_filled_24), fui::bitmapFromIcon(icon_sliders_horizontal_24),
-      fui::bitmapFromIcon(SETTINGS.disableReaderTouchscreen ? icon_device_tablet_off_24 : icon_device_tablet_24)};
+      fui::bitmapFromIcon(panelIcon(icon_reading_stats_24, icon_reading_stats_36, iconSpace)),
+      fui::bitmapFromIcon(uiLucideIcon(icon_transfer_24, iconSpace)),
+      fui::bitmapFromIcon(panelIcon(icon_tabler_moon_filled_24, icon_tabler_moon_filled_36, iconSpace)),
+      fui::bitmapFromIcon(uiLucideIcon(icon_sliders_horizontal_24, iconSpace)),
+      fui::bitmapFromIcon(touchDisabled ? panelIcon(icon_device_tablet_off_24, icon_device_tablet_off_36, iconSpace)
+                                        : panelIcon(icon_device_tablet_24, icon_device_tablet_36, iconSpace))};
   for (int16_t slotIndex = 0; slotIndex < slotCount; ++slotIndex) {
     const int16_t i = showStats ? slotIndex : slotIndex + 1;
     const int16_t x = static_cast<int16_t>(actionBar.x + slotIndex * slotWidth);
@@ -544,7 +566,10 @@ void FrontlightPanelActivity::buildPanelScreen(UiApp::ScreenType& screen) {
   // whole bottom toggle row, shrinking the panel.
   const fui::Rect headerRow = screen.takeTop(rowH, panelSpaceSm).inset(sideInset);
   snprintf(line, sizeof(line), "%s  %u%%", tr(STR_BRIGHTNESS), static_cast<unsigned>(brightness));
-  const fui::BitmapRef lightIcon = fui::bitmapFromIcon(Frontlight.isOn() ? icon_lightbulb_28 : icon_lightbulb_off_28);
+  const int lightIconSpace = std::min<int>(headerRow.height, headerRow.width / 2);
+  const auto& bulb = Frontlight.isOn() ? panelIcon(icon_lightbulb_28, icon_lightbulb_42, lightIconSpace)
+                                       : panelIcon(icon_lightbulb_off_28, icon_lightbulb_off_42, lightIconSpace);
+  const fui::BitmapRef lightIcon = fui::bitmapFromIcon(bulb);
   const int16_t iconW = static_cast<int16_t>(lightIcon.width);
   const int16_t iconH = static_cast<int16_t>(lightIcon.height);
   const fui::Rect iconRect{static_cast<int16_t>(headerRow.x + headerRow.width - iconW),
@@ -621,10 +646,12 @@ void FrontlightPanelActivity::drawHeader() {
 
   if (context.activeReaderBook) {
     const Rect button = homeButtonRect();
-    uiTarget.bitmap(fui::Rect{static_cast<int16_t>(button.x + (button.width - HEADER_ICON_SIZE) / 2),
-                              static_cast<int16_t>(headerBottom - HEADER_CONTENT_BOTTOM_GAP - HEADER_ICON_SIZE),
-                              HEADER_ICON_SIZE, HEADER_ICON_SIZE},
-                    fui::bitmapFromIcon(icon_home_24), fui::BitmapMode::Center);
+    const int iconSpace = std::min(button.width, button.height - HEADER_CONTENT_BOTTOM_GAP);
+    const auto& home = uiLucideIcon(icon_home_24, iconSpace);
+    uiTarget.bitmap(fui::Rect{static_cast<int16_t>(button.x + (button.width - home.w) / 2),
+                              static_cast<int16_t>(headerBottom - HEADER_CONTENT_BOTTOM_GAP - home.h),
+                              static_cast<int16_t>(home.w), static_cast<int16_t>(home.h)},
+                    fui::bitmapFromIcon(home), fui::BitmapMode::Center);
   }
 }
 

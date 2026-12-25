@@ -38,6 +38,23 @@ class BuildIdentityTest(unittest.TestCase):
                 }):
                     self.assertEqual(MODULE["get_hardware_version"](project, "default"), expected)
 
+    def test_metalio_versions_use_the_shared_sdk_pin(self):
+        inject = MODULE["inject_version"]
+        def git_value(path, _args, _label):
+            return ("b" if Path(path).name == "freeink-sdk" else "a") * 40
+
+        with patch.dict(inject.__globals__, {"run_git_value": git_value}), patch.dict(
+                os.environ, {"CROSSINK_RELEASE_VERSION": "v2.1.0", "CROSSINK_RC_HASH": ""}):
+            for target in ("metalio-eink4-plus", "metalio-eink4-plus-debug", "x4-pro"):
+                env = Env(target)
+                inject(env)
+                _, defines = env.middleware[0][0](env, "BuildInfo.cpp")
+                values = dict(d for d in defines if isinstance(d, tuple))
+                self.assertIn("b" * 40, values["CROSSINK_SDK_SHA"])
+                self.assertIn("CROSSINK_VERSION", values)
+                if target == "metalio-eink4-plus":
+                    self.assertIn("2.1.0-metalio-eink4-plus", values["CROSSINK_VERSION"])
+
     def test_asset_download_channel_overrides_version(self):
         versions = ("", "RC", "1.6.1", "1.6.1-x4-pro", "1.6.1-abc1234-RC",
                     "2.0.0-local-development+abc1234", "2.0.0-RC-local-development+abc1234")

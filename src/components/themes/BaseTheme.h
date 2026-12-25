@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "components/DeviceUiScale.h"
 #include "components/OptionLabels.h"
 #include "fontIds.h"
 #include "util/ReaderStatusBarConfig.h"
@@ -167,6 +168,63 @@ struct ThemeMetrics {
   int textFieldLineEndOffset;
 };
 
+// Presets are authored in base UI pixels. Keep cover sizes, row counts, ratios
+// and actual viewable insets unchanged; those use separate layout/cache rules.
+constexpr ThemeMetrics scaleDeviceUiMetrics(ThemeMetrics m) {
+  m.batteryWidth = device_ui::pixels(m.batteryWidth);
+  m.batteryHeight = device_ui::pixels(m.batteryHeight);
+  m.topPadding = device_ui::pixels(m.topPadding);
+  m.batteryBarHeight = device_ui::pixels(m.batteryBarHeight);
+  m.headerHeight = device_ui::pixels(m.headerHeight);
+  m.verticalSpacing = device_ui::pixels(m.verticalSpacing);
+  m.previewPadding = device_ui::pixels(m.previewPadding);
+  m.contentSidePadding = device_ui::pixels(m.contentSidePadding);
+  m.listRowHeight = device_ui::pixels(m.listRowHeight);
+  m.listWithSubtitleRowHeight = device_ui::pixels(m.listWithSubtitleRowHeight);
+  m.listRowGap = device_ui::pixels(m.listRowGap);
+  m.listRowRadius = device_ui::pixels(m.listRowRadius);
+  m.listInset = device_ui::pixels(m.listInset);
+  m.listSidePadding = device_ui::pixels(m.listSidePadding);
+  m.listScrollWidth = device_ui::pixels(m.listScrollWidth);
+  m.headerSidePadding = device_ui::pixels(m.headerSidePadding);
+  m.headerUnderlineSize = device_ui::pixels(m.headerUnderlineSize);
+  m.menuRowHeight = device_ui::pixels(m.menuRowHeight);
+  m.menuSpacing = device_ui::pixels(m.menuSpacing);
+  m.tabSpacing = device_ui::pixels(m.tabSpacing);
+  m.tabBarHeight = device_ui::pixels(m.tabBarHeight);
+  m.scrollBarWidth = device_ui::pixels(m.scrollBarWidth);
+  m.scrollBarRightOffset = device_ui::pixels(m.scrollBarRightOffset);
+  m.homeTopPadding = device_ui::pixels(m.homeTopPadding);
+  m.homeMenuTopOffset = device_ui::pixels(m.homeMenuTopOffset);
+  m.buttonHintsHeight = device_ui::pixels(m.buttonHintsHeight);
+  m.sideButtonHintsWidth = device_ui::pixels(m.sideButtonHintsWidth);
+  m.progressBarHeight = device_ui::pixels(m.progressBarHeight);
+  m.progressBarMarginTop = device_ui::pixels(m.progressBarMarginTop);
+  m.statusBarHorizontalMargin = device_ui::pixels(m.statusBarHorizontalMargin);
+  m.statusBarVerticalMargin = device_ui::pixels(m.statusBarVerticalMargin);
+  m.keyboardKeyHeight = device_ui::pixels(m.keyboardKeyHeight);
+  m.keyboardKeySpacing = device_ui::pixels(m.keyboardKeySpacing);
+  m.keyboardVerticalOffset = device_ui::pixels(m.keyboardVerticalOffset);
+  m.popupMarginX = device_ui::pixels(m.popupMarginX);
+  m.popupMarginY = device_ui::pixels(m.popupMarginY);
+  m.popupFrameThickness = device_ui::pixels(m.popupFrameThickness);
+  m.popupCornerRadius = device_ui::pixels(m.popupCornerRadius);
+  m.popupTextBaselineOffsetY = device_ui::pixels(m.popupTextBaselineOffsetY);
+  m.popupProgressBarHeight = device_ui::pixels(m.popupProgressBarHeight);
+  m.optionPopupItemSpacing = device_ui::pixels(m.optionPopupItemSpacing);
+  m.optionPopupInnerPadding = device_ui::pixels(m.optionPopupInnerPadding);
+  m.optionPopupSelectionHPadding = device_ui::pixels(m.optionPopupSelectionHPadding);
+  m.optionPopupSelectionVPadding = device_ui::pixels(m.optionPopupSelectionVPadding);
+  m.optionPopupTitleGap = device_ui::pixels(m.optionPopupTitleGap);
+  m.optionPopupSelectionRadius = device_ui::pixels(m.optionPopupSelectionRadius);
+  m.optionPopupDialogSideMargin = device_ui::pixels(m.optionPopupDialogSideMargin);
+  m.textFieldHorizontalPadding = device_ui::pixels(m.textFieldHorizontalPadding);
+  m.textFieldNormalThickness = device_ui::pixels(m.textFieldNormalThickness);
+  m.textFieldCursorThickness = device_ui::pixels(m.textFieldCursorThickness);
+  m.textFieldLineEndOffset = device_ui::pixels(m.textFieldLineEndOffset);
+  return m;
+}
+
 enum UIIcon {
   Folder,
   Text,
@@ -190,7 +248,7 @@ enum UIIcon {
 // Additional themes can inherit from this and override methods as needed
 
 namespace BaseMetrics {
-constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
+constexpr ThemeMetrics rawDef = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .batteryHeight = StatusBarMetrics::batteryHeight,
                                  .topPadding = 5,
                                  .batteryBarHeight = 45,
@@ -268,7 +326,8 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .textFieldNormalThickness = 1,
                                  .textFieldCursorThickness = 3,
                                  .textFieldLineEndOffset = 0};
-}
+constexpr ThemeMetrics values = scaleDeviceUiMetrics(rawDef);
+}  // namespace BaseMetrics
 
 class BaseTheme {
  public:
@@ -276,12 +335,6 @@ class BaseTheme {
 
   // Component drawing methods
   static void drawProgressBar(const GfxRenderer& renderer, Rect rect, size_t current, size_t total);
-  void drawBatteryLeft(const GfxRenderer& renderer, Rect rect, uint16_t percentage, bool showPercentage = true,
-                       bool foregroundBlack = true,
-                       int fontId = SMALL_FONT_ID) const;  // Left aligned (reader mode)
-  void drawBatteryRight(const GfxRenderer& renderer, Rect rect, uint16_t percentage, bool showPercentage = true,
-                        bool foregroundBlack = true,
-                        int fontId = SMALL_FONT_ID) const;  // Right aligned (UI headers)
   virtual void fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t percentage,
                                bool foregroundBlack = true) const;
   // Button hint labels use three states: non-empty labels draw an active hint,
@@ -352,5 +405,7 @@ class BaseTheme {
   static Rect buttonMenuTouchTarget(Rect rowRect, Rect menuRect, bool isLastItem, int rowSpacing);
   static void drawBatteryOutline(const GfxRenderer& renderer, int x, int y, int battWidth, int rectHeight,
                                  bool foregroundBlack = true);
+  static void drawBatteryLevel(const GfxRenderer& renderer, Rect rect, uint16_t percentage,
+                               bool foregroundBlack = true);
   static void drawBatteryLightningBolt(const GfxRenderer& renderer, Rect fill, bool foregroundBlack = false);
 };

@@ -563,7 +563,7 @@ void CrossPointWebServerActivity::renderServerRunning() const {
   const int pageWidth = safe.width;
 
   renderHeader();
-  const int subHeaderTop = CompactHeader::contentTop(renderer);
+  const int subHeaderTop = TouchHeaderBackButton::compactContentTop(renderer, mappedInput);
   GUI.drawSubHeader(renderer, Rect{safe.x, subHeaderTop, pageWidth, metrics.tabBarHeight}, connectedSSID.c_str());
 
   if (!isApMode) {

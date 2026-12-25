@@ -43,6 +43,15 @@ struct ClipAdvanceCollector {
     }
     return false;
   }
+  void collectWord(GfxRenderer& renderer, const uint8_t style, const char* word) {
+    addLogicalText(style, word);
+    if (!(truncatedStyles & (1U << style)) &&
+        renderer.collectSdCardFontShapedRtlCodepoints(word, codepoints[style], counts[style], CAPACITY, rtlTokenScratch,
+                                                      rtlVisualScratch)) {
+      truncatedStyles |= static_cast<uint8_t>(1U << style);
+    }
+  }
+
   void prepare(const Page& page, GfxRenderer& renderer, const int font) {
     reset();
     struct Context {
@@ -56,15 +65,7 @@ struct ClipAdvanceCollector {
           const auto& block = *line.block;
           for (uint16_t i = 0; i < block.wordCount(); ++i) {
             const uint8_t style = static_cast<uint8_t>(block.wordStyle(i)) & 0x03;
-            // Cppcheck 2.11 misidentifies this lambda-local value as unread; both calls below use it.
-            // cppcheck-suppress unreadVariable
-            const char* word = block.wordText(i);
-            self.addLogicalText(style, word);
-            if (!(self.truncatedStyles & (1U << style)) && ctx.renderer.collectSdCardFontShapedRtlCodepoints(
-                                                               word, self.codepoints[style], self.counts[style],
-                                                               CAPACITY, self.rtlTokenScratch, self.rtlVisualScratch)) {
-              self.truncatedStyles |= static_cast<uint8_t>(1U << style);
-            }
+            self.collectWord(ctx.renderer, style, block.wordText(i));
           }
           return true;
         },

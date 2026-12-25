@@ -96,7 +96,7 @@ void LibrarySettingsActivity::loop() {
   if (uiReady) {
     const auto snap = touchSnapshotFrom(mappedInput);
     if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
+      const auto event = routeUiWithHaptics(app, snap);
       if (app.invalidated()) requestUpdate();
       if (event) return;
     }

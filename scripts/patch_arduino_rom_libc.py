@@ -6,6 +6,7 @@ from pathlib import Path
 ROM_SCRIPTS = {
     "esp32c3": "esp32c3.rom.libc-suboptimal_for_misaligned_mem.ld",
     "esp32s3": "esp32s3.rom.libc.ld",
+    "esp32s31": "esp32s31.rom.libc.ld",
 }
 C3_LIBC_ANCHORS = {
     f"esp_libc_include_{name}_impl"

@@ -7,6 +7,7 @@
 #include "UIScale.h"
 #include "UIThemeTokens.h"
 #include "components/CompactHeader.h"
+#include "components/DeviceUiScale.h"
 #include "components/HeaderDate.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
@@ -18,10 +19,10 @@ namespace fui = freeink::ui;
 namespace TouchHeaderBackButton {
 
 namespace {
-constexpr int actionSize = 52;
-constexpr int touchSize = 80;
-constexpr int titleGap = 8;
-constexpr int defaultRightReserve = 52;
+constexpr int actionSize = device_ui::pixels(52);
+constexpr int touchSize = device_ui::pixels(80);
+constexpr int titleGap = device_ui::pixels(8);
+constexpr int defaultRightReserve = device_ui::pixels(52);
 
 // uiThemeTokens builds ~1.5 KiB of tokens just to return this small style.
 // Release that scratch before drawing the header/status row on network tasks.
@@ -29,8 +30,19 @@ constexpr int defaultRightReserve = 52;
   return uiThemeTokens(target).titleText;
 }
 
+int extraTopPadding(const GfxRenderer& renderer) {
+  // Budget extra separation by UI density, but taper it as usable screen
+  // space approaches the legacy compact viewport. Use the short edge so
+  // turning the display does not change its spacing tier.
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, false, false);
+  const int spareShortEdge = std::max(0, std::min(safe.width, safe.height) - 480);
+  // Round to an even pixel count so centering does not lose half a pixel.
+  return std::min(device_ui::pixels(32) - 32, spareShortEdge / 8) / 2 * 2;
+}
+
 int effectiveVerticalOffset(const Layout& layout, const Rect& header, const int requestedOffset) {
-  const int iconBottom = layout.iconRect.y + (layout.iconRect.height + ICON_SIZE) / 2;
+  const auto& icon = uiLucideIcon(icon_back_32, std::min(layout.iconRect.width, layout.iconRect.height));
+  const int iconBottom = layout.iconRect.y + (layout.iconRect.height + icon.h) / 2;
   const int availableOffset = std::max(0, header.y + header.height - iconBottom);
   return std::clamp(requestedOffset, 0, availableOffset);
 }
@@ -53,27 +65,37 @@ Layout layout(const Rect& header) {
           actionX + actionWidth + titleGap};
 }
 
+Layout navigationLayout(const GfxRenderer& renderer, const Rect& header) {
+  auto result = layout(header);
+  // Centering in the expanded header adds half the gap. Put the other
+  // half above the navigation row, leaving the status row where it was.
+  result.iconRect.y += extraTopPadding(renderer) / 2;
+  return result;
+}
+
 Rect standardHeaderRect(const GfxRenderer& renderer) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   return UITheme::getHeaderRect(renderer, metrics.headerHeight);
 }
 
-int height(const ThemeMetrics& metrics, const MappedInputManager& input) {
-  return input.hasTouchHardware() ? CompactHeader::height(metrics) : metrics.headerHeight;
-}
-
 Rect headerRect(const GfxRenderer& renderer, const MappedInputManager& input) {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  return UITheme::getHeaderRect(renderer, height(metrics, input));
+  return input.hasTouchHardware() ? compactHeaderRect(renderer) : standardHeaderRect(renderer);
 }
 
 Rect headerRect(const GfxRenderer& renderer, const MappedInputManager& input, const Rect& area) {
-  return UITheme::getHeaderRect(renderer, height(UITheme::getInstance().getMetrics(), input), area);
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int height =
+      input.hasTouchHardware() ? CompactHeader::height(metrics) + extraTopPadding(renderer) : metrics.headerHeight;
+  return UITheme::getHeaderRect(renderer, height, area);
 }
 
 Rect compactHeaderRect(const GfxRenderer& renderer) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  return UITheme::getHeaderRect(renderer, CompactHeader::height(metrics));
+  return UITheme::getHeaderRect(renderer, CompactHeader::height(metrics) + extraTopPadding(renderer));
+}
+
+int compactContentTop(const GfxRenderer& renderer, const MappedInputManager& input) {
+  return CompactHeader::contentTop(renderer) + (input.hasTouchHardware() ? extraTopPadding(renderer) : 0);
 }
 
 int contentTop(const GfxRenderer& renderer, const MappedInputManager& input, const int areaTop) {
@@ -117,7 +139,7 @@ void draw(GfxRenderer& renderer, const Rect& header, const char* title, const bo
 void draw(const GfxRenderer& renderer, fui::GfxRendererTarget& target, const Rect& header, const char* title,
           const bool readerContext, const int rightReserve, const char* subtitle, const int verticalOffset,
           const bool showStatus) {
-  Layout back = layout(header);
+  Layout back = navigationLayout(renderer, header);
   const int offset = effectiveVerticalOffset(back, header, verticalOffset);
   back.iconRect.y += offset;
   // Keep the status row on the same baseline as Home. The optional offset only
@@ -133,10 +155,12 @@ void draw(const GfxRenderer& renderer, fui::GfxRendererTarget& target, const Rec
                         static_cast<int16_t>(titleWidth), static_cast<int16_t>(back.iconRect.height)},
               title, titleStyle);
 
-  const int iconX = back.iconRect.x + (back.iconRect.width - ICON_SIZE) / 2;
-  const int iconY = back.iconRect.y + (back.iconRect.height - ICON_SIZE) / 2;
-  target.bitmap(fui::Rect{static_cast<int16_t>(iconX), static_cast<int16_t>(iconY), ICON_SIZE, ICON_SIZE},
-                fui::bitmapFromIcon(icon_back_32), fui::BitmapMode::Center);
+  const auto& icon = uiLucideIcon(icon_back_32, std::min(back.iconRect.width, back.iconRect.height));
+  const int iconX = back.iconRect.x + (back.iconRect.width - icon.w) / 2;
+  const int iconY = back.iconRect.y + (back.iconRect.height - icon.h) / 2;
+  target.bitmap(fui::Rect{static_cast<int16_t>(iconX), static_cast<int16_t>(iconY), static_cast<int16_t>(icon.w),
+                          static_cast<int16_t>(icon.h)},
+                fui::bitmapFromIcon(icon), fui::BitmapMode::Center);
 }
 
 void drawCompact(GfxRenderer& renderer, const char* title, const bool readerContext, const bool showDate,
@@ -147,7 +171,7 @@ void drawCompact(GfxRenderer& renderer, const char* title, const bool readerCont
                                                          (showDate ? headerDateReservedWidth(renderer) : 0));
   draw(renderer, header, title, readerContext, rightReserve, nullptr, verticalOffset);
   if (showDate) {
-    const Layout back = layout(header);
+    const Layout back = navigationLayout(renderer, header);
     const int offset = effectiveVerticalOffset(back, header, verticalOffset);
     const int titleBaselineY = back.iconRect.y + offset +
                                std::max(0, (back.iconRect.height - renderer.getLineHeight(UI_12_FONT_ID)) / 2) +
@@ -158,9 +182,11 @@ void drawCompact(GfxRenderer& renderer, const char* title, const bool readerCont
 
 const int TRAILING_ACTION_RESERVE = actionSize + titleGap;
 
-void drawTrailingIcon(GfxRenderer& renderer, const Rect& header, const freeink::Icon& icon, const int verticalOffset) {
-  Layout back = layout(header);
+void drawTrailingIcon(GfxRenderer& renderer, const Rect& header, const freeink::Icon& standard,
+                      const int verticalOffset) {
+  Layout back = navigationLayout(renderer, header);
   back.iconRect.y += effectiveVerticalOffset(back, header, verticalOffset);
+  const auto& icon = uiLucideIcon(standard, std::min(back.iconRect.width, back.iconRect.height));
   const int x = header.x + header.width - back.iconRect.width + (back.iconRect.width - icon.w) / 2;
   const int y = back.iconRect.y + (back.iconRect.height - icon.h) / 2;
   auto target = makeUiTarget(renderer);

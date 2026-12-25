@@ -44,6 +44,24 @@ inline freeink::ui::ThemeTokens uiThemeTokens(const freeink::ui::GfxRendererTarg
   const ThemeMetrics& metrics = UITheme::getInstance().getMetrics();
 
   fui::ThemeTokens tokens = fui::themeTokensForLineHeight(target.lineHeight(fui::GfxRendererTarget::FONT_BODY));
+  if constexpr (device_ui::scaled) {
+    tokens.spaceXs = device_ui::pixels(2);
+    tokens.spaceSm = std::max<int16_t>(tokens.spaceSm, device_ui::pixels(4));
+    tokens.spaceMd = device_ui::pixels(8);
+    tokens.spaceLg = device_ui::pixels(16);
+    // Heights from FreeInkUI already include the larger font; scale only
+    // their fixed padding. Use floor sizes for actual touch targets.
+    tokens.rowHeight += device_ui::pixels(8) - 8;
+    tokens.headerHeight += device_ui::pixels(26) - 26;
+    tokens.footerHeight += device_ui::pixels(22) - 22;
+    tokens.minTouchSize = std::max<int16_t>(tokens.minTouchSize, device_ui::pixels(44));
+    tokens.progressHeight = device_ui::pixels(tokens.progressHeight);
+    tokens.listRowPaddingY = device_ui::pixels(tokens.listRowPaddingY);
+    tokens.listTouchMinRowHeight = device_ui::pixels(tokens.listTouchMinRowHeight);
+    tokens.listTouchRowPaddingY = device_ui::pixels(tokens.listTouchRowPaddingY);
+    tokens.listTouchRowGap = device_ui::pixels(tokens.listTouchRowGap);
+    tokens.controlRadius = device_ui::pixels(tokens.controlRadius);
+  }
   tokens.listRowGap = static_cast<int16_t>(metrics.listRowGap);
   tokens.listRowRadius = static_cast<uint8_t>(metrics.listRowRadius);
   tokens.listInset = static_cast<int16_t>(metrics.listInset);

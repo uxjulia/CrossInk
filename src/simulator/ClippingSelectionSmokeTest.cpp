@@ -857,11 +857,27 @@ bool ClippingSelectionSmokeTest::tick() {
         --stage;
         break;
       }
-      mappedInputManager.simulatorInjectTouchRelease(holdX, holdY);
+      if (holdMode == 0) {
+        require(selection->touchDragLookup_, "Long press lost the contact when opening text selection");
+        initialIndex = selection->navigator.getCurrentFlatIndex();
+        moveEndpoint(initialIndex + 4);
+        stage = 91;
+      } else {
+        mappedInputManager.simulatorInjectTouchRelease(holdX, holdY);
+      }
+      break;
+    case 91:
+      require(
+          selection && selection->touchDragLookup_ && selection->navigator.getCurrentFlatIndex() == initialIndex + 4,
+          "Dragging after the long press did not extend the highlight");
+      mappedInputManager.simulatorInjectTouchRelease(x, y);
+      stage = 84;
       break;
     case 84:
       if (holdMode == 0) {
         actionsReady();
+        require(selection->navigator.getLookupSelectionWordCount() == 5,
+                "Lifting the finger did not keep the five selected words");
         require(selection->touchLookupEnabled_, "Installed dictionary lookup disabled");
         capture("word-hold-menu");
         press(TextSelectionOverlay::Rect{0, 0, 2, 2});

@@ -6,8 +6,8 @@
 #include <I18n.h>
 #include <LanguageCache.h>
 #include <Logging.h>
+#include <MbedTlsSha256.h>
 #include <Memory.h>
-#include <mbedtls/sha256.h>
 
 #include <algorithm>
 #include <atomic>

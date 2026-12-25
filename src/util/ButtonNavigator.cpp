@@ -1,5 +1,9 @@
 #include "ButtonNavigator.h"
 
+#include <algorithm>
+
+#include "HapticFeedback.h"
+
 const MappedInputManager* ButtonNavigator::mappedInput = nullptr;
 
 void ButtonNavigator::onNext(const Callback& callback) {
@@ -30,22 +34,26 @@ void ButtonNavigator::onNextContinuous(const Callback& callback) { onContinuous(
 void ButtonNavigator::onPreviousContinuous(const Callback& callback) { onContinuous(getPreviousButtons(), callback); }
 
 void ButtonNavigator::onPress(const Buttons& buttons, const Callback& callback) {
-  const bool wasPressed = std::any_of(buttons.begin(), buttons.end(), [](const MappedInputManager::Button button) {
-    return mappedInput != nullptr && mappedInput->wasPressed(button);
-  });
-
-  if (wasPressed) {
+  if (!mappedInput) return;
+  const auto pressed =
+      std::find_if(buttons.begin(), buttons.end(), [](const auto button) { return mappedInput->wasPressed(button); });
+  if (pressed != buttons.end()) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+    if (mappedInput->isCapacitiveFrontEdge(*pressed, false)) haptic_feedback::touch();
+#endif
     callback();
   }
 }
 
 void ButtonNavigator::onRelease(const Buttons& buttons, const Callback& callback) {
-  const bool wasReleased = std::any_of(buttons.begin(), buttons.end(), [](const MappedInputManager::Button button) {
-    return mappedInput != nullptr && mappedInput->wasReleased(button);
-  });
-
-  if (wasReleased) {
+  if (!mappedInput) return;
+  const auto released =
+      std::find_if(buttons.begin(), buttons.end(), [](const auto button) { return mappedInput->wasReleased(button); });
+  if (released != buttons.end()) {
     if (!hasRepeated) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+      if (mappedInput->isCapacitiveFrontEdge(*released, true)) haptic_feedback::touch();
+#endif
       callback();
     }
 

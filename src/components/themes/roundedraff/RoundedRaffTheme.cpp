@@ -18,15 +18,15 @@
 #include "fontIds.h"
 
 namespace {
-constexpr int kCoverRadius = 18;
-constexpr int kMenuRadius = 30;
-constexpr int kBottomRadius = 15;
-constexpr int kRowRadius = 20;
-constexpr int kInteractiveInsetX = 15;
-constexpr int kSelectableRowGap = 6;
+constexpr int kCoverRadius = device_ui::pixels(18);
+constexpr int kMenuRadius = device_ui::pixels(30);
+constexpr int kBottomRadius = device_ui::pixels(15);
+constexpr int kRowRadius = device_ui::pixels(20);
+constexpr int kInteractiveInsetX = device_ui::pixels(15);
+constexpr int kSelectableRowGap = device_ui::pixels(6);
 constexpr int kHomeMenuSidePadding = RoundedRaffMetrics::values.contentSidePadding;
-constexpr int kListSidePadding = 10;
-constexpr int kTabHorizontalInset = 2;
+constexpr int kListSidePadding = device_ui::pixels(10);
+constexpr int kTabHorizontalInset = device_ui::pixels(2);
 constexpr int kTitleFontId = UI_12_FONT_ID;     // Requested main title size: 12px
 constexpr int kSubtitleFontId = SMALL_FONT_ID;  // Requested subtitle size: 8px
 constexpr int kGuideFontId = SMALL_FONT_ID;     // Closest available to requested 6px
@@ -198,7 +198,7 @@ void RoundedRaffTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
 }
 
 int RoundedRaffTheme::getMenuRowHeight(const GfxRenderer& renderer) const {
-  return renderer.getLineHeight(kTitleFontId) + 15;
+  return renderer.getLineHeight(kTitleFontId) + device_ui::pixels(15);
 }
 
 void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
@@ -209,8 +209,9 @@ void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int butt
   const int rowX = rect.x + sidePadding;
   const int rowHeight = getMenuRowHeight(renderer);
   const int rowGap = kSelectableRowGap;
+  if (device_ui::scaled && rect.height < rowHeight) return;
   const int rowStep = rowHeight + rowGap;
-  const int pageItems = std::max(1, rect.height / rowStep);
+  const int pageItems = std::max(1, device_ui::scaled ? (rect.height + rowGap) / rowStep : rect.height / rowStep);
   const int safeSelectedIndex = std::max(0, selectedIndex);
   const int pageStartIndex = (safeSelectedIndex / pageItems) * pageItems;
   const int menuTop = rect.y;
@@ -221,7 +222,7 @@ void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int butt
     const char* label = buttonLabel != nullptr ? buttonLabel(i) : "";
     if (!label) label = "";
     const int rowY = menuTop + (i - pageStartIndex) * rowStep;
-    constexpr int kRowPaddingX = 30;  // 20px L/R
+    constexpr int kRowPaddingX = device_ui::pixels(30);
     const int maxLabelWidth = std::max(0, menuMaxWidth - kRowPaddingX);
     const std::string truncatedLabel = renderer.truncatedText(kTitleFontId, label, maxLabelWidth, EpdFontFamily::BOLD);
     const int rowWidth = std::min(

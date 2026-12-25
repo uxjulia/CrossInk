@@ -493,7 +493,7 @@ class OptionPopup {
     measureNote(note);
 
     const int optionCount = static_cast<int>(labels().size());
-    constexpr int footerHeight = 56;
+    const int footerHeight = touch ? TouchActionButtons::kDefaultHeight : 56;
     const int footerSpace = confirmationMode ? footerHeight : 0;
     const int maxDialogH = std::max(
         rowHeight + titleLineHeight + metrics.optionPopupTitleGap + noteHeight + innerPadding * 2 + footerSpace,

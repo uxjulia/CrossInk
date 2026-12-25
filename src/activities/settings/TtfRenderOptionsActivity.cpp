@@ -159,8 +159,8 @@ void TtfRenderOptionsActivity::onEnter() {
 }
 
 void TtfRenderOptionsActivity::onExit() {
-  // A Home/Reader unwind pops this screen without finishWithResult(); still
-  // apply saved profile changes so the active font matches its stored profile.
+  // A full-stack exit can bypass finishWithResult(); still apply saved changes
+  // so the active font matches its stored profile.
   if (changed_ && !reloadHandled_) sdFontSystem.reloadActiveScalableFamily(renderer, family_.c_str());
   Activity::onExit();
 }
@@ -185,10 +185,12 @@ bool TtfRenderOptionsActivity::save() {
   return true;
 }
 
-void TtfRenderOptionsActivity::finishWithResult() {
+void TtfRenderOptionsActivity::finishWithResult(const bool cancelled) {
   const bool activeFamilyChanged = changed_ && sdFontSystem.reloadActiveScalableFamily(renderer, family_.c_str());
   reloadHandled_ = true;
-  setResult(TtfRenderOptionsResult{activeFamilyChanged});
+  ActivityResult result{TtfRenderOptionsResult{activeFamilyChanged}};
+  result.isCancelled = cancelled;
+  setResult(std::move(result));
   finish();
 }
 
@@ -221,6 +223,15 @@ void TtfRenderOptionsActivity::activateSelected() {
     showOptions(row);
   }
   requestUpdate();
+}
+
+bool TtfRenderOptionsActivity::handleHomeGesture() {
+  if (optionPopup_.isActive()) {
+    optionPopup_.dismiss(mappedInput, [this] { requestUpdate(); });
+  } else {
+    finishWithResult();
+  }
+  return true;
 }
 
 void TtfRenderOptionsActivity::loop() {

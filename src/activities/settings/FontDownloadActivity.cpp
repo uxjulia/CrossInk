@@ -23,6 +23,7 @@
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/ConfirmationActivity.h"
+#include "components/TouchActionButtons.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
@@ -39,7 +40,7 @@ constexpr fui::ActionId ACTION_ROW = 1;
 
 Rect downloadCancelButtonRect(const GfxRenderer& renderer, const ThemeMetrics& metrics,
                               const int downloadAttemptTotal) {
-  constexpr int kButtonHeight = 44;
+  constexpr int kButtonHeight = TouchActionButtons::heightForDensity(44);
   constexpr int kMaxButtonWidth = 240;
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const int pageWidth = safe.width;

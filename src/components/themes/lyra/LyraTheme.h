@@ -10,7 +10,7 @@ class GfxRenderer;
 
 // Lyra theme metrics (zero runtime cost)
 namespace LyraMetrics {
-constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
+constexpr ThemeMetrics rawDef = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .batteryHeight = StatusBarMetrics::batteryHeight,
                                  .topPadding = 5,
                                  .batteryBarHeight = 40,
@@ -88,7 +88,8 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .textFieldNormalThickness = 1,
                                  .textFieldCursorThickness = 3,
                                  .textFieldLineEndOffset = 0};
-}
+constexpr ThemeMetrics values = scaleDeviceUiMetrics(rawDef);
+}  // namespace LyraMetrics
 
 class LyraTheme : public BaseTheme {
  public:

@@ -274,6 +274,8 @@ uint8_t migrateTiltDirectionValue(const uint8_t direction) {
 const char* CrossPointSettings::getDefaultDeviceName() {
 #if (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
   return "X4 Classic";
+#elif FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+  return "CrossInk Metalio 4 Plus";
 #elif defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   return "Crossink EEGO A4";
 #endif
@@ -288,7 +290,26 @@ const char* CrossPointSettings::getEffectiveDeviceName() const {
   return isValidDeviceName(deviceName) ? deviceName : getDefaultDeviceName();
 }
 
+const char* CrossPointSettings::getShortDeviceName() const {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+  // The full default is longer than the existing Nearby/name-editor limit.
+  if (!isValidDeviceName(deviceName)) return "Metalio 4 Plus";
+#endif
+  return getEffectiveDeviceName();
+}
+
 void CrossPointSettings::validateFrontButtonMapping(CrossPointSettings& settings) {
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    settings.frontButtonBack = FRONT_HW_BACK;
+    settings.frontButtonConfirm = FRONT_HW_CONFIRM;
+    const auto left = settings.frontButtonLeft;
+    const auto right = settings.frontButtonRight;
+    if (!((left == FRONT_HW_LEFT && right == FRONT_HW_RIGHT) || (left == FRONT_HW_RIGHT && right == FRONT_HW_LEFT))) {
+      settings.frontButtonLeft = FRONT_HW_LEFT;
+      settings.frontButtonRight = FRONT_HW_RIGHT;
+    }
+    return;
+  }
   const uint8_t mapping[] = {settings.frontButtonBack, settings.frontButtonConfirm, settings.frontButtonLeft,
                              settings.frontButtonRight};
   for (size_t i = 0; i < 4; i++) {
@@ -363,6 +384,17 @@ bool CrossPointSettings::normalizeTwoFingerSwipeActions(CrossPointSettings& sett
 }
 
 void CrossPointSettings::validateReaderFrontButtonMapping(CrossPointSettings& settings) {
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    settings.readerFrontButtonBack = FRONT_HW_BACK;
+    settings.readerFrontButtonConfirm = FRONT_HW_CONFIRM;
+    const auto left = settings.readerFrontButtonLeft;
+    const auto right = settings.readerFrontButtonRight;
+    if (!((left == FRONT_HW_LEFT && right == FRONT_HW_RIGHT) || (left == FRONT_HW_RIGHT && right == FRONT_HW_LEFT))) {
+      settings.readerFrontButtonLeft = FRONT_HW_LEFT;
+      settings.readerFrontButtonRight = FRONT_HW_RIGHT;
+    }
+    return;
+  }
   const uint8_t mapping[] = {settings.readerFrontButtonBack, settings.readerFrontButtonConfirm,
                              settings.readerFrontButtonLeft, settings.readerFrontButtonRight};
   for (size_t i = 0; i < 4; i++) {
@@ -376,6 +408,10 @@ void CrossPointSettings::validateReaderFrontButtonMapping(CrossPointSettings& se
       }
     }
   }
+}
+
+uint8_t CrossPointSettings::effectiveLongPressMenuAction() const {
+  return deviceUsesMetalioFrontButtons() ? static_cast<uint8_t>(LONG_MENU_OFF) : longPressMenuAction;
 }
 
 uint8_t CrossPointSettings::defaultUiScale() { return UI_SCALE_SMALL; }
@@ -680,7 +716,21 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       valueDefault = PAGE_DIRECTION_PREVIOUS;
     if (info.valuePtr == &CrossPointSettings::pageTurnRight || info.valuePtr == &CrossPointSettings::pageTurnDown)
       valueDefault = PAGE_DIRECTION_NEXT;
+    if (info.valuePtr == &CrossPointSettings::sideShortcutPressAction) valueDefault = SIDE_SHORTCUT_SELECT;
+    if (info.valuePtr == &CrossPointSettings::sideShortcutLongPressAction ||
+        info.valuePtr == &CrossPointSettings::sideShortcutDoubleTapAction ||
+        info.valuePtr == &CrossPointSettings::frontButtonLeftDouble ||
+        info.valuePtr == &CrossPointSettings::frontButtonRightDouble)
+      valueDefault = IGNORE;
     uint8_t value = doc[info.key] | valueDefault;
+    if constexpr (deviceUsesMetalioFrontButtons()) {
+      // Both old enabled modes rotated only the Metalio bezel pair.
+      if (info.valuePtr == &CrossPointSettings::frontButtonOrientationAware &&
+          value == FRONT_ORIENTATION_AWARE_ALL_BUTTONS) {
+        value = FRONT_ORIENTATION_AWARE_NAV_BUTTONS;
+        needsResave = true;
+      }
+    }
     if (info.valuePtr == &CrossPointSettings::indexingMethod) {
       const auto normalized = normalizeIndexingMethod(value);
       needsResave |= normalized != value;
@@ -1019,6 +1069,23 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   readerFrontButtonRight = clamp(doc["readerFrontButtonRight"] | static_cast<uint8_t>(FRONT_HW_RIGHT),
                                  FRONT_BUTTON_HARDWARE_COUNT, FRONT_HW_RIGHT);
   validateReaderFrontButtonMapping(*this);
+  bool movedFrontHoldActions = false;
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    // Preserve a previously reversed pair when replacing the Metalio remap wizard.
+    const bool leftWasNext = (readerFrontButtonsEnabled ? readerFrontButtonLeft : frontButtonLeft) == FRONT_HW_RIGHT;
+    if (doc["frontButtonLeftShort"].isNull()) {
+      frontButtonLeftShort = leftWasNext ? PAGE_TURN : PREVIOUS_PAGE;
+      needsResave = true;
+    }
+    if (doc["frontButtonRightShort"].isNull()) {
+      frontButtonRightShort = leftWasNext ? PREVIOUS_PAGE : PAGE_TURN;
+      needsResave = true;
+    }
+    if (leftWasNext && doc["frontButtonLeftShort"].isNull() && doc["frontButtonRightShort"].isNull()) {
+      std::swap(frontButtonLeftLong, frontButtonRightLong);
+      movedFrontHoldActions = true;
+    }
+  }
 
   const uint8_t storedFontFamily = doc["fontFamily"] | static_cast<uint8_t>(0);
   fontFamily = clamp(storedFontFamily, BUILTIN_FONT_COUNT, 0);
@@ -1041,8 +1108,15 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       }
     }
   }
-  const uint8_t persistedQuickActionsTrigger =
-      doc["quickActionsTrigger"] | static_cast<uint8_t>(QuickActions::Trigger::None);
+  uint8_t persistedQuickActionsTrigger = doc["quickActionsTrigger"] | static_cast<uint8_t>(QuickActions::Trigger::None);
+  if (movedFrontHoldActions) {
+    constexpr auto left = static_cast<uint8_t>(QuickActions::Trigger::FrontLeftLong);
+    constexpr auto right = static_cast<uint8_t>(QuickActions::Trigger::FrontRightLong);
+    if (persistedQuickActionsTrigger == left)
+      persistedQuickActionsTrigger = right;
+    else if (persistedQuickActionsTrigger == right)
+      persistedQuickActionsTrigger = left;
+  }
   const bool unavailableHomeTrigger =
       !gpio.hasHomeKey() && persistedQuickActionsTrigger >= static_cast<uint8_t>(QuickActions::Trigger::TapHome) &&
       persistedQuickActionsTrigger <= static_cast<uint8_t>(QuickActions::Trigger::DoubleTapHome);
@@ -1582,8 +1656,8 @@ CrossPointSettings::FONT_SIZE CrossPointSettings::getEffectiveReaderFontSize() c
 uint8_t CrossPointSettings::getSdFontTargetPointSize() const { return readerFontPointSize; }
 
 bool CrossPointSettings::changeReaderFontSize(const bool larger, const FontSizeStepMode mode) {
-  return changeReaderFontSizeStep(BUILTIN_READER_FONT_SIZES, std::size(BUILTIN_READER_FONT_SIZES), readerFontPointSize,
-                                  larger, mode);
+  return changeReaderFontSizeStep(std::data(BUILTIN_READER_FONT_SIZES), std::size(BUILTIN_READER_FONT_SIZES),
+                                  readerFontPointSize, larger, mode);
 }
 
 int CrossPointSettings::getReaderFontId() const {

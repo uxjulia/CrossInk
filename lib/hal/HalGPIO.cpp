@@ -174,11 +174,20 @@ void HalGPIO::begin() {
   }
 #endif
   inputMgr.begin();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (!inputMgr.beginBufferedTouch()) LOG_ERR("GPIO", "Touch sampler unavailable; using main-loop polling");
+#endif
   InputWake::begin();
 }
 
 bool HalGPIO::waitForInput(const uint32_t timeoutMs) { return InputWake::wait(timeoutMs, inputMgr); }
-void HalGPIO::startButtonCapture() { InputWake::startCapture(); }
+void HalGPIO::startButtonCapture() {
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // On Metalio the SDK's expander hook owns cached button state. Calling it
+  // from both this worker and the main input decoder would race those fields.
+  InputWake::startCapture();
+#endif
+}
 void HalGPIO::stopButtonCapture() { InputWake::stopCapture(); }
 uint32_t HalGPIO::buttonSampleTime() const { return InputWake::capturing() ? buttonFrame.timestamp : millis(); }
 
@@ -313,6 +322,9 @@ bool HalGPIO::isTouchTapCandidate(float& nx, float& ny, unsigned long& heldMs) c
 bool HalGPIO::wasTouchLongPress(float& nx, float& ny) const { return inputMgr.wasTouchLongPress(nx, ny); }
 
 void HalGPIO::suppressTouchContact() { inputMgr.suppressTouchContact(); }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+void HalGPIO::discardBufferedTouch() { inputMgr.discardBufferedTouch(); }
+#endif
 
 bool HalGPIO::isTouchHeldAt(float& nx, float& ny) const { return inputMgr.isTouchHeldAt(nx, ny); }
 
@@ -323,6 +335,7 @@ bool HalGPIO::wasSwipe(float& nxStart, float& nyStart, float& nxEnd, float& nyEn
 }
 
 bool HalGPIO::wasTouchActivity() const { return inputMgr.wasTouchActivity(); }
+bool HalGPIO::touchContactPending() const { return inputMgr.touchContactPending(); }
 #endif
 
 void HalGPIO::setSharedConfirmPowerShortPressEmitsPower(const bool enabled) {
@@ -425,8 +438,8 @@ bool HalGPIO::isUsbConnected() const {
   if (BoardConfig::ACTIVE.usbDetect >= 0) {
     return digitalRead(BoardConfig::ACTIVE.usbDetect) == (BoardConfig::ACTIVE.usbDetectActiveHigh ? HIGH : LOW);
   }
-#if FREEINK_MCU_S3
-#if !FREEINK_DEVICE_PICCO
+#if FREEINK_MCU_S3 || FREEINK_DEVICE_METALIO_EINK4_PLUS
+#if FREEINK_MCU_S3 && !FREEINK_DEVICE_PICCO
   // Native-USB host traffic is cheap to sample; charging is the fallback for
   // power-only adapters on boards without input-rail telemetry.
   if (usbHostSofActive()) return true;
@@ -457,7 +470,7 @@ bool HalGPIO::isUsbConnected() const {
 #endif
 }
 
-#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS) && !defined(SIMULATOR)
 bool HalGPIO::readUsbInputPower(bool& present) const {
   static const BatteryMonitor battery;
   bool known = false;
@@ -482,6 +495,12 @@ HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
 
   const bool usbConnected = isUsbConnected();
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The switch cuts power even on USB; cable insertion alone does not boot.
+  if (wakeupCause == ESP_SLEEP_WAKEUP_UNDEFINED && resetReason == ESP_RST_POWERON) {
+    return WakeupReason::PowerButton;
+  }
+#endif
   if (resetReason == ESP_RST_DEEPSLEEP &&
       (wakeupCause == ESP_SLEEP_WAKEUP_GPIO || wakeupCause == ESP_SLEEP_WAKEUP_EXT1)) {
     return WakeupReason::PowerButton;

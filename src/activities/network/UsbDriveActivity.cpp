@@ -75,7 +75,7 @@ void UsbDriveActivity::onEnter() {
   hostWaitStartedAt = 0;
   startFailureStartedAt = 0;
   forcedDisconnectRequestedAt = 0;
-#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS) && !defined(SIMULATOR)
   unplugDetector = {};
 #endif
 
@@ -132,9 +132,10 @@ void UsbDriveActivity::loop() {
   }
 #endif
 
-#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
-  // TinyUSB can remain mounted after unplugging a battery-powered S3.
-  // Suspend alone also happens on a sleeping host; check the input rail instead.
+#if (FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS) && !defined(SIMULATOR)
+  // TinyUSB can remain mounted after unplugging a battery-powered reader.
+  // Picco and Metalio 4 Plus expose charger input power independently of
+  // USB bus suspend and battery charging state.
   const bool hostOwnsStorage = state == State::Connected || state == State::Accessed;
   if (!forcedDisconnectRequested && (state == State::WaitingForHost || hostOwnsStorage)) {
     const auto now = static_cast<uint32_t>(millis());
@@ -315,7 +316,15 @@ void UsbDriveActivity::render(RenderLock&&) {
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
-  renderer.displayBuffer(screenTransitionRefresh.modeFor(0));
+  const auto refresh = screenTransitionRefresh.modeFor(0);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // A fast refresh leaves the waiting text visible under the connected text.
+  // A half refresh can stall while the host owns the drive.
+  const bool connected = !preparing && !startFailed && (state == State::Connected || state == State::Accessed);
+  renderer.displayBuffer(connected ? HalDisplay::FULL_REFRESH : refresh);
+#else
+  renderer.displayBuffer(refresh);
+#endif
 }
 
 void UsbDriveActivity::renderMessage(const char* message, const char* detail) const {

@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "CrossPointSettings.h"
+#include "DeviceCapabilities.h"
 #include "MappedInputManager.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -16,11 +17,20 @@
 namespace {
 // UI steps correspond to logical roles in order: Back, Confirm, Left, Right.
 constexpr uint8_t kRoleCount = 4;
+constexpr bool kMetalio = deviceUsesMetalioFrontButtons();
+constexpr uint8_t kVisibleRoles = kMetalio ? 2 : kRoleCount;
+constexpr uint8_t kRequiredPresses = kVisibleRoles;
+// Metalio remaps just the two bezel page directions.
+constexpr uint8_t roleForRow(uint8_t row) {
+  constexpr uint8_t metalioRoles[] = {2, 3};
+  return kMetalio ? metalioRoles[row] : row;
+}
 // Marker used when a role has not been assigned yet.
 constexpr uint8_t kUnassigned = 0xFF;
 // Duration to show temporary error text when reassigning a button.
 constexpr unsigned long kErrorDisplayMs = 1500;
 constexpr int16_t kValueBadgePadding = 8;
+constexpr freeink::ui::ActionId kSaveMapping = 1;
 }  // namespace
 
 namespace fui = freeink::ui;
@@ -37,8 +47,8 @@ void ButtonRemapActivity::onEnter() {
 
   // Start with all roles unassigned to avoid duplicate blocking.
   currentStep = 0;
-  tempMapping[0] = kUnassigned;
-  tempMapping[1] = kUnassigned;
+  tempMapping[0] = kMetalio ? CrossPointSettings::FRONT_HW_BACK : kUnassigned;
+  tempMapping[1] = kMetalio ? CrossPointSettings::FRONT_HW_CONFIRM : kUnassigned;
   tempMapping[2] = kUnassigned;
   tempMapping[3] = kUnassigned;
   errorMessage.clear();
@@ -92,6 +102,20 @@ void ButtonRemapActivity::loop() {
     return;
   }
 
+  if constexpr (kMetalio) {
+    if (currentStep == kRequiredPresses) {
+      RenderLock lock(*this);
+      fui::ActionEvent event{};
+      const bool saveTapped = ui.routeTouch(mappedInput, event) && event.action == kSaveMapping;
+      if (saveTapped || mappedInput.getReleasedFrontButton() == HalGPIO::BTN_CONFIRM) {
+        applyTempMapping();
+        SETTINGS.saveToFile();
+        finish();
+      }
+      return;
+    }
+  }
+
   {
     // Make sure UI done rendering before accepting another assignment.
     // This avoids rapid double-presses that can advance the step without a visible redraw.
@@ -103,16 +127,22 @@ void ButtonRemapActivity::loop() {
       return;
     }
 
+    if (kMetalio && pressedButton != HalGPIO::BTN_LEFT && pressedButton != HalGPIO::BTN_RIGHT) return;
     // Update temporary mapping and advance the remap step.
     // Only accept the press if this hardware button isn't already assigned elsewhere.
     if (!validateUnassigned(static_cast<uint8_t>(pressedButton))) {
       requestUpdate();
       return;
     }
-    tempMapping[currentStep] = static_cast<uint8_t>(pressedButton);
+    tempMapping[roleForRow(currentStep)] = static_cast<uint8_t>(pressedButton);
     currentStep++;
 
-    if (currentStep >= kRoleCount) {
+    if (currentStep >= kRequiredPresses) {
+      if constexpr (kMetalio) {
+        // Let the user see both assignments, then Save or cancel.
+        requestUpdate();
+        return;
+      }
       // All roles assigned; save to settings and exit.
       applyTempMapping();
       SETTINGS.saveToFile();
@@ -149,7 +179,7 @@ void ButtonRemapActivity::render(RenderLock&&) {
   }
   GUI.drawSubHeader(renderer,
                     Rect{0, TouchHeaderBackButton::contentTop(renderer, mappedInput), pageWidth, metrics.tabBarHeight},
-                    tr(STR_REMAP_PROMPT));
+                    kMetalio ? tr(STR_REMAP_METALIO_PROMPT) : tr(STR_REMAP_PROMPT));
 
   const int topOffset =
       TouchHeaderBackButton::contentTop(renderer, mappedInput) + metrics.tabBarHeight + metrics.verticalSpacing;
@@ -164,19 +194,24 @@ void ButtonRemapActivity::render(RenderLock&&) {
   }
 
   // Provide side button actions at the bottom of the screen (split across two lines).
-  GUI.drawHelpText(renderer,
-                   Rect{0, topOffset + 4 * metrics.listRowHeight + 4 * metrics.verticalSpacing, pageWidth, 20},
-                   tr(STR_REMAP_RESET_HINT));
-  GUI.drawHelpText(renderer,
-                   Rect{0, topOffset + 4 * metrics.listRowHeight + 5 * metrics.verticalSpacing + 20, pageWidth, 20},
-                   tr(STR_REMAP_CANCEL_HINT));
+  GUI.drawHelpText(
+      renderer, Rect{0, topOffset + kVisibleRoles * (metrics.listRowHeight + metrics.verticalSpacing), pageWidth, 20},
+      tr(STR_REMAP_RESET_HINT));
+  GUI.drawHelpText(
+      renderer,
+      Rect{0,
+           topOffset + kVisibleRoles * (metrics.listRowHeight + metrics.verticalSpacing) + metrics.verticalSpacing + 20,
+           pageWidth, 20},
+      tr(STR_REMAP_CANCEL_HINT));
 
   // Live preview of logical labels under front buttons.
   // This mirrors the on-device front button order: Back, Confirm, Left, Right.
-  GUI.drawButtonHints(renderer, labelForHardware(CrossPointSettings::FRONT_HW_BACK),
-                      labelForHardware(CrossPointSettings::FRONT_HW_CONFIRM),
-                      labelForHardware(CrossPointSettings::FRONT_HW_LEFT),
-                      labelForHardware(CrossPointSettings::FRONT_HW_RIGHT));
+  if constexpr (!kMetalio) {
+    GUI.drawButtonHints(renderer, labelForHardware(CrossPointSettings::FRONT_HW_BACK),
+                        labelForHardware(CrossPointSettings::FRONT_HW_CONFIRM),
+                        labelForHardware(CrossPointSettings::FRONT_HW_LEFT),
+                        labelForHardware(CrossPointSettings::FRONT_HW_RIGHT));
+  }
   renderer.displayBuffer();
 }
 
@@ -197,22 +232,37 @@ void ButtonRemapActivity::buildListScreen(UiApp::ScreenType& screen) {
 
   auto props = makeUiListProps();
   props.items = listItems.data();
-  props.count = listItems.size();
-  props.selectedIndex = currentStep;
+  props.count = kVisibleRoles;
+  const bool reviewing = kMetalio && currentStep == kRequiredPresses;
+  props.selectedIndex = reviewing ? -1 : currentStep;
   props.inputMask = fui::InputNone;
   props.labelText = screen.theme().bodyText;
   props.valueText = screen.theme().smallText;
+  if (reviewing) {
+    const auto& theme = screen.theme();
+    const int16_t height = std::max(theme.rowHeight, theme.minTouchSize);
+    const auto area = screen.takeBottom(static_cast<int16_t>(height + metrics.verticalSpacing));
+    fui::ButtonProps save;
+    save.label = tr(STR_SAVE);
+    save.action = kSaveMapping;
+    save.inputMask = fui::InputTouch;
+    save.styles = fui::outlinedButtonStyles();
+    save.minTouchSize = theme.minTouchSize;
+    screen.button(save, fui::Rect{static_cast<int16_t>(area.x + metrics.contentSidePadding), area.y,
+                                  static_cast<int16_t>(area.width - 2 * metrics.contentSidePadding), height});
+  }
   const fui::Rect listRect = screen.body();
   configureUiList(props, screen.theme(), listRect);
   screen.list(props);
-  drawSelectedValueBadge(screen, listRect, props);
+  if (!reviewing) drawSelectedValueBadge(screen, listRect, props);
 }
 
 void ButtonRemapActivity::refreshListItems() {
-  for (uint8_t index = 0; index < kRoleCount; ++index) {
-    const uint8_t assignedButton = tempMapping[index];
+  for (uint8_t index = 0; index < kVisibleRoles; ++index) {
+    const auto role = roleForRow(index);
+    const uint8_t assignedButton = tempMapping[role];
     listItems[index] = fui::ListItem{};
-    listItems[index].label = getRoleName(index);
+    listItems[index].label = getRoleName(role);
     listItems[index].value = assignedButton == kUnassigned ? tr(STR_UNASSIGNED) : getHardwareName(assignedButton);
   }
 }
@@ -280,7 +330,7 @@ void ButtonRemapActivity::applyTempMapping() {
 bool ButtonRemapActivity::validateUnassigned(const uint8_t pressedButton) {
   // Block reusing a hardware button already assigned to another role.
   for (uint8_t i = 0; i < kRoleCount; i++) {
-    if (tempMapping[i] == pressedButton && i != currentStep) {
+    if (tempMapping[i] == pressedButton && i != roleForRow(currentStep)) {
       errorMessage = tr(STR_ALREADY_ASSIGNED);
       errorUntil = millis() + kErrorDisplayMs;
       return false;
@@ -306,6 +356,11 @@ const char* ButtonRemapActivity::getRoleName(const uint8_t roleIndex) const {
 }
 
 const char* ButtonRemapActivity::getHardwareName(const uint8_t buttonIndex) const {
+  if constexpr (kMetalio) {
+    if (buttonIndex == HalGPIO::BTN_LEFT) return tr(STR_PREV_PAGE);
+    if (buttonIndex == HalGPIO::BTN_RIGHT) return tr(STR_NEXT_PAGE);
+    if (buttonIndex == HalGPIO::BTN_CONFIRM) return tr(STR_SIDE_SHORTCUT);
+  }
   switch (buttonIndex) {
     case CrossPointSettings::FRONT_HW_BACK:
       return tr(STR_HW_BACK_LABEL);

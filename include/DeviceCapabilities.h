@@ -13,9 +13,16 @@ inline bool deviceSupportsChargePreparation() {
 #endif
 }
 
-// Current button-only images target X3/X4/X4 Classic. Use the image capability
-// so a failed touch probe on another device cannot advertise front buttons.
-inline constexpr bool deviceHasFrontButtons() { return !CROSSINK_APP_CAP_TOUCH; }
+inline constexpr bool deviceUsesMetalioFrontButtons() {
+#if defined(FREEINK_METALIO_PLUS_FRONT_PAGE_KEYS) && FREEINK_METALIO_PLUS_FRONT_PAGE_KEYS
+  return true;
+#else
+  return false;
+#endif
+}
+
+// Touch support alone does not dictate whether a board has remappable keys.
+inline constexpr bool deviceHasFrontButtons() { return !CROSSINK_APP_CAP_TOUCH || deviceUsesMetalioFrontButtons(); }
 
 // Picco's physical slide switch locks screen input across the whole app.
 // Host tests can exercise this policy without enabling Picco hardware drivers.
@@ -46,7 +53,7 @@ inline bool deviceUsesHorizontalSideButtonsForMenus(const HalGPIO& gpio) {
 }
 
 inline bool deviceSupportsPageTurnDirections(const HalGPIO& gpio) {
-  return gpio.isXteinkDevice() || deviceUsesHorizontalSideButtonsForMenus(gpio);
+  return deviceUsesMetalioFrontButtons() || gpio.isXteinkDevice() || deviceUsesHorizontalSideButtonsForMenus(gpio);
 }
 
 inline bool deviceUsesSideButtonHintGutters(const HalGPIO& gpio) {

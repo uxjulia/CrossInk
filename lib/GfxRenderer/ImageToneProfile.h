@@ -12,7 +12,7 @@ inline std::string coverGridThumbnailPath(std::string path) {
   return path;
 }
 
-enum class ImageToneProfile : uint8_t { Legacy, Even, PiccoCover, Panel };
+enum class ImageToneProfile : uint8_t { Legacy, Even, PiccoCover, Native16, Panel };
 
 constexpr ImageToneProfile imageToneProfile(bool evenLevels) {
   return evenLevels ? ImageToneProfile::Even : ImageToneProfile::Legacy;
@@ -24,6 +24,8 @@ constexpr const char* coverToneSuffix(ImageToneProfile profile) {
       return "";
     case ImageToneProfile::Even:
       return "_absolute";
+    case ImageToneProfile::Native16:
+      return "_native16";
     case ImageToneProfile::Panel:
       return "_panel";
     case ImageToneProfile::PiccoCover:

@@ -6,7 +6,7 @@
 
 namespace DashboardMetrics {
 constexpr ThemeMetrics makeValues() {
-  ThemeMetrics v = MinimalMetrics::values;
+  ThemeMetrics v = MinimalMetrics::rawDef;
   v.homeTopPadding = 50;
   v.homeCoverHeight = 445;
   v.homeCoverTileHeight = 690;
@@ -16,7 +16,8 @@ constexpr ThemeMetrics makeValues() {
   return v;
 }
 
-constexpr ThemeMetrics values = makeValues();
+constexpr ThemeMetrics rawDef = makeValues();
+constexpr ThemeMetrics values = scaleDeviceUiMetrics(rawDef);
 constexpr int homeCoverImageWidth = 296;
 constexpr int homeCoverImageHeight = 444;
 }  // namespace DashboardMetrics

@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "HapticFeedback.h"
 #include "activities/plugins/PluginCatalogActivity.h"
 
 #if CROSSINK_SCALABLE_FONTS
@@ -597,7 +598,13 @@ void ActivityManager::renderTaskLoop() {
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
       BatteryDiagnosticLog::beginDisplayFrame();
 #endif
+#if CROSSINK_HAS_NATIVE_GRAY16
+      const bool nativeGray = currentActivity->wantsNativeGrayFrame() && renderer.beginNativeGrayFrame();
+#endif
       currentActivity->render(std::move(lock));
+#if CROSSINK_HAS_NATIVE_GRAY16
+      if (nativeGray) renderer.endNativeGrayFrame();
+#endif
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
       BatteryDiagnosticLog::finishDisplayFrame();
 #endif
@@ -709,6 +716,7 @@ void ActivityManager::loop(const bool isolatedInput) {
                                   currentActivity->isReaderActivity()) &&
           currentActivity->name != "FrontlightPanel" && currentActivity->allowFrontlightPanelGesture() &&
           lightPanelGesture && openFrontlightPanel(*currentActivity, renderer, mappedInput)) {
+        haptic_feedback::touch();
         return;
       }
       // Note: do not hold a lock here, the loop() method must be responsible for acquire one if needed
@@ -743,6 +751,9 @@ void ActivityManager::processPendingActivities() {
         continue;
       }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+      gpio.discardBufferedTouch();
+#endif
       const bool closedFrontlightPanel = currentActivity->name == "FrontlightPanel";
       ActivityResult pendingResult = std::move(currentActivity->result);
       if (afterReturnActivity && currentActivity.get() == afterReturnOwner) {
@@ -780,9 +791,12 @@ void ActivityManager::processPendingActivities() {
           handler(pendingResult);
         }
 
-        // Continue an explicit Home/Reader unwind through each child using
-        // normal cancellation results. This lets every parent restore state.
-        if (pendingAction == PendingAction::None) continueHomeReaderUnwind();
+        // Close the next editor outside the render lock: its cancellation
+        // can reload fonts or finish applying saved settings.
+        if (pendingAction == PendingAction::None && pendingHomeReaderTarget) {
+          lock.unlock();
+          continueHomeReaderUnwind();
+        }
 
         // Queue an update to ensure the popped activity gets re-rendered. A
         // partial-screen overlay first restores the full-screen activity below
@@ -837,6 +851,20 @@ void ActivityManager::processPendingActivities() {
         if (currentActivity) cancelReaderPinch(*currentActivity);
         stackActivities.push_back(std::move(currentActivity));
       }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+      // The long-press text selector takes ownership of the same contact, not
+      // just its starting word. Discarding it here reports an immediate lift.
+      if (pendingAction != PendingAction::Push || !pendingActivity->continuesTouchOnPush()) {
+#ifdef SIMULATOR
+        // Native touch injection has no SDK queue. Model cancelling the same
+        // held contact without suppressing the next, independent press.
+        int x, y;
+        if (mappedInput.isScreenTouchHeld(x, y)) mappedInput.suppressCurrentTouchContact();
+#else
+        gpio.discardBufferedTouch();
+#endif
+      }
+#endif
       pendingAction = PendingAction::None;
       currentActivity = std::move(pendingActivity);
       enteringActivity = true;
@@ -972,7 +1000,9 @@ bool ActivityManager::handleGlobalHomeGesture() {
     return true;
   }
 
-  return handleHomeButtonBackOrHome();
+  const bool accepted = handleHomeButtonBackOrHome();
+  if (accepted) haptic_feedback::touch();
+  return accepted;
 }
 
 bool ActivityManager::handleHomeButtonBackOrHome() {
@@ -1000,8 +1030,9 @@ bool ActivityManager::openReaderMenuFromShortcut() {
   return currentActivity && pendingAction == PendingAction::None && currentActivity->openReaderSettingsMenu();
 }
 
-bool ActivityManager::handleShortcutAction(const uint8_t action) {
-  return currentActivity && pendingAction == PendingAction::None && currentActivity->handleShortcutAction(action);
+bool ActivityManager::handleShortcutAction(const uint8_t action, const bool fromTouch) {
+  return currentActivity && pendingAction == PendingAction::None &&
+         currentActivity->handleShortcutAction(action, fromTouch);
 }
 
 bool ActivityManager::handleQuickLockUnlock(const QuickLockTrigger trigger) {
@@ -1419,8 +1450,15 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::Ref
 #else
   (void)forceDefaultHome;
 #endif
-  replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInput, initialMenuItem, initialRefreshMode,
-                                                 std::move(initialBookPath)));
+  auto refreshMode = initialRefreshMode;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // A full refresh clears the reader's grayscale overlay when leaving a book.
+  bool fromBook = currentActivity && currentActivity->isReaderActivity();
+  for (const auto& activity : stackActivities) fromBook = fromBook || activity->isReaderActivity();
+  if (fromBook) refreshMode = HalDisplay::FULL_REFRESH;
+#endif
+  replaceActivity(
+      std::make_unique<HomeActivity>(renderer, mappedInput, initialMenuItem, refreshMode, std::move(initialBookPath)));
 }
 void ActivityManager::goToCrashReport() {
 #if CROSSPOINT_DESSEN_APPS
@@ -1464,6 +1502,25 @@ bool ActivityManager::requiresExclusiveStorageLoop() const {
 }
 
 bool ActivityManager::blocksGlobalInput() const { return currentActivity && currentActivity->blocksGlobalInput(); }
+
+SideShortcutRouting::Context ActivityManager::sideShortcutContext(const bool enabled) const {
+  // The physical Select takes precedence on Home and in menus, even when
+  // a reader is underneath on the stack or the input is in a text field.
+  const bool bookPage = currentActivity && currentActivity->isBookReaderActivity() &&
+                        !currentActivity->isHomeActivity() && pendingAction == PendingAction::None &&
+                        !currentActivity->usesMenuButtonOrientation() && !currentActivity->blocksGlobalInput() &&
+                        !currentActivity->allowPowerAsConfirmInReaderMode();
+  const uint8_t action = bookPage ? SETTINGS.sideShortcutPressAction : CrossPointSettings::SIDE_SHORTCUT_SELECT;
+  return {currentActivity.get(),
+          action,
+          bookPage,
+          action != CrossPointSettings::SIDE_SHORTCUT_SELECT,
+          enabled && pendingAction == PendingAction::None,
+          bookPage ? SETTINGS.sideShortcutLongPressAction : static_cast<uint8_t>(CrossPointSettings::IGNORE),
+          bookPage && SETTINGS.sideShortcutLongPressAction != CrossPointSettings::IGNORE,
+          SETTINGS.sideShortcutDoubleTapAction,
+          bookPage && SETTINGS.sideShortcutDoubleTapAction != CrossPointSettings::IGNORE};
+}
 
 bool ActivityManager::isHomeActivity() const { return currentActivity && currentActivity->name == "Home"; }
 
@@ -1551,10 +1608,7 @@ bool ActivityManager::handleHomeReaderShortcut() {
   }
 
   pendingHomeReaderTarget = reader->get();
-  ActivityResult result;
-  result.isCancelled = true;
-  currentActivity->setResult(std::move(result));
-  popActivity();
+  currentActivity->cancelForHomeReader();
   return true;
 }
 
@@ -1577,10 +1631,7 @@ bool ActivityManager::continueHomeReaderUnwind() {
     return false;
   }
 
-  ActivityResult result;
-  result.isCancelled = true;
-  currentActivity->setResult(std::move(result));
-  popActivity();
+  currentActivity->cancelForHomeReader();
   return true;
 }
 

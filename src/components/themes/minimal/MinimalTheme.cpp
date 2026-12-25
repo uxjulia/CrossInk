@@ -65,12 +65,13 @@ constexpr MinimalQuote kQuotes[] = {
     {"\"Books are mirrors: you only see in them what you already have inside you.\"", "Carlos Ruiz Zafón"},
     {"\"Books are a uniquely portable magic.\"", "Stephen King"}};
 
-constexpr int kCoverCornerRadius = 8;
-constexpr int kProgressBarHeight = 6;
-constexpr int kButtonCornerRadius = 6;
-constexpr int kFileBrowserIconSize = 24;
+constexpr int kCoverCornerRadius = device_ui::pixels(8);
+constexpr int kProgressBarHeight = device_ui::pixels(6);
+constexpr int kButtonCornerRadius = device_ui::pixels(6);
+constexpr int kFileBrowserIconAssetSize = 24;
+constexpr int kFileBrowserIconSize = device_ui::pixels(kFileBrowserIconAssetSize);
 constexpr int kFileBrowserRowVerticalPadding = 6;
-constexpr int kFileBrowserTextGap = 8;
+constexpr int kFileBrowserTextGap = device_ui::pixels(8);
 constexpr int kFileBrowserValueMaxWidth = 76;
 constexpr int kMenuPanelWidth = 384;
 constexpr int kMenuRowHeight = 64;
@@ -79,12 +80,12 @@ constexpr int kMenuPanelRadius = 3;
 constexpr int kMenuSelectionTriangleWidth = 14;
 constexpr int kMenuSelectionTriangleHeight = 20;
 constexpr int kMenuSelectionTriangleInset = 30;
-constexpr int kProgressBlockGap = 8;
-constexpr int kProgressBarGap = 4;
-constexpr int kProgressLabelGap = 5;
+constexpr int kProgressBlockGap = device_ui::pixels(8);
+constexpr int kProgressBarGap = device_ui::pixels(4);
+constexpr int kProgressLabelGap = device_ui::pixels(5);
 constexpr int kStatsFooterReaderIconSize = 24;
 constexpr int kStatsFooterStreakIconSize = 24;
-constexpr int kStatsFooterSideInset = 48;
+constexpr int kStatsFooterSideInset = device_ui::pixels(48);
 int homeButtonHintSelection = -1;
 
 bool dominantReaderTypeBucket(const GlobalReadingStats& globalStats, ReadingTimeBucket& bucketOut) {
@@ -219,13 +220,13 @@ Rect coverRectForScreen(const GfxRenderer& renderer, Rect content, const bool st
   const int progressHeight = progressBlockHeight(renderer);
   const int statsHeight = statsSleep ? std::max(kStatsFooterStreakIconSize, renderer.getLineHeight(UI_10_FONT_ID)) : 0;
   content.height = std::max(0, content.height - progressHeight - statsHeight);
-  return CalibratedThemeLayout::fitCover(content, MinimalMetrics::homeCoverWidth,
-                                         MinimalMetrics::values.homeCoverHeight, true);
+  return CalibratedThemeLayout::fitCover(content, device_ui::pixels(MinimalMetrics::homeCoverWidth),
+                                         device_ui::pixels(MinimalMetrics::values.homeCoverHeight), true);
 }
 
 Rect coverImageRectForFrame(const Rect& coverRect) {
-  const int imageW = std::min(coverRect.width, MinimalMetrics::homeCoverImageWidth);
-  const int imageH = std::min(coverRect.height, MinimalMetrics::homeCoverImageHeight);
+  const int imageW = std::min(coverRect.width, device_ui::pixels(MinimalMetrics::homeCoverImageWidth));
+  const int imageH = std::min(coverRect.height, device_ui::pixels(MinimalMetrics::homeCoverImageHeight));
   return Rect{coverRect.x + (coverRect.width - imageW) / 2, coverRect.y + (coverRect.height - imageH) / 2, imageW,
               imageH};
 }
@@ -584,10 +585,10 @@ void MinimalTheme::drawCompactFileBrowserList(const GfxRenderer& renderer, Rect 
     const int textWidth =
         std::max(1, contentWidth - textX - MinimalMetrics::values.contentSidePadding - valueWidth - valueGap);
 
-    const freeink::Icon* iconBitmap = iconForName(rowIcon(i), kFileBrowserIconSize);
+    const freeink::Icon* iconBitmap = iconForName(rowIcon(i), kFileBrowserIconAssetSize);
     if (iconBitmap != nullptr) {
       const int iconY = centeredRowY(itemY, rowHeight, kFileBrowserIconSize);
-      drawLucideIcon(renderer, *iconBitmap, iconX, iconY);
+      drawLucideUiIcon(renderer, *iconBitmap, iconX, iconY);
     }
 
     const int maxTitleLines = folderRow || !allowTwoLineTitles ? 1 : 2;
@@ -619,18 +620,64 @@ void MinimalTheme::drawCompactFileBrowserList(const GfxRenderer& renderer, Rect 
 
 void MinimalTheme::setHomeButtonHintSelection(const int selectedIndex) { homeButtonHintSelection = selectedIndex; }
 
-Rect MinimalTheme::buttonMenuPanelRect(const GfxRenderer& renderer, const int buttonCount) {
-  if (buttonCount <= 0) {
-    return Rect{0, 0, 0, 0};
-  }
+namespace {
+struct ButtonMenuLayout {
+  Rect panel{};
+  int rowHeight = 0;
+  int border = 0;
+  int pageItems = 0;
+};
 
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int panelW = std::min(kMenuPanelWidth, safe.width - 80);
-  const int pageItems = std::max(1, std::min(buttonCount, (safe.height - 2) / kMenuRowHeight));
-  const int panelH = pageItems * kMenuRowHeight + 2;
-  const int panelX = safe.x + (safe.width - panelW) / 2;
-  const int panelY = std::clamp(kMenuPanelTop, safe.y, std::max(safe.y, safe.y + safe.height - panelH));
-  return Rect{panelX, panelY, panelW, panelH};
+constexpr bool kEnlargeHomeMenuLabels =
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+    true;
+#else
+    false;
+#endif
+
+UIScaleSpec homeMenuFontSpec() {
+  auto spec = uiScaleSpec();
+  // Metalio uses Dashboard's menu font scale for both themes.
+  if (kEnlargeHomeMenuLabels || SETTINGS.uiTheme == CrossPointSettings::DASHBOARD) {
+    spec.smallFontId = device_ui::compactChromeFontId(spec.smallFontId);
+    spec.bodyFontId = device_ui::compactChromeFontId(spec.bodyFontId);
+    spec.titleFontId = device_ui::compactChromeFontId(spec.titleFontId);
+  }
+  return spec;
+}
+
+constexpr int enlargedHomeMenuFontId(const int fontId) {
+  if constexpr (kEnlargeHomeMenuLabels) {
+    // Use the next native bitmap size for the Home menu label, capped at 18 pt.
+    if (fontId == device_ui::kCompactUi12Id) return UI_10_FONT_ID;
+    if (fontId == UI_10_FONT_ID) return UI_12_FONT_ID;
+  }
+  return fontId;
+}
+
+ButtonMenuLayout buttonMenuLayout(const GfxRenderer& renderer, const Rect& requested, const int buttonCount) {
+  if (buttonCount <= 0) return {};
+  const auto area = device_ui::scaled ? CalibratedThemeLayout::content(renderer, requested, true)
+                                      : UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const int border = device_ui::pixels(1);
+  const int width = std::min(device_ui::pixels(kMenuPanelWidth), area.width - device_ui::pixels(80));
+  const int rowHeight = device_ui::scaled
+                            ? std::max(device_ui::pixels(kMenuRowHeight),
+                                       renderer.getLineHeight(enlargedHomeMenuFontId(homeMenuFontSpec().bodyFontId)) +
+                                           device_ui::pixels(20))
+                            : kMenuRowHeight;
+  if (width <= border * 2 || area.height < rowHeight + border * 2) return {};
+  const int pageItems = std::min(buttonCount, (area.height - border * 2) / rowHeight);
+  const int height = pageItems * rowHeight + border * 2;
+  const int x = area.x + (area.width - width) / 2;
+  const int y = device_ui::scaled ? area.y + (area.height - height) / 2
+                                  : std::clamp(kMenuPanelTop, area.y, area.y + area.height - height);
+  return {Rect{x, y, width, height}, rowHeight, border, pageItems};
+}
+}  // namespace
+
+Rect MinimalTheme::buttonMenuPanelRect(const GfxRenderer& renderer, const int buttonCount) {
+  return buttonMenuLayout(renderer, CalibratedThemeLayout::homeMenu(renderer), buttonCount).panel;
 }
 
 void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
@@ -694,11 +741,7 @@ void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, cons
 }
 
 Rect MinimalTheme::getHomeCoverRect(const GfxRenderer& renderer) {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int top = metrics.homeTopPadding + UITheme::getHeaderRect(renderer, 0).y - metrics.topPadding;
-  const auto content =
-      CalibratedThemeLayout::content(renderer, Rect{safe.x, top, safe.width, metrics.homeCoverTileHeight}, true);
+  const auto content = CalibratedThemeLayout::content(renderer, CalibratedThemeLayout::homeTile(renderer), true);
   return coverImageRectForFrame(coverRectForScreen(renderer, content));
 }
 
@@ -783,35 +826,37 @@ void MinimalTheme::drawStatsSleepScreen(const GfxRenderer& renderer, const Recen
 void MinimalTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
                                   const std::function<const char*(int index)>& buttonLabel,
                                   const std::function<UIIcon(int index)>& rowIcon) const {
-  (void)rect;
   (void)rowIcon;
 
   if (buttonCount <= 0) {
     return;
   }
 
-  const Rect panel = buttonMenuPanelRect(renderer, buttonCount);
+  const auto layout = buttonMenuLayout(renderer, rect, buttonCount);
+  if (layout.pageItems == 0) return;
+  const Rect panel = layout.panel;
   const int panelX = panel.x;
   const int panelY = panel.y;
   const int panelW = panel.width;
   const int panelH = panel.height;
-  const auto scale = uiScaleSpec();
-  freeink::ui::GfxRendererFrame<1> ui(renderer, scale.smallFontId, scale.bodyFontId, scale.titleFontId);
+  const auto scale = homeMenuFontSpec();
+  const int menuFontId = enlargedHomeMenuFontId(scale.bodyFontId);
+  freeink::ui::GfxRendererFrame<1> ui(renderer, scale.smallFontId, menuFontId, scale.titleFontId);
   freeink::ui::TextStyle labelText = uiThemeTokens(ui.target).bodyText;
   labelText.align = freeink::ui::TextAlign::Center;
   labelText.maxLines = 1;
-  renderer.drawRoundedRect(panelX, panelY, panelW, panelH, 1, kMenuPanelRadius, true);
+  renderer.drawRoundedRect(panelX, panelY, panelW, panelH, layout.border, device_ui::pixels(kMenuPanelRadius), true);
 
-  const int pageItems = std::max(1, (panelH - 2) / kMenuRowHeight);
+  const int pageItems = layout.pageItems;
   const int first = std::max(0, selectedIndex) / pageItems * pageItems;
   for (int i = first; i < std::min(buttonCount, first + pageItems); ++i) {
-    const int rowY = panelY + 1 + (i - first) * kMenuRowHeight;
-    TouchRegistry::getInstance().add(Rect{panelX, rowY, panelW, kMenuRowHeight}, i, TouchRegistry::Item);
+    const int rowY = panelY + layout.border + (i - first) * layout.rowHeight;
+    TouchRegistry::getInstance().add(Rect{panelX, rowY, panelW, layout.rowHeight}, i, TouchRegistry::Item);
     if (i == selectedIndex) {
-      const int triangleX = panelX + kMenuSelectionTriangleInset;
-      const int triangleCenterY = rowY + kMenuRowHeight / 2;
-      const int triangleHalfH = kMenuSelectionTriangleHeight / 2;
-      const int triangleXPoints[3] = {triangleX, triangleX, triangleX + kMenuSelectionTriangleWidth};
+      const int triangleX = panelX + device_ui::pixels(kMenuSelectionTriangleInset);
+      const int triangleCenterY = rowY + layout.rowHeight / 2;
+      const int triangleHalfH = device_ui::pixels(kMenuSelectionTriangleHeight) / 2;
+      const int triangleXPoints[3] = {triangleX, triangleX, triangleX + device_ui::pixels(kMenuSelectionTriangleWidth)};
       const int triangleYPoints[3] = {triangleCenterY - triangleHalfH, triangleCenterY + triangleHalfH,
                                       triangleCenterY};
       renderer.fillPolygon(triangleXPoints, triangleYPoints, 3, true);
@@ -819,8 +864,23 @@ void MinimalTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCo
 
     const char* label = buttonLabel != nullptr ? buttonLabel(i) : "";
     if (!label) label = "";
-    ui.target.text(freeink::ui::Rect{static_cast<int16_t>(panelX), static_cast<int16_t>(rowY),
-                                     static_cast<int16_t>(panelW), static_cast<int16_t>(kMenuRowHeight)},
+    // Keep the label out of both the selection marker and the opposite gutter.
+    constexpr int labelMarkerGap = kEnlargeHomeMenuLabels ? 4 : 8;
+    const int inset = device_ui::scaled
+                          ? std::min((panelW - 1) / 2, device_ui::pixels(kMenuSelectionTriangleInset +
+                                                                         kMenuSelectionTriangleWidth + labelMarkerGap))
+                          : 0;
+    const int labelWidth = panelW - inset * 2;
+    if constexpr (kEnlargeHomeMenuLabels) {
+      if (menuFontId != scale.bodyFontId) {
+        // Keep translations and long labels readable rather than introducing ellipses.
+        const auto style = labelText.bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+        const bool fits = renderer.getTextWidth(menuFontId, label, style) <= labelWidth;
+        ui.target.setFont(labelText.font, fits ? menuFontId : scale.bodyFontId);
+      }
+    }
+    ui.target.text(freeink::ui::Rect{static_cast<int16_t>(panelX + inset), static_cast<int16_t>(rowY),
+                                     static_cast<int16_t>(labelWidth), static_cast<int16_t>(layout.rowHeight)},
                    label, labelText);
   }
 }

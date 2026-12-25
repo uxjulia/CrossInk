@@ -1,10 +1,17 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
-// Whole-point sizes supported by the scalable reader font path.
-inline constexpr uint8_t SCALABLE_READER_FONT_SIZES[] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22};
+#include "BoardFontSizes.h"
+
+// Generate the selectable sizes without allocating at runtime.
+inline constexpr auto SCALABLE_READER_FONT_SIZES = [] {
+  std::array<uint8_t, MAX_SCALABLE_READER_POINT_SIZE - MIN_SCALABLE_READER_POINT_SIZE + 1> sizes{};
+  for (size_t i = 0; i < sizes.size(); ++i) sizes[i] = MIN_SCALABLE_READER_POINT_SIZE + i;
+  return sizes;
+}();
 #if CROSSINK_SCALABLE_FONTS
 inline constexpr auto& BUILTIN_READER_FONT_SIZES = SCALABLE_READER_FONT_SIZES;
 #else

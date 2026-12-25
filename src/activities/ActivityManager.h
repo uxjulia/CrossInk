@@ -17,6 +17,7 @@
 #include "activities/reader/BookLoadingFeedback.h"
 #include "util/QuickLockTrigger.h"
 #include "util/ScreenshotInfo.h"
+#include "util/SideShortcutRouting.h"
 
 #ifndef portMUX_INITIALIZER_UNLOCKED
 struct portMUX_TYPE {};
@@ -246,6 +247,7 @@ class ActivityManager {
   // The active activity has an open modal that owns all global shortcuts and
   // gestures until it is dismissed.
   bool blocksGlobalInput() const;
+  SideShortcutRouting::Context sideShortcutContext(bool enabled) const;
   const Activity* inputActivity() const { return currentActivity.get(); }
   bool isHomeActivity() const;
   bool canSyncOpenEpubOverUsb() const;
@@ -254,7 +256,7 @@ class ActivityManager {
   bool openReaderSettingsForTouchscreenEscapeHatch();
   bool handleHomeButtonBackOrHome();
   bool openReaderMenuFromShortcut();
-  bool handleShortcutAction(uint8_t action);
+  bool handleShortcutAction(uint8_t action, bool fromTouch = false);
   bool hasActivityNamed(const char* activityName) const;
 #ifdef SIMULATOR
   bool isCurrentActivityNamed(const char* activityName) const;

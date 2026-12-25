@@ -218,7 +218,7 @@ void OpdsBookBrowserActivity::loop() {
     }
     if (uiReady) {
       const auto snap = touchSnapshotFrom(mappedInput);
-      if ((snap.touchPressed || snap.touchReleased) && app.route(snap)) return;
+      if ((snap.touchPressed || snap.touchReleased) && routeUiWithHaptics(app, snap)) return;
     }
     const auto swipe = mappedInput.wasSwipe();
     if (swipe == MappedInputManager::SwipeDir::Up)
@@ -261,7 +261,7 @@ void OpdsBookBrowserActivity::loop() {
 #ifdef SIMULATOR
     if (uiReady) {
       const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-      if (snap.touchPressed || snap.touchReleased) app.route(snap);
+      if (snap.touchPressed || snap.touchReleased) routeUiWithHaptics(app, snap);
     }
     if (cancelDownload || mappedInput.wasReleased(MappedInputManager::Button::Back)) {
       cancelDownload = false;
@@ -290,7 +290,7 @@ void OpdsBookBrowserActivity::loop() {
     if (uiReady) {
       const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
       if (snap.touchPressed || snap.touchReleased) {
-        const auto event = app.route(snap);
+        const auto event = routeUiWithHaptics(app, snap);
         // No pressed-state repaint: the render it triggers would drop a slow
         // tap's release inside the uiReady window (tap-to-activate needed two
         // taps), and it costs a second e-ink refresh per tap.
@@ -375,7 +375,7 @@ void OpdsBookBrowserActivity::screenHeader(UiApp::ScreenType& screen, const bool
       (state == BrowserState::BROWSING || state == BrowserState::DESCRIPTION) && mappedInput.hasTouchHardware();
   if (useTouchBackHeader) {
     const Rect headerRect = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-    const auto backLayout = TouchHeaderBackButton::layout(headerRect);
+    const auto backLayout = TouchHeaderBackButton::navigationLayout(renderer, headerRect);
     const bool showSearch = withSearch && hasSearch();
     TouchHeaderBackButton::draw(renderer, uiTarget, headerRect,
                                 server.name.empty() ? tr(STR_OPDS_BROWSER) : server.name.c_str(), false,
@@ -1091,7 +1091,7 @@ void OpdsBookBrowserActivity::downloadBook(DownloadRequest request, const std::s
     }
     if (uiReady) {
       const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-      if (snap.touchPressed || snap.touchReleased) app.route(snap);
+      if (snap.touchPressed || snap.touchReleased) routeUiWithHaptics(app, snap);
     }
     // app.route() can set cancelDownload through onCancelEvent() during this poll.
     // cppcheck-suppress knownConditionTrueFalse

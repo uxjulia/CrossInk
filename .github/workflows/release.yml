@@ -61,6 +61,8 @@ jobs:
             firmware: firmware-picco
           - environment: eego_a4
             firmware: firmware-eego_a4
+          - environment: metalio-eink4-plus
+            firmware: firmware-metalio-eink4-plus
     steps:
       - uses: actions/checkout@v6
         with:
@@ -69,6 +71,7 @@ jobs:
       - uses: $/.github/actions/setup-platformio
         with:
           cache-scope: ${{ matrix.environment }}
+          core-version: ${{ matrix.environment == 'metalio-eink4-plus' && '6.2.0' || '6.1.19' }}
           cache-packages: 'false'
 
       - name: Configure release version
@@ -83,7 +86,12 @@ jobs:
           CROSSINK_RELEASE_VERSION: ${{ needs.prepare-release.outputs.release_version }}
           CROSSINK_ASSET_BASE_URL: ${{ vars.CROSSINK_ASSET_BASE_URL }}
           CROSSINK_FONT_BASE_URL: ${{ vars.CROSSINK_FONT_BASE_URL }}
-        run: pio run -j1 -e ${{ matrix.environment }}
+        run: |
+          if [ "${{ matrix.environment }}" = metalio-eink4-plus ]; then
+            pio run -j1 -e ${{ matrix.environment }} -t buildprog -t release-boot-app0
+          else
+            pio run -j1 -e ${{ matrix.environment }}
+          fi
 
       - name: Verify firmware and record build provenance
         env:
@@ -96,11 +104,20 @@ jobs:
           CROSSINK_RELEASE_VERSION: ${{ needs.prepare-release.outputs.release_version }}
         run: |
           build=".pio/build/$BUILD_ENV"
+          boot_app0_args=()
+          if [ "$BUILD_ENV" = metalio-eink4-plus ]; then
+            cp "$build/boot_app0.bin" "$build/boot-app0-$BUILD_ENV-v$RELEASE_VERSION.bin"
+            boot_app0_args=(--boot-app0 "$build/boot-app0-$BUILD_ENV-v$RELEASE_VERSION.bin")
+          fi
           python3 scripts/verify_release_firmware.py record \
             --source "$SOURCE_COMMIT" --environment "$BUILD_ENV" \
             --binary "$build/$FIRMWARE-v$RELEASE_VERSION.bin" \
             --elf "$build/firmware.elf" --partitions "$build/partitions.bin" \
-            --bootloader "$build/bootloader.bin"
+            --bootloader "$build/bootloader.bin" "${boot_app0_args[@]}"
+          if [ "$BUILD_ENV" = metalio-eink4-plus ]; then
+            cp "$build/bootloader.bin" "$build/bootloader-$BUILD_ENV-v$RELEASE_VERSION.bin"
+            cp "$build/partitions.bin" "$build/partitions-$BUILD_ENV-v$RELEASE_VERSION.bin"
+          fi
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v7
@@ -109,6 +126,9 @@ jobs:
           path: |
             .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-v${{ needs.prepare-release.outputs.release_version }}.bin
             .pio/build/${{ matrix.environment }}/${{ matrix.firmware }}-v${{ needs.prepare-release.outputs.release_version }}.bin.provenance.json
+            .pio/build/${{ matrix.environment }}/bootloader-${{ matrix.environment }}-v${{ needs.prepare-release.outputs.release_version }}.bin
+            .pio/build/${{ matrix.environment }}/partitions-${{ matrix.environment }}-v${{ needs.prepare-release.outputs.release_version }}.bin
+            .pio/build/${{ matrix.environment }}/boot-app0-${{ matrix.environment }}-v${{ needs.prepare-release.outputs.release_version }}.bin
           if-no-files-found: error
 
       - name: Upload matching firmware symbols
@@ -174,7 +194,7 @@ jobs:
           SOURCE_COMMIT: ${{ github.sha }}
         run: |
           python3 scripts/verify_release_firmware.py verify \
-            --source "$SOURCE_COMMIT" --directory release-firmware --suffix "v$RELEASE_VERSION"
+            --source "$SOURCE_COMMIT" --directory release-firmware --suffix "v$RELEASE_VERSION" --package-inky
 
       - name: Generate release catalog
         run: |
@@ -187,6 +207,7 @@ jobs:
             --firmware "release-firmware/firmware-x4-classic-v${{ env.RELEASE_VERSION }}.bin" \
             --firmware "release-firmware/firmware-picco-v${{ env.RELEASE_VERSION }}.bin" \
             --firmware "release-firmware/firmware-eego_a4-v${{ env.RELEASE_VERSION }}.bin" \
+            --firmware "release-firmware/firmware-metalio-eink4-plus-v${{ env.RELEASE_VERSION }}.bin" \
             --output ".pio/build/catalog"
 
       - name: Package SD language files and editor template
@@ -239,6 +260,9 @@ jobs:
           tag_name: v${{ env.RELEASE_VERSION }}
           target_commitish: ${{ github.sha }}
           draft: true
+          fail_on_unmatched_files: true
+          body: |
+            For first-time Metalio 4 Plus installs, use Inky. The Metalio firmware BIN alone is for updates on an existing compatible CrossInk installation; the Inky asset ZIP is downloaded automatically by Inky.
           files: |
             release-firmware/crossink-languages-${{ env.RELEASE_VERSION }}.zip
             release-firmware/language-template/english_template.yaml
@@ -249,3 +273,5 @@ jobs:
             release-firmware/firmware-x4-classic-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-picco-v${{ env.RELEASE_VERSION }}.bin
             release-firmware/firmware-eego_a4-v${{ env.RELEASE_VERSION }}.bin
+            release-firmware/firmware-metalio-eink4-plus-v${{ env.RELEASE_VERSION }}.bin
+            release-firmware/metalio-eink4-plus-inky-asset-v${{ env.RELEASE_VERSION }}.zip

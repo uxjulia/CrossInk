@@ -11,7 +11,7 @@
 
 #include "HalGPIO.h"
 
-#if FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
+#if FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include <HalFrontlight.h>
 #endif
 
@@ -92,6 +92,10 @@ void HalPowerManager::begin() {
     LOG_ERR("PWR", "Charger configuration failed");
   }
 #endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // EPDiy's line producers need full speed to keep up with the S31 LCD stream.
+  if (!setCpuFrequencyMhz(320)) LOG_ERR("PWR", "Could not set 320 MHz for the Metalio panel");
+#endif
   normalFreq = getCpuFrequencyMhz();
   modeMutex = xSemaphoreCreateMutex();
   assert(modeMutex != nullptr);
@@ -169,6 +173,18 @@ void HalPowerManager::setPowerSaving(bool enabled) {
   // Otherwise, no change needed
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+void HalPowerManager::sleepOnExpanderKey() const {
+  constexpr auto key = freeink::metalioplus::EXPANDER_INT_GPIO;
+  if (esp_sleep_is_valid_wakeup_gpio(key) && freeink::metalioplus::prepareKeyWake()) {
+    freeink::PowerManager::armWakeOnPins(1ULL << key, true);
+    freeink::PowerManager::deepSleep();
+  }
+  setCpuFrequencyMhz(LOW_POWER_FREQ);
+  freeink::metalioplus::waitForPowerKeyThenRestart();
+}
+#endif
+
 void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
 #if FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
   // The light and touch share I2C. Turn the light off before touch releases it.
@@ -191,6 +207,13 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
   logSerial.end();
 #endif
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  Frontlight.setOn(false);
+  freeink::metalioplus::powerOff();
+  // Returning means the external power switch did not respond.
+  freeink::metalioplus::powerOff();
+  sleepOnExpanderKey();
+#else
 #if !SOC_PM_SUPPORT_EXT1_WAKEUP
   // Release every configured battery latch. BoardConfig owns the pin mapping;
   // the collision guard prevents a stale/mismatched profile from driving a
@@ -235,6 +258,7 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
   freeink::PowerManager::armPowerButtonWakeup();
   gpio_deep_sleep_hold_en();
   esp_deep_sleep_start();
+#endif
 }
 
 #if FREEINK_DEVICE_PICCO

@@ -68,6 +68,9 @@ class HalPowerManager {
   // Setup wake up GPIO and enter deep sleep
   // Should be called inside main loop() to handle the lockCount
   void startDeepSleep(HalGPIO& gpio) const;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  [[noreturn]] void sleepOnExpanderKey() const;
+#endif
   using ChargerStatus = BatteryMonitor::Status;
 #if FREEINK_DEVICE_PICCO
   // Called once at startup. USB light-sleep wakes use an intentional restart.

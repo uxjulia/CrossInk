@@ -4,6 +4,10 @@ inputs:
   cache-scope:
     description: Firmware environment or analysis job name
     required: true
+  core-version:
+    description: Pinned pioarduino core (S31 requires 6.2.0)
+    required: false
+    default: '6.1.19'
   cache-packages:
     description: Restore mutable local PlatformIO packages (disable for release builds)
     required: false
@@ -28,10 +32,12 @@ runs:
         path: |
           ~/.platformio/packages
           ~/.platformio/platforms
-        key: ${{ runner.os }}-platformio-py3.14-core6.1.19-penv-v2-${{ inputs.cache-scope }}-${{ hashFiles('platformio.ini', 'platformio.local.example.ini') }}
+        key: ${{ runner.os }}-platformio-py3.14-core${{ inputs.core-version }}-penv-v2-${{ inputs.cache-scope }}-${{ hashFiles('platformio.ini', 'platformio.local.example.ini') }}
 
     - name: Install PlatformIO Core
       shell: bash
+      env:
+        PIO_CORE_VERSION: ${{ inputs.core-version }}
       run: |
         # The ESP platform uses this penv for its second pass. Use the same
         # pinned core for the first pass so SCons cannot change mid-build.
@@ -39,8 +45,8 @@ runs:
         # Optional framework tools can resolve pioarduino again during a build.
         # Constrain those uv invocations too, not only the initial install.
         constraint="$RUNNER_TEMP/crossink-pio-constraint.txt"
-        printf '%s\n' 'pioarduino==6.1.19' > "$constraint"
-        UV_CONSTRAINT="$constraint" uv pip install --python "$HOME/.platformio/penv/bin/python" "pioarduino==6.1.19"
+        printf 'pioarduino==%s\n' "$PIO_CORE_VERSION" > "$constraint"
+        UV_CONSTRAINT="$constraint" uv pip install --python "$HOME/.platformio/penv/bin/python" "pioarduino==$PIO_CORE_VERSION"
         echo "UV_CONSTRAINT=$constraint" >> "$GITHUB_ENV"
         echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
         "$HOME/.platformio/penv/bin/pio" --version

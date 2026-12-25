@@ -1,0 +1,5 @@
+# Native high-density masks from the same pinned sources as frontlightHeaderIcons.h.
+# python3 scripts/generate_icons.py --library lucide --sizes 42 --manifest src/components/icons/denseFrontlightHeaderIcons.manifest --out src/components/icons/denseFrontlightHeaderIcons.h
+# clang-format -i the output.
+lightbulb = lightbulb
+lightbulb-off = lightbulb-off

@@ -20,14 +20,14 @@ class HalFrontlight {
     lit = on;
   }
   constexpr bool present() const {
-#ifdef SIMULATOR_DEVICE_X4_PRO
+#if defined(SIMULATOR_DEVICE_X4_PRO) || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
     return true;
 #else
     return false;
 #endif
   }
   constexpr bool hasColorTemperature() const {
-#ifdef SIMULATOR_DEVICE_X4_PRO
+#if defined(SIMULATOR_DEVICE_X4_PRO) || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
     return true;
 #else
     return false;

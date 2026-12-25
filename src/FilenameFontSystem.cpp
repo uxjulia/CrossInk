@@ -16,6 +16,7 @@
 #include <cstring>
 
 #include "CrossPointSettings.h"
+#include "components/DeviceUiScale.h"
 #include "fontIds.h"
 
 FilenameFontSystem filenameFontSystem;
@@ -206,7 +207,9 @@ void FilenameFontSystem::enableOnDemand(GfxRenderer& renderer) {
   if (!SETTINGS.filenameFallbackFont[0]) ensureLoaded(renderer);
   renderer.setFilenameFallbackPreparation(
       [](GfxRenderer& target, const int fontId, const char* text, uint32_t cp, const EpdFontFamily::Style style) {
-        if (fontId != SMALL_FONT_ID && fontId != UI_10_FONT_ID && fontId != UI_12_FONT_ID) return;
+        const bool compactUi =
+            device_ui::scaled && (fontId == device_ui::kCompactUi10Id || fontId == device_ui::kCompactUi12Id);
+        if (!compactUi && fontId != SMALL_FONT_ID && fontId != UI_10_FONT_ID && fontId != UI_12_FONT_ID) return;
         auto& system = filenameFontSystem;
         if (!system.dirty_.load(std::memory_order_acquire)) return;
         ScalableFontAccess access;
@@ -296,9 +299,12 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
     }
   }
   const auto openEnd = millis();
-  static constexpr int primaryIds[] = {SMALL_FONT_ID, UI_10_FONT_ID, UI_12_FONT_ID};
-  static constexpr uint8_t sizes[] = {8, 10, 12};
-  for (size_t i = 0; i < 3; ++i) {
+  static constexpr int primaryIds[] = {SMALL_FONT_ID, UI_10_FONT_ID, UI_12_FONT_ID, device_ui::kCompactUi10Id,
+                                       device_ui::kCompactUi12Id};
+  static constexpr uint8_t sizes[] = {device_ui::fontPoints(8), device_ui::fontPoints(10), device_ui::fontPoints(12),
+                                      10, 12};
+  constexpr size_t fontSlotCount = device_ui::scaled ? 5 : 3;
+  for (size_t i = 0; i < fontSlotCount; ++i) {
     const auto regular = regular_->atSize(sizes[i]);
     const auto bold = bold_ ? bold_->atSize(sizes[i]) : nullptr;
     if (!renderer.setFilenameFallback(primaryIds[i], -101 - static_cast<int>(i), regular, bold)) {

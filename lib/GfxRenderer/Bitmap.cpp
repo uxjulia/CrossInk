@@ -420,8 +420,11 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer) const {
   return BmpReaderError::Ok;
 }
 
-BmpReaderError Bitmap::readRowGray(const int y, uint8_t* gray, uint8_t* rowBuffer) const {
+BmpReaderError Bitmap::readRowGray(const int y, uint8_t* gray, const size_t grayCapacity, uint8_t* rowBuffer,
+                                   const size_t rowCapacity) const {
   if (y < 0 || y >= height) return BmpReaderError::BadDimensions;
+  if (grayCapacity < static_cast<size_t>(width) || rowCapacity < static_cast<size_t>(rowBytes))
+    return BmpReaderError::BufferTooSmall;
   const uint32_t fileRow = topDown ? y : height - 1 - y;
   if (!file.seek(bfOffBits + fileRow * rowBytes)) return BmpReaderError::SeekPixelDataFailed;
   if (file.read(rowBuffer, rowBytes) != rowBytes) return BmpReaderError::ShortReadRow;

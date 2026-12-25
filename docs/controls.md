@@ -33,7 +33,7 @@ Power and 1,000 ms for reader Back. The capacitive Home-key hold and screen
 holds for selection/gestures, as well as power-on wake, remain independent.
 
 **Double-Press Threshold** lets you choose 150–500 ms (10 ms increments) for
-Power and side-button double presses and the Home double tap. **Default
+Power and side-button double presses, Home double taps, and Metalio front-button double taps. **Default
 (220 ms)** keeps the current 220 ms physical-button window and the 300 ms
 Home double-tap window. No new delay is added if a double-press shortcut is
 not assigned. Choose the marked Default notch to return to the original behavior.
@@ -54,6 +54,11 @@ X4 Pro only. See [Home Button (X4 Pro)](#home-button-x4-pro) below.
 
 ### Front Buttons
 
+On Metalio 4 Plus, each capacitive page key has **Tap**, **Double Tap**, and
+**Long-Press** actions. **Double Tap** defaults to **Ignore**.
+
+On devices with physical front buttons:
+
 - **Remap Buttons**
 - **Remap Buttons (Reader)**
 - **Orientation Aware** (**No**, **Nav Buttons**, or **All Buttons**)
@@ -72,6 +77,10 @@ X4 Pro only. See [Home Button (X4 Pro)](#home-button-x4-pro) below.
 - **Up + Down Combo** (X4 and touchscreen devices except EEGO)
 - **Left/Up** short-press, double-press, and long-press actions
 - **Right/Down** short-press, double-press, and long-press actions
+
+On Metalio 4 Plus, **Side Shortcut** also offers **Short-Press**, **Double-Press**,
+and **Long-Press** while reading. **Double-Press** defaults to **Ignore**.
+Side Shortcut still selects items on Home and in menus.
 
 ### Taps & Gestures
 
@@ -233,7 +242,7 @@ XTC books have pages saved as images, so font-size and page-rotation actions do 
 apply. **Orientation Aware** is a separate switch that makes the buttons follow
 the way you hold the device.
 
-On the Xteink X3 and X4 family, enable **Orientation Aware**
+On the Xteink X3, X4 family, and Metalio 4 Plus, enable **Orientation Aware**
 under **Controls > Front Buttons** or **Side Buttons** to show **Page Turn Directions**.
 Both menus share the same preferences. Choose what Left, Right, Up and Down mean
 to you. By default, Left and Up mean **Previous Page**, and Right and Down

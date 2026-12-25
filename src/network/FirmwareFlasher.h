@@ -22,12 +22,13 @@ enum class Result {
   TOO_SMALL,
   TOO_LARGE,
   BAD_MAGIC,
-  BAD_SEGMENTS,  // segment table malformed or runs past EOF
-  BAD_CHECKSUM,  // ESP image XOR checksum mismatch
-  BAD_SHA,       // SHA256 trailer or flashed image digest mismatch
-  BAD_CHIP,      // image chip_id doesn't match the running MCU family
-  WRONG_BOARD,   // image carries a board tag naming a different board
-  BAD_SIZE,      // body+pad+sha length doesn't match file size
+  BAD_SEGMENTS,         // segment table malformed or runs past EOF
+  BAD_CHECKSUM,         // ESP image XOR checksum mismatch
+  BAD_SHA,              // SHA256 trailer or flashed image digest mismatch
+  BAD_CHIP,             // image chip_id doesn't match the running MCU family
+  BOOTLOADER_MISMATCH,  // Metalio app-only updates require a matching installed SDK bootloader
+  WRONG_BOARD,          // image carries a board tag naming a different board
+  BAD_SIZE,             // body+pad+sha length doesn't match file size
   NO_PARTITION,
   OOM,
   READ_FAIL,

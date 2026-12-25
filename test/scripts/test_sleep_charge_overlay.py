@@ -72,7 +72,7 @@ struct UITheme {
 struct BaseTheme {
   static constexpr int batteryPercentSpacing = 4;
   static void drawBatteryOutline(Renderer&, int, int, int, int) { assert(locked); }
-  static void drawBatteryLightningBolt(Renderer&, int, int, bool black) { assert(locked && black); ++bolts; }
+  static void drawBatteryLightningBolt(Renderer&, Rect, bool black) { assert(locked && black); ++bolts; }
 };
 struct Theme {
   void drawBatteryLeft(Renderer& r, Rect, uint16_t) { assert(locked); r.frame[1] = 0; }

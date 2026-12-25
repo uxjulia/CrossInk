@@ -364,7 +364,8 @@ bool deleteBookStats(const std::string& fullPath) {
   if (cachePath.empty()) {
     return false;
   }
-  return BookReadingStats::remove(cachePath);
+  if (!BookReadingStats::remove(cachePath)) return false;
+  return true;
 }
 
 std::unique_ptr<Activity> createReadingStatsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -466,7 +467,9 @@ bool toggleBookStatsTracking(const std::string& fullPath, bool& enabled) {
   if (!hasReadingStats(fullPath) || !SETTINGS.shouldTrackReadingStats()) return false;
   const std::string cachePath = bookStatsCachePath(fullPath);
   enabled = !BookStatsTracking::isBookEnabled(cachePath);
-  if (BookStatsTracking::setBookEnabled(cachePath, enabled)) return true;
+  if (BookStatsTracking::setBookEnabled(cachePath, enabled)) {
+    return true;
+  }
   enabled = BookStatsTracking::isBookEnabled(cachePath);
   return false;
 }

@@ -1,0 +1,5 @@
+# Native high-density masks from the same pinned sources as touchscreenStateIcons.h.
+# python3 scripts/generate_icons.py --library tabler --sizes 36 --manifest src/components/icons/denseTouchscreenStateIcons.manifest --out src/components/icons/denseTouchscreenStateIcons.h
+# clang-format -i the output.
+device-tablet = device-tablet
+device-tablet-off = device-tablet-off

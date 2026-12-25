@@ -1,4 +1,7 @@
 #include <Arduino.h>
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+#include <esp_wifi.h>
+#endif
 #include <BoardConfig.h>
 #include <CrossInkHalFrontlight.h>
 #include <FilePublication.h>
@@ -36,6 +39,7 @@
 #include <uzlib.h>
 
 #include "AppCapabilities.h"
+#include "components/DeviceUiScale.h"
 #if FREEINK_DEVICE_PICCO
 #include "util/SlideSwitchToggle.h"
 #endif
@@ -100,6 +104,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "DeviceCapabilities.h"
 #include "FilenameFontSystem.h"
 #include "GlobalActions.h"
+#include "HapticFeedback.h"
 #include "HyphenationPackStore.h"
 #include "KOReaderCredentialStore.h"
 #include "MappedInputManager.h"
@@ -268,18 +273,17 @@ EpdFont bitter16BoldItalicFont(&bitter_16_bolditalic);
 EpdFontFamily bitter16FontFamily(&bitter16RegularFont, &bitter16BoldFont, &bitter16ItalicFont, &bitter16BoldItalicFont);
 
 #endif
-EpdFont smallFont(&inter_8_regular);
+// Keep stable logical slots for the UI-size setting, using native bitmap
+// faces selected by the board density instead of magnifying font pixels.
+const EpdFont uiSymbolsFont(device_ui::scaled ? &ui_symbols_15 : &ui_symbols_10);
+EpdFont smallFont(device_ui::scaled ? &inter_12_regular : &inter_8_regular);
+EpdFont ui10RegularFont(device_ui::scaled ? &inter_15_regular : &inter_10_regular);
+EpdFont ui10BoldFont(device_ui::scaled ? &inter_15_bold : &inter_10_bold);
+EpdFont ui12RegularFont(device_ui::scaled ? &inter_18_regular : &inter_12_regular);
+EpdFont ui12BoldFont(device_ui::scaled ? &inter_18_bold : &inter_12_bold);
 EpdFontFamily smallFontFamily(&smallFont);
-
-const EpdFont uiSymbols10Font(&ui_symbols_10);
-
-EpdFont ui10RegularFont(&inter_10_regular);
-EpdFont ui10BoldFont(&inter_10_bold);
-EpdFontFamily ui10FontFamily(&ui10RegularFont, &ui10BoldFont, nullptr, nullptr, &uiSymbols10Font);
-
-EpdFont ui12RegularFont(&inter_12_regular);
-EpdFont ui12BoldFont(&inter_12_bold);
-EpdFontFamily ui12FontFamily(&ui12RegularFont, &ui12BoldFont, nullptr, nullptr, &uiSymbols10Font);
+EpdFontFamily ui10FontFamily(&ui10RegularFont, &ui10BoldFont, nullptr, nullptr, &uiSymbolsFont);
+EpdFontFamily ui12FontFamily(&ui12RegularFont, &ui12BoldFont, nullptr, nullptr, &uiSymbolsFont);
 
 const char* resetReasonName(const esp_reset_reason_t reason) {
   switch (reason) {
@@ -973,41 +977,52 @@ void putTiltSensorToSleepForDeepSleep() {
 
 bool executeX4ProHomeButtonAction(const uint8_t action,
                                   const QuickLockTrigger quickLockTrigger = QuickLockTrigger::None) {
+  const auto feedback = [quickLockTrigger](const bool accepted) {
+    if (accepted) haptic_feedback::touch(quickLockTrigger == QuickLockTrigger::HomeLongPress);
+    return accepted;
+  };
   switch (action) {
     case CrossPointSettings::HOME_BUTTON_BACK_HOME:
-      return activityManager.handleHomeButtonBackOrHome();
+      return feedback(activityManager.handleHomeButtonBackOrHome());
     case CrossPointSettings::HOME_BUTTON_TOGGLE_FRONTLIGHT: {
       const bool lightOn = !Frontlight.isOn();
       Frontlight.setOn(lightOn);
       SETTINGS.frontlightOn = lightOn ? 1 : 0;
       activityManager.persistGlobalSettings();
       LOG_INF("LIGHT", "Frontlight toggled %s by Home key", lightOn ? "on" : "off");
-      return true;
+      return feedback(true);
     }
     case CrossPointSettings::HOME_BUTTON_READER_MENU:
-      return activityManager.openReaderMenuFromShortcut();
+      return feedback(activityManager.openReaderMenuFromShortcut());
     default:
       break;
   }
-
-  if (action >= CrossPointSettings::SHORT_PWRBTN_COUNT) {
-    return false;
-  }
+  if (action >= CrossPointSettings::SHORT_PWRBTN_COUNT) return false;
 
   const auto powerAction = static_cast<CrossPointSettings::SHORT_PWRBTN>(action);
+  if (powerAction == CrossPointSettings::SHORT_PWRBTN::IGNORE) return true;
+  if (powerAction == CrossPointSettings::SHORT_PWRBTN::HOME_READER) {
+    // Home/Reader navigates the activity stack, including Global Settings.
+    // The touch-origin overload only dispatches to the foreground activity.
+    return feedback(activityManager.handleShortcutAction(powerAction));
+  }
+  // Reader turns use the page-turn gate after movement, not a second pulse at
+  // shortcut dispatch (EPUB can also queue that turn for a later render).
+  if (powerAction == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN ||
+      powerAction == CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE) {
+    return activityManager.handleShortcutAction(action, true);
+  }
   if (powerAction == CrossPointSettings::SHORT_PWRBTN::SYNC_PROGRESS) {
-    dispatchShortcutAction(powerAction);
-    return true;
+    return feedback(dispatchShortcutAction(powerAction));
   }
-  if (handleGlobalPowerButtonAction(powerAction, quickLockTrigger)) {
-    return true;
-  }
-  activityManager.handleShortcutAction(powerAction);
-  return true;
+  return feedback(handleGlobalPowerButtonAction(powerAction, quickLockTrigger) ||
+                  activityManager.handleShortcutAction(action, true));
 }
 
 bool wasX4ProHomeKeyTapped() {
-#ifdef SIMULATOR
+#if defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+  return gpio.wasHomeKeyTapped() || simulatorHomeKeyInput.wasTapped();
+#elif defined(SIMULATOR)
   return simulatorHomeKeyInput.wasTapped();
 #else
   return gpio.wasHomeKeyTapped();
@@ -1015,7 +1030,9 @@ bool wasX4ProHomeKeyTapped() {
 }
 
 bool wasX4ProHomeKeyLongPressed() {
-#ifdef SIMULATOR
+#if defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+  return gpio.wasHomeKeyLongPressed() || simulatorHomeKeyInput.wasLongPressed();
+#elif defined(SIMULATOR)
   return simulatorHomeKeyInput.wasLongPressed();
 #else
   return gpio.wasHomeKeyLongPressed();
@@ -1073,7 +1090,6 @@ bool handleX4ProHomeKeyShortcuts() {
   if (activityManager.blocksGlobalInput()) {
     const bool hadPendingTap = x4ProHomeKeyTapPending;
     x4ProHomeKeyTapPending = false;
-    mappedInputManager.clearDeferredHomeGesture();
     return hadPendingTap || wasX4ProHomeKeyTapped() || wasX4ProHomeKeyLongPressed();
   }
 
@@ -1083,7 +1099,6 @@ bool handleX4ProHomeKeyShortcuts() {
   if (mappedInputManager.isHomeButtonLockedInReader()) {
     const bool hadPendingTap = x4ProHomeKeyTapPending;
     x4ProHomeKeyTapPending = false;
-    mappedInputManager.clearDeferredHomeGesture();
     return hadPendingTap || wasX4ProHomeKeyTapped() || wasX4ProHomeKeyLongPressed();
   }
 
@@ -1092,16 +1107,11 @@ bool handleX4ProHomeKeyShortcuts() {
   // cannot navigate Home after the list has already handled the swipe.
   if (mappedInputManager.wasSwipe() != MappedInputManager::SwipeDir::None) {
     x4ProHomeKeyTapPending = false;
-    mappedInputManager.clearDeferredHomeGesture();
     return false;
   }
 
   const auto dispatchSingleTap = [] {
-    if (SETTINGS.homeButtonTapAction == CrossPointSettings::HOME_BUTTON_BACK_HOME) {
-      // Keep reader menus and other overlays on their existing local Home route.
-      mappedInputManager.queueDeferredHomeGesture();
-      return false;
-    }
+    // Back/Home must reach the current activity even when it opts out of global touch gestures.
     executeX4ProHomeButtonAction(SETTINGS.homeButtonTapAction, QuickLockTrigger::HomeTap);
     return true;
   };
@@ -1278,11 +1288,11 @@ struct SleepChargeOverlay {
     // The shared status-bar icon uses USB presence. This strip must distinguish
     // a plugged-in battery from one that is actively charging.
     BaseTheme::drawBatteryOutline(renderer, x, iconY, metrics.batteryWidth, metrics.batteryHeight);
+    const Rect fill{x + 2, iconY + 2, metrics.batteryWidth - 5, metrics.batteryHeight - 4};
     if (charging) {
-      BaseTheme::drawBatteryLightningBolt(
-          renderer, Rect{x + 2, iconY + 2, metrics.batteryWidth - 5, metrics.batteryHeight - 4}, true);
+      BaseTheme::drawBatteryLightningBolt(renderer, fill, true);
     } else {
-      renderer.fillRect(x + 2, iconY + 2, (metrics.batteryWidth - 5) * percent / 100, metrics.batteryHeight - 4, true);
+      renderer.fillRect(fill.x, fill.y, fill.width * percent / 100, fill.height, true);
     }
     renderer.drawText(SMALL_FONT_ID, x + metrics.batteryWidth + BaseTheme::batteryPercentSpacing, textY, text);
     if (overlay.monochrome) {
@@ -1575,6 +1585,17 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
+  if constexpr (device_ui::scaled) {
+    static const EpdFont compactSymbols(&ui_symbols_10);
+    static EpdFont compactSmall(&inter_10_regular);
+    static EpdFont compactSmallBold(&inter_10_bold);
+    static EpdFont compactBody(&inter_12_regular);
+    static EpdFont compactBodyBold(&inter_12_bold);
+    renderer.insertFont(device_ui::kCompactUi10Id,
+                        EpdFontFamily(&compactSmall, &compactSmallBold, nullptr, nullptr, &compactSymbols));
+    renderer.insertFont(device_ui::kCompactUi12Id,
+                        EpdFontFamily(&compactBody, &compactBodyBold, nullptr, nullptr, &compactSymbols));
+  }
   if (builtInUiOnly) return;  // Recovery must not open SD fonts, caches or other private data.
 
   // Initialize font decompressor for compressed reader fonts
@@ -1643,6 +1664,20 @@ void setup() {
   BoardConfig::holdPowerRails();
 
   const esp_reset_reason_t rawResetReason = esp_reset_reason();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+  // The fallback expander interrupt can wake for keys other than Power.
+  if (rawResetReason == ESP_RST_DEEPSLEEP && !freeink::metalioplus::powerKeyHeld()) {
+    powerManager.sleepOnExpanderKey();
+  }
+  WiFi.onEvent(
+      [](arduino_event_id_t, arduino_event_info_t) {
+        if (esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK) LOG_ERR("WIFI", "Could not disable station power save");
+        if (esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N) != ESP_OK) {
+          LOG_ERR("WIFI", "Could not restrict the S31 radio to 802.11b/g/n");
+        }
+      },
+      ARDUINO_EVENT_WIFI_STA_START);
+#endif
   if (rawResetReason != ESP_RST_DEEPSLEEP &&
       !(rawResetReason == ESP_RST_SW && silentRebootMagic == SILENT_REBOOT_MAGIC)) {
     ProgressBookIterator::resetLegacyLookups();
@@ -1738,7 +1773,7 @@ void setup() {
 #ifndef SIMULATOR
   const bool shortPressWakes = readWakeShortPressFromNvs();
   if (!pending_firmware_boot::pending() && wakeupReason == HalGPIO::WakeupReason::PowerButton && !usbSleepWake &&
-      !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected()) &&
+      !FREEINK_DEVICE_METALIO_EINK4_PLUS && !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected()) &&
       !gpio.verifyPowerButtonWakeup(shortPressWakes, CrossPointSettings::POWER_BUTTON_LONG_PRESS_MS)) {
     LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
     powerManager.startDeepSleep(gpio);
@@ -1753,7 +1788,8 @@ void setup() {
                                   ? MappedInputManager::Button::Down
                                   : MappedInputManager::Button::Up;
   const bool recoveryFirmwareMode = wakeupReason == HalGPIO::WakeupReason::PowerButton && !BoardConfig::isPaperMono() &&
-                                    !FREEINK_DEVICE_PICCO && mappedInputManager.isPressed(recoveryButton);
+                                    !FREEINK_DEVICE_PICCO && !FREEINK_DEVICE_METALIO_EINK4_PLUS &&
+                                    mappedInputManager.isPressed(recoveryButton);
 #else
   const bool recoveryFirmwareMode = false;
 #endif
@@ -2391,6 +2427,20 @@ void loop() {
 #ifdef SIMULATOR
   simulatorHomeKeyInput.update();
 #endif
+  SideShortcutRouting::Result sideShortcut;
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    static SideShortcutRouting route;
+    auto context =
+        activityManager.sideShortcutContext(!buttonShortcutController.isQuickLocked() && !wakePowerReleasePending);
+    context.inputEpoch = mappedInputManager.doublePressContext();
+    sideShortcut = route.update(context, gpio.wasPressed(HalGPIO::BTN_CONFIRM), gpio.isPressed(HalGPIO::BTN_CONFIRM),
+                                gpio.wasReleased(HalGPIO::BTN_CONFIRM), millis(),
+                                SETTINGS.getPowerButtonLongPressDuration(), SETTINGS.getDoublePressThreshold());
+    mappedInputManager.setSideShortcutFrame(
+        sideShortcut.suppressSelect,
+        sideShortcut.dispatchAssigned && sideShortcut.action == CrossPointSettings::SIDE_SHORTCUT_SELECT);
+  }
+
   if (activityManager.requiresExclusiveStorageLoop()) {
     cancelButtonDoublePresses();
     // USB Drive owns the USB PHY and raw SD card. Keep the normal serial
@@ -2634,6 +2684,19 @@ void loop() {
     return;
   }
 #endif
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    if (sideShortcut.dispatchAssigned) {
+      const uint8_t sideShortcutAction = sideShortcut.action;
+      if (sideShortcutAction == CrossPointSettings::SIDE_SHORTCUT_READER_MENU) {
+        if (activityManager.openReaderMenuFromShortcut()) return;
+      } else if (sideShortcutAction != CrossPointSettings::IGNORE &&
+                 sideShortcutAction < CrossPointSettings::SHORT_PWRBTN_COUNT &&
+                 dispatchShortcutAction(static_cast<CrossPointSettings::SHORT_PWRBTN>(sideShortcutAction))) {
+        return;
+      }
+    }
+  }
+
   // Home-key taps are consumed until their single- or double-tap action is
   // known.
   if (handleX4ProHomeKeyShortcuts()) {
@@ -2753,7 +2816,6 @@ void loop() {
 #if CROSSINK_APP_CAP_TOUCH
   // A delayed Home event is valid for this activity dispatch only. If an
   // unrelated gesture took priority, do not carry it into the next activity.
-  mappedInputManager.clearDeferredHomeGesture();
 #endif
   const unsigned long activityDuration = millis() - activityStartTime;
   if (!activityManager.requiresExclusiveStorageLoop() && SdDebugLog::active()) {

@@ -11,6 +11,9 @@
 
 #ifndef SIMULATOR
 #include <esp_heap_caps.h>
+#if CONFIG_IDF_TARGET_ESP32S31
+#include <esp_chip_info.h>
+#endif
 #include <esp_system.h>
 #endif
 
@@ -69,9 +72,18 @@ Snapshot capture() {
   info.frontlight = Frontlight.present() ? Presence::Available : Presence::Absent;
   info.rtc = presence(board.sensors.rtcType != BoardConfig::RtcType::None, halClock.isAvailable());
   info.imu = presence(board.sensors.imuType != BoardConfig::ImuType::None, halTiltSensor.isAvailable());
+#if CONFIG_IDF_TARGET_ESP32S31
+  // Arduino 4.0.0 RC1 lacks an ESP32-S31 name in getChipModel().
+  esp_chip_info_t chipInfo{};
+  esp_chip_info(&chipInfo);
+  info.chip = chipInfo.model == CHIP_ESP32S31 ? "ESP32-S31" : ESP.getChipModel();
+  info.chipRevision = chipInfo.revision;
+  info.cores = chipInfo.cores;
+#else
   info.chip = ESP.getChipModel();
   info.chipRevision = ESP.getChipRevision();
   info.cores = ESP.getChipCores();
+#endif
   info.cpuMHz = ESP.getCpuFreqMHz();
   info.flashBytes = ESP.getFlashChipSize();
   info.sdk = ESP.getSdkVersion();

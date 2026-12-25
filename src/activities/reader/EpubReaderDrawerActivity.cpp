@@ -73,10 +73,15 @@ constexpr int16_t DRAWER_SCROLLBAR_RIGHT_INSET = 4;
 constexpr int16_t DRAWER_LIST_TOP_PADDING = 5;
 constexpr int16_t DRAWER_RULE_WIDTH = 3;
 constexpr int16_t TAB_BAR_VERTICAL_PADDING = 4;
+constexpr int16_t tabBarHeightForDevice() {
+  // Retain the row's 18 px of internal padding around the largest icon.
+  return std::max<int16_t>(TAB_BAR_HEIGHT + TAB_BAR_VERTICAL_PADDING * 2,
+                           device_ui::pixels(32 + 18 + TAB_BAR_VERTICAL_PADDING * 2));
+}
+
 constexpr int16_t FONT_FAMILY_ROW_HEIGHT_REDUCTION = 8;
 constexpr int16_t BACK_CARET_VISUAL_INSET = 5;
 constexpr int16_t BACK_ICON_VISIBLE_LEFT_INSET = 7;
-constexpr int16_t BACK_ICON_SIZE = 32;
 constexpr int16_t BACK_CARET_HIT_WIDTH = 64;
 constexpr int LANDSCAPE_ROOT_ROWS = 4;
 // Sentinel ACTION_KEYPAD_KEY values for the grid's two non-digit keys; digits use
@@ -929,7 +934,7 @@ int16_t EpubReaderDrawerActivity::drawerHeight() const {
   const int16_t grabberBand = DrawerHandle::bandHeight(sheet);
   // Size landscape root menus from their real row cadence so the tab chrome
   // and grabber do not consume one of the intended visible rows.
-  const int16_t tabBarHeight = static_cast<int16_t>(TAB_BAR_HEIGHT + TAB_BAR_VERTICAL_PADDING * 2);
+  const int16_t tabBarHeight = tabBarHeightForDevice();
   int16_t drawerHeight = static_cast<int16_t>(readerDrawerHeight(renderer, state.pane) + grabberBand);
   if (mappedInput.hasTouchHardware() && readerDrawerSliderPreviewsText(state.pane)) {
     ReaderSliderRowProps row;
@@ -978,7 +983,7 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
   sheet.dismissAction = ACTION_DISMISS;
   sheet.radius = 0;
   sheet.ruleWidth = DRAWER_RULE_WIDTH;
-  const int16_t tabBarHeight = static_cast<int16_t>(TAB_BAR_HEIGHT + TAB_BAR_VERTICAL_PADDING * 2);
+  const int16_t tabBarHeight = tabBarHeightForDevice();
   if (CROSSINK_APP_READER_SAMPLE_PREVIEW) {
     screen.target().fill(screen.device().screen(), fui::Paint::solid(fui::Color::White));
     const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
@@ -1100,9 +1105,17 @@ void EpubReaderDrawerActivity::drawButtonBookHeader() {
 }
 
 void EpubReaderDrawerActivity::buildTabBar(UiApp::ScreenType& screen, const fui::Rect rect, const bool drawBottomRule) {
+  const auto insetTop = device_ui::pixels(4 + TAB_BAR_VERTICAL_PADDING);
+  const auto insetBottom = device_ui::pixels(8 + TAB_BAR_VERTICAL_PADDING);
+  const auto insetX = device_ui::pixels(4);
+  const int maxSide = std::min(rect.height - insetTop - insetBottom,
+                               rect.width / static_cast<int>(READER_DRAWER_TAB_COUNT) - 2 * insetX);
   const std::array<fui::BitmapRef, READER_DRAWER_TAB_COUNT> icons = {
-      fui::bitmapFromIcon(icon_case_sensitive_32), fui::bitmapFromIcon(icon_text_align_start_24),
-      fui::bitmapFromIcon(icon_ellipsis_24), fui::bitmapFromIcon(icon_bookmark_24), fui::bitmapFromIcon(icon_cog_24)};
+      fui::bitmapFromIcon(uiLucideIcon(icon_case_sensitive_32, maxSide)),
+      fui::bitmapFromIcon(uiLucideIcon(icon_text_align_start_24, maxSide)),
+      fui::bitmapFromIcon(uiLucideIcon(icon_ellipsis_24, maxSide)),
+      fui::bitmapFromIcon(uiLucideIcon(icon_bookmark_24, maxSide)),
+      fui::bitmapFromIcon(uiLucideIcon(icon_cog_24, maxSide))};
   std::array<fui::TabItem, READER_DRAWER_TAB_COUNT> tabs{};
   for (size_t i = 0; i < tabs.size(); ++i) {
     tabs[i].icon = icons[i];
@@ -1117,15 +1130,15 @@ void EpubReaderDrawerActivity::buildTabBar(UiApp::ScreenType& screen, const fui:
   props.tabStyles = fui::plainStyles();
   props.tabStyles.selected.background = fui::Paint::solid(fui::Color::Black);
   props.tabStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
-  props.tabStyles.selected.radius = 4;
+  props.tabStyles.selected.radius = device_ui::pixels(4);
   if (!mappedInput.hasTouchHardware() && (state.pane != ReaderDrawerPane::Root || buttonFocusActive)) {
     props.tabStyles.selected.background = fui::Paint::solid(fui::Color::White);
     props.tabStyles.selected.foreground = fui::Paint::solid(fui::Color::Black);
     props.tabStyles.selected.border = fui::Paint::solid(fui::Color::Black);
     props.tabStyles.selected.borderWidth = 1;
   }
-  props.tabInset = fui::Insets{static_cast<int16_t>(4 + TAB_BAR_VERTICAL_PADDING), 4,
-                               static_cast<int16_t>(8 + TAB_BAR_VERTICAL_PADDING), 4};
+  props.tabInset = fui::Insets{static_cast<int16_t>(insetTop), static_cast<int16_t>(insetX),
+                               static_cast<int16_t>(insetBottom), static_cast<int16_t>(insetX)};
   const int16_t ruleY = drawBottomRule ? static_cast<int16_t>(rect.bottom() - 1) : rect.y;
   screen.target().fill(fui::Rect{rect.x, ruleY, rect.width, 1}, fui::Paint::solid(fui::Color::Black));
   fui::tabBar(screen.frame(), rect, props);
@@ -1150,22 +1163,37 @@ void EpubReaderDrawerActivity::buildPaneHeader(UiApp::ScreenType& screen) {
   fui::header(screen.frame(), rect, header);
 
   fui::ButtonProps back;
-  back.icon = fui::bitmapFromIcon(icon_back_32);
   back.action = ACTION_BACK;
   back.styles = fui::plainStyles();
   back.minTouchSize = screen.theme().minTouchSize;
   const int16_t buttonSize = static_cast<int16_t>(rect.height - 8);
+  const auto& backIcon = uiLucideIcon(icon_back_32, buttonSize - 8);
+  back.icon = fui::bitmapFromIcon(backIcon);
+  const int visibleLeftInset =
+      backIcon.w == icon_back_32.w ? BACK_ICON_VISIBLE_LEFT_INSET : device_ui::pixels(BACK_ICON_VISIBLE_LEFT_INSET);
   // The caret stays at the left edge, but reserve a wide header-only tap band
   // to its right. It does not grow vertically into the pane's first control.
   back.hitPadding.right = std::max<int16_t>(0, static_cast<int16_t>(BACK_CARET_HIT_WIDTH - buttonSize));
-  const int16_t centeredIconInset = std::max<int16_t>(0, static_cast<int16_t>((buttonSize - 8 - BACK_ICON_SIZE) / 2));
-  const int16_t leadingInset =
-      static_cast<int16_t>(BACK_CARET_VISUAL_INSET - 4 - centeredIconInset - BACK_ICON_VISIBLE_LEFT_INSET);
+  const int16_t centeredIconInset = std::max<int16_t>(0, static_cast<int16_t>((buttonSize - 8 - backIcon.w) / 2));
+  const int16_t leadingInset = static_cast<int16_t>(BACK_CARET_VISUAL_INSET - 4 - centeredIconInset - visibleLeftInset);
   fui::button(
       screen.frame(),
       fui::Rect{static_cast<int16_t>(rect.x + leadingInset), static_cast<int16_t>(rect.y + 4), buttonSize, buttonSize},
       back);
 }
+
+#ifdef SIMULATOR
+fui::Rect EpubReaderDrawerActivity::simulatorActionRect(const int row) const {
+  fui::Interaction hit;
+  const auto action = row < 0 ? ACTION_BACK : ACTION_ROW;
+  for (int y = 0; y < renderer.getScreenHeight(); y += 4) {
+    for (int x = 0; x < renderer.getScreenWidth(); x += 4) {
+      if (app.hitPublished(x, y, action, hit) && (row < 0 || hit.value == row)) return hit.rect;
+    }
+  }
+  return {};
+}
+#endif
 
 const std::vector<EpubReaderDrawerActivity::RowId>& EpubReaderDrawerActivity::activeRows() const {
   return state.pane == ReaderDrawerPane::Root ? rootRows[static_cast<size_t>(state.tab)] : paneRows;
@@ -1214,8 +1242,8 @@ void EpubReaderDrawerActivity::buildRows(UiApp::ScreenType& screen) {
       toggle.toggleValue = static_cast<int16_t>(top + i);
       // FreeInkUI overlays the switch on the setting row. Reserve its space
       // before drawing the label, including on narrow screens and in translations.
-      const int labelWidth =
-          screen.body().width - 2 * props.sidePadding - std::max<int>(18, toggle.toggleWidth) - props.textGap;
+      const int labelWidth = screen.body().width - 2 * props.sidePadding -
+                             std::max<int>(18, device_ui::pixels(toggle.toggleWidth)) - props.textGap;
       const bool needsFit =
           screen.target().measureText(props.labelText.font, props.label, props.labelText).width > labelWidth;
       const bool useCompactFont = needsFit && renderer.getTextWidth(UI_10_FONT_ID, props.label) <= labelWidth;
@@ -1227,7 +1255,7 @@ void EpubReaderDrawerActivity::buildRows(UiApp::ScreenType& screen) {
         shortenedLabel = renderer.truncatedText(uiScaleSpec().bodyFontId, props.label, labelWidth);
         toggle.row.label = shortenedLabel.c_str();
       }
-      screen.toggleRow(toggle, buttonDevice ? rowHeight : 0);
+      drawUiToggleRow(screen, toggle, buttonDevice ? rowHeight : 0);
       if (useCompactFont) ReaderSliderHints::bindFont(uiTarget);
     } else {
       const fui::Rect rowBounds{screen.body().x, screen.body().y, screen.body().width, rowHeight};
@@ -1445,7 +1473,8 @@ void EpubReaderDrawerActivity::buildDrawerKeypad(UiApp::ScreenType& screen, cons
 
   if (entryLen > 0 || !mappedInput.hasTouchHardware() || beside) {
     fui::ButtonProps backspaceBtn;
-    backspaceBtn.icon = fui::bitmapFromIcon(icon_backspace_28);
+    backspaceBtn.icon =
+        fui::bitmapFromIcon(uiLucideIcon(icon_backspace_28, std::min(iconRect.width - 8, iconRect.height - 4)));
     backspaceBtn.action = ACTION_KEYPAD_BACKSPACE;
     backspaceBtn.inputMask = mappedInput.hasTouchHardware() ? fui::InputTouch : fui::InputNone;
     backspaceBtn.state = keypadBackspaceFocused ? fui::StateSelected : fui::StateNormal;
@@ -2964,7 +2993,7 @@ void EpubReaderDrawerActivity::loop() {
     }
     if (snap.touchPressed || snap.touchHeld || snap.touchReleased) {
       sliderTapPending = snap.touchReleased && snap.touchX >= 0;
-      const auto event = app.route(snap);
+      const auto event = routeUiWithHaptics(app, snap);
       sliderTapPending = false;
       if (event.dragPermille >= 0) {
         if (snap.touchHeld) draggingSlider = true;

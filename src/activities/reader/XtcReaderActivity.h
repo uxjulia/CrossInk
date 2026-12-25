@@ -61,9 +61,9 @@ class XtcReaderActivity final : public Activity {
   // Home-key shortcuts are dispatched before this activity's normal input loop.
   // Queue the turn so it follows the same guarded XTC page-turn path.
   bool shortcutPageTurnPending = false;
-  bool shortcutPageTurnPendingFromSide = false;
+  bool shortcutPageTurnPendingFromTouch = false;
   bool shortcutPreviousPagePending = false;
-  bool shortcutPreviousPagePendingFromSide = false;
+  bool shortcutPreviousPagePendingFromTouch = false;
   // Session-only display toggle; fixed-layout XTC pages are never regenerated.
   bool statusBarVisible = true;
   bool longPressMenuHandled = false;
@@ -170,6 +170,7 @@ class XtcReaderActivity final : public Activity {
   bool allowPowerAsConfirmInReaderMode() const override { return usesMenuButtonOrientation(); }
   bool blocksGlobalInput() const override { return quickActionsPopup.isActive(); }
   bool handleShortcutAction(CrossPointSettings::SHORT_PWRBTN action) override;
+  bool handleShortcutAction(uint8_t action, bool fromTouch = false) override;
   bool openReaderSettingsMenu() override {
     if (!xtc) {
       return false;

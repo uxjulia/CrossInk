@@ -60,11 +60,11 @@ std::vector<QuickActions::Trigger> availableTriggers() {
 #if CROSSINK_APP_CAP_TOUCH
   if (!gpio.hasTouch()) {
     triggers.push_back(QuickActions::Trigger::LongBack);
-    triggers.push_back(QuickActions::Trigger::LongMenu);
+    if constexpr (!deviceUsesMetalioFrontButtons()) triggers.push_back(QuickActions::Trigger::LongMenu);
   }
 #else
   triggers.push_back(QuickActions::Trigger::LongBack);
-  triggers.push_back(QuickActions::Trigger::LongMenu);
+  if constexpr (!deviceUsesMetalioFrontButtons()) triggers.push_back(QuickActions::Trigger::LongMenu);
 #endif
   return triggers;
 }

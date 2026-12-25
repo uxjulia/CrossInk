@@ -126,7 +126,7 @@ void AboutActivity::loop() {
 #endif
     if (input.touchPressed || input.touchReleased) {
       const bool wasTouchActive = app.touchActive();
-      const auto event = app.route(input);
+      const auto event = routeUiWithHaptics(app, input);
       if (app.invalidated() || wasTouchActive != app.touchActive()) requestUpdate();
       if (event) return;
     }
@@ -227,7 +227,11 @@ void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) 
   };
   switch (index) {
     case Device:
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+      item.subtitle = CrossPointSettings::getDefaultDeviceName();
+#else
       item.subtitle = s.device;
+#endif
       break;
 #if FREEINK_DEVICE_EEGO_A4
     case Uid:

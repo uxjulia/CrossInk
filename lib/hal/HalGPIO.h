@@ -130,10 +130,14 @@ class HalGPIO {
   bool isTouchTapCandidate(float& nx, float& ny, unsigned long& heldMs) const;
   bool wasTouchLongPress(float& nx, float& ny) const;
   void suppressTouchContact();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  void discardBufferedTouch();
+#endif
   bool isTouchHeldAt(float& nx, float& ny) const;
   unsigned long lastTouchHeldMs() const;
   bool wasSwipe(float& nxStart, float& nyStart, float& nxEnd, float& nyEnd) const;
   bool wasTouchActivity() const;
+  bool touchContactPending() const;
 #else
   // Preserve instance signatures across capability builds, including pointers-to-members.
   // cppcheck-suppress-begin functionStatic
@@ -163,7 +167,7 @@ class HalGPIO {
   // Check if USB is connected
   bool isUsbConnected() const;
 
-#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS) && !defined(SIMULATOR)
   // Charger input rail only: an unknown reading is not a disconnect.
   bool readUsbInputPower(bool& present) const;
 #endif

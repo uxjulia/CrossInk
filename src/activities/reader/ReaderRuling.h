@@ -12,6 +12,13 @@
 // the three shades available on every display and with text AA turned off.
 struct ReaderRuling {
   static constexpr int padding = RuledLineLayout::clearance;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+  // This 297 ppi panel needs a thicker BW stroke for the sparse shades to
+  // stand out. Keep the same dot densities and avoid an extra gray refresh.
+  static constexpr int strokeHeight = 2;
+#else
+  static constexpr int strokeHeight = 1;
+#endif
 
   static RuledLineLayout textRow(const GfxRenderer& renderer, int fontId, const char* text, int requested,
                                  int8_t spacing) {
@@ -34,24 +41,30 @@ struct ReaderRuling {
     return level >= 1 && level <= 3 && renderer.getRenderMode() == GfxRenderer::BW && !renderer.isFontCacheScanning();
   }
 
+  template <int height = strokeHeight>
   void draw(const GfxRenderer& renderer, int rowBottom) const {
     if (rowBottom <= 0 || rowBottom > bottom) return;
     const int y = rowBottom - 1;  // Row bounds are exclusive.
+    const int strokeTop = std::max(0, rowBottom - height);
+    const int scanTop = strokeTop - padding;
+    const int scanBottom = y + padding + 1;
     const int step = 1 << (3 - level);
     const int right = left + width;
     // Descenders and accents can extend outside their font's nominal row.
     // Leave a small break around existing ink, keeping the dot pattern aligned.
     int nextDot = left;
     const auto fillUntil = [&](int end) {
-      for (; nextDot < end; nextDot += step) renderer.drawPixel(nextDot, y);
+      for (; nextDot < end; nextDot += step) {
+        for (int row = strokeTop; row <= y; ++row) renderer.drawPixel(nextDot, row);
+      }
     };
     constexpr int chunkWidth = 32;
     for (int start = left - padding; start < right + padding; start += chunkWidth) {
       const int end = std::min(start + chunkWidth, right + padding);
-      if (!renderer.hasBlackPixels(start, y - padding, end - start, 2 * padding + 1)) continue;
+      if (!renderer.hasBlackPixels(start, scanTop, end - start, scanBottom - scanTop)) continue;
       for (int x = start; x < end; ++x) {
-        for (int dy = -padding; dy <= padding; ++dy) {
-          if (!renderer.isPixelBlack(x, y + dy)) continue;
+        for (int row = scanTop; row < scanBottom; ++row) {
+          if (!renderer.isPixelBlack(x, row)) continue;
           fillUntil(x - padding);
           const int firstClear = x + padding + 1;
           nextDot = left + ((firstClear - left + step - 1) / step) * step;

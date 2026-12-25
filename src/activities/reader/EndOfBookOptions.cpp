@@ -85,7 +85,7 @@ EndOfBookOptions::Action EndOfBookOptions::handleMenuInput(const MappedInputMana
   if (uiReady.load(std::memory_order_acquire)) {
     const fui::InputSnapshot snap = touchSnapshotFrom(input);
     if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
+      const auto event = routeUiWithHaptics(app, snap);
       if (event.action == ACTION_ROW && event.value >= 0 && event.value <= static_cast<int16_t>(names.size())) {
         const auto tappedRow = static_cast<size_t>(event.value);
         if (tappedRow < names.size()) {

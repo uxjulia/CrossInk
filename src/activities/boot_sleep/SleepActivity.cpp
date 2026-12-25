@@ -59,6 +59,12 @@ bool panelSupportsGrayscale() {
 }
 
 ImageToneProfile bookCoverToneProfile(const GfxRenderer& renderer) {
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (renderer.supportsNativeGray16() && SETTINGS.sleepScreenCoverFilter == CrossPointSettings::NO_FILTER &&
+      SETTINGS.sleepScreen != CrossPointSettings::COVER_OVERLAY) {
+    return ImageToneProfile::Native16;
+  }
+#endif
   if (SETTINGS.sleepScreenCoverFilter != CrossPointSettings::NO_FILTER) return ImageToneProfile::Legacy;
 #if FREEINK_DEVICE_PICCO
   const char* controller = display.getControllerName();
@@ -590,8 +596,8 @@ bool SleepActivity::needsPreparationSnapshot() const {
   return SETTINGS.usesQuickResumeSleep(fromTimeout) || SETTINGS.sleepScreen == CrossPointSettings::OVERLAY;
 }
 
-void SleepActivity::drawIndexingLabel() const {
-  if (!preparation) return;
+GfxRenderer::ScreenRect SleepActivity::drawIndexingLabel() const {
+  if (!preparation) return {};
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer);
   const char* label = tr(STR_INDEXING);
   const int width = std::min(safe.width, renderer.getTextWidth(SMALL_FONT_ID, label) + 16);
@@ -602,11 +608,12 @@ void SleepActivity::drawIndexingLabel() const {
   // Mask out the underlying artwork so the label stays black on white.
   if (renderer.getRenderMode() != GfxRenderer::BW && !renderer.grayPlanesAreAbsolute()) {
     renderer.fillRect(x, y, width, height, true);
-    return;
+    return {};
   }
   renderer.fillRect(x, y, width, height, false);
   renderer.drawRect(x, y, width, height);
   renderer.drawText(SMALL_FONT_ID, x + 8, y + 4, label);
+  return {x, y, width, height};
 }
 
 void SleepActivity::displayMonochromeSleepScreen() const {
@@ -739,8 +746,19 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
     return false;
   }
   LOG_INF("SLP", "Loading custom sleep image: %s", path.c_str());
-  const bool calibrated = SETTINGS.sleepScreenCoverFilter == CrossPointSettings::NO_FILTER &&
-                          (renderer.supportsAbsoluteGrayscale() || panelSupportsGrayscale());
+  const bool unfiltered = SETTINGS.sleepScreenCoverFilter == CrossPointSettings::NO_FILTER;
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (!preparation && unfiltered && renderer.supportsNativeGray16()) {
+    // The generic custom-BMP cache reduces to four tones. Read the original
+    // high-depth BMP instead so the native path keeps its luminance.
+    Bitmap source(file);
+    if (source.parseHeaders() == BmpReaderError::Ok && source.getBpp() >= 8 && renderBitmapSleepScreen(source)) {
+      file.close();
+      return true;
+    }
+  }
+#endif
+  const bool calibrated = unfiltered && (renderer.supportsAbsoluteGrayscale() || panelSupportsGrayscale());
   const auto toneProfile = calibrated ? ImageToneProfile::Panel : ImageToneProfile::Legacy;
   const bool crop = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
   uint64_t fingerprint = 0;
@@ -855,7 +873,7 @@ void SleepActivity::renderDefaultSleepScreen() const {
   displayMonochromeSleepScreen();
 }
 
-SleepActivity::BitmapPlacement SleepActivity::prepareSleepBitmap(Bitmap& bitmap) const {
+SleepActivity::BitmapPlacement SleepActivity::prepareSleepBitmap(Bitmap& bitmap, const bool downsampleForDither) const {
   int x, y;
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
@@ -864,9 +882,9 @@ SleepActivity::BitmapPlacement SleepActivity::prepareSleepBitmap(Bitmap& bitmap)
   // Average source pixels before dithering on the screen-sized grid: skipping
   // pixels can erase thin details, while resizing dithered pixels creates seams.
   const bool fit = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::FIT;
-  if ((fit && (bitmap.getWidth() > pageWidth || bitmap.getHeight() > pageHeight)) ||
-      (!fit && bitmap.getToneProfile() == ImageToneProfile::PiccoCover && bitmap.getWidth() > pageWidth &&
-       bitmap.getHeight() > pageHeight)) {
+  if (downsampleForDither && ((fit && (bitmap.getWidth() > pageWidth || bitmap.getHeight() > pageHeight)) ||
+                              (!fit && bitmap.getToneProfile() == ImageToneProfile::PiccoCover &&
+                               bitmap.getWidth() > pageWidth && bitmap.getHeight() > pageHeight))) {
     const float scaleX = static_cast<float>(pageWidth) / bitmap.getWidth();
     const float scaleY = static_cast<float>(pageHeight) / bitmap.getHeight();
     const float scale = fit ? std::min(scaleX, scaleY) : std::max(scaleX, scaleY);
@@ -922,12 +940,26 @@ bool SleepActivity::drawSleepBitmap(Bitmap& bitmap, const BitmapPlacement& place
   return success;
 }
 
-bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap) const {
-  const auto placement = prepareSleepBitmap(bitmap);
+bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, [[maybe_unused]] const bool allowChargingIndicator) const {
   renderer.clearScreen();
 
-  const bool hasGreyscale = bitmap.hasGreyscale() &&
-                            SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER;
+  const bool hasGreyscale = bitmap.hasGreyscale() && SETTINGS.sleepScreenCoverFilter == CrossPointSettings::NO_FILTER;
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (hasGreyscale && (!preparation || allowChargingIndicator) && renderer.supportsNativeGray16() &&
+      bitmap.getBpp() >= 8) {
+    // The native renderer fits the original luminance rows itself. Only its
+    // fallback needs to configure the separate, dithered output dimensions.
+    const auto nativePlacement = prepareSleepBitmap(bitmap, /*downsampleForDither=*/false);
+    const bool withIndicator = preparation != nullptr;
+    const auto indicator = withIndicator ? drawIndexingLabel() : GfxRenderer::ScreenRect{};
+    if (renderer.displayNativeGrayBitmap(bitmap, nativePlacement.x, nativePlacement.y, nativePlacement.width,
+                                         nativePlacement.height, nativePlacement.cropX, nativePlacement.cropY,
+                                         withIndicator ? &indicator : nullptr)) {
+      return true;
+    }
+  }
+#endif
+  const auto placement = prepareSleepBitmap(bitmap);
   const bool absolute = renderer.supportsAbsoluteGrayscale();
   const bool direct = absolute && renderer.supportsDirectGrayscale();
 
@@ -1003,7 +1035,7 @@ void SleepActivity::renderCoverSleepScreen() const {
         file.close();
         return;
       }
-      const bool success = renderBitmapSleepScreen(bitmap);
+      const bool success = renderBitmapSleepScreen(bitmap, /*allowChargingIndicator=*/true);
       file.close();
       if (success) return;
     }

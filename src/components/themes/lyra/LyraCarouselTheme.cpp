@@ -2,6 +2,7 @@
 
 #include <Bitmap.h>
 #include <GfxRenderer.h>
+#include <HalClock.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Utf8.h>
@@ -14,10 +15,12 @@
 #include <string>
 #include <vector>
 
+#include "CrossPointSettings.h"
 #include "LyraCarouselVerticalLayout.h"
 #include "RecentBooksStore.h"
 #include "activities/reader/BookReadingStats.h"
 #include "components/TouchRegistry.h"
+#include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "components/icons/cover.h"
@@ -45,31 +48,34 @@ constexpr int kFarSideInnerH = (kBaseDisplayCenterH * 84) / 100;
 constexpr int kFarSideOuterH = (kBaseDisplayCenterH * 74) / 100;
 constexpr int kSideOutlineW = 2;
 constexpr int kSideCornerRadius = 5;
-constexpr int kTitleFontId = UI_12_FONT_ID;
+
+constexpr int kTitleFontId = device_ui::compactChromeFontId(UI_12_FONT_ID);
 constexpr int kMenuLabelFontId = SMALL_FONT_ID;
-constexpr int kDotSize = 8;  // px square dot
-constexpr int kCoverToDotsGap = 8;
-constexpr int kDotGap = 6;  // px between dots
-constexpr int kTitleDrawOffset = 5;
-constexpr int kMenuLabelTopGap = 3;
-constexpr int kMenuLabelBottomGap = 4;
-constexpr int kMenuRowDrop = 31;
+constexpr int kDotSize = device_ui::pixels(8);  // px square dot
+constexpr int kCoverToDotsGap = device_ui::pixels(8);
+constexpr int kDotGap = device_ui::pixels(6);  // px between dots
+constexpr int kTitleDrawOffset = device_ui::pixels(5);
+constexpr int kTitleBottomGap = device_ui::pixels(12);
+constexpr bool kRoomyStack = LyraCarouselMetrics::roomyCoverStack;
+constexpr int kMenuLabelTopGap = device_ui::pixels(3);
+constexpr int kMenuLabelBottomGap = device_ui::pixels(4);
+constexpr int kMenuRowDrop = device_ui::pixels(31);
 
-constexpr int kFooterTopGap = 10;
-constexpr int kFooterLabelToBarGap = 3;
-constexpr int kFooterProgressBarHeight = 5;
-constexpr int kFooterPercentTopGap = 2;
-constexpr int kExtraTitleGap = 16;
+constexpr int kFooterTopGap = device_ui::pixels(10);
+constexpr int kFooterLabelToBarGap = device_ui::pixels(3);
+constexpr int kFooterProgressBarHeight = device_ui::pixels(5);
+constexpr int kFooterPercentTopGap = device_ui::pixels(2);
 
-constexpr int kCornerRadius = 6;
+constexpr int kCornerRadius = device_ui::pixels(6);
 constexpr int kThinOutlineW = 1;    // always-visible outline around centre cover
 constexpr int kSelectionLineW = 3;  // thicker outline when centre cover is selected
 constexpr int kCenterOutlineW = 4;  // white ring around centre cover
 
-// Icon row — icons are 32×32 bitmaps; drawIcon does NOT scale
-constexpr int kMenuIconSize = 32;  // must match actual bitmap dimensions
-constexpr int kMenuIconPad = 14;   // symmetric vertical padding → tile height = 60
-constexpr int kHighlightPad = 7;   // highlight padding around the selected icon
+// Icon row uses 32×32 source bitmaps, scaled for dense UI profiles.
+constexpr int kMenuIconAssetSize = 32;
+constexpr int kMenuIconSize = device_ui::pixels(kMenuIconAssetSize);
+constexpr int kMenuIconPad = device_ui::pixels(14);  // symmetric vertical padding → tile height = 60
+constexpr int kHighlightPad = device_ui::pixels(7);  // highlight padding around the selected icon
 constexpr size_t kMenuLabelBufferSize = 96;
 // Row is anchored to the bottom of the screen, just above button hints
 
@@ -158,35 +164,40 @@ void fitMenuLabel(const GfxRenderer& renderer, const char* label, int maxWidth, 
   }
 }
 
-struct CarouselBookLayout {
+bool coverFits(const Rect& cover) { return cover.width >= 32 && cover.height >= 32; }
+
+struct BookPlacement {
   Rect cover;
-  int titleY;
+  int titleTop;
 };
 
-CarouselBookLayout computeBookLayout(const GfxRenderer& renderer, Rect rect) {
+BookPlacement computeBookPlacement(const GfxRenderer& renderer, Rect rect) {
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const auto menu = computeMenuLayout(renderer, 1);
-  const auto status = SETTINGS.displayStatusBar.asReaderConfig();
-  const int statusBottom = status.hidden ? UITheme::getTopStatusBarY(renderer)
-                                         : UITheme::getTopStatusBarY(renderer) +
-                                               UITheme::getDisplayStatusBarTextHeight(renderer) +
-                                               ReaderStatusBarConfig::TOP_TEXT_INSET;
-  const int contentTop = std::max(rect.y, statusBottom);
-  const int titleHeight = renderer.getLineHeight(renderer.filenameFontId(kTitleFontId)) * 2;
-  const int beforeCover = kTitleDrawOffset + titleHeight + kExtraTitleGap - kCenterCoverVisualInset;
-  // Reserve both text lines whether or not reading time is available. Only the
-  // live footer changes when stats appear; cached art and touch targets stay put.
-  const int afterCover = kCoverToDotsGap + kDotSize + kFooterTopGap + 2 * renderer.getLineHeight(UI_10_FONT_ID) +
-                         kFooterLabelToBarGap + kFooterProgressBarHeight + kFooterPercentTopGap;
-  constexpr int menuLabelClearance = 4;
-  const auto layout =
-      lyra_carousel_layout::place(contentTop, menu.rowY + kMenuIconPad, menu.labelY - menuLabelClearance, beforeCover,
-                                  afterCover, kDisplayCenterW, kDisplayCenterH, safe.width - 32);
-  return {Rect{safe.x + (safe.width - layout.coverW) / 2, layout.top + beforeCover, layout.coverW, layout.coverH},
-          layout.top};
+  const auto statusConfig = SETTINGS.displayStatusBar.asReaderConfig();
+  const int statusBottom = statusConfig.hasTextItems(halClock.isAvailable())
+                               ? UITheme::getTopStatusBarY(renderer) + ReaderStatusBarConfig::TOP_TEXT_INSET +
+                                     UITheme::getDisplayStatusBarTextHeight(renderer)
+                               : rect.y;
+  const int beforeCover =
+      kTitleDrawOffset + 2 * renderer.getLineHeight(renderer.filenameFontId(kTitleFontId)) + kTitleBottomGap;
+  const int footerLineHeight = renderer.getLineHeight(device_ui::compactChromeFontId(UI_10_FONT_ID));
+  // Reserve the complete footer (time, bar, percentage) on every frame so
+  // the book group does not move when reading time first becomes available.
+  const int afterCover = kCoverToDotsGap + kDotSize + kFooterTopGap + 2 * footerLineHeight + kFooterLabelToBarGap +
+                         kFooterProgressBarHeight + kFooterPercentTopGap;
+  const auto placement = lyra_carousel_layout::place(
+      std::max(rect.y, statusBottom), menu.rowY + kMenuIconPad, menu.labelY - device_ui::pixels(4), beforeCover,
+      afterCover, LyraCarouselTheme::kPreferredCenterW, LyraCarouselTheme::kPreferredCenterH,
+      std::max(0, safe.width - device_ui::pixels(32)));
+  return {Rect{safe.x + (safe.width - placement.coverW) / 2, placement.top + beforeCover, placement.coverW,
+               placement.coverH},
+          placement.top};
 }
 
 struct CoverStackLayout {
+  Rect center;
+  int titleTop;
   int sideY;
   int leftNearX;
   int rightNearX;
@@ -200,31 +211,43 @@ struct CoverStackLayout {
   int farOuterH;
 };
 
-CoverStackLayout computeStackLayout(Rect cover, Rect safe) {
-  const auto scale = [height = cover.height](int value) { return value * height / kDisplayCenterH; };
-  const int nearW = scale(kNearSideW);
-  const int farW = scale(kFarSideW);
-  const int nearInnerH = scale(kNearSideInnerH);
-  const int nearOuterH = scale(kNearSideOuterH);
-  const int overlap = scale(4);
-  const int inset = scale(10);
-  const int left = cover.x - nearW + overlap;
-  const int right = cover.x + cover.width - overlap;
-  return {cover.y + (cover.height - std::max(nearInnerH, nearOuterH)) / 2,
-          std::max(safe.x, left + inset),
-          std::min(safe.x + safe.width - nearW, right - inset),
-          std::max(safe.x, left - farW + scale(2)),
-          std::min(safe.x + safe.width - farW, right + nearW - scale(2)),
-          nearW,
-          farW,
+CoverStackLayout coverStackLayout(const GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks) {
+  const auto placement = computeBookPlacement(renderer, rect);
+  const Rect center = placement.cover;
+  const auto fit = [height = center.height](const int value) { return value * height / kDisplayCenterH; };
+  const int farWidth = fit(kFarSideW);
+  const int nearInnerH = fit(kNearSideInnerH);
+  const int nearOuterH = fit(kNearSideOuterH);
+  const int farInnerH = fit(kFarSideInnerH);
+  const int farOuterH = fit(kFarSideOuterH);
+  const int sideY = center.y + (center.height - std::max(nearInnerH, nearOuterH)) / 2;
+  const int nearOverlap = fit(4);
+  const int farOverlap = fit(2);
+  const int nearCoverInset = fit(10);
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  int nearWidth = fit(kNearSideW);
+  if (kRoomyStack && recentBooks.size() <= 3) {
+    // With only one neighboring cover per side, fill more of the space around
+    // the centered book, while keeping its perspective and a safe edge margin.
+    const int sideRoom = std::min(center.x - safe.x, safe.x + safe.width - center.x - center.width);
+    const int fitWidth = std::max(0, sideRoom - device_ui::pixels(12) + nearOverlap + nearCoverInset);
+    nearWidth = std::min(center.width * 47 / 100, fitWidth);
+  }
+  const int baseLeftNearX = center.x - nearWidth + nearOverlap;
+  const int baseRightNearX = center.x + center.width - nearOverlap;
+  return {center,
+          placement.titleTop,
+          sideY,
+          std::max(safe.x, baseLeftNearX + nearCoverInset),
+          std::min(safe.x + safe.width - nearWidth, baseRightNearX - nearCoverInset),
+          std::max(safe.x, baseLeftNearX - farWidth + farOverlap),
+          std::min(safe.x + safe.width - farWidth, baseRightNearX + nearWidth - farOverlap),
+          nearWidth,
+          farWidth,
           nearInnerH,
           nearOuterH,
-          scale(kFarSideInnerH),
-          scale(kFarSideOuterH)};
-}
-
-bool canDrawCover(Rect cover) {
-  return cover.width >= 2 * kCenterCoverVisualInset + 16 && cover.height >= 2 * kCenterCoverVisualInset + 16;
+          farInnerH,
+          farOuterH};
 }
 
 void registerCoverTarget(const GfxRenderer& renderer, int bookIdx, Rect rect, int bookCount, int* registeredIds,
@@ -251,10 +274,8 @@ void registerCarouselCoverTouchTargets(const GfxRenderer& renderer, Rect rect,
   const int bookCount = static_cast<int>(recentBooks.size());
   if (bookCount <= 0 || centerIdx < 0 || centerIdx >= bookCount) return;
 
-  const Rect centerCoverSlotRect = computeBookLayout(renderer, rect).cover;
-  if (!canDrawCover(centerCoverSlotRect)) return;
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const auto stack = computeStackLayout(centerCoverSlotRect, safe);
+  const auto stack = coverStackLayout(renderer, rect, recentBooks);
+  if (!coverFits(stack.center)) return;
   int registeredIds[LyraCarouselMetrics::values.homeRecentBooksCount] = {-1, -1, -1};
   int registeredCount = 0;
 
@@ -285,7 +306,7 @@ void registerCarouselCoverTouchTargets(const GfxRenderer& renderer, Rect rect,
         Rect{stack.rightNearX, stack.sideY, stack.nearWidth, std::max(stack.nearOuterH, stack.nearInnerH)}, bookCount,
         registeredIds, registeredCount);
   }
-  registerCoverTarget(renderer, centerIdx, shrinkCenterCoverRect(centerCoverSlotRect), bookCount, registeredIds,
+  registerCoverTarget(renderer, centerIdx, shrinkCenterCoverRect(stack.center), bookCount, registeredIds,
                       registeredCount);
 }
 
@@ -319,6 +340,11 @@ void fillPerspectiveSilhouette(const GfxRenderer& renderer, int x, int y, int wi
 // ---------------------------------------------------------------------------
 // Static helpers
 // ---------------------------------------------------------------------------
+int LyraCarouselTheme::artworkBottom(const GfxRenderer& renderer, Rect rect) {
+  const auto cover = computeBookPlacement(renderer, rect).cover;
+  return coverFits(cover) ? cover.y + cover.height + kCoverToDotsGap + kDotSize : rect.y;
+}
+
 void LyraCarouselTheme::setPreRenderIndex(int idx) {
   lastCarouselSelectorIndex.store(idx, std::memory_order_relaxed);
   if (idx >= 0 && idx < LyraCarouselMetrics::values.homeRecentBooksCount) {
@@ -331,10 +357,10 @@ void LyraCarouselTheme::drawCarouselBorder(GfxRenderer& renderer, Rect coverRect
                                            const std::vector<RecentBook>& recentBooks, int centerIdx,
                                            bool inCarouselRow) const {
   registerCarouselCoverTouchTargets(renderer, coverRect, recentBooks, centerIdx);
-  if (!inCarouselRow) return;
-  const auto cover = computeBookLayout(renderer, coverRect).cover;
-  if (!canDrawCover(cover)) return;
-  Rect borderRect = shrinkCenterCoverRect(cover);
+  if (!inCarouselRow || recentBooks.empty()) return;
+  const auto cover = computeBookPlacement(renderer, coverRect).cover;
+  if (!coverFits(cover)) return;
+  const auto borderRect = shrinkCenterCoverRect(cover);
   renderer.drawRoundedRect(borderRect.x, borderRect.y, borderRect.width, borderRect.height, kSelectionLineW,
                            kCornerRadius, true);
 }
@@ -380,19 +406,16 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
   }
 
   const int screenW = renderer.getScreenWidth();
-  const int textMaxWidth = std::min(screenW - 40, kCenterCoverMaxW + 40);
+  const int textMaxWidth = std::min(screenW - 40, (kRoomyStack ? kPreferredCenterW : kCenterCoverMaxW) + 40);
   const auto titleLines =
       renderer.wrappedText(renderer.filenameFontId(kTitleFontId), recentBooks[centerIdx].title.c_str(), textMaxWidth, 2,
                            EpdFontFamily::BOLD);
   const int titleLineHeight = renderer.getLineHeight(renderer.filenameFontId(kTitleFontId));
   const int titleBlockHeight = titleLineHeight * static_cast<int>(titleLines.size());
   const int reservedTitleBlockHeight = titleLineHeight * 2;
-  const auto layout = computeBookLayout(renderer, rect);
-  const int titleY = layout.titleY;
-  const Rect centerCoverSlotRect = layout.cover;
-  if (!canDrawCover(centerCoverSlotRect)) return;
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const auto stack = computeStackLayout(centerCoverSlotRect, safe);
+  const auto stack = coverStackLayout(renderer, rect, recentBooks);
+  const Rect& centerCoverSlotRect = stack.center;
+  if (!coverFits(centerCoverSlotRect)) return;
 
   auto drawCenterCover = [&](int bookIdx, Rect& outRect) -> bool {
     if (bookIdx < 0 || bookIdx >= bookCount) return false;
@@ -448,17 +471,20 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
     const int fallbackTitleY = iconY + 32 + kFallbackIconGap;
     const int fallbackTitleW = outRect.width - kFallbackTitlePadX * 2;
     const int fallbackTitleH = outRect.y + outRect.height - kFallbackTitlePadBottom - fallbackTitleY;
-    const int fallbackLineHeight = renderer.getLineHeight(renderer.filenameFontId(UI_10_FONT_ID));
+    const int fallbackLineHeight =
+        renderer.getLineHeight(renderer.filenameFontId(device_ui::compactChromeFontId(UI_10_FONT_ID)));
     const int maxFallbackLines = std::clamp(fallbackTitleH / std::max(1, fallbackLineHeight), 1, 4);
-    const auto fallbackTitleLines = renderer.wrappedText(renderer.filenameFontId(UI_10_FONT_ID), book.title.c_str(),
-                                                         fallbackTitleW, maxFallbackLines, EpdFontFamily::BOLD);
+    const auto fallbackTitleLines =
+        renderer.wrappedText(renderer.filenameFontId(device_ui::compactChromeFontId(UI_10_FONT_ID)), book.title.c_str(),
+                             fallbackTitleW, maxFallbackLines, EpdFontFamily::BOLD);
     const int fallbackBlockH = fallbackLineHeight * static_cast<int>(fallbackTitleLines.size());
     int fallbackLineY = fallbackTitleY + std::max(0, (fallbackTitleH - fallbackBlockH) / 2);
     for (const auto& line : fallbackTitleLines) {
-      const int lineW =
-          renderer.getTextWidth(renderer.filenameFontId(UI_10_FONT_ID), line.c_str(), EpdFontFamily::BOLD);
-      renderer.drawText(renderer.filenameFontId(UI_10_FONT_ID), fallbackTitleX + (fallbackTitleW - lineW) / 2,
-                        fallbackLineY, line.c_str(), false, EpdFontFamily::BOLD);
+      const int lineW = renderer.getTextWidth(renderer.filenameFontId(device_ui::compactChromeFontId(UI_10_FONT_ID)),
+                                              line.c_str(), EpdFontFamily::BOLD);
+      renderer.drawText(renderer.filenameFontId(device_ui::compactChromeFontId(UI_10_FONT_ID)),
+                        fallbackTitleX + (fallbackTitleW - lineW) / 2, fallbackLineY, line.c_str(), false,
+                        EpdFontFamily::BOLD);
       fallbackLineY += fallbackLineHeight;
     }
     return false;
@@ -522,7 +548,7 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
     // Title sits above the center cover; wrap to 2 lines and ellipsize on line 2 if needed.
     const int textCenterX = centerCoverRect.x + centerCoverRect.width / 2;
     const int titleVerticalInset = (reservedTitleBlockHeight - titleBlockHeight) / 2;
-    int currentTitleY = titleY + titleVerticalInset + kTitleDrawOffset;
+    int currentTitleY = stack.titleTop + titleVerticalInset + kTitleDrawOffset;
     for (const auto& titleLine : titleLines) {
       const int titleW =
           renderer.getTextWidth(renderer.filenameFontId(kTitleFontId), titleLine.c_str(), EpdFontFamily::BOLD);
@@ -559,22 +585,17 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
                            lastCenterCoverRect.height, outlineW, kCornerRadius, true);
 }
 
-int LyraCarouselTheme::artworkBottom(const GfxRenderer& renderer, Rect rect) {
-  const auto cover = computeBookLayout(renderer, rect).cover;
-  return canDrawCover(cover) ? cover.y + cover.height + kCoverToDotsGap + kDotSize : rect.y;
-}
-
 void LyraCarouselTheme::drawReadingProgress(const GfxRenderer& renderer, Rect rect,
                                             const std::vector<RecentBook>& recentBooks, const BookReadingStats* stats,
                                             float progressPercent) const {
   if (recentBooks.empty()) return;
   const int screenW = renderer.getScreenWidth();
-  const Rect centerCoverSlotRect = computeBookLayout(renderer, rect).cover;
-  if (!canDrawCover(centerCoverSlotRect)) return;
+  const Rect centerCoverSlotRect = computeBookPlacement(renderer, rect).cover;
+  if (!coverFits(centerCoverSlotRect)) return;
   const Rect centerCoverRect = shrinkCenterCoverRect(centerCoverSlotRect);
   const int dotsY = centerCoverSlotRect.y + centerCoverSlotRect.height + kCoverToDotsGap;
   // Minimal-style reading progress footer below the cover.
-  constexpr int footerLabelFontId = UI_10_FONT_ID;
+  constexpr int footerLabelFontId = device_ui::compactChromeFontId(UI_10_FONT_ID);
   const int footerLabelLineHeight = renderer.getLineHeight(footerLabelFontId);
   const bool hasStats = (stats != nullptr && stats->sessionCount > 0);
   const bool hasProgress = progressPercent >= 0.0f;
@@ -594,11 +615,10 @@ void LyraCarouselTheme::drawReadingProgress(const GfxRenderer& renderer, Rect re
   }
 
   if (hasStats) {
-    const int timeWidth = footerWidth;
-    if (timeWidth > 0) {
+    if (footerWidth > 0) {
       char buf[48];
       BookReadingStats::formatDuration(stats->totalReadingSeconds, buf, sizeof(buf));
-      const auto timeLabel = renderer.truncatedText(footerLabelFontId, buf, timeWidth, EpdFontFamily::REGULAR);
+      const auto timeLabel = renderer.truncatedText(footerLabelFontId, buf, footerWidth, EpdFontFamily::REGULAR);
       renderer.drawText(footerLabelFontId, footerX, infoY, timeLabel.c_str(), true, EpdFontFamily::REGULAR);
     }
   }
@@ -629,7 +649,6 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
   for (int i = 0; i < buttonCount; ++i) {
     const int tileX = metrics.x + i * metrics.tileW;
     const int iconX = tileX + (metrics.tileW - kMenuIconSize) / 2;
-    const int iconY = metrics.rowY + kMenuIconPad;
 
     const bool selected = (selectedIndex == i);
     if (selected) {
@@ -640,9 +659,11 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
     }
 
     if (rowIcon != nullptr) {
-      const freeink::Icon* bmp = iconForName(rowIcon(i), kMenuIconSize);
+      const freeink::Icon* bmp = iconForName(rowIcon(i), kMenuIconAssetSize);
       if (bmp != nullptr) {
-        drawLucideIcon(renderer, *bmp, iconX, iconY, !selected);
+        const auto& bitmap = uiLucideIcon(*bmp);
+        drawLucideUiIcon(renderer, bitmap, tileX + (metrics.tileW - bitmap.w) / 2,
+                         metrics.rowY + (metrics.tileH - bitmap.h) / 2, !selected);
       }
     }
   }
@@ -650,7 +671,8 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
   renderer.fillRect(metrics.x, metrics.labelY, metrics.width, metrics.labelLineHeight, false);
   if (selectedIndex >= 0 && selectedIndex < buttonCount && buttonLabel != nullptr) {
     char centeredLabel[kMenuLabelBufferSize];
-    fitMenuLabel(renderer, buttonLabel(selectedIndex), metrics.width - 40, centeredLabel, sizeof(centeredLabel));
+    fitMenuLabel(renderer, buttonLabel(selectedIndex), metrics.width - device_ui::pixels(40), centeredLabel,
+                 sizeof(centeredLabel));
     const int labelWidth = renderer.getTextWidth(kMenuLabelFontId, centeredLabel, EpdFontFamily::REGULAR);
     renderer.drawText(kMenuLabelFontId, metrics.x + (metrics.width - labelWidth) / 2, metrics.labelY + 2, centeredLabel,
                       true, EpdFontFamily::REGULAR);

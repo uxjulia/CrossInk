@@ -77,6 +77,7 @@ class EpubReaderDrawerActivity final : public Activity {
 #ifdef SIMULATOR
   friend struct ReaderDrawerLayoutSmokeTest;
   freeink::ui::Rect simulatorHandleRect() const { return drawerHandleRect; }
+  freeink::ui::Rect simulatorActionRect(int row) const;
   const ReaderDrawerState& simulatorState() const { return state; }
   bool simulatorFocusedRowVisible() const {
     return buttonFocusActive && state.selectedIndex >= activeTopIndex() &&
@@ -110,6 +111,7 @@ class EpubReaderDrawerActivity final : public Activity {
   // preserving the capacitive Home key's existing drawer-back behavior.
   bool allowGlobalHomeSwipeGesture() const override { return false; }
   bool handleHomeGesture() override;
+  void cancelForHomeReader() override { closeAndReturn(true); }
 
  private:
   using RowId = ReaderDrawerCatalogItem;

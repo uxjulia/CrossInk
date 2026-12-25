@@ -59,6 +59,7 @@
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DeviceCapabilities.h"
 #include "DictionaryWordSelectActivity.h"
 #include "EpubGrayscale.h"
 #include "EpubReaderBookmarkListActivity.h"
@@ -71,6 +72,7 @@
 #include "EpubReaderUtils.h"
 #include "EpubReflowCheckpoint.h"
 #include "GlobalActions.h"
+#include "HapticFeedback.h"
 #include "HyphenationPackStore.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderSyncActivity.h"
@@ -1907,7 +1909,7 @@ bool EpubReaderActivity::handleQuickLockUnlock(const QuickLockTrigger trigger) {
       }
       return true;
     }
-    if (SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_QUICK_LOCK &&
+    if (SETTINGS.effectiveLongPressMenuAction() == CrossPointSettings::LONG_MENU_QUICK_LOCK &&
         mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
         mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
       longPressMenuHandled = true;
@@ -2818,6 +2820,7 @@ void EpubReaderActivity::onEnter() {
       if (resumeAutoPageTurnAfterRestart) {
         const uint16_t seconds = getAutoPageTurnIntervalSeconds();
         lastPageTurnTime = millis();
+        autoPageTurnDwell.noteTouch(lastPageTurnTime);
         pageTurnDuration = static_cast<unsigned long>(seconds) * 1000UL;
         automaticPageTurnActive = true;
         LOG_INF("ERS", "Restored Auto Page Turn after silent restart: interval=%u", seconds);
@@ -3921,6 +3924,10 @@ void EpubReaderActivity::loop() {
   int touchDownX = 0;
   int touchDownY = 0;
   rawTouchInput = mappedInput.wasScreenTouchDown(touchDownX, touchDownY) || mappedInput.wasScreenTouchReleased();
+  if (automaticPageTurnActive && mappedInput.hasTouch() &&
+      (rawTouchInput || mappedInput.isScreenTouchHeld(touchDownX, touchDownY))) {
+    autoPageTurnDwell.noteTouch(millis());
+  }
 #endif
   const bool rawReaderInput = mappedInput.wasAnyPressed() || mappedInput.wasAnyReleased() || rawTouchInput;
   if (rawReaderInput) {
@@ -3949,6 +3956,9 @@ void EpubReaderActivity::loop() {
   const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput,
                                                       epub && ReaderUtils::isRtlBookLanguage(epub->getLanguage()));
 #if CROSSINK_APP_CAP_TOUCH
+  if (automaticPageTurnActive && (touch.prev || touch.next || touch.tapped)) {
+    autoPageTurnDwell.noteTouch(millis());
+  }
   // The preview header can overlap the reader's top status-bar tap area.
   if (touch.tapped && handleFootnoteBackTap(touch.x, touch.y)) return;
   // The Contents preview is a navigation surface, not the open book's
@@ -4181,24 +4191,6 @@ void EpubReaderActivity::loop() {
       requestUpdate();
       return;
     }
-
-    if (!userInputPending && !pendingManualPageTurns.hasPending()) {
-      RenderLock lock(*this, RenderLock::Mode::Try);
-      if (lock.ownsLock()) {
-        if (!section) {
-          requestUpdate();
-          return;
-        }
-        // Give each painted page its full dwell time. An indexing slice or a
-        // count-only refresh should not restart the automatic turn timer.
-        const unsigned long now = millis();
-        const unsigned long interval = pageTurnDuration;
-        if (now - lastPageTurnTime >= interval && now - lastRenderCompleteMs >= interval) {
-          pageTurn(lock, true, "auto");
-          return;
-        }
-      }
-    }
   }
 
 #if CROSSINK_APP_CAP_TOUCH
@@ -4218,30 +4210,36 @@ void EpubReaderActivity::loop() {
     return;
   }
 
+  const auto longPressMenuAction =
+      static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.effectiveLongPressMenuAction());
   if (!endOfBookMenuOpen && confirmReleased) {
-    if (SETTINGS.longPressMenuAction != CrossPointSettings::LONG_MENU_OFF &&
+    if (longPressMenuAction != CrossPointSettings::LONG_MENU_OFF &&
         mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
-      const auto action = static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.longPressMenuAction);
-      if (action == CrossPointSettings::LONG_MENU_LIBRARY || ReaderUtils::isNavigationLongPressAction(action))
+      if (longPressMenuAction == CrossPointSettings::LONG_MENU_LIBRARY ||
+          ReaderUtils::isNavigationLongPressAction(longPressMenuAction))
         mappedInput.suppressNextConfirmRelease();
-      executeReaderQuickAction(action);
+      executeReaderQuickAction(longPressMenuAction);
       return;
     }
   }
 
-  if (!endOfBookMenuOpen && SETTINGS.longPressMenuAction != CrossPointSettings::LONG_MENU_OFF &&
+  if (!endOfBookMenuOpen && longPressMenuAction != CrossPointSettings::LONG_MENU_OFF &&
       mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
       mappedInput.getHeldTime() >= SETTINGS.getReaderButtonLongPressDuration()) {
     longPressMenuHandled = true;
-    const auto action = static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.longPressMenuAction);
-    if (action == CrossPointSettings::LONG_MENU_LIBRARY || ReaderUtils::isNavigationLongPressAction(action))
+    if (longPressMenuAction == CrossPointSettings::LONG_MENU_LIBRARY ||
+        ReaderUtils::isNavigationLongPressAction(longPressMenuAction))
       mappedInput.suppressNextConfirmRelease();
-    executeReaderQuickAction(action);
+    executeReaderQuickAction(longPressMenuAction);
     return;
   }
 
   // Enter reader menu activity.
   if (!endOfBookMenuOpen && (confirmReleased || ReaderUtils::isTouchMenuGesture(mappedInput))) {
+    if (confirmReleased ? mappedInput.isCapacitiveFrontEdge(MappedInputManager::Button::Confirm, true)
+                        : ReaderUtils::isTouchMenuGesture(mappedInput)) {
+      haptic_feedback::touch(!confirmReleased && mappedInput.wasReaderMenuHold());
+    }
     openReaderMenu();
   }
 
@@ -4336,6 +4334,27 @@ void EpubReaderActivity::loop() {
     if (drainPendingManualPageTurn()) {
       return;
     }
+    // Decide only after manual input and queued turns have had a chance to run.
+    // A Metalio report can arrive after the main loop's last input sample.
+    if (automaticPageTurnActive && !endOfBookMenuOpen && !userInputPending && !pendingManualPageTurns.hasPending()) {
+      RenderLock lock(*this, RenderLock::Mode::Try);
+      if (lock.ownsLock()) {
+        if (!section) {
+          requestUpdate();
+          return;
+        }
+        const auto now = millis();
+        if (autoPageTurnDwell.isDue(now, pageTurnDuration, lastPageTurnTime, lastRenderCompleteMs) &&
+            !mappedInput.hasPendingActivity() && !readerInputWakePending()
+#if CROSSINK_APP_CAP_TOUCH && !defined(SIMULATOR)
+            && !(deviceUsesMetalioFrontButtons() && mappedInput.hasTouch() && gpio.touchContactPending())
+#endif
+        ) {
+          pageTurn(lock, true, "auto");
+          return;
+        }
+      }
+    }
     checkpointReadingStatsWhenIdle();
     idlePrewarmNextPage();
     return;
@@ -4350,9 +4369,14 @@ void EpubReaderActivity::loop() {
 
   if (handleEndOfBookPageTurn(nextTriggered)) return;
 
-  const bool fromTouch = touch.prev || touch.next;
-
-  const char* pageTurnSource = fromTouch ? "touch" : (fromTilt ? "tilt" : (fromSideBtn ? "side" : "front"));
+  const bool fromTouch = prevTriggered ? touch.prev : touch.next;
+  const bool fromBezel = mappedInput.isCapacitiveFrontEdge(
+      prevTriggered ? MappedInputManager::Button::Left : MappedInputManager::Button::Right, true);
+  const char* pageTurnSource = fromTouch     ? "touch"
+                               : fromBezel   ? "front_touch"
+                               : fromTilt    ? "tilt"
+                               : fromSideBtn ? "side"
+                                             : "front";
   if (shortPowerTurn || shortPowerPrevious || releasedLongPowerTurn || releasedLongPowerPrevious || heldLongPowerTurn) {
     pageTurnSource = "power";
   }
@@ -6211,16 +6235,16 @@ void EpubReaderActivity::executeReaderQuickAction(CrossPointSettings::LONG_PRESS
   }
 }
 
-bool EpubReaderActivity::handleShortcutAction(const uint8_t rawAction) {
+bool EpubReaderActivity::handleShortcutAction(const uint8_t rawAction, const bool fromTouch) {
   const auto action = static_cast<CrossPointSettings::SHORT_PWRBTN>(rawAction);
   switch (action) {
     case CrossPointSettings::SHORT_PWRBTN::IGNORE:
       return true;
     case CrossPointSettings::SHORT_PWRBTN::PAGE_TURN:
-      requestManualPageTurn(true, "home_button");
+      requestManualPageTurn(true, fromTouch ? "home_touch" : "shortcut");
       return true;
     case CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE:
-      requestManualPageTurn(false, "home_button");
+      requestManualPageTurn(false, fromTouch ? "home_touch" : "shortcut");
       return true;
     case CrossPointSettings::SHORT_PWRBTN::NEARBY_POSITION_SYNC:
       onReaderMenuConfirm(EpubReaderMenuAction::NEARBY_POSITION_SYNC);
@@ -6824,7 +6848,6 @@ void EpubReaderActivity::toggleHomeButtonInReader() {
   if (!saveGlobalSettingsPreservingBookOverrides()) {
     LOG_ERR("ERS", "Failed to save Home button reader setting");
   }
-  mappedInput.clearDeferredHomeGesture();
   tiltPageTurnFeedbackEnabled = SETTINGS.homeButtonInReaderEnabled;
   homeButtonInReaderFeedback = true;
   pendingTiltPageTurnFeedback = true;
@@ -6971,6 +6994,7 @@ void EpubReaderActivity::setAutoPageTurnIntervalSeconds(uint16_t seconds) {
     }
   }
   lastPageTurnTime = millis();
+  autoPageTurnDwell.noteTouch(lastPageTurnTime);
   pageTurnDuration = static_cast<unsigned long>(seconds) * 1000UL;
   automaticPageTurnActive = true;
 
@@ -7110,10 +7134,17 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
     return;
   }
   pageLoadRetryCount = 0;
+  const bool manual = source && strcmp(source, "auto") != 0;
+  const auto hapticInput =
+      !manual ? haptic_feedback::PageInput::Automatic
+      : (strcmp(source, "touch") == 0 || strcmp(source, "front_touch") == 0 || strcmp(source, "home_touch") == 0)
+          ? haptic_feedback::PageInput::Touch
+          : haptic_feedback::PageInput::Mechanical;
 #if (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_EEGO_A4) && !defined(SIMULATOR)
   prerenderTurnDirection = 0;
 #endif
   if (activeFootnotePreview) {
+    const int oldPage = section ? section->currentPage : -1;
     if (isForwardTurn) {
       if (section && section->currentPage < section->pageCount - 1) {
         section->currentPage++;
@@ -7128,6 +7159,7 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
         return;
       }
     }
+    if (section && section->currentPage != oldPage) haptic_feedback::pageTurn(hapticInput);
     lastPageTurnTime = millis();
     requestUpdate();
     return;
@@ -7142,8 +7174,7 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
     const bool shouldRecordForwardRead = forwardPageReadElapsed(forwardReadSeconds, source);
     const bool hasPresentedText =
         section && lastPresentedSpine == currentSpineIndex && lastPresentedPage == section->currentPage;
-    const bool manualTurn = source && strcmp(source, "auto") != 0;
-    if (statsTrackingActive && manualTurn && hasPresentedText && shouldRecordForwardRead &&
+    if (statsTrackingActive && manual && hasPresentedText && shouldRecordForwardRead &&
         forwardReadSeconds >= MIN_READING_PACE_SAMPLE_SECONDS &&
         forwardReadSeconds <= SETTINGS.getReadingIdleTimeThresholdSeconds()) {
       // WPM includes chapter-ending pages. Its warm-up must not depend on
@@ -7218,6 +7249,7 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
       section.reset();
     }
   }
+  haptic_feedback::pageTurn(hapticInput);
 #if CROSSINK_SCALABLE_FONTS
   idleTtfLookahead.noteTurn(isForwardTurn, currentSpineIndex, section ? section->currentPage : -1);
 #endif
@@ -9228,6 +9260,19 @@ void EpubReaderActivity::handleReaderButtonShortcut(const ReaderButtonShortcuts:
       mappedInput.suppressNextSideRelease(side.up ? MappedInputManager::Button::Up : MappedInputManager::Button::Down);
   }
   switch (side.action) {
+    case CrossPointSettings::PAGE_TURN:
+    case CrossPointSettings::PREVIOUS_PAGE: {
+      const bool forward = side.action == CrossPointSettings::PAGE_TURN;
+      if (relayoutWindowActive.load()) {
+        RenderLock lock(*this);
+        if (relayoutWindow) {
+          if (!relayoutWindow->readerMenuPaused) turnRelayoutWindow(forward);
+          return;
+        }
+      }
+      requestManualPageTurn(forward, side.front && deviceUsesMetalioFrontButtons() ? "front_touch" : "side");
+      break;
+    }
     case CrossPointSettings::SIDE_PREVIOUS_CHAPTER:
     case CrossPointSettings::SIDE_NEXT_CHAPTER: {
       const bool next = side.action == CrossPointSettings::SIDE_NEXT_CHAPTER;
@@ -9283,17 +9328,14 @@ void EpubReaderActivity::handleReaderButtonShortcut(const ReaderButtonShortcuts:
       break;
     default: {
       const auto action = static_cast<CrossPointSettings::SHORT_PWRBTN>(side.action);
-      // Global actions (including Home and sleep) already save the displayed
-      // preview on exit. Only reader commands need a canonical section.
+      // Metalio double taps for sync and screenshots also need the exact page.
+      const bool exactDoubleTap =
+          deviceUsesMetalioFrontButtons() && side.front && side.doublePress &&
+          (action == CrossPointSettings::SYNC_PROGRESS || action == CrossPointSettings::SCREENSHOT);
       if (relayoutWindowActive.load() && action != CrossPointSettings::FILE_BROWSER &&
-          !isPowerButtonActionAvailableOutsideReader(action)) {
+          (exactDoubleTap || !isPowerButtonActionAvailableOutsideReader(action))) {
         RenderLock lock(*this);
-        if (relayoutWindow &&
-            (action == CrossPointSettings::PAGE_TURN || action == CrossPointSettings::PREVIOUS_PAGE)) {
-          turnRelayoutWindow(action == CrossPointSettings::PAGE_TURN);
-          return;
-        }
-        if (relayoutWindow && !resolveRelayoutWindowForSave()) {
+        if (relayoutWindow && (relayoutWindow->readerMenuPaused || !resolveRelayoutWindowForSave())) {
           requestUpdate();
           return;
         }

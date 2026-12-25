@@ -114,9 +114,32 @@ class EegoA4ReleaseTest(unittest.TestCase):
 
 
     def test_release_provenance_visibility(self):
-        release = (ROOT / '.github/workflows/release.yml').read_text()
-        self.assertIn('.bin.provenance.json', release.split('Create GitHub Release', 1)[0])
-        self.assertNotIn('.bin.provenance.json', release.split('Create GitHub Release', 1)[1])
+        # Keep every provenance sidecar in build artifacts and the verifier,
+        # not the public GitHub release download list.
+        for workflow, marker in (
+                ('release.yml', 'Create GitHub Release'),
+                ('release_candidate.yml', 'Create GitHub RC Prerelease')):
+            content = (ROOT / '.github/workflows' / workflow).read_text()
+            private, public = content.split(marker, 1)
+            self.assertIn('.provenance.json', private)
+            self.assertNotIn('.provenance.json', public)
+            self.assertIn('--package-inky', private)
+            self.assertIn('fail_on_unmatched_files: true', public)
+            for prefix in ('bootloader-', 'partitions-', 'boot-app0-'):
+                self.assertNotIn(prefix + 'metalio-eink4-plus-', public)
+            if workflow == 'release.yml':
+                self.assertIn('firmware-metalio-eink4-plus-v${{ env.RELEASE_VERSION }}.bin', public)
+                self.assertIn('metalio-eink4-plus-inky-asset-v${{ env.RELEASE_VERSION }}.zip', public)
+            else:
+                self.assertIn('steps.verify.outputs.metalio_app', public)
+                self.assertIn('steps.verify.outputs.metalio_archive', public)
+                self.assertIn('metalio-eink4-plus-inky-asset-$RC_TAG.zip', private)
+            self.assertIn('- environment: metalio-eink4-plus\n            firmware: firmware-metalio-eink4-plus', content)
+            self.assertIn("core-version: ${{ matrix.environment == 'metalio-eink4-plus' && '6.2.0' || '6.1.19' }}",
+                          content)
+        ci = (ROOT / '.github/workflows/ci.yml').read_text()
+        self.assertIn('--environment metalio-eink4-plus', ci)
+        self.assertIn('--boot-app0 "$build/boot_app0.bin"', ci)
 
 
 if __name__ == '__main__':

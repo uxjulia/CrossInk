@@ -20,7 +20,7 @@ void catalogScreenHeader(UiAppHost<24, 6>::Screen& screen, const GfxRenderer& re
   screen.takeBottom(static_cast<int16_t>(metrics.buttonHintsHeight));
   if (input.hasTouchHardware()) {
     const Rect headerRect = TouchHeaderBackButton::headerRect(renderer, input);
-    const auto layout = TouchHeaderBackButton::layout(headerRect);
+    const auto layout = TouchHeaderBackButton::navigationLayout(renderer, headerRect);
     const bool search = trailingAction != fui::NO_ACTION;
     TouchHeaderBackButton::draw(renderer, target, headerRect, title, false,
                                 search ? static_cast<int>(layout.iconRect.width + 8) : 0);

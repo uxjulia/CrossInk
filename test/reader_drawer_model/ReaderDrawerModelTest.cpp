@@ -405,6 +405,35 @@ TEST(ReaderDrawerModel, AutoPageTurnOffKeepsEveryExistingIntervalSelectable) {
   EXPECT_EQ(secondsFor(LAST_SLOT + 1), MAX_SECONDS);
 }
 
+TEST(AutoPageTurnDwell, GivesAnInProgressGestureAndItsReleasePriorityOverTheTimer) {
+  constexpr unsigned long interval = 5000;
+  AutoPageTurnDwell dwell;
+  dwell.noteTouch(1000);
+  EXPECT_FALSE(dwell.isDue(6099, interval, 1000, 1100));
+  EXPECT_TRUE(dwell.isDue(6100, interval, 1000, 1100));
+
+  // The auto deadline hits between the beginning and end of a right swipe.
+  dwell.noteTouch(6050);
+  dwell.noteTouch(6100);
+  EXPECT_FALSE(dwell.isDue(6100, interval, 1000, 1100));
+  dwell.noteTouch(6200);
+
+  // Even an unrecognized release does not produce an immediate auto turn.
+  EXPECT_FALSE(dwell.isDue(11199, interval, 1000, 1100));
+  EXPECT_TRUE(dwell.isDue(11200, interval, 1000, 1100));
+  // A manual turn and the subsequent repaint can move the deadline further.
+  EXPECT_FALSE(dwell.isDue(11549, interval, 6200, 6550));
+  EXPECT_TRUE(dwell.isDue(11550, interval, 6200, 6550));
+}
+
+TEST(AutoPageTurnDwell, SurvivesMillisWraparound) {
+  constexpr auto beforeWrap = ~0UL - 50;
+  AutoPageTurnDwell dwell;
+  dwell.noteTouch(beforeWrap);
+  EXPECT_FALSE(dwell.isDue(48, 100, beforeWrap - 100, beforeWrap - 100));
+  EXPECT_TRUE(dwell.isDue(49, 100, beforeWrap - 100, beforeWrap - 100));
+}
+
 TEST(TxtLineSpacingFit, FitsOnlyFullPagesWithSmallPositiveGap) {
   using txt_line_spacing::gap;
   EXPECT_EQ(gap(601, 588, 20, 25, true), 13);

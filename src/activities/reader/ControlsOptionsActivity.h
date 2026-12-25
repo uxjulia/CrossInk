@@ -30,6 +30,7 @@ class ControlsOptionsActivity final : public Activity {
   std::vector<SettingInfo> tapsGesturesSettings;
   std::vector<SettingInfo> twoFingerSwipeSettings;
   std::vector<SettingInfo> edgeGestureSettings;
+  std::vector<SettingInfo> hapticsSettings;
   const std::vector<SettingInfo>* currentSettings = nullptr;
   SettingAction activeSubmenu = SettingAction::None;
   SettingAction parentSubmenu = SettingAction::None;

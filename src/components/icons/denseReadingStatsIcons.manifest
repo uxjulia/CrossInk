@@ -1,0 +1,4 @@
+# Native high-density masks. Regenerate from the same pinned SVGs as readingStatsIcons.h:
+# python3 scripts/generate_icons.py --library tabler --sizes 36,48 --stroke-width 1.5 --manifest src/components/icons/denseReadingStatsIcons.manifest --out src/components/icons/denseReadingStatsIcons.h
+# clang-format -i the output.
+reading-stats = chart-bar

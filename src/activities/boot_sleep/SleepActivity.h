@@ -19,6 +19,9 @@ class SleepActivity final : public Activity {
         fromTimeout(fromTimeout),
         sleepPopupOrientation(sleepPopupOrientation),
         preserveSleepFrame(preserveSleepFrame) {}
+#if CROSSINK_HAS_NATIVE_GRAY16
+  bool wantsNativeGrayFrame() const override { return false; }
+#endif
   void onEnter() override;
   void showSleepPopup();
   void paintSleepScreen();
@@ -42,7 +45,7 @@ class SleepActivity final : public Activity {
 #endif
   mutable std::string preparationArtwork;          // Reuse a shuffled image for the final sleep frame.
   ChargingBookPreparation* preparation = nullptr;  // Borrowed only while goToSleep waits.
-  void drawIndexingLabel() const;
+  GfxRenderer::ScreenRect drawIndexingLabel() const;
   void displayMonochromeSleepScreen() const;
   void copySleepGrayPlane() const;
   void renderDefaultSleepScreen() const;
@@ -57,9 +60,9 @@ class SleepActivity final : public Activity {
     int x, y, width, height;
     float cropX, cropY;
   };
-  BitmapPlacement prepareSleepBitmap(Bitmap& bitmap) const;
+  BitmapPlacement prepareSleepBitmap(Bitmap& bitmap, bool downsampleForDither = true) const;
   bool drawSleepBitmap(Bitmap& bitmap, const BitmapPlacement& placement) const;
-  bool renderBitmapSleepScreen(Bitmap& bitmap) const;
+  bool renderBitmapSleepScreen(Bitmap& bitmap, bool allowChargingIndicator = false) const;
   void renderLastScreenSleepScreen() const;
   void renderBlankSleepScreen() const;
   void renderOverlaySleepScreen(Bitmap* cover = nullptr) const;

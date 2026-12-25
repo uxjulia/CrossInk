@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 
+#include "AutoPageTurnInterval.h"
 #include "BookLoadingFeedback.h"
 #include "BookPageEstimate.h"
 #include "BookReadingSpeed.h"
@@ -84,7 +85,7 @@ class EpubReaderActivity final : public Activity {
 
   struct ReaderSettingsSnapshot {
     uint8_t fontFamily = 0;
-    uint8_t readerFontPointSize = 14;
+    uint8_t readerFontPointSize = DEFAULT_READER_POINT_SIZE;
     uint8_t lineHeightPercent = 100;
     uint8_t wordSpacing = 0;
     uint8_t characterSpacing = 5;
@@ -314,6 +315,7 @@ class EpubReaderActivity final : public Activity {
   static constexpr uint8_t HEAP_SHAPE_REDRAW_CLIP = 1U << 0;
   static constexpr uint8_t HEAP_SHAPE_REDRAW_DICT = 1U << 1;
   unsigned long lastPageTurnTime = 0UL;
+  AutoPageTurnDwell autoPageTurnDwell;
   std::atomic<unsigned long> pageTurnDuration{0};
   ManualPageTurnQueue pendingManualPageTurns;
   QueuedTurnRenderingState queuedTurnRendering;
@@ -862,7 +864,7 @@ class EpubReaderActivity final : public Activity {
     openReaderMenu();
     return true;
   }
-  bool handleShortcutAction(uint8_t action) override;
+  bool handleShortcutAction(uint8_t action, bool fromTouch = false) override;
   std::string getCurrentBookPath() const override { return epub ? epub->getPath() : std::string{}; }
   std::string getCurrentBookTitle() const override { return epub ? epub->getTitle() : std::string{}; }
   bool getFrontlightPanelBookDetails(FrontlightPanelBookDetails& details) override;

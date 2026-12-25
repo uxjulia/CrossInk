@@ -198,7 +198,7 @@ void FontSelectionActivity::loop() {
   if (uiReady_) {
     const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
     if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app_.route(snap);
+      const auto event = routeUiWithHaptics(app_, snap);
       if (app_.invalidated()) requestUpdate();
       if (event) return;
     }

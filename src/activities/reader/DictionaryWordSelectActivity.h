@@ -65,6 +65,9 @@ class DictionaryWordSelectActivity final : public Activity {
 
 #if CROSSINK_APP_CAP_TOUCH
   bool blocksGlobalInput() const override { return touchSelectionActive_; }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  bool continuesTouchOnPush() const override { return autoLookupInitialWord_; }
+#endif
 #endif
   void onEnter() override;
   void onExit() override;

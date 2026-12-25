@@ -22,6 +22,7 @@
 #include "Memory.h"
 #include "ReaderRefreshScope.h"
 #include "SdCardFontSystem.h"
+#include "components/TouchActionButtons.h"
 #include "components/UITheme.h"
 #if CROSSINK_APP_CAP_TOUCH
 #include "components/UiAppHelpers.h"
@@ -45,7 +46,7 @@ Rect dictionaryHeaderRect(const GfxRenderer& renderer, const int contentX, const
 
 static constexpr char kBullet[] = "- ";
 static constexpr const char kEtymologyTreeMarker[] = "Etymology tree";
-static constexpr int kDictionarySwitchTouchHeight = 56;
+static constexpr int kDictionarySwitchTouchHeight = TouchActionButtons::kDefaultHeight;
 #if CROSSINK_APP_CAP_TOUCH
 static constexpr unsigned long kTouchDefinitionLookupHoldMs = 1000;
 static constexpr int kDictionaryCloseTouchSize = 48;

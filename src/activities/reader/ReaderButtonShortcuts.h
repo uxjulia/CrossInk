@@ -3,13 +3,14 @@
 #include <cstdint>
 
 #include "CrossPointSettings.h"
+#include "DeviceCapabilities.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "util/DoublePress.h"
 #include "util/QuickLockTrigger.h"
 
 // A reader owns one tracker for each logical side/front navigation button. Page turns fire
-// on press when no long action is assigned; other short actions wait for release.
+// on press when no long or double action is assigned; other short actions wait for release.
 // Long actions fire once when the hold threshold is reached.
 // Tracking only starts on a press edge, so a button already held while a
 // reader activity opens cannot turn into an accidental shortcut.
@@ -51,12 +52,20 @@ class ReaderButtonShortcuts {
     Result downResult =
         updateOne(input, MappedInputManager::Button::Down, false, down_, now, SETTINGS.sideButtonDownShort,
                   input.readerNavigationLongAction(MappedInputManager::Button::Down), SETTINGS.sideButtonDownDouble);
+    const uint8_t leftShort = deviceUsesMetalioFrontButtons() ? SETTINGS.frontButtonLeftShort
+                                                              : static_cast<uint8_t>(CrossPointSettings::PREVIOUS_PAGE);
+    const uint8_t rightShort = deviceUsesMetalioFrontButtons() ? SETTINGS.frontButtonRightShort
+                                                               : static_cast<uint8_t>(CrossPointSettings::PAGE_TURN);
     Result leftResult =
-        updateOne(input, MappedInputManager::Button::Left, true, left_, now, CrossPointSettings::PREVIOUS_PAGE,
-                  input.readerNavigationLongAction(MappedInputManager::Button::Left));
+        updateOne(input, MappedInputManager::Button::Left, true, left_, now, leftShort,
+                  input.readerNavigationLongAction(MappedInputManager::Button::Left),
+                  deviceUsesMetalioFrontButtons() ? input.readerFrontDoubleAction(MappedInputManager::Button::Left)
+                                                  : static_cast<uint8_t>(CrossPointSettings::IGNORE));
     Result rightResult =
-        updateOne(input, MappedInputManager::Button::Right, false, right_, now, CrossPointSettings::PAGE_TURN,
-                  input.readerNavigationLongAction(MappedInputManager::Button::Right));
+        updateOne(input, MappedInputManager::Button::Right, false, right_, now, rightShort,
+                  input.readerNavigationLongAction(MappedInputManager::Button::Right),
+                  deviceUsesMetalioFrontButtons() ? input.readerFrontDoubleAction(MappedInputManager::Button::Right)
+                                                  : static_cast<uint8_t>(CrossPointSettings::IGNORE));
     leftResult.front = rightResult.front = true;
     if (leftResult.triggered) return leftResult;
     if (rightResult.triggered) return rightResult;
@@ -69,6 +78,8 @@ class ReaderButtonShortcuts {
   void cancelDoublePresses() {
     up_.doublePress.reset();
     down_.doublePress.reset();
+    left_.doublePress.reset();
+    right_.doublePress.reset();
   }
 
  private:

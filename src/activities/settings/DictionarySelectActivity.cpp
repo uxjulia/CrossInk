@@ -288,7 +288,7 @@ void DictionarySelectActivity::loop() {
   if (uiReady) {
     const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
     if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
+      const auto event = routeUiWithHaptics(app, snap);
       if (app.invalidated()) requestUpdate();
       if (event) return;
     }

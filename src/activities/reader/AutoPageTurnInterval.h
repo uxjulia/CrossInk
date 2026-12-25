@@ -17,3 +17,17 @@ constexpr uint16_t secondsFor(const int slot) {
   return slot <= 0 ? 0 : static_cast<uint16_t>(std::min(slot, LAST_SLOT) + MIN_SECONDS - 1);
 }
 }  // namespace autoPageTurnInterval
+
+// Keep the automatic clock separate from the manual turn debounce: touching
+// the screen can postpone the timer without delaying the swipe's own turn.
+class AutoPageTurnDwell {
+ public:
+  void noteTouch(unsigned long now) { lastTouch = now; }
+
+  bool isDue(unsigned long now, unsigned long interval, unsigned long lastTurn, unsigned long lastRender) const {
+    return now - lastTurn >= interval && now - lastRender >= interval && now - lastTouch >= interval;
+  }
+
+ private:
+  unsigned long lastTouch = 0;
+};

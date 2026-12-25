@@ -9,6 +9,7 @@
 #include <functional>
 
 #include "CrossPointSettings.h"
+#include "DeviceCapabilities.h"
 
 class OptionPopup;
 
@@ -156,7 +157,7 @@ inline void synchronize(CrossPointSettings& settings, Trigger preferred = Trigge
   const bool shortPower = settings.shortPwrBtn == CrossPointSettings::QUICK_ACTIONS;
   const bool longPower = settings.longPwrBtn == CrossPointSettings::QUICK_ACTIONS;
   const bool longBack = settings.longPressBackAction == CrossPointSettings::LONG_MENU_QUICK_ACTIONS;
-  const bool longMenu = settings.longPressMenuAction == CrossPointSettings::LONG_MENU_QUICK_ACTIONS;
+  const bool longMenu = settings.effectiveLongPressMenuAction() == CrossPointSettings::LONG_MENU_QUICK_ACTIONS;
   const bool powerUp = settings.powerChordAction == CrossPointSettings::CHORD_QUICK_ACTIONS;
   const bool upDown = settings.sideButtonChordAction == CrossPointSettings::CHORD_QUICK_ACTIONS;
   const bool tapHome = settings.homeButtonTapAction == CrossPointSettings::QUICK_ACTIONS;
@@ -169,6 +170,9 @@ inline void synchronize(CrossPointSettings& settings, Trigger preferred = Trigge
 
   const bool frontLeftLong = settings.frontButtonLeftLong == CrossPointSettings::QUICK_ACTIONS;
   const bool frontRightLong = settings.frontButtonRightLong == CrossPointSettings::QUICK_ACTIONS;
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    if (preferred == Trigger::LongMenu) preferred = Trigger::None;
+  }
   Trigger owner = preferred;
   if (owner == Trigger::None) {
     if (shortPower)
@@ -226,6 +230,9 @@ inline void synchronize(CrossPointSettings& settings, Trigger preferred = Trigge
 }
 
 inline void applyTrigger(CrossPointSettings& settings, const Trigger trigger) {
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    if (trigger == Trigger::LongMenu) return;
+  }
   if (settings.frontButtonLeftLong == CrossPointSettings::QUICK_ACTIONS)
     settings.frontButtonLeftLong = CrossPointSettings::IGNORE;
   if (settings.frontButtonRightLong == CrossPointSettings::QUICK_ACTIONS)
@@ -235,7 +242,7 @@ inline void applyTrigger(CrossPointSettings& settings, const Trigger trigger) {
   if (settings.longPressBackAction == CrossPointSettings::LONG_MENU_QUICK_ACTIONS) {
     settings.longPressBackAction = CrossPointSettings::LONG_MENU_OFF;
   }
-  if (settings.longPressMenuAction == CrossPointSettings::LONG_MENU_QUICK_ACTIONS) {
+  if (settings.effectiveLongPressMenuAction() == CrossPointSettings::LONG_MENU_QUICK_ACTIONS) {
     settings.longPressMenuAction = CrossPointSettings::LONG_MENU_OFF;
   }
   if (settings.powerChordAction == CrossPointSettings::CHORD_QUICK_ACTIONS) {

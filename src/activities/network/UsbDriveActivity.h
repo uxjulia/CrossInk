@@ -2,7 +2,7 @@
 
 #include "activities/Activity.h"
 
-#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS) && !defined(SIMULATOR)
 #include "UsbDriveUnplugDetector.h"
 #endif
 #include "activities/ScreenTransitionRefresh.h"
@@ -40,7 +40,7 @@ class UsbDriveActivity final : public Activity {
   unsigned long hostWaitStartedAt = 0;
   unsigned long startFailureStartedAt = 0;
   unsigned long forcedDisconnectRequestedAt = 0;
-#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
+#if (FREEINK_DEVICE_PICCO || FREEINK_DEVICE_METALIO_EINK4_PLUS) && !defined(SIMULATOR)
   UsbDriveUnplugDetector unplugDetector;
 #endif
 #if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)

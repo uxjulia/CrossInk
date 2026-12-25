@@ -13,7 +13,9 @@ void SimulatorHomeKeyInput::update() {
 #ifdef SIMULATOR_DEVICE_X4_PRO
   const uint8_t* keyboardState = SDL_GetKeyboardState(nullptr);
   updateState(keyboardState != nullptr && keyboardState[SDL_SCANCODE_H], SDL_GetTicks());
+#endif
 
+#if defined(SIMULATOR_DEVICE_X4_PRO) || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
   if (injectedTap) {
     tappedThisFrame = true;
     injectedTap = false;

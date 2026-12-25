@@ -1,0 +1,4 @@
+# Native high-density masks. Regenerate from the same pinned SVGs as keyboardIcons.h:
+# python3 scripts/generate_icons.py --library lucide --sizes 42 --manifest src/components/icons/denseKeyboardIcons.manifest --out src/components/icons/denseKeyboardIcons.h
+# clang-format -i the output.
+backspace = delete

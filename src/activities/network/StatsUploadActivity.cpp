@@ -47,6 +47,11 @@ constexpr uint8_t STATS_NEEDS_FINISH_DATE = 2;
 constexpr uint8_t PAGE_LIMIT = 10;
 
 std::string documentIdFor(const std::string& bookPath) { return BookSyncFile::documentId(bookPath); }
+
+TouchActionButtons::Layout syncTouchAction(const Rect& safe) {
+  constexpr int bottomMargin = 24;
+  return TouchActionButtons::vertical(Rect{safe.x + 20, safe.y, safe.width - 40, safe.height - bottomMargin}, 1);
+}
 }  // namespace
 
 void StatsUploadActivity::onEnter() {
@@ -1753,8 +1758,7 @@ void StatsUploadActivity::loop() {
     bool actionTapped = false;
     if (mappedInput.wasScreenTapped(x, y)) {
       const auto area = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-      const auto layout =
-          TouchActionButtons::vertical(Rect{area.x + 20, area.y + area.height - 80, area.width - 40, 56}, 1);
+      const auto layout = syncTouchAction(area);
       actionTapped = TouchActionButtons::indexAt(layout, x, y) == 0;
     }
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || actionTapped) {
@@ -1890,7 +1894,8 @@ void StatsUploadActivity::render(RenderLock&&) {
       rowY += UITheme::drawCenteredStatusRow(renderer, area, UI_10_FONT_ID, rowY, tr(STR_CLIPPINGS), clippingsText) + 8;
     if (listFailures) {
       // Each failed book with what failed and why, as far as the screen allows.
-      const int bottom = area.y + area.height - (mappedInput.hasTouchHardware() ? 90 : 60);
+      const int bottom =
+          mappedInput.hasTouchHardware() ? syncTouchAction(area).buttons[0].y - 10 : area.y + area.height - 60;
       const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
       const int padding = UITheme::getInstance().getMetrics().contentSidePadding;
       const Rect listArea{area.x + padding, area.y, area.width - padding * 2, area.height};
@@ -1929,8 +1934,7 @@ void StatsUploadActivity::render(RenderLock&&) {
   }
   const char* action = asking ? tr(STR_SYNC) : state == State::Done ? tr(STR_BACK) : "";
   if (action[0] && mappedInput.hasTouchHardware()) {
-    const auto layout =
-        TouchActionButtons::vertical(Rect{area.x + 20, area.y + area.height - 80, area.width - 40, 56}, 1);
+    const auto layout = syncTouchAction(area);
     const char* labels[] = {action};
     TouchActionButtons::draw(renderer, layout, labels, 0);
   }

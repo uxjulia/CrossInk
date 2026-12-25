@@ -13,6 +13,8 @@
 #define CROSSINK_BOARD_NAME "x4c"
 #elif FREEINK_DEVICE_X4 || FREEINK_DEVICE_X3
 #define CROSSINK_BOARD_NAME "x4"
+#elif FREEINK_DEVICE_METALIO_EINK4_PLUS
+#define CROSSINK_BOARD_NAME "metalio_eink4_plus"
 #elif FREEINK_DEVICE_EEGO_A4
 #define CROSSINK_BOARD_NAME "eego_a4"
 #elif FREEINK_DEVICE_PICCO
@@ -64,6 +66,7 @@ void Scanner::feed(const uint8_t* data, size_t len) {
           mismatchFound = true;
           return;
         }
+        matchingFound = true;
       } else if (nameLen < MAX_NAME && c > 0x20 && c < 0x7F) {
         captured[nameLen++] = c;
       } else {

@@ -15,6 +15,7 @@
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "ImageFolderIndex.h"
+#include "components/DeviceUiScale.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "images/Logo120.h"
@@ -130,9 +131,18 @@ void drawDefaultBootLogo(const GfxRenderer& renderer) {
   const auto pageHeight = renderer.getScreenHeight();
 
   renderer.clearScreen();
-  renderer.drawImage(Logo120, (pageWidth - 120) / 2, (pageHeight - 120) / 2, 120, 120);
-  renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 + 70, tr(STR_CROSSINK), true, EpdFontFamily::BOLD);
-  renderer.drawCenteredText(SMALL_FONT_ID, pageHeight / 2 + 95, tr(STR_BOOTING));
+  constexpr int logoSize = 120;
+  const int logoY = (pageHeight - logoSize) / 2;
+  const int titleY = logoY + logoSize + device_ui::pixels(10);
+  int statusOffset = 25;
+  if constexpr (device_ui::scaled) {
+    // The title font scales independently of the bitmap. Leave a clear gap
+    // beneath the actual line instead of assuming the original 25 px fits it.
+    statusOffset = std::max(device_ui::pixels(25), renderer.getLineHeight(UI_10_FONT_ID) + device_ui::pixels(8));
+  }
+  renderer.drawImage(Logo120, (pageWidth - logoSize) / 2, logoY, logoSize, logoSize);
+  renderer.drawCenteredText(UI_10_FONT_ID, titleY, tr(STR_CROSSINK), true, EpdFontFamily::BOLD);
+  renderer.drawCenteredText(SMALL_FONT_ID, titleY + statusOffset, tr(STR_BOOTING));
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer);
   GUI.drawHelpText(renderer, Rect{safe.x, safe.y + safe.height - 30, safe.width, 30}, AppVersion::version());
 }

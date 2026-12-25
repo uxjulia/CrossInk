@@ -1,11 +1,15 @@
 #include "FirmwareFlasher.h"
 
 #include <Arduino.h>
+#include <BoardConfig.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <esp_ota_ops.h>
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <esp_app_desc.h>
+#endif
+#include <MbedTlsSha256.h>
 #include <esp_partition.h>
-#include <mbedtls/sha256.h>
 #include <sdkconfig.h>
 #include <spi_flash_mmap.h>
 
@@ -50,6 +54,8 @@ const char* resultName(Result r) {
       return "BAD_SHA";
     case Result::BAD_CHIP:
       return "BAD_CHIP";
+    case Result::BOOTLOADER_MISMATCH:
+      return "BOOTLOADER_MISMATCH";
     case Result::WRONG_BOARD:
       return "WRONG_BOARD";
     case Result::BAD_SIZE:
@@ -201,6 +207,31 @@ Result validateOpenImageFile(HalFile& file, size_t partitionSize, ValidatedImage
   if (segCount == 0 || segCount > 16) return Result::BAD_SEGMENTS;
   const bool hashAppended = header[23] != 0;
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The S31 panel path depends on the loader's clock/PSRAM configuration.
+  // Check the actual primary bootloader, not the currently running app, and
+  // never accept an app-only update from a different IDF build.
+  uint8_t firstSegment[SEG_HEADER_SIZE];
+  uint32_t firstSegmentBytes = 0;
+  esp_app_desc_t candidate{};
+  esp_bootloader_desc_t installed{};
+  if (file.read(firstSegment, sizeof(firstSegment)) != sizeof(firstSegment)) return Result::READ_FAIL;
+  std::memcpy(&firstSegmentBytes, firstSegment + 4, sizeof(firstSegmentBytes));
+  if (firstSegmentBytes < sizeof(candidate)) return Result::BAD_SEGMENTS;
+  if (file.read(reinterpret_cast<uint8_t*>(&candidate), sizeof(candidate)) != sizeof(candidate) ||
+      !file.seek(HEADER_SIZE)) {
+    return Result::READ_FAIL;
+  }
+  if (candidate.magic_word != ESP_APP_DESC_MAGIC_WORD || candidate.idf_ver[0] == '\0' ||
+      !std::memchr(candidate.idf_ver, '\0', sizeof(candidate.idf_ver)) ||
+      esp_ota_get_bootloader_description(nullptr, &installed) != ESP_OK ||
+      !std::memchr(installed.idf_ver, '\0', sizeof(installed.idf_ver)) ||
+      std::strncmp(candidate.idf_ver, installed.idf_ver, sizeof(installed.idf_ver)) != 0) {
+    LOG_ERR("FLASH", "Metalio requires a matching bootloader; use the firmware bundle");
+    return Result::BOOTLOADER_MISMATCH;
+  }
+#endif
+
   auto buf = std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[CHUNK]);
   if (!buf) {
     return Result::OOM;
@@ -247,6 +278,12 @@ Result validateOpenImageFile(HalFile& file, size_t partitionSize, ValidatedImage
             static_cast<int>(board_tag::boardNameLen()), board_tag::boardName());
     return Result::WRONG_BOARD;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (!tagScanner.hasMatchingTag()) {
+    LOG_ERR("FLASH", "Metalio image is missing its board identifier");
+    return Result::WRONG_BOARD;
+  }
+#endif
 
   // At least one padding byte is needed for the checksum, even at an aligned offset.
   const size_t padLen = 16 - pos % 16;

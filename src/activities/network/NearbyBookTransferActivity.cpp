@@ -211,7 +211,7 @@ bool NearbyBookTransferActivity::sendDiscovery() {
 }
 
 bool NearbyBookTransferActivity::sendAdvertisement(const uint8_t* destination) {
-  const char* name = SETTINGS.getEffectiveDeviceName();
+  const char* name = SETTINGS.getShortDeviceName();
   const uint16_t length = static_cast<uint16_t>(std::min(strlen(name), CrossPointSettings::MAX_DEVICE_NAME_LENGTH));
   return sendPacket(nearby::PacketType::Advertise, destination, 0, name, length);
 }
@@ -225,7 +225,7 @@ void NearbyBookTransferActivity::selectPeer() {
 }
 
 bool NearbyBookTransferActivity::sendOffer() {
-  const char* deviceName = SETTINGS.getEffectiveDeviceName();
+  const char* deviceName = SETTINGS.getShortDeviceName();
   const size_t senderLength = std::min(strlen(deviceName), CrossPointSettings::MAX_DEVICE_NAME_LENGTH);
   if (offeredFileName_.size() > 180 || senderLength == 0) return false;
   std::array<uint8_t, 212> payload{};

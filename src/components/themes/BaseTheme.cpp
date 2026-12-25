@@ -89,52 +89,22 @@ void BaseTheme::fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t
     renderer.fillRect(fill.x, fill.y, fill.width, fill.height, foregroundBlack);
     drawBatteryLightningBolt(renderer, fill, !foregroundBlack);
   } else {
-    if (percentage > 10) {
-      renderer.fillRect(rect.x + 2, rect.y + 2, 3, rect.height - 4, foregroundBlack);
-    }
-    if (percentage > 40) {
-      renderer.fillRect(rect.x + 6, rect.y + 2, 3, rect.height - 4, foregroundBlack);
-    }
-    if (percentage > 70) {
-      renderer.fillRect(rect.x + 10, rect.y + 2, 3, rect.height - 4, foregroundBlack);
-    }
+    drawBatteryLevel(renderer, rect, percentage, foregroundBlack);
   }
 }
 
-void BaseTheme::drawBatteryLeft(const GfxRenderer& renderer, Rect rect, const uint16_t percentage,
-                                const bool showPercentage, const bool foregroundBlack, const int fontId) const {
-  // Left aligned: icon on left, percentage on right (reader mode)
-  // The icon's nub makes its visual center sit slightly below its bounding
-  // box. Lift it one pixel to center it with the percentage text.
-  const int y = rect.y + 5 + (renderer.getLineHeight(fontId) - renderer.getLineHeight(SMALL_FONT_ID)) / 2;
-
-  if (showPercentage) {
-    const auto percentageText = std::to_string(percentage) + "%";
-    renderer.drawText(fontId, rect.x + batteryPercentSpacing + rect.width, rect.y, percentageText.c_str(),
-                      foregroundBlack);
+void BaseTheme::drawBatteryLevel(const GfxRenderer& renderer, Rect rect, uint16_t percentage,
+                                 const bool foregroundBlack) {
+  constexpr int segmentCount = 3;
+  constexpr int gap = 1;
+  // Distribute the available width between the bars, keeping the last bar
+  // against the right cap at both standard and high display densities.
+  const int segmentPixels = rect.width - 4 - (segmentCount - 1) * gap;
+  for (int i = 0; i < segmentCount && percentage > 10 + 30 * i; ++i) {
+    const int start = i * segmentPixels / segmentCount;
+    const int end = (i + 1) * segmentPixels / segmentCount;
+    renderer.fillRect(rect.x + 2 + start + i * gap, rect.y + 2, end - start, rect.height - 4, foregroundBlack);
   }
-
-  const Rect iconRect{rect.x, y, rect.width, rect.height};
-  drawBatteryOutline(renderer, rect.x, y, rect.width, rect.height, foregroundBlack);
-  fillBatteryIcon(renderer, iconRect, percentage, foregroundBlack);
-}
-
-void BaseTheme::drawBatteryRight(const GfxRenderer& renderer, Rect rect, const uint16_t percentage,
-                                 const bool showPercentage, const bool foregroundBlack, const int fontId) const {
-  // Right aligned: percentage on left, icon on right (UI headers)
-  // rect.x is already positioned for the icon (drawHeader calculated it)
-  const int y = rect.y + 5 + (renderer.getLineHeight(fontId) - renderer.getLineHeight(SMALL_FONT_ID)) / 2;
-
-  if (showPercentage) {
-    const auto percentageText = std::to_string(percentage) + "%";
-    const int textWidth = renderer.getTextWidth(fontId, percentageText.c_str());
-    renderer.drawText(fontId, rect.x - textWidth - batteryPercentSpacing, rect.y, percentageText.c_str(),
-                      foregroundBlack);
-  }
-
-  const Rect iconRect{rect.x, y, rect.width, rect.height};
-  drawBatteryOutline(renderer, rect.x, y, rect.width, rect.height, foregroundBlack);
-  fillBatteryIcon(renderer, iconRect, percentage, foregroundBlack);
 }
 
 Rect BaseTheme::buttonMenuTouchTarget(const Rect rowRect, const Rect menuRect, const bool isLastItem,
@@ -710,15 +680,16 @@ void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int rowStep = metrics.menuRowHeight + metrics.menuSpacing;
   const int availableHeight = std::max(0, rect.height - metrics.verticalSpacing);
+  if (device_ui::scaled && availableHeight < metrics.menuRowHeight) return;
   const int pageItems = std::clamp((availableHeight + metrics.menuSpacing) / rowStep, 1, maxVisibleItems);
   const int totalPages = (buttonCount + pageItems - 1) / pageItems;
 
   const int pageStartIndex = (std::max(0, selectedIndex) / pageItems) * pageItems;
 
   if (totalPages > 1) {
-    constexpr int indicatorWidth = 20;
-    constexpr int arrowSize = 6;
-    constexpr int margin = 15;  // Offset from right edge
+    constexpr int indicatorWidth = device_ui::pixels(20);
+    constexpr int arrowSize = device_ui::pixels(6);
+    constexpr int margin = device_ui::pixels(15);  // Offset from right edge
 
     const int centerX = rect.x + rect.width - indicatorWidth / 2 - margin;
     const int menuHeight = pageItems * rowStep - metrics.menuSpacing;
@@ -750,7 +721,7 @@ void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     const int tileY = metrics.verticalSpacing + rect.y + static_cast<int>(displayIndex) * rowStep;
 
     const bool selected = selectedIndex == i;
-    constexpr int paginationGutter = 30;
+    constexpr int paginationGutter = device_ui::pixels(30);
     const int tileSidePadding = metrics.contentSidePadding + (totalPages > 1 ? paginationGutter / 2 : 0);
     const int tileWidth = rect.width - tileSidePadding * 2;
     const Rect tileRect{rect.x + tileSidePadding, tileY, tileWidth, metrics.menuRowHeight};
@@ -765,6 +736,11 @@ void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
 
     const char* label = buttonLabel != nullptr ? buttonLabel(i) : "";
     if (!label) label = "";
+    std::string fittedLabel;
+    if (device_ui::scaled) {
+      fittedLabel = renderer.truncatedText(UI_10_FONT_ID, label, std::max(0, tileWidth - device_ui::pixels(12)));
+      label = fittedLabel.c_str();
+    }
     const int textWidth = renderer.getTextWidth(UI_10_FONT_ID, label);
     const int textX = rect.x + tileSidePadding + (tileWidth - textWidth) / 2;
     const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
@@ -867,7 +843,7 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
   const bool foregroundBlack = !content.darkMode;
   const bool clockAvailable = halClock.isAvailable() || content.previewClock != nullptr;
   const int progressHeight = config.progressBar != CrossPointSettings::HIDE_PROGRESS
-                                 ? static_cast<int>((config.progressBarThickness + 1) * 2)
+                                 ? device_ui::pixels((config.progressBarThickness + 1) * 2)
                                  : 0;
   const bool hasText = config.hasTextItems(clockAvailable) || (!top && content.autoTurnLabel != nullptr);
   const int progressSpace = progressHeight > 0 ? progressHeight + metrics.progressBarMarginTop : 0;
@@ -885,9 +861,25 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
                         ? content.previewOriginY
                         : (top ? UITheme::getTopStatusBarY(renderer) + content.edgePadding
                                : renderer.getScreenHeight() - marginBottom - totalHeight - content.edgePadding);
-  const int textY =
-      edgeY + (top ? progressSpace : 0) +
-      (hasText ? (top ? ReaderStatusBarConfig::TOP_TEXT_INSET : (textHeight - renderer.getLineHeight(fontId)) / 2) : 0);
+  const int lineHeight = renderer.getLineHeight(fontId);
+  const int laneY = edgeY + (top ? progressSpace + ReaderStatusBarConfig::TOP_TEXT_INSET : 0);
+  int textY = top ? laneY : laneY + (textHeight - lineHeight) / 2;
+  int iconY = textY + 5 + (lineHeight - renderer.getLineHeight(SMALL_FONT_ID)) / 2;
+  if constexpr (device_ui::scaled) {
+    if (hasText) {
+      // Center the visible numerals, not the font's typographic line box. Use
+      // a fixed reference so the baseline doesn't jump when the clock ticks.
+      // These three built-in faces are registered at startup and don't change.
+      // Measure once so status drawing doesn't evict the reader's ink metrics.
+      static const std::array inkBounds{renderer.getTextVerticalBounds(SMALL_FONT_ID, "0123456789"),
+                                        renderer.getTextVerticalBounds(UI_10_FONT_ID, "0123456789"),
+                                        renderer.getTextVerticalBounds(UI_12_FONT_ID, "0123456789")};
+      const auto& ink = inkBounds[fontId == UI_12_FONT_ID ? 2 : (fontId == UI_10_FONT_ID ? 1 : 0)];
+      const int inkCenterTwice = ink.top < ink.bottom ? ink.top + ink.bottom : lineHeight;
+      textY = laneY + (textHeight - inkCenterTwice) / 2;
+      iconY = laneY + (textHeight - metrics.batteryHeight) / 2;
+    }
+  }
 
   const float chapterProgress =
       content.chapterProgress >= 0
@@ -908,9 +900,7 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
   if (!top && content.bookmarked) {
     constexpr int bookmarkWidth = ReaderStatusBarConfig::BOOKMARK_WIDTH;
     constexpr int bookmarkHeight = ReaderStatusBarConfig::BOOKMARK_HEIGHT;
-    const int bookmarkY = hasText ? textY + (metrics.batteryHeight - bookmarkHeight) / 2 + 5 +
-                                        (renderer.getLineHeight(fontId) - renderer.getLineHeight(SMALL_FONT_ID)) / 2
-                                  : edgeY;
+    const int bookmarkY = hasText ? iconY + (metrics.batteryHeight - bookmarkHeight) / 2 : edgeY;
     const int bookmarkX = marginLeft + metrics.statusBarHorizontalMargin + 1;
     renderer.fillRect(bookmarkX, bookmarkY, bookmarkWidth, bookmarkHeight, foregroundBlack);
     const int notchX[3] = {bookmarkX, bookmarkX + bookmarkWidth, bookmarkX + bookmarkWidth / 2};
@@ -1003,21 +993,24 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
       if (allowedWidth < metrics.batteryWidth) return 0;
       char percent[8];
       snprintf(percent, sizeof(percent), "%u%%", static_cast<unsigned>(batteryPercentage));
-      const bool showPercent = batteryPercent && allowedWidth >= metrics.batteryWidth + batteryPercentSpacing +
-                                                                     renderer.getTextWidth(fontId, percent);
+      const int percentWidth = batteryPercent ? renderer.getTextWidth(fontId, percent) : 0;
+      const bool showPercent =
+          batteryPercent && allowedWidth >= metrics.batteryWidth + batteryPercentSpacing + percentWidth;
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
       if (showPercent && !content.previewClock)
-        BatteryDiagnosticLog::noteDisplayPercent(batteryPercentage, textY + renderer.getLineHeight(fontId));
+        BatteryDiagnosticLog::noteDisplayPercent(batteryPercentage, textY + lineHeight);
 #endif
-      if (top && alignRight) {
-        drawBatteryRight(
-            renderer, Rect{x + allowedWidth - metrics.batteryWidth, textY, metrics.batteryWidth, metrics.batteryHeight},
-            batteryPercentage, showPercent, foregroundBlack, fontId);
-      } else {
-        drawBatteryLeft(renderer, Rect{x, textY, metrics.batteryWidth, metrics.batteryHeight}, batteryPercentage,
-                        showPercent, foregroundBlack, fontId);
+      const bool iconOnRight = top && alignRight;
+      const int iconX = iconOnRight ? x + allowedWidth - metrics.batteryWidth : x;
+      if (showPercent) {
+        const int percentX = iconOnRight ? iconX - percentWidth - batteryPercentSpacing
+                                         : iconX + metrics.batteryWidth + batteryPercentSpacing;
+        renderer.drawText(fontId, percentX, textY, percent, foregroundBlack);
       }
-      return metrics.batteryWidth + (showPercent ? batteryPercentSpacing + renderer.getTextWidth(fontId, percent) : 0);
+      const Rect icon{iconX, iconY, metrics.batteryWidth, metrics.batteryHeight};
+      drawBatteryOutline(renderer, icon.x, icon.y, icon.width, icon.height, foregroundBlack);
+      fillBatteryIcon(renderer, icon, batteryPercentage, foregroundBlack);
+      return metrics.batteryWidth + (showPercent ? batteryPercentSpacing + percentWidth : 0);
     }
     char scratch[48];
     const char* value = itemText(item, scratch, sizeof(scratch));
@@ -1250,7 +1243,11 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
     return;
   }
 
+#if CROSSINK_APP_CAP_TOUCH
+  const int footerHeight = gpio.hasTouch() ? TouchActionButtons::kDefaultHeight : 56;
+#else
   constexpr int footerHeight = 56;
+#endif
   const int footerSpace = showConfirmationFooter ? footerHeight : 0;
   const int maxDialogH =
       std::max(rowHeight + titleLineHeight + metrics.optionPopupTitleGap + noteHeight + innerPadding * 2 + footerSpace,

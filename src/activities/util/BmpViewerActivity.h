@@ -11,6 +11,9 @@ class BmpViewerActivity final : public Activity {
  public:
   BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string filePath);
 
+#if CROSSINK_HAS_NATIVE_GRAY16
+  bool wantsNativeGrayFrame() const override { return false; }
+#endif
   void onEnter() override;
   void onExit() override;
   void loop() override;

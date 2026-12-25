@@ -537,7 +537,7 @@ bool NearbyStatsSyncActivity::sendPacket(const PacketType type, const uint8_t* p
     std::copy(localStats_.begin(), localStats_.begin() + localStatsSize_, packet.begin() + PACKET_HEADER_BYTES);
     length += localStatsSize_;
   } else if (type == PacketType::NAME) {
-    const char* name = SETTINGS.getEffectiveDeviceName();
+    const char* name = SETTINGS.getShortDeviceName();
     const size_t nameLength = std::min(std::strlen(name), static_cast<size_t>(MAX_DEVICE_NAME_BYTES));
     if (nameLength < CrossPointSettings::MIN_DEVICE_NAME_LENGTH) return false;
     packet[6] = static_cast<uint8_t>(nameLength);

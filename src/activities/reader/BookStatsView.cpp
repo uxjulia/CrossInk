@@ -104,9 +104,10 @@ bool shouldShowRtcBasedStats() { return halClock.isAvailable(); }
 
 int noRtcCardBaseHeight(const StatsLayout& layout) { return layout.globalCardH; }
 
-int statsHeaderHeight(const ThemeMetrics& metrics, const StatsLayout& layout, const MappedInputManager* mappedInput) {
+int statsHeaderHeight(const GfxRenderer& renderer, const ThemeMetrics& metrics, const StatsLayout& layout,
+                      const MappedInputManager* mappedInput) {
   if (mappedInput && mappedInput->hasTouchHardware()) {
-    return CompactHeader::height(metrics);
+    return TouchHeaderBackButton::compactHeaderRect(renderer).height;
   }
   return std::min(metrics.headerHeight, layout.headerHeight + UITheme::getDisplayStatusBarHeightIncrease());
 }
@@ -208,7 +209,7 @@ StatsLayout getStatsLayout(const GfxRenderer& renderer, const MappedInputManager
   const auto defaultLayout = measuredStatsLayout(renderer, kDefaultLayout, showRtcStats);
   const auto compactLayout = measuredStatsLayout(renderer, kCompactLayout, showRtcStats);
   if (statsLandscape(renderer)) return compactLayout;
-  const int defaultHeaderHeight = statsHeaderHeight(metrics, defaultLayout, mappedInput);
+  const int defaultHeaderHeight = statsHeaderHeight(renderer, metrics, defaultLayout, mappedInput);
   const bool defaultFitsCurrentPage =
       statsContentHeight(defaultLayout, defaultHeaderHeight, globalPage, showRtcStats) <= availableHeight;
   const bool defaultMatchesPerBookCharts =
@@ -227,7 +228,7 @@ StatsLayout getNoRtcCombinedLayout(const GfxRenderer& renderer, const MappedInpu
   const auto defaultLayout = measuredStatsLayout(renderer, kDefaultLayout, false);
   const auto compactLayout = measuredStatsLayout(renderer, kCompactLayout, false);
   if (statsLandscape(renderer)) return compactLayout;
-  if (noRtcCombinedContentHeight(defaultLayout, statsHeaderHeight(metrics, defaultLayout, mappedInput),
+  if (noRtcCombinedContentHeight(defaultLayout, statsHeaderHeight(renderer, metrics, defaultLayout, mappedInput),
                                  showAllDevicesStats) <= availableHeight) {
     return defaultLayout;
   }
@@ -615,7 +616,7 @@ void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* map
   const int cardW = safe.width - metrics.contentSidePadding * 2;
   const int availableHeight = statsAvailableHeight(renderer, showButtonHints);
   int topCardH = layout.topCardH;
-  const int headerHeight = statsHeaderHeight(metrics, layout, mappedInput);
+  const int headerHeight = statsHeaderHeight(renderer, metrics, layout, mappedInput);
   const auto header = UITheme::getHeaderRect(renderer, headerHeight, safe);
   int y = header.y + header.height + layout.topGap;
 
@@ -702,7 +703,7 @@ void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mapp
   const int cardW = safe.width - metrics.contentSidePadding * 2;
   const int availableHeight = statsAvailableHeight(renderer, showButtonHints);
   int globalCardH = showDailyRow ? layout.topCardH : layout.globalCardH;
-  const int headerHeight = statsHeaderHeight(metrics, layout, mappedInput);
+  const int headerHeight = statsHeaderHeight(renderer, metrics, layout, mappedInput);
   const auto header = UITheme::getHeaderRect(renderer, headerHeight, safe);
   int y = header.y + header.height + layout.topGap;
 
@@ -782,7 +783,7 @@ void renderNoRtcCombinedStatsPage(GfxRenderer& renderer, const MappedInputManage
   const int cardX = safe.x + metrics.contentSidePadding;
   const int cardW = safe.width - metrics.contentSidePadding * 2;
   const int availableHeight = statsAvailableHeight(renderer, showButtonHints);
-  const int headerHeight = statsHeaderHeight(metrics, layout, mappedInput);
+  const int headerHeight = statsHeaderHeight(renderer, metrics, layout, mappedInput);
   const int compactContentHeight = noRtcCombinedContentHeight(layout, headerHeight, allDevicesStats != nullptr);
   const int extraHeight = std::max(0, availableHeight - compactContentHeight);
   const int visibleCardCount = allDevicesStats ? 3 : 2;
@@ -846,8 +847,11 @@ void renderEditBookDatesPage(GfxRenderer& renderer, const MappedInputManager* ma
 #else
   const int actionTotalHeight = 0;
 #endif
-  const int titleY =
-      std::max(safe.y + 96 + UITheme::getDisplayStatusBarHeightIncrease(), safe.y + CompactHeader::contentTop(metrics));
+  const int headerBottom = mappedInput && mappedInput->hasTouchHardware()
+                               ? TouchHeaderBackButton::contentTop(renderer, *mappedInput, safe.y)
+                               : safe.y + CompactHeader::headerBottomY(metrics);
+  const int headerGap = CompactHeader::contentTop(metrics) - CompactHeader::headerBottomY(metrics);
+  const int titleY = std::max(safe.y + 96 + UITheme::getDisplayStatusBarHeightIncrease(), headerBottom + headerGap);
   const int cardY = titleY + renderer.getLineHeight(UI_12_FONT_ID) + 12;
   const int contentBottom = safe.y + safe.height - metrics.verticalSpacing - actionTotalHeight -
                             (actionTotalHeight ? TouchActionButtons::kDefaultGap : 0);

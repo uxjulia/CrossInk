@@ -419,6 +419,16 @@ bool HalDisplay::displayGrayscaleBaseAsync(RefreshMode fallback) {
 #endif
 }
 
+#if CROSSINK_HAS_NATIVE_GRAY16
+bool HalDisplay::supportsNativeGray16() const { return einkDisplay.supportsGray16Image(); }
+
+bool HalDisplay::displayNativeGray16(uint8_t* pixels, const bool fast) {
+  return einkDisplay.displayGray16Image(pixels, true, fast);
+}
+
+bool HalDisplay::setNativeGray16Levels(const uint8_t (*levels)[3]) { return einkDisplay.setGray16Levels(levels); }
+#endif
+
 void HalDisplay::controllerIdle() {
 #ifndef SIMULATOR
   HalSpiBus::Lock spiLock;

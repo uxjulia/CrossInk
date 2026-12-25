@@ -103,7 +103,9 @@ inline bool isPowerButtonActionSetting(const SettingInfo& setting) {
 }
 
 inline bool isFrontButtonActionSetting(const SettingInfo& setting) {
-  return settingKeyIs(setting, "frontButtonLeftLong") || settingKeyIs(setting, "frontButtonRightLong");
+  return settingKeyIs(setting, "frontButtonLeftLong") || settingKeyIs(setting, "frontButtonRightLong") ||
+         settingKeyIs(setting, "frontButtonLeftDouble") || settingKeyIs(setting, "frontButtonRightDouble") ||
+         settingKeyIs(setting, "frontButtonLeftShort") || settingKeyIs(setting, "frontButtonRightShort");
 }
 
 inline std::string sideButtonOptionLabel(const SettingInfo& setting, const uint8_t displayIndex) {
@@ -364,7 +366,15 @@ inline SettingInfo buildSleepScreenSetting() {
   return s;
 }
 
-enum class ShortcutOptionCatalog { PowerButton, ButtonChord, LongPress, HomeButton, SideButton };
+enum class ShortcutOptionCatalog {
+  PowerButton,
+  ButtonChord,
+  LongPress,
+  HomeButton,
+  SideButton,
+  SideShortcut,
+  SideShortcutOptional
+};
 
 constexpr uint8_t SHORTCUT_OPTION_UNAVAILABLE = UINT8_MAX;
 
@@ -374,6 +384,11 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
   using Chord = CrossPointSettings::POWER_CHORD_ACTION;
 
   switch (catalog) {
+    case ShortcutOptionCatalog::SideShortcut:
+    case ShortcutOptionCatalog::SideShortcutOptional:
+      // These have separate gesture ownership / recovery policy.
+      if (action == Action::QUICK_LOCK || action == Action::QUICK_ACTIONS) return SHORTCUT_OPTION_UNAVAILABLE;
+      return static_cast<uint8_t>(action);
     case ShortcutOptionCatalog::SideButton:
       // Reuse the persisted Side/Front action IDs rather than duplicating choices.
       if (action == Action::ROTATE_CCW) return CrossPointSettings::SIDE_ROTATE_COUNTERCLOCKWISE;
@@ -562,6 +577,19 @@ inline void appendShortcutOptions(SettingInfo& setting, const ShortcutOptionCata
   setting.enumValues.reserve(QuickActions::shortcutActionOrder.size() + 3 + extraOptions);
   setting.enumRawValues.reserve(QuickActions::shortcutActionOrder.size() + 3 + extraOptions);
 
+  if (catalog == ShortcutOptionCatalog::SideShortcut) {
+    // The first value is also the safe fallback for an invalid persisted value.
+    setting.enumValues.push_back(StrId::STR_SELECT);
+    setting.enumRawValues.push_back(CrossPointSettings::SIDE_SHORTCUT_SELECT);
+  } else if (catalog == ShortcutOptionCatalog::SideShortcutOptional) {
+    setting.enumValues.push_back(StrId::STR_IGNORE);
+    setting.enumRawValues.push_back(CrossPointSettings::IGNORE);
+  }
+  if (catalog == ShortcutOptionCatalog::SideShortcut || catalog == ShortcutOptionCatalog::SideShortcutOptional) {
+    setting.enumValues.push_back(StrId::STR_READER_MENU);
+    setting.enumRawValues.push_back(CrossPointSettings::SIDE_SHORTCUT_READER_MENU);
+  }
+
   if (catalog == ShortcutOptionCatalog::HomeButton) {
     setting.enumValues.push_back(StrId::STR_BACK_HOME);
     setting.enumRawValues.push_back(CrossPointSettings::HOME_BUTTON_BACK_HOME);
@@ -576,6 +604,7 @@ inline void appendShortcutOptions(SettingInfo& setting, const ShortcutOptionCata
   }
 
   for (const auto action : QuickActions::shortcutActionOrder) {
+    if (catalog == ShortcutOptionCatalog::SideShortcutOptional && action == CrossPointSettings::IGNORE) continue;
     if (catalog == ShortcutOptionCatalog::HomeButton &&
         (action == CrossPointSettings::HOME_READER || action == CrossPointSettings::BACK_HOME))
       continue;
@@ -642,7 +671,9 @@ inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 1;
 inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 0;
 #endif
 
-inline size_t getBaseSettingsCapacity() { return BASE_SETTINGS_CAPACITY + 14 + SLIDE_SWITCH_SETTINGS_COUNT; }
+inline size_t getBaseSettingsCapacity() {
+  return BASE_SETTINGS_CAPACITY + 14 + SLIDE_SWITCH_SETTINGS_COUNT + (deviceUsesMetalioFrontButtons() ? 10 : 0);
+}
 
 using SettingVisitor = void (*)(SettingInfo&&, void*);
 // Inspect or move each descriptor during the callback; borrowed references expire on return.
@@ -698,6 +729,9 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
                  setting.valuePtr == &CrossPointSettings::homeButtonTapAction ||
                  setting.valuePtr == &CrossPointSettings::homeButtonDoubleTapAction ||
                  setting.valuePtr == &CrossPointSettings::homeButtonLongPressAction ||
+                 setting.valuePtr == &CrossPointSettings::sideShortcutPressAction ||
+                 setting.valuePtr == &CrossPointSettings::sideShortcutDoubleTapAction ||
+                 setting.valuePtr == &CrossPointSettings::sideShortcutLongPressAction ||
                  isSideButtonActionSetting(setting) || isFrontButtonActionSetting(setting)) {
         removeEnumRawValue(setting, CrossPointSettings::READING_STATS);
       } else if (setting.valuePtr == &CrossPointSettings::powerChordAction ||
@@ -788,7 +822,7 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
     v.erase(std::remove_if(v.begin(), v.end(),
                            [](const SettingInfo& s) {
                              return s.nameId == StrId::STR_IN_READER || s.nameId == StrId::STR_HOME_BUTTON_TAP ||
-                                    s.nameId == StrId::STR_HOME_BUTTON_DOUBLE_TAP ||
+                                    settingKeyIs(s, "homeButtonDoubleTapAction") ||
                                     settingKeyIs(s, "homeButtonLongPressAction");
                            }),
             v.end());
@@ -958,12 +992,13 @@ inline std::vector<SettingInfo> buildControlsSettingsParentList(const std::vecto
   const bool hasTapsGestures = hasSettingByName(allSettings, StrId::STR_NEXT_PAGE);
   const bool hasFrontButtons = deviceHasFrontButtons();
   const bool hasHomeKey = gpio.hasHomeKey();
+  const bool hasHaptics = hasSettingByName(allSettings, StrId::STR_HAPTIC_PAGE_TURNS);
 
   std::vector<SettingInfo> settings;
   settings.reserve(3 + SLIDE_SWITCH_SETTINGS_COUNT + (hasHomeKey ? 1u : 0u) + (hasFrontButtons ? 2u : 0u) +
                    (hasTiltPageTurnSetting ? 1u : 0u) + (hasTiltPageTurnDirectionSetting ? 1u : 0u) +
                    (hasTiltNextPageOnlySetting ? 1u : 0u) + (hasTiltSensitivitySetting ? 1u : 0u) +
-                   (hasTapsGestures ? 1u : 0u));
+                   (hasTapsGestures ? 1u : 0u) + (hasHaptics ? 1u : 0u));
   if (hasHomeKey) {
     settings.push_back(SettingInfo::Submenu(StrId::STR_HOME_BUTTON, SettingAction::ControlsHomeButton));
   }
@@ -976,6 +1011,7 @@ inline std::vector<SettingInfo> buildControlsSettingsParentList(const std::vecto
   if (hasTapsGestures) {
     settings.push_back(SettingInfo::Submenu(StrId::STR_TAPS_AND_GESTURES, SettingAction::ControlsTapsGestures));
   }
+  if (hasHaptics) settings.push_back(SettingInfo::Submenu(StrId::STR_HAPTICS, SettingAction::ControlsHaptics));
   if (hasTiltPageTurnSetting) addSettingByName(settings, allSettings, StrId::STR_TILT_PAGE_TURN);
   if (hasTiltPageTurnDirectionSetting) addSettingByName(settings, allSettings, StrId::STR_TILT_PAGE_TURN_DIRECTION);
   if (hasTiltSensitivitySetting) addSettingByName(settings, allSettings, StrId::STR_TILT_SENSITIVITY);
@@ -984,6 +1020,16 @@ inline std::vector<SettingInfo> buildControlsSettingsParentList(const std::vecto
 #if FREEINK_DEVICE_PICCO
   addSettingByKey(settings, allSettings, "slideSwitchAction");
 #endif
+  return settings;
+}
+
+inline std::vector<SettingInfo> buildControlsHapticsSettingsList(const std::vector<SettingInfo>& allSettings) {
+  std::vector<SettingInfo> settings;
+  if (!hasSettingByName(allSettings, StrId::STR_HAPTIC_PAGE_TURNS)) return settings;
+  settings.reserve(3);
+  addSettingByName(settings, allSettings, StrId::STR_HAPTIC_PAGE_TURNS);
+  addSettingByName(settings, allSettings, StrId::STR_HAPTIC_MENUS);
+  addSettingByName(settings, allSettings, StrId::STR_HAPTIC_STRENGTH);
   return settings;
 }
 
@@ -1038,7 +1084,7 @@ inline std::vector<SettingInfo> buildControlsHomeButtonSettingsList(const std::v
   settings.reserve(4);
   addSettingByName(settings, allSettings, StrId::STR_IN_READER);
   addSettingByName(settings, allSettings, StrId::STR_HOME_BUTTON_TAP);
-  addSettingByName(settings, allSettings, StrId::STR_HOME_BUTTON_DOUBLE_TAP);
+  addSettingByKey(settings, allSettings, "homeButtonDoubleTapAction");
   addSettingByKey(settings, allSettings, "homeButtonLongPressAction");
   return settings;
 }
@@ -1052,7 +1098,7 @@ inline std::vector<SettingInfo> buildControlsPowerSettingsList(const std::vector
   if (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES ||
       SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES ||
       SETTINGS.doublePwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES ||
-      SETTINGS.longPressMenuAction == CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_FOOTNOTES ||
+      SETTINGS.effectiveLongPressMenuAction() == CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_FOOTNOTES ||
       SETTINGS.longPressBackAction == CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_FOOTNOTES) {
     addSettingByName(settings, allSettings, StrId::STR_PWR_BTN_FOOTNOTE_BACK);
   }
@@ -1069,16 +1115,36 @@ inline void addPageTurnDirectionsSubmenu(std::vector<SettingInfo>& settings, con
 inline std::vector<SettingInfo> buildControlsFrontButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
   const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.frontButtonOrientationAware;
-  settings.reserve(7 + (showDirections ? 1u : 0u));
-  settings.push_back(SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
-  settings.push_back(
-      SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS_READER, SettingAction::RemapFrontButtonsReader));
-  addSettingByKey(settings, allSettings, "frontButtonOrientationAware");
-  addPageTurnDirectionsSubmenu(settings, showDirections);
-  addSettingByKey(settings, allSettings, "frontButtonLeftLong");
-  addSettingByKey(settings, allSettings, "frontButtonRightLong");
-  addSettingByName(settings, allSettings, StrId::STR_LONG_PRESS_BACK_ACTION);
-  addSettingByName(settings, allSettings, StrId::STR_LONG_PRESS_MENU_ACTION);
+  settings.reserve((deviceUsesMetalioFrontButtons() ? 9u : 7u) + (showDirections ? 1u : 0u));
+  if constexpr (deviceUsesMetalioFrontButtons()) {
+    addSettingByKey(settings, allSettings, "frontButtonOrientationAware");
+    addPageTurnDirectionsSubmenu(settings, showDirections);
+    // Use the shorter labels only in this grouped menu. The settings catalog
+    // still needs distinct labels for views that don't show these headers.
+    const auto addLabeledRow = [&](const char* key, StrId label) {
+      const auto rowIndex = settings.size();
+      addSettingByKey(settings, allSettings, key);
+      if (settings.size() > rowIndex) settings.back().nameId = label;
+    };
+    settings.push_back(SettingInfo::SectionHeader(StrId::STR_DIR_LEFT));
+    addLabeledRow("frontButtonLeftShort", StrId::STR_HOME_BUTTON_TAP);
+    addSettingByKey(settings, allSettings, "frontButtonLeftDouble");
+    addLabeledRow("frontButtonLeftLong", StrId::STR_LONG_PRESS_ACTION);
+    settings.push_back(SettingInfo::SectionHeader(StrId::STR_DIR_RIGHT));
+    addLabeledRow("frontButtonRightShort", StrId::STR_HOME_BUTTON_TAP);
+    addSettingByKey(settings, allSettings, "frontButtonRightDouble");
+    addLabeledRow("frontButtonRightLong", StrId::STR_LONG_PRESS_ACTION);
+  } else {
+    settings.push_back(SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
+    settings.push_back(
+        SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS_READER, SettingAction::RemapFrontButtonsReader));
+    addSettingByKey(settings, allSettings, "frontButtonOrientationAware");
+    addPageTurnDirectionsSubmenu(settings, showDirections);
+    addSettingByKey(settings, allSettings, "frontButtonLeftLong");
+    addSettingByKey(settings, allSettings, "frontButtonRightLong");
+    addSettingByName(settings, allSettings, StrId::STR_LONG_PRESS_BACK_ACTION);
+    addSettingByName(settings, allSettings, StrId::STR_LONG_PRESS_MENU_ACTION);
+  }
   return settings;
 }
 
@@ -1100,8 +1166,9 @@ inline std::vector<SettingInfo> buildPageTurnDirectionsSettingsList(const std::v
 inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
   const bool hasChord = hasSideButtonChordSetting(allSettings);
+  constexpr bool hasShortcut = deviceUsesMetalioFrontButtons();
   const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.sideButtonOrientationAware;
-  settings.reserve(9 + (hasChord ? 1u : 0u) + (showDirections ? 1u : 0u));
+  settings.reserve(9 + (hasChord ? 1u : 0u) + (hasShortcut ? 4u : 0u) + (showDirections ? 1u : 0u));
   addSettingByKey(settings, allSettings, "sideButtonOrientationAware");
   addPageTurnDirectionsSubmenu(settings, showDirections);
   if (hasChord) {
@@ -1115,6 +1182,12 @@ inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::v
   addSettingByKey(settings, allSettings, "sideButtonDownShort");
   addSettingByKey(settings, allSettings, "sideButtonDownDouble");
   addSettingByKey(settings, allSettings, "sideButtonDownLong");
+  if (hasShortcut) {
+    settings.push_back(SettingInfo::SectionHeader(StrId::STR_SIDE_SHORTCUT));
+    addSettingByKey(settings, allSettings, "sideShortcutPressAction");
+    addSettingByKey(settings, allSettings, "sideShortcutDoubleTapAction");
+    addSettingByKey(settings, allSettings, "sideShortcutLongPressAction");
+  }
   return settings;
 }
 

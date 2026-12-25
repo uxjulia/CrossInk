@@ -17,6 +17,7 @@
 #include "RecentBooksStore.h"
 #include "activities/reader/BookReadingStats.h"
 #include "components/TouchRegistry.h"
+#include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "components/icons/readingStatsIcons.h"
@@ -279,8 +280,8 @@ void LyraTheme::drawListWithMetrics(const GfxRenderer& renderer, Rect rect, int 
   uint32_t iconSize;
   if (rowIcon != nullptr) {
     iconSize = (rowSubtitle != nullptr) ? mainMenuIconSize : listIconSize;
-    textX += iconSize + hPaddingInSelection;
-    textWidth -= iconSize + hPaddingInSelection;
+    textX += device_ui::pixels(iconSize + hPaddingInSelection);
+    textWidth -= device_ui::pixels(iconSize + hPaddingInSelection);
   }
 
   const int titleLineHeight = renderer.getLineHeight(UI_10_FONT_ID);
@@ -343,12 +344,12 @@ void LyraTheme::drawListWithMetrics(const GfxRenderer& renderer, Rect rect, int 
       const freeink::Icon* iconBitmap = iconForName(icon, iconSize);
       if (iconBitmap != nullptr) {
         const int iconX = rect.x + metrics.contentSidePadding + hPaddingInSelection;
-        const int iconY =
-            rowSubtitle != nullptr ? itemY + 16 : centeredRowY(itemY, currentRowHeight, static_cast<int>(iconSize));
+        const int iconY = rowSubtitle != nullptr ? itemY + device_ui::pixels(16)
+                                                 : centeredRowY(itemY, currentRowHeight, device_ui::pixels(iconSize));
         if (invertSelectedRows && selectedRow) {
-          drawLucideIcon(renderer, *iconBitmap, iconX, iconY, false);
+          drawLucideUiIcon(renderer, *iconBitmap, iconX, iconY, false);
         } else {
-          drawLucideIcon(renderer, *iconBitmap, iconX, iconY);
+          drawLucideUiIcon(renderer, *iconBitmap, iconX, iconY);
         }
       }
     }
@@ -495,6 +496,8 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
   const int tileWidth = rect.width - 2 * LyraMetrics::values.contentSidePadding;
   const int tileHeight = rect.height;
   const int tileY = rect.y;
+  const int titleFont = renderer.filenameFontId(device_ui::compactChromeFontId(UI_12_FONT_ID));
+  const int detailFont = renderer.filenameFontId(device_ui::compactChromeFontId(UI_10_FONT_ID));
   const bool hasContinueReading = !recentBooks.empty();
   if (coverWidth == 0) {
     coverWidth = LyraMetrics::values.homeCoverHeight * 2 / 3;
@@ -567,16 +570,14 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
                                hPaddingInSelection, cornerRadius, false, false, true, true, Color::LightGray);
     }
 
-    auto titleLines = renderer.wrappedText(renderer.filenameFontId(UI_12_FONT_ID), book.title.c_str(), textWidth, 3,
-                                           EpdFontFamily::BOLD);
+    auto titleLines = renderer.wrappedText(titleFont, book.title.c_str(), textWidth, 3, EpdFontFamily::BOLD);
 
-    auto author = renderer.truncatedText(renderer.filenameFontId(UI_10_FONT_ID), book.author.c_str(), textWidth);
-    const int titleLineHeight = renderer.getLineHeight(renderer.filenameFontId(UI_12_FONT_ID));
+    auto author = renderer.truncatedText(detailFont, book.author.c_str(), textWidth);
+    const int titleLineHeight = renderer.getLineHeight(titleFont);
     const int statsLineHeight = renderer.getLineHeight(renderer.filenameFontId(SMALL_FONT_ID));
-    const int progressLineHeight = renderer.getLineHeight(renderer.filenameFontId(UI_10_FONT_ID));
+    const int progressLineHeight = renderer.getLineHeight(detailFont);
     const int titleBlockHeight = titleLineHeight * static_cast<int>(titleLines.size());
-    const int authorHeight =
-        book.author.empty() ? 0 : (renderer.getLineHeight(renderer.filenameFontId(UI_10_FONT_ID)) * 3 / 2);
+    const int authorHeight = book.author.empty() ? 0 : (renderer.getLineHeight(detailFont) * 3 / 2);
     const bool hasStats = (stats != nullptr && stats->sessionCount > 0);
     const bool hasProgress = progressPercent >= 0.0f;
     const int statsBlockHeight = hasStats ? (statsLineHeight * 2 + 6) : 0;
@@ -585,13 +586,13 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
     int titleY = tileY + tileHeight / 2 - totalBlockHeight / 2;
     const int textX = tileX + hPaddingInSelection + coverWidth + LyraMetrics::values.verticalSpacing;
     for (const auto& line : titleLines) {
-      renderer.drawText(renderer.filenameFontId(UI_12_FONT_ID), textX, titleY, line.c_str(), true, EpdFontFamily::BOLD);
+      renderer.drawText(titleFont, textX, titleY, line.c_str(), true, EpdFontFamily::BOLD);
       titleY += titleLineHeight;
     }
     if (!book.author.empty()) {
-      titleY += renderer.getLineHeight(UI_10_FONT_ID) / 2;
-      renderer.drawText(renderer.filenameFontId(UI_10_FONT_ID), textX, titleY, author.c_str(), true);
-      titleY += renderer.getLineHeight(UI_10_FONT_ID);
+      titleY += renderer.getLineHeight(device_ui::scaled ? detailFont : UI_10_FONT_ID) / 2;
+      renderer.drawText(detailFont, textX, titleY, author.c_str(), true);
+      titleY += renderer.getLineHeight(device_ui::scaled ? detailFont : UI_10_FONT_ID);
     }
     if (hasStats) {
       titleY += 6;
@@ -615,7 +616,8 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
           std::clamp(static_cast<int>((progressPercent / 100.0f) * progressBarWidth), 0, progressBarWidth);
       char progressLabel[16];
       snprintf(progressLabel, sizeof(progressLabel), "%.0f%%", progressPercent);
-      renderer.drawText(UI_10_FONT_ID, textX, titleY, progressLabel, true, EpdFontFamily::BOLD);
+      renderer.drawText(device_ui::compactChromeFontId(UI_10_FONT_ID), textX, titleY, progressLabel, true,
+                        EpdFontFamily::BOLD);
       renderer.drawRect(textX, progressBarY, progressBarWidth, progressBarHeight, true);
       if (filledWidth > 0) {
         renderer.fillRect(textX + 1, progressBarY + 1, std::max(0, filledWidth - 2),
@@ -628,11 +630,13 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
 }
 
 void LyraTheme::drawEmptyRecents(const GfxRenderer& renderer, const Rect rect) const {
-  constexpr int padding = 48;
-  renderer.drawText(UI_12_FONT_ID, rect.x + padding,
-                    rect.y + rect.height / 2 - renderer.getLineHeight(UI_12_FONT_ID) - 2, tr(STR_NO_OPEN_BOOK), true,
-                    EpdFontFamily::BOLD);
-  renderer.drawText(UI_10_FONT_ID, rect.x + padding, rect.y + rect.height / 2 + 2, tr(STR_START_READING), true);
+  constexpr int padding = device_ui::pixels(48);
+  renderer.drawText(
+      device_ui::compactChromeFontId(UI_12_FONT_ID), rect.x + padding,
+      rect.y + rect.height / 2 - renderer.getLineHeight(device_ui::compactChromeFontId(UI_12_FONT_ID)) - 2,
+      tr(STR_NO_OPEN_BOOK), true, EpdFontFamily::BOLD);
+  renderer.drawText(device_ui::compactChromeFontId(UI_10_FONT_ID), rect.x + padding, rect.y + rect.height / 2 + 2,
+                    tr(STR_START_READING), true);
 }
 
 void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
@@ -641,7 +645,12 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
   const auto& menuMetrics = UITheme::getInstance().getMetrics();
 
   constexpr int maxVisibleItems = 7;
-  const int rowStep = menuMetrics.menuRowHeight + menuMetrics.menuSpacing;
+  const int menuFont = device_ui::compactChromeFontId(UI_12_FONT_ID);
+  const int lineHeight = renderer.getLineHeight(menuFont);
+  const int rowHeight = device_ui::scaled ? std::max(menuMetrics.menuRowHeight, lineHeight + device_ui::pixels(8))
+                                          : menuMetrics.menuRowHeight;
+  if (device_ui::scaled && rect.height < rowHeight) return;
+  const int rowStep = rowHeight + menuMetrics.menuSpacing;
   const int pageItems = std::clamp((rect.height + menuMetrics.menuSpacing) / rowStep, 1, maxVisibleItems);
   const int totalPages = (buttonCount + pageItems - 1) / pageItems;
 
@@ -664,9 +673,8 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     if (totalPages > 1) {
       tileWidth -= (LyraMetrics::values.scrollBarWidth + LyraMetrics::values.scrollBarRightOffset);
     }
-    Rect tileRect = Rect{rect.x + menuMetrics.contentSidePadding,
-                         rect.y + displayIndex * (menuMetrics.menuRowHeight + menuMetrics.menuSpacing), tileWidth,
-                         menuMetrics.menuRowHeight};
+    Rect tileRect =
+        Rect{rect.x + menuMetrics.contentSidePadding, rect.y + displayIndex * rowStep, tileWidth, rowHeight};
     TouchRegistry::getInstance().add(
         buttonMenuTouchTarget(tileRect, rect, i == buttonCount - 1, menuMetrics.menuSpacing), i, TouchRegistry::Item);
 
@@ -678,19 +686,28 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
 
     const char* label = buttonLabel != nullptr ? buttonLabel(i) : "";
     if (!label) label = "";
-    int textX = tileRect.x + 16;
-    const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
-    const int textY = tileRect.y + (menuMetrics.menuRowHeight - lineHeight) / 2;
+    int textX = tileRect.x + device_ui::pixels(16);
+    const int textY = tileRect.y + (rowHeight - lineHeight) / 2;
 
     if (rowIcon != nullptr) {
       const UIIcon icon = rowIcon(i);
       const freeink::Icon* iconBitmap = iconForName(icon, mainMenuIconSize);
       if (iconBitmap != nullptr) {
-        drawLucideIcon(renderer, *iconBitmap, textX, textY + 3 + mainMenuIconYOffset(icon));
-        textX += mainMenuIconSize + hPaddingInSelection + 2;
+        const auto& bitmap = uiLucideIcon(*iconBitmap);
+        const int iconY = device_ui::scaled ? centeredRowY(tileRect.y, tileRect.height, bitmap.h)
+                                            : textY + 3 + mainMenuIconYOffset(icon);
+        drawLucideUiIcon(renderer, bitmap, textX, iconY);
+        textX += device_ui::scaled ? bitmap.w + device_ui::pixels(hPaddingInSelection + 2)
+                                   : mainMenuIconSize + hPaddingInSelection + 2;
       }
     }
 
-    renderer.drawText(UI_12_FONT_ID, textX, textY, label, true);
+    if (device_ui::scaled) {
+      const int width = std::max(0, tileRect.x + tileRect.width - textX - device_ui::pixels(8));
+      const auto visible = renderer.truncatedText(menuFont, label, width);
+      renderer.drawText(menuFont, textX, textY, visible.c_str(), true);
+    } else {
+      renderer.drawText(menuFont, textX, textY, label, true);
+    }
   }
 }

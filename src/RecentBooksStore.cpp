@@ -167,7 +167,7 @@ bool RecentBooksStore::pruneMissing() {
   ensureLoaded();
 
   const size_t before = recentBooks.size();
-  recentBooks.erase(std::remove_if(recentBooks.begin(), recentBooks.end(), &isMissing), recentBooks.end());
+  recentBooks.erase(std::remove_if(recentBooks.begin(), recentBooks.end(), isMissing), recentBooks.end());
   return recentBooks.size() != before;
 }
 

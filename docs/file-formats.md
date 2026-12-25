@@ -1177,7 +1177,7 @@ require an updated Sync server.
 Local `global_stats.bin` (version 4) and per-book `stats_v10.bin` use the same alternating
 primary/`.bak` policy. Their payloads are 175 and 105 bytes,
 respectively; each slot appends a 4-byte sequence and a 4-byte IEEE CRC-32 of
-the payload plus sequence. Thus stored records are 183 and 107 bytes. Readers
+the payload plus sequence. Thus stored records are 183 and 113 bytes. Readers
 validate the entire record before choosing its sequence. The first migration
 preserves the legacy primary. Previous per-book versions and recoverable
 legacy `.tmp` files are still accepted by the migration loader.

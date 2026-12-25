@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [default, x4-pro, eego_a4, eego_a4-debug]
+        environment: [default, x4-pro, metalio-eink4-plus, metalio-eink4-plus-debug, eego_a4, eego_a4-debug]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -71,6 +71,7 @@ jobs:
       - uses: $/.github/actions/setup-platformio
         with:
           cache-scope: ${{ matrix.environment }}
+          core-version: ${{ startsWith(matrix.environment, 'metalio-eink4-plus') && '6.2.0' || '6.1.19' }}
 
       - name: Verify EEGO A4 build and release contracts
         if: matrix.environment == 'eego_a4'
@@ -85,6 +86,7 @@ jobs:
           python3 test/scripts/test_firmware_recovery_picker.py
           python3 test/scripts/test_crash_task_context.py
           python3 test/scripts/test_verify_release_firmware.py
+          python3 test/scripts/test_stage_metalio_boot_app0.py
           python3 test/scripts/test_run_firmware_bench.py
           cmake -S test/firmware_flash_integrity -B "$RUNNER_TEMP/firmware-integrity"
           cmake --build "$RUNNER_TEMP/firmware-integrity" --parallel 2
@@ -97,7 +99,21 @@ jobs:
       - name: Build ${{ matrix.environment }} firmware
         run: |
           set -euo pipefail
-          pio run -j1 -e ${{ matrix.environment }} | tee pio-${{ matrix.environment }}.log
+          if [ "${{ matrix.environment }}" = metalio-eink4-plus ]; then
+            pio run -j1 -e ${{ matrix.environment }} -t buildprog -t release-boot-app0 | tee pio-${{ matrix.environment }}.log
+          else
+            pio run -j1 -e ${{ matrix.environment }} | tee pio-${{ matrix.environment }}.log
+          fi
+
+      - name: Verify Metalio Plus release images
+        if: matrix.environment == 'metalio-eink4-plus'
+        run: |
+          build=".pio/build/metalio-eink4-plus"
+          python3 scripts/verify_release_firmware.py record \
+            --source "$(git rev-parse HEAD)" --environment metalio-eink4-plus \
+            --binary "$build/firmware-metalio-eink4-plus.bin" \
+            --elf "$build/firmware.elf" --partitions "$build/partitions.bin" \
+            --bootloader "$build/bootloader.bin" --boot-app0 "$build/boot_app0.bin"
 
       - name: Extract firmware stats
         run: |

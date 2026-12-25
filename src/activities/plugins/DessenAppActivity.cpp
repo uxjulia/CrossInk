@@ -394,7 +394,13 @@ void DessenAppActivity::loop() {
 }
 
 void DessenAppActivity::showFrame() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Entering a launcher from reader grayscale requires a clean physical frame.
+  renderer.displayBuffer(firstRefresh ? HalDisplay::FULL_REFRESH : HalDisplay::FAST_REFRESH);
+  firstRefresh = false;
+#else
   renderer.displayBuffer();
+#endif
   // Touch overlays retain an app-owned snapshot, separate from renderer AA storage.
   if (mappedInput.hasTouch()) frameStored = storeOverlayFrame();
 }

@@ -236,10 +236,7 @@ bool scanFamilySummary(const char* dirPath, SdCardFontFamilyInfo& family) {
   family.indexCount = count;
   family.indexedScalable = scalable;
   family.firstSize = scalable ? SCALABLE_READER_FONT_SIZES[0] : (count ? first : 0);
-  family.lastSize =
-      scalable
-          ? SCALABLE_READER_FONT_SIZES[sizeof(SCALABLE_READER_FONT_SIZES) / sizeof(SCALABLE_READER_FONT_SIZES[0]) - 1]
-          : last;
+  family.lastSize = scalable ? SCALABLE_READER_FONT_SIZES.back() : last;
   return true;
 }
 

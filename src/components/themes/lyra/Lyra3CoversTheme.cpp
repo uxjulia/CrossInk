@@ -9,6 +9,7 @@
 
 #include "RecentBooksStore.h"
 #include "components/TouchRegistry.h"
+#include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
@@ -27,6 +28,9 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
                                            const char* /*currentChapterTitle*/) const {
   const int tileWidth = (rect.width - 2 * Lyra3CoversMetrics::values.contentSidePadding) / 3;
   const int tileY = rect.y;
+  const int coverPadding = device_ui::pixels(hPaddingInSelection);
+  const int titleInsetY = device_ui::pixels(5);
+  const int titleFont = renderer.filenameFontId(device_ui::compactChromeFontId(SMALL_FONT_ID));
   const bool hasContinueReading = !recentBooks.empty();
 
   // Draw book card regardless, fill with message based on `hasContinueReading`
@@ -38,7 +42,8 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
            i < std::min(static_cast<int>(recentBooks.size()), Lyra3CoversMetrics::values.homeRecentBooksCount); i++) {
         std::string coverPath = recentBooks[i].coverBmpPath;
         bool hasCover = true;
-        int tileX = Lyra3CoversMetrics::values.contentSidePadding + tileWidth * i;
+        const int tileX =
+            (device_ui::scaled ? rect.x : 0) + Lyra3CoversMetrics::values.contentSidePadding + tileWidth * i;
         if (coverPath.empty()) {
           hasCover = false;
         } else {
@@ -53,13 +58,12 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
               float coverHeight = static_cast<float>(bitmap.getHeight());
               float coverWidth = static_cast<float>(bitmap.getWidth());
               float ratio = coverWidth / coverHeight;
-              const float tileRatio = static_cast<float>(tileWidth - 2 * hPaddingInSelection) /
+              const float tileRatio = static_cast<float>(tileWidth - 2 * coverPadding) /
                                       static_cast<float>(Lyra3CoversMetrics::values.homeCoverHeight);
               float cropX = 1.0f - (tileRatio / ratio);
 
-              renderer.drawBitmap(bitmap, tileX + hPaddingInSelection, tileY + hPaddingInSelection,
-                                  tileWidth - 2 * hPaddingInSelection, Lyra3CoversMetrics::values.homeCoverHeight,
-                                  cropX);
+              renderer.drawBitmap(bitmap, tileX + coverPadding, tileY + coverPadding, tileWidth - 2 * coverPadding,
+                                  Lyra3CoversMetrics::values.homeCoverHeight, cropX);
             } else {
               hasCover = false;
             }
@@ -67,17 +71,15 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
           }
         }
         // Draw either way
-        renderer.drawRect(tileX + hPaddingInSelection, tileY + hPaddingInSelection, tileWidth - 2 * hPaddingInSelection,
+        renderer.drawRect(tileX + coverPadding, tileY + coverPadding, tileWidth - 2 * coverPadding,
                           Lyra3CoversMetrics::values.homeCoverHeight, true);
 
         if (!hasCover) {
           // Render empty cover
-          renderer.fillRect(tileX + hPaddingInSelection,
-                            tileY + hPaddingInSelection + (Lyra3CoversMetrics::values.homeCoverHeight / 3),
-                            tileWidth - 2 * hPaddingInSelection, 2 * Lyra3CoversMetrics::values.homeCoverHeight / 3,
-                            true);
-          drawLucideIcon(renderer, icon_book_open_32, tileX + hPaddingInSelection + 24,
-                         tileY + hPaddingInSelection + 24);
+          renderer.fillRect(tileX + coverPadding,
+                            tileY + coverPadding + (Lyra3CoversMetrics::values.homeCoverHeight / 3),
+                            tileWidth - 2 * coverPadding, 2 * Lyra3CoversMetrics::values.homeCoverHeight / 3, true);
+          drawLucideIcon(renderer, icon_book_open_32, tileX + coverPadding + 24, tileY + coverPadding + 24);
         }
       }
 
@@ -89,38 +91,36 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
          i++) {
       bool bookSelected = (selectorIndex == i);
 
-      int tileX = Lyra3CoversMetrics::values.contentSidePadding + tileWidth * i;
-      const int targetHeight =
-          Lyra3CoversMetrics::values.homeCoverHeight + hPaddingInSelection + renderer.getLineHeight(SMALL_FONT_ID) * 3;
+      const int tileX =
+          (device_ui::scaled ? rect.x : 0) + Lyra3CoversMetrics::values.contentSidePadding + tileWidth * i;
+      const int targetHeight = Lyra3CoversMetrics::values.homeCoverHeight + coverPadding +
+                               renderer.getLineHeight(device_ui::scaled ? titleFont : SMALL_FONT_ID) * 3;
       TouchRegistry::getInstance().add(Rect{tileX, tileY, tileWidth, targetHeight}, i, TouchRegistry::Cover);
 
-      const int maxLineWidth = tileWidth - 2 * hPaddingInSelection;
+      const int maxLineWidth = tileWidth - 2 * coverPadding;
 
-      auto titleLines =
-          renderer.wrappedText(renderer.filenameFontId(SMALL_FONT_ID), recentBooks[i].title.c_str(), maxLineWidth, 3);
+      auto titleLines = renderer.wrappedText(titleFont, recentBooks[i].title.c_str(), maxLineWidth, 3);
 
-      const int titleLineHeight = renderer.getLineHeight(renderer.filenameFontId(SMALL_FONT_ID));
+      const int titleLineHeight = renderer.getLineHeight(titleFont);
       const int dynamicBlockHeight = static_cast<int>(titleLines.size()) * titleLineHeight;
       // Add a little padding below the text inside the selection box just like the top padding (5 + hPaddingSelection)
-      const int dynamicTitleBoxHeight = dynamicBlockHeight + hPaddingInSelection + 5;
+      const int dynamicTitleBoxHeight = dynamicBlockHeight + coverPadding + titleInsetY;
 
       if (bookSelected) {
         // Draw selection box
-        renderer.fillRoundedRect(tileX, tileY, tileWidth, hPaddingInSelection, cornerRadius, true, true, false, false,
+        renderer.fillRoundedRect(tileX, tileY, tileWidth, coverPadding, cornerRadius, true, true, false, false,
                                  Color::LightGray);
-        renderer.fillRectDither(tileX, tileY + hPaddingInSelection, hPaddingInSelection,
+        renderer.fillRectDither(tileX, tileY + coverPadding, coverPadding, Lyra3CoversMetrics::values.homeCoverHeight,
+                                Color::LightGray);
+        renderer.fillRectDither(tileX + tileWidth - coverPadding, tileY + coverPadding, coverPadding,
                                 Lyra3CoversMetrics::values.homeCoverHeight, Color::LightGray);
-        renderer.fillRectDither(tileX + tileWidth - hPaddingInSelection, tileY + hPaddingInSelection,
-                                hPaddingInSelection, Lyra3CoversMetrics::values.homeCoverHeight, Color::LightGray);
-        renderer.fillRoundedRect(tileX, tileY + Lyra3CoversMetrics::values.homeCoverHeight + hPaddingInSelection,
-                                 tileWidth, dynamicTitleBoxHeight, cornerRadius, false, false, true, true,
-                                 Color::LightGray);
+        renderer.fillRoundedRect(tileX, tileY + Lyra3CoversMetrics::values.homeCoverHeight + coverPadding, tileWidth,
+                                 dynamicTitleBoxHeight, cornerRadius, false, false, true, true, Color::LightGray);
       }
 
-      int currentY = tileY + Lyra3CoversMetrics::values.homeCoverHeight + hPaddingInSelection + 5;
+      int currentY = tileY + Lyra3CoversMetrics::values.homeCoverHeight + coverPadding + titleInsetY;
       for (const auto& line : titleLines) {
-        renderer.drawText(renderer.filenameFontId(SMALL_FONT_ID), tileX + hPaddingInSelection, currentY, line.c_str(),
-                          true);
+        renderer.drawText(titleFont, tileX + coverPadding, currentY, line.c_str(), true);
         currentY += titleLineHeight;
       }
     }
