@@ -295,6 +295,7 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
       LOG_ERR("FNFONT", "Cannot open bold face in %s; using regular", wanted);
       bold_.reset();
     } else {
+      bold_->setEmphasized();
       boldPath_ = boldFile->path;
     }
   }

@@ -73,6 +73,9 @@ class HalScalableFont {
   // The caller must unregister every EpdFont returned by atSize() before
   // changing options because their cached metrics are rebuilt in place.
   bool setRenderOptions(const freeink::font::FtFont::RenderOptions& options);
+  // Call after opening a bold or italic face, before using it. Its glyphs then
+  // give way to regular text when the shared glyph caches fill up.
+  void setEmphasized();
   static bool fileSize(const char* path, size_t& size, size_t limit = MaxFileBytes, FontLoadError* error = nullptr);
   static bool prepareFamily(size_t bytes, size_t faces);
   size_t fileBytes() const { return fileBytes_; }

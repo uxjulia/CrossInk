@@ -41,6 +41,9 @@ constexpr uint32_t SfntChecksumMagic = 0xB1B0AFBAu;
 // Unicode ends at 0x10FFFF, so the high bit safely marks a shaped glyph ID in
 // EpdGlyph::dataOffset without adding renderer-specific state to the SDK.
 constexpr uint32_t GlyphIdMarker = 0x80000000u;
+// Marks a bold or italic face in its cache ID, and so in every key it stores.
+constexpr uint32_t EmphasisCacheId = 1u << 23;
+constexpr uint64_t EmphasisKey = uint64_t(EmphasisCacheId) << 40;
 
 constexpr size_t alignSize(size_t value, size_t alignment) { return (value + alignment - 1) & ~(alignment - 1); }
 
@@ -150,22 +153,31 @@ struct Runtime {
 
   static size_t cacheIndex(const uint32_t cacheId, const uint32_t glyphOrCodepoint, const uint8_t points,
                            const size_t slots) {
-    return (glyphOrCodepoint * 31u + points * 7u + cacheId) % slots;
+    // Letters and faces have nearly consecutive IDs. Without mixing, 'A', 'b' and their
+    // bold and italic forms share one set of slots and keep evicting each other.
+    const uint32_t face = cacheId & ~EmphasisCacheId;
+    const uint32_t mixed = (glyphOrCodepoint * 31u + points * 7u + face) * 0x9E3779B1u;
+    return (mixed >> 16) % slots;
   }
 
-  // Four candidates within the existing table let different faces/sizes share
+  // Eight candidates within the existing table let different faces/sizes share
   // a hash without rebuilding each other's glyphs on every BW/AA pass. Keep
   // lookup bounded and leave the idle no-eviction admission rule unchanged.
+  // Most text is regular, so bold and italic glyphs use free slots and are the
+  // first to go: a regular glyph is replaced only when all eight are regular.
   template <typename Entry>
   static Entry& cacheEntry(Entry* entries, const size_t index, const uint64_t key) {
-    constexpr size_t ways = 4;
-    const size_t first = index & ~(ways - 1);
-    Entry* empty = nullptr;
-    for (size_t i = first; i < first + ways; ++i) {
-      if (entries[i].key == key) return entries[i];
-      if (!entries[i].key && !empty) empty = &entries[i];
-    }
-    return empty ? *empty : entries[index];
+    constexpr size_t ways = 8;
+    Entry* const first = entries + (index & ~(ways - 1));
+    Entry* const last = first + ways;
+    for (Entry* entry = first; entry < last; ++entry)
+      if (entry->key == key) return *entry;
+    for (Entry* entry = first; entry < last; ++entry)
+      if (!entry->key) return *entry;
+    if (!(entries[index].key & EmphasisKey))
+      for (Entry* entry = first; entry < last; ++entry)
+        if (entry->key & EmphasisKey) return *entry;
+    return entries[index];
   }
 
   void clearPixels() {
@@ -517,6 +529,7 @@ bool HalScalableFont::openSource(const uint8_t* bytes, size_t size, const bool s
   lastLoadError_ = FontLoadError::None;
   return true;
 }
+void HalScalableFont::setEmphasized() { cacheId_ |= EmphasisCacheId; }
 bool HalScalableFont::setRenderOptions(const freeink::font::FtFont::RenderOptions& options) {
   ScalableFontAccess access;
   if (!font_.ready() || !font_.setRenderOptions(options)) return false;

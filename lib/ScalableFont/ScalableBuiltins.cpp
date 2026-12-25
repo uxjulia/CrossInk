@@ -47,6 +47,7 @@ void ensureScalableBuiltinFamily(GfxRenderer& renderer, unsigned family) {
       ok = false;
       break;
     }
+    if (style) faces[i]->setEmphasized();
   }
   if (ok) {
     for (uint8_t points = ScalableContentMinPointSize; points <= ScalableContentMaxPointSize && ok; ++points) {
