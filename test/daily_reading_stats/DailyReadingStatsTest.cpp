@@ -5,6 +5,7 @@
 
 #include "DailyReadingStats.h"
 #include "StatsUploadPayload.h"
+#include "activities/plugins/DessenReadingStats.h"
 using namespace DailyReadingStats;
 namespace DailyReadingStats {
 void resetForTest();
@@ -871,4 +872,65 @@ TEST_F(DailyReading, ExplicitFlushBypassesDeferralAcrossMidnight) {
   ASSERT_TRUE(flush());
   EXPECT_EQ(secondsOn(1), 15u);
   EXPECT_EQ(secondsOn(2), 15u);
+}
+
+// Keep the real daily store, clock and history computation, without loading the sync stack.
+GlobalReadingStats GlobalReadingStats::load() {
+  GlobalReadingStats stats;
+  stats.readingHistoryAnchorDay = readingStatsDayIndex({2024, 3, 1});
+  stats.readingHistoryBits[0] = 7;
+  return stats;
+}
+bool GlobalReadingStats::recoveryRequired() { return false; }
+uint16_t GlobalReadingStats::currentReadingStreak(const ReadingStatsDate* date) const {
+  return computeReadingHistoryCurrentStreak(readingHistoryAnchorDay, readingHistoryBits, date);
+}
+uint16_t GlobalReadingStats::displayLongestReadingStreak() const { return 301; }
+
+TEST_F(DailyReading, DessenSnapshotIncludesLeapDayAndUnflushedTime) {
+  halClock = {true, 2024, 3, 1};
+  DessenReadingStats api;
+  std::array<uint8_t, 126> bytes{};
+  bytes.fill(0xab);
+  EXPECT_EQ(api.read(bytes.data() + 1, 123), DSN_ERR_TOO_BIG);
+  EXPECT_EQ(bytes[1], 0xab);
+  EXPECT_EQ(api.read(nullptr, 124), DSN_ERR_INVALID);
+  const auto today = readingStatsDayIndex({2024, 3, 1});
+  ASSERT_TRUE(write(today - 28, {80, 0}));
+  ASSERT_TRUE(write(today - 27, {257, 0}));
+  ASSERT_TRUE(write(today - 1, {7200, 0}));
+  ASSERT_TRUE(record(today, 42));
+  ASSERT_EQ(api.read(bytes.data() + 1, 124), 124);
+  EXPECT_EQ(bytes.front(), 0xab);
+  EXPECT_EQ(bytes.back(), 0xab);
+  const uint8_t expected[] = {0xe8, 7, 3, 1, 4, 29, 3, 0, 45, 1, 0, 0, 1, 1, 0, 0};
+  EXPECT_EQ(memcmp(bytes.data() + 1, expected, sizeof(expected)), 0);
+  EXPECT_EQ(bytes[17], 0);
+  EXPECT_EQ(bytes[117], 32);
+  EXPECT_EQ(bytes[118], 28);
+  EXPECT_EQ(bytes[121], 42);
+  ASSERT_TRUE(record(today, 10));
+  ASSERT_EQ(api.read(bytes.data() + 1, 124), 124);
+  EXPECT_EQ(bytes[121], 42);
+  ASSERT_EQ(DessenReadingStats{}.read(bytes.data() + 1, 124), 124);
+  EXPECT_EQ(bytes[121], 52);
+  SETTINGS.trackReadingStats = false;
+  bytes.fill(0xab);
+  EXPECT_EQ(api.read(bytes.data(), 124), DSN_ERR_DENIED);
+  EXPECT_EQ(DessenReadingStats{}.read(bytes.data(), 124), DSN_ERR_DENIED);
+  EXPECT_EQ(bytes.front(), 0xab);
+  SETTINGS.trackReadingStats = true;
+  halClock = {};
+}
+TEST_F(DailyReading, DessenReportsUnavailableClockAndStorageFailure) {
+  std::array<uint8_t, 124> out{};
+  halClock.valid = false;
+  EXPECT_EQ(DessenReadingStats{}.read(out.data(), out.size()), DSN_ERR_UNAVAILABLE);
+  halClock.valid = true;
+  ASSERT_TRUE(write(dayOf(1), {60, 0}));
+  for (const char* path : {"/.crosspoint/daily_reading/2026-10.a.bin", "/.crosspoint/daily_reading/2026-10.b.bin"})
+    Storage.files.at(path)->bytes[20] ^= 1;
+  resetForTest();
+  EXPECT_EQ(DessenReadingStats{}.read(out.data(), out.size()), DSN_ERR_IO);
+  EXPECT_EQ(out.front(), 0);
 }

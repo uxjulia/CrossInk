@@ -23,6 +23,10 @@ bool pruneSyncedMonths(const ReadingStatsDate& today);
 // Seconds for one day, including accepted seconds not yet checkpointed to SD.
 bool secondsFor(uint32_t day, uint32_t& seconds);
 
+// Consecutive local days in chronological order, including uncheckpointed time.
+// Ignore the output on failure. Load each monthly snapshot once.
+bool secondsForRange(uint32_t start, uint32_t* seconds, size_t days);
+
 // Today plus a 7-calendar-day average. Days without reading count as zero.
 struct Summary {
   bool hasToday = false;

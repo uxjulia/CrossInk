@@ -535,6 +535,25 @@ bool secondsFor(uint32_t day, uint32_t& seconds) {
   return true;
 }
 
+bool secondsForRange(uint32_t start, uint32_t* seconds, size_t days) {
+  if (!seconds || !days || days - 1 > UINT32_MAX - start || !prepareDirectory()) return false;
+  for (size_t offset = 0; offset < days;) {
+    const uint32_t day = start + offset;
+    uint32_t first;
+    uint8_t count;
+    Month month;
+    if (!monthFor(day, first, count) || !migrateMonth(first, count) || !loadMonth(first, count, month)) return false;
+    for (uint32_t i = day - first; i < count && offset < days; ++i) {
+      seconds[offset++] = month.days[i].seconds;
+    }
+  }
+  for (const auto& entry : cache) {
+    if (entry.day != UINT32_MAX && entry.day >= start && entry.day - start < days)
+      seconds[entry.day - start] = entry.counter.seconds;
+  }
+  return true;
+}
+
 Summary summarize(uint32_t today) {
   constexpr uint32_t days = 7;
   Summary summary;

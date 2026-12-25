@@ -3,6 +3,8 @@
 
 #include <freeink/DessenServices.h>
 
+#include "DessenReadingStats.h"
+
 class GfxRenderer;
 class MappedInputManager;
 
@@ -132,6 +134,7 @@ class CrosspointServices : public dessen::Services {
   bool ready() const { return crypto_ != nullptr; }
 
  private:
+  DessenReadingStats readingStats_;
   enum class Op : uint8_t { None, Net, Fetch, Keygen, TextInput, WifiStart, WifiConnecting };
 
   int resolve(const char* path, uint32_t maxLen = 255,

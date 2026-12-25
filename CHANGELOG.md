@@ -16,6 +16,7 @@
 - Install Dessen apps on the SD card and choose a custom Home launcher under **Settings > Display > Home Launcher**. The built-in Home remains the default and fallback (adapted from CrossPoint #4559).
 - Use **More > Search Book** in an EPUB to find words or phrases, preview matches, and return to your original page. You can also assign **Search Book** to buttons, gestures, or Quick Actions. Adapted from [bisbille and thefamousmoe](https://github.com/uxjulia/CrossInk/discussions/1010#discussioncomment-20703082).
 - Zoom and pan EPUB illustrations up to 4× with buttons or touch. **Zoom Image** appears first under **More** when the page has a zoomable illustration, and can also be assigned to Quick Actions or a shortcut. Adapted from [TatsukiJane’s touch viewer](https://github.com/uxjulia/CrossInk/discussions/1027) and [Dustan Holland’s CrossMoe](https://github.com/thefamousmoe/CrossMoe/tree/v1.3.0-rc.1).
+- Dessen apps can show your current and best reading streaks and the last four weeks of daily reading time on this device.
 
 ### Changed
 

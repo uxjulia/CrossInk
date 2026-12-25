@@ -11,11 +11,12 @@ TEST(DessenPathPolicy, RejectsProtectedAndAmbiguousFatPaths) {
   EXPECT_TRUE(allowed("/", app, false));
   EXPECT_FALSE(allowed("/", app, true));
   for (const char* path :
-       {"/.crosspoint/settings.json", "/.crossink/wifi.json", "/.Crosspoint/xfer/previous", "/CROSSP~1/wifi.json",
-        "/.crosspoint./settings.json", "/Books/../.crosspoint/settings.json", "/.crosspoint//settings.json",
-        "/ .crosspoint/wifi.json", "/Books/.. /wifi.json", "/.crosspoint/plugins/other/token.json",
-        "/.crosspoint/plugins/launcher-other/data", "/.plugins/other/data", "/System Volume Information/data",
-        "/XTCache/book", "relative/file", "/Books\\foo", "/Books/./file", "/Books/file."}) {
+       {"/.crossink/reading-stats-v1", "/.crosspoint/settings.json", "/.crossink/wifi.json",
+        "/.Crosspoint/xfer/previous", "/CROSSP~1/wifi.json", "/.crosspoint./settings.json",
+        "/Books/../.crosspoint/settings.json", "/.crosspoint//settings.json", "/ .crosspoint/wifi.json",
+        "/Books/.. /wifi.json", "/.crosspoint/plugins/other/token.json", "/.crosspoint/plugins/launcher-other/data",
+        "/.plugins/other/data", "/System Volume Information/data", "/XTCache/book", "relative/file", "/Books\\foo",
+        "/Books/./file", "/Books/file."}) {
     EXPECT_FALSE(allowed(path, app, false));
     EXPECT_FALSE(allowed(path, app, true));
   }

@@ -298,6 +298,8 @@ int CrosspointServices::resolve(const char* path, uint32_t maxLen, bool writing)
 }
 
 int CrosspointServices::fsRead(const char* path, uint8_t* out, uint32_t cap) {
+  // Exact virtual resource only. Never pass a protected path to storage.
+  if (strcmp(path, DessenReadingStats::PATH) == 0) return readingStats_.read(out, cap);
   if (int e = resolve(path)) return e;
   HalFile f;
   if (!Storage.openFileForRead("DSN", path, f)) return DSN_ERR_IO;
