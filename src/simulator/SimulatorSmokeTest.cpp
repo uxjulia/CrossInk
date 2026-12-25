@@ -3760,6 +3760,72 @@ struct ScreenCalibrationSmokeTest {
     LOG_INF("SMOKE", "Calibration status bar origin consistency: %s", valid ? "passed" : "failed");
     return valid;
   }
+  static bool lyraButtonHints(const StatusBarFeatureSmokeTest::Capture& capture) {
+    if (mappedInputManager.hasTouchHardware()) return true;
+    const auto theme = SETTINGS.uiTheme;
+    const auto scale = SETTINGS.uiScale;
+    const auto orientation = renderer.getOrientation();
+    const auto insets = renderer.getViewableInsets();
+    bool valid = true;
+    constexpr int hintWidth = 92;
+    const char* const labels[] = {"Download", "Seleziona", "Selectează", "Back"};
+    for (const auto variant :
+         {CrossPointSettings::LYRA, CrossPointSettings::LYRA_3_COVERS, CrossPointSettings::LYRA_CAROUSEL}) {
+      SETTINGS.uiTheme = variant;
+      for (const auto uiScale : {CrossPointSettings::UI_SCALE_SMALL, CrossPointSettings::UI_SCALE_LARGE}) {
+        SETTINGS.uiScale = uiScale;
+        UITheme::getInstance().reload();
+        for (const bool calibrated : {false, true}) {
+          renderer.setViewableInsets(calibrated ? ScreenInsets{{{32, 32, 32, 32}}} : ScreenInsets{});
+          for (unsigned rotation = 0; rotation < 4; ++rotation) {
+            renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
+            renderer.clearScreen();
+            GUI.drawButtonHints(renderer, labels[0], labels[1], labels[2], labels[3], true);
+            valid &= renderer.getOrientation() == static_cast<GfxRenderer::Orientation>(rotation);
+            renderer.setOrientation(GfxRenderer::Portrait);
+            const bool wide = renderer.getScreenWidth() >= 528;
+            constexpr int narrowPositions[] = {40, 136, 252, 348};
+            constexpr int widePositions[] = {57, 153, 283, 379};
+            const int* positions = wide ? widePositions : narrowPositions;
+            const int hintHeight = 40;
+            const int top = renderer.getScreenHeight() - UITheme::getButtonHintsBottomInset(renderer) - hintHeight;
+            const int mid = top + hintHeight / 2;
+            for (const char* label : labels) {
+              const int width = renderer.getTextWidth(SMALL_FONT_ID, label);
+              valid &= width > 0 && width <= hintWidth - 2;  // Leave at least the two border pixels.
+            }
+            for (int i = 0; i < 4; ++i) {
+              // Both border edges are visible, and the glyphs remain inside them.
+              const int left = positions[i];
+              const int right = left + hintWidth - 1;
+              valid &= renderer.isPixelBlack(left, mid) && renderer.isPixelBlack(right, mid);
+              bool hasLabelInk = false;
+              for (int y = top + 7; y < top + hintHeight - 7; ++y)
+                for (int x = left + 5; x <= right - 5; ++x) hasLabelInk |= renderer.isPixelBlack(x, y);
+              valid &= hasLabelInk;
+              if (i != 3) {
+                for (int y = top; y < top + hintHeight; ++y)
+                  for (int x = right + 1; x < positions[i + 1]; ++x) valid &= !renderer.isPixelBlack(x, y);
+              }
+            }
+            if (variant == CrossPointSettings::LYRA && uiScale == CrossPointSettings::UI_SCALE_LARGE && !calibrated &&
+                (rotation == 0 || rotation == 2)) {
+              renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
+              capture("lyra-wide-button-hints-rotation-" + std::to_string(rotation));
+            }
+          }
+        }
+      }
+    }
+    SETTINGS.uiTheme = theme;
+    SETTINGS.uiScale = scale;
+    UITheme::getInstance().reload();
+    renderer.setOrientation(orientation);
+    renderer.setViewableInsets(insets);
+    LOG_INF("SMOKE", "Lyra widened button hints and translated labels: %s", valid ? "passed" : "failed");
+    return valid;
+  }
+
   static bool keyboardAndHints(RenderLock& lock, const StatusBarFeatureSmokeTest::Capture& capture) {
     const auto original = renderer.getViewableInsets();
     const auto orientation = renderer.getOrientation();
@@ -10870,6 +10936,9 @@ class SimulatorSmokeTest {
           fail("Corner clearance changed status bar vertical position");
         if (!ScreenCalibrationSmokeTest::statusBarOrigin(lock))
           fail("Calibration status bar origin differs between screens");
+        if (!ScreenCalibrationSmokeTest::lyraButtonHints(
+                [this](const std::string& name) { captureStatusBarScreen(name.c_str()); }))
+          fail("Lyra wide button hints did not fit the translated labels or calibrated layout");
         if (!ScreenCalibrationSmokeTest::keyboardAndHints(
                 lock, [this](const std::string& name) { captureStatusBarScreen(name.c_str()); }))
           fail("Calibration hints, keyboard edge keys, or font picker resume failed");
