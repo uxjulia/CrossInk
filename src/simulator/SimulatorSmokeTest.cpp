@@ -5354,7 +5354,6 @@ class SimulatorSmokeTest {
   }
 
   static void verifyPageTurnHelpLayout() {
-    if (!deviceSupportsPageTurnDirections(gpio)) return;
     JsonDocument original;
     SETTINGS.toJson(original);
     const auto orientation = renderer.getOrientation();
@@ -5437,7 +5436,7 @@ class SimulatorSmokeTest {
       if (SDL_PushEvent(&event) != 1) fail("Cannot inject physical menu button");
       input.update();
     };
-    if (deviceSupportsPageTurnDirections(gpio)) {
+    {
       const auto settings = getSettingsList();
       const auto directions = buildPageTurnDirectionsSettingsList(settings);
       if (deviceHasFrontButtons()) {
@@ -5716,11 +5715,6 @@ class SimulatorSmokeTest {
       input.update();
     };
     size_t checks = 0;
-#if defined(SIMULATOR_DEVICE_X4_PRO) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
-    const bool xteinkLandscape = true;
-#else
-    const bool xteinkLandscape = gpio.isXteinkDevice();
-#endif
     // Include custom front slots and reader-specific assignments, not just the defaults.
     constexpr bool metalio = deviceUsesMetalioFrontButtons();
     for (const bool custom : {false, true}) {
@@ -5807,9 +5801,7 @@ class SimulatorSmokeTest {
                 renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
                 input.setMenuMode(false);
                 SETTINGS.orientation = rotation;
-                const bool readerSideSwap =
-                    reader && sideAware &&
-                    ((metalio || xteinkLandscape) ? sideSwap : rotation != GfxRenderer::Portrait);
+                const bool readerSideSwap = reader && sideAware && sideSwap;
                 edge(readerSideSwap ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP, true);
                 if (!input.wasPressed(B::Up)) fail("Reader side-button preference changed");
                 edge(readerSideSwap ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP, false);
@@ -5853,8 +5845,7 @@ class SimulatorSmokeTest {
                   constexpr uint8_t metalioInverted[] = {0, 1, 3, 2};
                   pageLeft = metalio ? metalioInverted[readerLeft] : inverted[readerLeft];
                 } else if (reader && aware != C::FRONT_ORIENTATION_AWARE_OFF &&
-                           ((landscape &&
-                             (!(metalio || xteinkLandscape) || rotation == GfxRenderer::LandscapeCounterClockwise)) ||
+                           (rotation == GfxRenderer::LandscapeCounterClockwise ||
                             rotation == GfxRenderer::PortraitInverted)) {
                   pageLeft = readerRight;
                 }
@@ -8140,7 +8131,7 @@ class SimulatorSmokeTest {
     const auto sideSettings = buildControlsSideButtonSettingsList(getSettingsList());
     const size_t expected = 9 + (deviceSupportsSideButtonChord(gpio) ? 1u : 0u) +
                             (deviceUsesMetalioFrontButtons() ? 4u : 0u) +
-                            (deviceSupportsPageTurnDirections(gpio) && SETTINGS.sideButtonOrientationAware ? 1u : 0u);
+                            (SETTINGS.sideButtonOrientationAware ? 1u : 0u);
     if (sideSettings.size() != expected) fail("Side-button menu row count mismatch");
     for (const char* key : {"sideButtonUpShort", "sideButtonUpDouble", "sideButtonUpLong", "sideButtonDownShort",
                             "sideButtonDownDouble", "sideButtonDownLong"}) {

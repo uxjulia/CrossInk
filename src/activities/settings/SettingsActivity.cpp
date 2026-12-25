@@ -459,10 +459,9 @@ void SettingsActivity::rebuildSettingsLists() {
   controlsTwoFingerSwipeSettings = buildControlsTwoFingerSwipeSettingsList(allSettings);
   controlsEdgeGestureSettings = buildControlsEdgeGestureSettingsList(allSettings);
   controlsHapticsSettings = buildControlsHapticsSettingsList(allSettings);
-  const bool hasPageTurnDirections = deviceSupportsPageTurnDirections(gpio);
-  const size_t expectedSideButtonCount =
-      controlsSideButtonBaseCount + (hasPageTurnDirections && SETTINGS.sideButtonOrientationAware ? 1u : 0u) +
-      (hasSideButtonChordSetting(allSettings) ? 1u : 0u) + (deviceUsesMetalioFrontButtons() ? 3u : 0u);
+  const size_t expectedSideButtonCount = controlsSideButtonBaseCount + (SETTINGS.sideButtonOrientationAware ? 1u : 0u) +
+                                         (hasSideButtonChordSetting(allSettings) ? 1u : 0u) +
+                                         (deviceUsesMetalioFrontButtons() ? 3u : 0u);
   const bool hasFrontButtons = deviceHasFrontButtons();
   // Capability is constant for a given target; keep both device paths.
   // cppcheck-suppress knownConditionTrueFalse
@@ -470,7 +469,7 @@ void SettingsActivity::rebuildSettingsLists() {
     controlsFrontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
   }
   controlsSideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
-  if (hasPageTurnDirections) pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
+  pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
 
   // Front Buttons and Menu Navigation are absent on targets without remappable keys.
   const size_t expectedControlsCount = controlsParentBaseCount + SLIDE_SWITCH_SETTINGS_COUNT +
@@ -482,7 +481,7 @@ void SettingsActivity::rebuildSettingsLists() {
                                        (hasSettingByName(allSettings, StrId::STR_TILT_SENSITIVITY) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_NEXT_PAGE) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_HAPTIC_PAGE_TURNS) ? 1u : 0u);
-  const size_t frontDirectionCount = hasPageTurnDirections && SETTINGS.frontButtonOrientationAware ? 1u : 0u;
+  const size_t frontDirectionCount = SETTINGS.frontButtonOrientationAware ? 1u : 0u;
   // cppcheck-suppress knownConditionTrueFalse
   const size_t expectedFrontButtonCount = hasFrontButtons ? controlsFrontButtonCount + frontDirectionCount : 0u;
   if (controlsSettings.size() != expectedControlsCount ||

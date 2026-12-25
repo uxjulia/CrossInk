@@ -698,14 +698,6 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
         std::remove_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_INDEXING_METHOD; }),
         v.end());
   }
-  if (!deviceSupportsPageTurnDirections(gpio)) {
-    v.erase(std::remove_if(v.begin(), v.end(),
-                           [](const SettingInfo& s) {
-                             return s.nameId == StrId::STR_PAGE_TURN_LEFT || s.nameId == StrId::STR_PAGE_TURN_RIGHT ||
-                                    s.nameId == StrId::STR_PAGE_TURN_UP || s.nameId == StrId::STR_PAGE_TURN_DOWN;
-                           }),
-            v.end());
-  }
   // Availability controls the UI, never whether preferences survive a save.
   if (!QuickActions::supportsTiltPageTurn()) {
     v.erase(std::remove_if(v.begin(), v.end(), isTiltPageTurnSetting), v.end());
@@ -1114,7 +1106,7 @@ inline void addPageTurnDirectionsSubmenu(std::vector<SettingInfo>& settings, con
 
 inline std::vector<SettingInfo> buildControlsFrontButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.frontButtonOrientationAware;
+  const bool showDirections = SETTINGS.frontButtonOrientationAware;
   settings.reserve((deviceUsesMetalioFrontButtons() ? 9u : 7u) + (showDirections ? 1u : 0u));
   if constexpr (deviceUsesMetalioFrontButtons()) {
     addSettingByKey(settings, allSettings, "frontButtonOrientationAware");
@@ -1167,7 +1159,7 @@ inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::v
   std::vector<SettingInfo> settings;
   const bool hasChord = hasSideButtonChordSetting(allSettings);
   constexpr bool hasShortcut = deviceUsesMetalioFrontButtons();
-  const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.sideButtonOrientationAware;
+  const bool showDirections = SETTINGS.sideButtonOrientationAware;
   settings.reserve(9 + (hasChord ? 1u : 0u) + (hasShortcut ? 4u : 0u) + (showDirections ? 1u : 0u));
   addSettingByKey(settings, allSettings, "sideButtonOrientationAware");
   addPageTurnDirectionsSubmenu(settings, showDirections);

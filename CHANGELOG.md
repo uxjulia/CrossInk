@@ -6,7 +6,7 @@
 - Set up to two custom HTTP headers per OPDS server for catalogs protected by services like Cloudflare Access (adapted from CrossPoint #3016).
 - Use **Settings > System > Advanced > SD Debug Logging** to collect CrossInk logs on the SD card without USB serial. Recording stops after 30 minutes of awake use or when the log reaches its size limit.
 - **Support for Metalio 4 Plus (ESP32-S31).** Includes native grayscale interface and sleep covers, high-density layouts, haptics, and customizable front and side button shortcuts.
-- On the X3, X4 family, and Metalio 4 Plus, choose which directions mean Previous and Next when rotating with Orientation Aware in **Page Turn Directions** under the Orientation Aware setting for Front or Side Buttons.
+- Choose which directions mean Previous and Next when rotating with Orientation Aware in **Page Turn Directions** under the Orientation Aware setting for Side Buttons or Front Buttons (where available).
 - Choose a separator for the top or bottom reader status bar without centering its items ([Discussion #1023](https://github.com/uxjulia/CrossInk/discussions/1023)).
 - Assign a Double-Press shortcut to the power button or either side button. Existing assignments and wake behavior stay unchanged until you opt in.
 - Turn on **Auto-fit Line Spacing** under **Settings > Reader > Font Options** to fill small gaps at the bottom of full EPUB and TXT pages, including illustrated EPUB pages, without changing pagination. Override it for individual books from the EPUB reader’s **Font** menu or the TXT reader’s setting (press Confirm or hold the center of the page).

@@ -242,8 +242,8 @@ XTC books have pages saved as images, so font-size and page-rotation actions do 
 apply. **Orientation Aware** is a separate switch that makes the buttons follow
 the way you hold the device.
 
-On the Xteink X3, X4 family, and Metalio 4 Plus, enable **Orientation Aware**
-under **Controls > Front Buttons** or **Side Buttons** to show **Page Turn Directions**.
+On all supported devices, enable **Orientation Aware** under **Controls > Side Buttons**
+or **Front Buttons** (where available) to show **Page Turn Directions**.
 Both menus share the same preferences. Choose what Left, Right, Up and Down mean
 to you. By default, Left and Up mean **Previous Page**, and Right and Down
 mean **Next Page**. CrossInk uses those preferences to order your existing

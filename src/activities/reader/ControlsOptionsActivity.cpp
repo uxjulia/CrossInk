@@ -111,15 +111,13 @@ void ControlsOptionsActivity::rebuildSettingsList() {
     frontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
   }
   sideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
-  if (deviceSupportsPageTurnDirections(gpio))
-    pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
+  pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
 
   setCurrentSettings();
   selectedIndex = 0;
 }
 
 void ControlsOptionsActivity::refreshOrientationOptions(uint8_t CrossPointSettings::* field) {
-  if (!deviceSupportsPageTurnDirections(gpio)) return;
   if (field == &CrossPointSettings::frontButtonOrientationAware) {
     frontButtonSettings = buildControlsFrontButtonSettingsList(getSettingsList());
   } else if (field == &CrossPointSettings::sideButtonOrientationAware) {
