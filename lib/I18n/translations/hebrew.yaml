@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "לא ניתן לקרוא את המיקום
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "המיקום המסונכרן לא נמצא ב-EPUB זה. ודאו שבשני המכשירים אותה מהדורה."
 STR_SYNC_SD_ERROR: "לא ניתן לגשת לנתוני הסנכרון בכרטיס SD. בדקו את הכרטיס ונסו שוב."
 STR_SYNC_COULD_NOT_START: "לא ניתן להכין את מסך הסנכרון. נסו שוב."
+
+STR_HOME_LAUNCHER: "מפעיל מסך הבית"

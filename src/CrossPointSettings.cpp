@@ -568,6 +568,9 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["screenInverted"] = screenInverted;
   if (darkModeAppliedBoundary != 0) doc["darkModeAppliedBoundary"] = darkModeAppliedBoundary;
   doc["pluginsEnabled"] = pluginsEnabled;
+#if CROSSPOINT_DESSEN_APPS
+  if (customHomeApp[0]) doc["customHomeApp"] = customHomeApp;
+#endif
   doc["pluginHubPromptHidden"] = pluginHubPromptHidden;
 }
 
@@ -1086,6 +1089,14 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   }
   clockDateHasBeenSynced = clamp(doc["clockDateHasBeenSynced"] | static_cast<uint8_t>(0), 2, 0);
 
+#if CROSSPOINT_DESSEN_APPS
+  const char* launcherPath = doc["customHomeApp"] | "";
+  const size_t launcherLen = strlen(launcherPath);
+  if (launcherLen < sizeof(customHomeApp))
+    memcpy(customHomeApp, launcherPath, launcherLen + 1);
+  else
+    customHomeApp[0] = '\0';
+#endif
   if (doc["pluginsEnabled"].isNull()) {
     pluginsEnabled = PluginLocations::anyPluginInstalledOnDisk() ? 1 : 0;
     needsResave = true;

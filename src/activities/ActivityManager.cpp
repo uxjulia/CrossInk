@@ -1,5 +1,7 @@
 #include "ActivityManager.h"
 
+#include <utility>
+
 #include "activities/plugins/PluginCatalogActivity.h"
 
 #if CROSSINK_SCALABLE_FONTS
@@ -24,6 +26,11 @@
 #include <algorithm>
 
 #include "CrossPointSettings.h"
+#if CROSSPOINT_DESSEN_APPS
+#include "platform/PendingFirmwareBoot.h"
+#include "plugins/DessenAppActivity.h"
+#include "util/HomeApps.h"
+#endif
 #include "CrossPointState.h"
 #include "FilenameFontSystem.h"
 #include "GlobalActions.h"
@@ -1055,8 +1062,14 @@ void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
   }
 }
 
-void ActivityManager::goToFileTransfer(std::string returnBookPath) {
-  replaceActivity(std::make_unique<CrossPointWebServerActivity>(renderer, mappedInput, std::move(returnBookPath)));
+bool ActivityManager::goToFileTransfer(std::string returnBookPath) {
+  auto activity = makeUniqueNoThrow<CrossPointWebServerActivity>(renderer, mappedInput, std::move(returnBookPath));
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: file transfer");
+    return false;
+  }
+  replaceActivity(std::move(activity));
+  return true;
 }
 
 bool ActivityManager::goToNearbyBookSend(std::string path, const bool returnToReader) {
@@ -1140,7 +1153,7 @@ void ActivityManager::goToNearbyStatsSync() {
   replaceActivity(std::make_unique<NearbyStatsSyncActivity>(renderer, mappedInput));
 }
 
-void ActivityManager::goToSettings(const bool dismissOnUpSwipe, const bool openLanguageDownloads,
+bool ActivityManager::goToSettings(const bool dismissOnUpSwipe, const bool openLanguageDownloads,
                                    const bool touchscreenRecovery) {
   preferredHomeBookPath.clear();
   returningHomeThroughSettings = false;
@@ -1151,31 +1164,42 @@ void ActivityManager::goToSettings(const bool dismissOnUpSwipe, const bool openL
     preferredHomeBookPath = stackActivities.back()->getCurrentBookPath();
     returningHomeThroughSettings = true;
   }
-  auto settings = std::make_unique<SettingsActivity>(renderer, mappedInput, dismissOnUpSwipe);
+  auto settings = makeUniqueNoThrow<SettingsActivity>(renderer, mappedInput, dismissOnUpSwipe);
+  if (!settings) {
+    LOG_ERR("ACT", "OOM: Settings");
+    return false;
+  }
   if (openLanguageDownloads) settings->openLanguageDownloadsOnEnter();
   if (touchscreenRecovery) settings->enableTouchscreenRecovery();
   replaceActivity(std::move(settings));
+  return true;
 }
 
-void ActivityManager::goToFileBrowser(std::string path) {
-  replaceActivity(std::make_unique<FileBrowserActivity>(renderer, mappedInput, std::move(path)));
+bool ActivityManager::goToFileBrowser(std::string path) {
+  auto browser = makeUniqueNoThrow<FileBrowserActivity>(renderer, mappedInput, std::move(path));
+  if (!browser) {
+    LOG_ERR("ACT", "OOM: file browser");
+    return false;
+  }
+  replaceActivity(std::move(browser));
+  return true;
 }
 
-void ActivityManager::goToLibrary() {
+bool ActivityManager::goToLibrary() {
   auto library = makeUniqueNoThrow<LibraryActivity>(renderer, mappedInput);
   if (!library) {
     LOG_ERR("ACT", "Cannot allocate Library activity");
-    return;
+    return false;
   }
   replaceActivity(std::move(library));
+  return true;
 }
 
 bool ActivityManager::goToPlugins(const bool networkBootReady) {
 #ifndef SIMULATOR
   if (!networkBootReady) {
     // Hub installation and catalog parsing need the same clean heap as OPDS.
-    silentRestartToNetwork(NetworkBootTarget::PLUGINS);
-    return true;
+    return silentRestartToNetwork(NetworkBootTarget::PLUGINS);
   }
 #else
   (void)networkBootReady;
@@ -1189,21 +1213,23 @@ bool ActivityManager::goToPlugins(const bool networkBootReady) {
   return true;
 }
 
-void ActivityManager::goToBrowser() {
+bool ActivityManager::goToBrowser() {
   const auto& servers = OPDS_STORE.getServers();
   // Skip the server picker when there's only one server configured
-  if (servers.size() == 1) {
-    goToOpdsServer(0);
-  } else {
-    replaceActivity(std::make_unique<OpdsServerListActivity>(renderer, mappedInput, true));
+  if (servers.size() == 1) return goToOpdsServer(0);
+  auto activity = makeUniqueNoThrow<OpdsServerListActivity>(renderer, mappedInput, true);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: OPDS server list");
+    return false;
   }
+  replaceActivity(std::move(activity));
+  return true;
 }
 
 bool ActivityManager::goToOpdsServer(const uint32_t serverIndex, const bool networkBootReady) {
 #ifndef SIMULATOR
   if (!networkBootReady) {
-    silentRestartToNetwork(NetworkBootTarget::OPDS, serverIndex);
-    return true;
+    return silentRestartToNetwork(NetworkBootTarget::OPDS, serverIndex);
   }
 #else
   // The desktop build has no fragmented WiFi heap to clear; keep the preview in-process.
@@ -1229,15 +1255,18 @@ bool ActivityManager::goToOpdsServer(const uint32_t serverIndex, const bool netw
   return true;
 }
 
-void ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,
+bool ActivityManager::goToReader(std::string path, const bool suppressBackRelease, const bool allowFastInitialRefresh,
                                  const bool cleanImageBaseOnEntry, const ReaderOpeningNotice notice,
                                  const bool fromBookSelection) {
   // OPDS credentials are unrelated to local reading and may contain several
   // heap-backed strings. Home reloads them lazily when it becomes active.
   OPDS_STORE.release();
-  replaceActivity(std::make_unique<ReaderActivity>(renderer, mappedInput, std::move(path), suppressBackRelease,
-                                                   allowFastInitialRefresh, cleanImageBaseOnEntry, notice,
-                                                   fromBookSelection));
+  auto reader =
+      makeUniqueNoThrow<ReaderActivity>(renderer, mappedInput, std::move(path), suppressBackRelease,
+                                        allowFastInitialRefresh, cleanImageBaseOnEntry, notice, fromBookSelection);
+  if (!reader) return false;
+  replaceActivity(std::move(reader));
+  return true;
 }
 
 void ActivityManager::goToSelectedBook(std::string path) {
@@ -1350,7 +1379,8 @@ void ActivityManager::goToFullScreenMessage(StrId title, StrId message) {
   replaceActivity(std::make_unique<FullScreenMessageActivity>(renderer, mappedInput, title, message));
 }
 
-void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::RefreshMode initialRefreshMode) {
+void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::RefreshMode initialRefreshMode,
+                             const bool forceDefaultHome) {
   std::string initialBookPath;
   if (returningHomeThroughSettings) {
     initialBookPath = std::move(preferredHomeBookPath);
@@ -1376,10 +1406,28 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::Ref
       initialMenuItem = HomeMenuItem::SETTINGS_MENU;
     }
   }
+#if CROSSPOINT_DESSEN_APPS
+  const bool recoveringFromCrash = std::exchange(skipCustomHomeAfterCrash, false);
+  if (!forceDefaultHome && !recoveringFromCrash && !pending_firmware_boot::pending() && SETTINGS.pluginsEnabled &&
+      SETTINGS.customHomeApp[0] && isInstalledDessenApp(SETTINGS.customHomeApp, true)) {
+    if (auto launcher = makeUniqueNoThrow<DessenAppActivity>(renderer, mappedInput, SETTINGS.customHomeApp, true)) {
+      replaceActivity(std::move(launcher));
+      return;
+    }
+    LOG_ERR("DSN", "OOM: home launcher");
+  }
+#else
+  (void)forceDefaultHome;
+#endif
   replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInput, initialMenuItem, initialRefreshMode,
                                                  std::move(initialBookPath)));
 }
-void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }
+void ActivityManager::goToCrashReport() {
+#if CROSSPOINT_DESSEN_APPS
+  skipCustomHomeAfterCrash = true;
+#endif
+  replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput));
+}
 
 void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
   if (pendingActivity) {

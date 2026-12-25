@@ -5,3 +5,6 @@
 [submodule "assets/tabler-icons"]
 	path = assets/tabler-icons
 	url = https://github.com/tabler/tabler-icons.git
+[submodule "dessen"]
+	path = dessen
+	url = https://github.com/Free-Ink/dessen.git

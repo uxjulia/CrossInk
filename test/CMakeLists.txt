@@ -221,6 +221,7 @@ add_subdirectory(protected_paths)
 add_subdirectory(plugin_manifest_classification)
 add_subdirectory(plugin_catalog_paging)
 add_subdirectory(plugin_http_policy)
+add_subdirectory(dessen_path_policy)
 add_subdirectory(plugin_bundle)
 add_test(NAME PluginDownloadLifecycleRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_plugin_download_lifecycle.py)

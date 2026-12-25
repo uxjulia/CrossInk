@@ -32,6 +32,9 @@ enum class SettingAction {
   KOReaderSync,
   OPDSBrowser,
   Plugins,
+#if CROSSPOINT_DESSEN_APPS
+  HomeApp,
+#endif
   DisplaySleepScreen,
   DisplayFrontlight,
   ReaderFontOptions,

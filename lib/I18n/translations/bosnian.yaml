@@ -1110,3 +1110,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Nije moguće pročitati spremljenu pozicij
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Sinhronizovana pozicija nije pronađena u EPUB-u. Provjerite je li na oba uređaja isto izdanje."
 STR_SYNC_SD_ERROR: "Nije moguće pristupiti podacima sinhronizacije na SD kartici. Provjerite karticu i pokušajte ponovo."
 STR_SYNC_COULD_NOT_START: "Nije moguće pripremiti ekran za sinhronizaciju. Pokušajte ponovo."
+
+STR_HOME_LAUNCHER: "Pokretač početnog ekrana"

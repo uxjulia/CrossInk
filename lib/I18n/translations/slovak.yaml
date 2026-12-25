@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Uloženú pozíciu knihy sa nepodarilo na�
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Synchronizovaná pozícia v tomto EPUB sa nenašla. Overte, či obe zariadenia majú rovnaké vydanie."
 STR_SYNC_SD_ERROR: "Nepodarilo sa pristúpiť k údajom synchronizácie na SD karte. Skontrolujte kartu a skúste znova."
 STR_SYNC_COULD_NOT_START: "Obrazovku synchronizácie sa nepodarilo pripraviť. Skúste znova."
+
+STR_HOME_LAUNCHER: "Spúšťač domovskej obrazovky"

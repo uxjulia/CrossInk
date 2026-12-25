@@ -29,6 +29,9 @@
 #include <type_traits>
 
 #include "CrossPointSettings.h"
+#if CROSSPOINT_DESSEN_APPS
+#include "util/HomeApps.h"
+#endif
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
@@ -224,7 +227,14 @@ std::vector<PluginRef> discoverPlugins(const std::vector<PluginLocations::Entry>
     // version when the install manifest has none.
     if (e.hasManifest) readPluginMetadata(e.dir + "/manifest.json", ref);
     if (e.hasDevice) readPluginMetadata(ref.manifestPath, ref, true);
-    if (ref.deviceKind == PluginLocations::DeviceKind::Catalog) {
+    bool launchable = ref.deviceKind == PluginLocations::DeviceKind::Catalog;
+#if CROSSPOINT_DESSEN_APPS
+    if (e.hasManifest && isInstalledDessenApp(e.dir + "/app.bin", false)) {
+      ref.appPath = e.dir + "/app.bin";
+      launchable = true;
+    }
+#endif
+    if (launchable) {
       ref.pickerValue += ref.pickerValue.empty() ? ">" : " >";
     }
 
@@ -1546,6 +1556,15 @@ void PluginCatalogActivity::activateIndex(const int index) {
     }
     const int syntheticHubRows = showPluginHubInstallRow ? 1 : 0;
     const PluginRef& plugin = installedPlugins[index - syntheticHubRows];
+#if CROSSPOINT_DESSEN_APPS
+    if (!plugin.appPath.empty() && isInstalledDessenApp(plugin.appPath, false)) {
+      app.clearTapFlash();
+      // The catalog intentionally runs in a reduced-memory network boot.
+      // Restore normal fonts and render stack before executing arbitrary guest code.
+      if (!silentRestartToDessenApp(plugin.appPath)) requestUpdate();
+      return;
+    }
+#endif
     if (plugin.deviceKind != PluginLocations::DeviceKind::Catalog) return;
     app.clearTapFlash();  // the row leaves this screen
     pickerReturnName = plugin.name;
@@ -1889,8 +1908,13 @@ void PluginCatalogActivity::rebuildRowItems() {
   if (state == State::PLUGIN_PICKER) {
     if (showPluginHubInstallRow) addRow(tr(STR_PLUGIN_HUB), tr(STR_PLUGIN_HUB_DESCRIPTION), ">");
     for (const auto& plugin : installedPlugins) {
-      const char* subtitle =
-          plugin.deviceKind == PluginLocations::DeviceKind::None ? tr(STR_PLUGIN_WEB_ONLY) : plugin.description.c_str();
+      // An on-device app is launchable whatever else the plugin ships, so it
+      // is never labelled web-only (its chevron is set in discoverPlugins).
+      bool webOnly = plugin.deviceKind == PluginLocations::DeviceKind::None;
+#if CROSSPOINT_DESSEN_APPS
+      webOnly = webOnly && plugin.appPath.empty();
+#endif
+      const char* subtitle = webOnly ? tr(STR_PLUGIN_WEB_ONLY) : plugin.description.c_str();
       addRow(plugin.title.c_str(), subtitle, plugin.pickerValue.c_str());
     }
   } else if (state == State::LIST_PICKER) {

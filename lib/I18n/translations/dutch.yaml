@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "De opgeslagen positie van dit boek kon nie
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "De gesynchroniseerde positie is niet gevonden in deze EPUB. Controleer of beide apparaten dezelfde editie hebben."
 STR_SYNC_SD_ERROR: "Kan de synchronisatiegegevens op de SD-kaart niet openen. Controleer de kaart en probeer opnieuw."
 STR_SYNC_COULD_NOT_START: "Het synchronisatiescherm kon niet worden voorbereid. Probeer opnieuw."
+
+STR_HOME_LAUNCHER: "Startschermstarter"

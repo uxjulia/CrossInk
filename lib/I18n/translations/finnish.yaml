@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Kirjan tallennettua sijaintia ei voitu luk
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Synkronoitua sijaintia ei löytynyt EPUBista. Tarkista, että molemmissa laitteissa on sama painos."
 STR_SYNC_SD_ERROR: "SD-kortin synkronointitietoja ei voitu avata. Tarkista kortti ja yritä uudelleen."
 STR_SYNC_COULD_NOT_START: "Synkronointinäyttöä ei voitu valmistella. Yritä uudelleen."
+
+STR_HOME_LAUNCHER: "Aloitusnäytön käynnistin"

@@ -12,6 +12,7 @@
 - Sync offline EPUB and XTC reading progress by date so compatible CrossPoint Sync servers can estimate print pages for each day ([CrossPoint Sync #89](https://github.com/crosspoint-reader/crosspoint-sync/discussions/89)).
 - Assign **Rotate Page CCW** or **Rotate Page CW** to reader shortcuts, including Quick Actions, button presses and chords, and touch gestures ([Discussion #1032](https://github.com/uxjulia/CrossInk/discussions/1032)).
 - Adjust **Long-Press Duration** and **Double-Press Threshold** under **Settings > System > Advanced**. Defaults preserve existing button timings.
+- Install Dessen apps on the SD card and choose a custom Home launcher under **Settings > Display > Home Launcher**. The built-in Home remains the default and fallback (adapted from CrossPoint #4559).
 
 ### Changed
 

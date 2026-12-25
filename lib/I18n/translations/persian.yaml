@@ -1110,3 +1110,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "خواندن موقعیت ذخیره‌ش�
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "موقعیت همگام‌شده در این EPUB پیدا نشد. بررسی کنید هر دو دستگاه نسخهٔ یکسانی دارند."
 STR_SYNC_SD_ERROR: "دسترسی به داده‌های همگام‌سازی کارت SD ممکن نبود. کارت را بررسی کنید و دوباره تلاش کنید."
 STR_SYNC_COULD_NOT_START: "آماده‌سازی صفحهٔ همگام‌سازی ممکن نبود. دوباره تلاش کنید."
+
+STR_HOME_LAUNCHER: "راه‌انداز صفحهٔ اصلی"

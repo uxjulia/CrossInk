@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Không đọc được vị trí đã lưu
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Không tìm thấy vị trí đồng bộ trong EPUB này. Kiểm tra xem hai thiết bị có cùng ấn bản không."
 STR_SYNC_SD_ERROR: "Không truy cập được dữ liệu đồng bộ trên thẻ SD. Kiểm tra thẻ rồi thử lại."
 STR_SYNC_COULD_NOT_START: "Không chuẩn bị được màn hình đồng bộ. Hãy thử lại."
+
+STR_HOME_LAUNCHER: "Trình khởi chạy màn hình chính"

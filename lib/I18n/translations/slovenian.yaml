@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Shranjenega polo탑aja knjige ni bilo mogo�
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Sinhronizirani polo탑aj v tem EPUB-u ni bil najden. Preveri, ali imata obe napravi isto izdajo."
 STR_SYNC_SD_ERROR: "Dostop do podatkov sinhronizacije na kartici SD ni mogo훾. Preveri kartico in poskusi znova."
 STR_SYNC_COULD_NOT_START: "Zaslona za sinhronizacijo ni bilo mogo훾e pripraviti. Poskusi znova."
+
+STR_HOME_LAUNCHER: "Zaganjalnik za훾etnega zaslona"

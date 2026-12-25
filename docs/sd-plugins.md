@@ -50,6 +50,23 @@ You can download the Hub itself from
 [Plugin Hub releases](https://github.com/crosspoint-reader/crosspoint-plugin-hub/releases)
 if its on-reader download is unavailable.
 
+## Dessen apps and custom Home launchers
+
+A plugin with a compatible Dessen `app.bin` and `manifest.json` can run on the reader.
+An installed manifest with `"home": true` also makes that app available under
+**Settings > Display > Home Launcher**, while Plugins is enabled. The default is
+the built-in CrossInk Home. Hold Back for a second or long-press the top-left
+header area on touch readers to return to the built-in Home. Invalid, missing,
+quarantined or out-of-memory apps fall back without replacing the factory theme.
+Disable Plugins to prevent app execution.
+
+Apps run inside the Dessen interpreter. They can access files in their own app
+folder and ordinary user-visible SD files, and use the existing bounded plugin
+network transport, so install apps only from sources you trust. Firmware
+settings, credentials, system paths and other plugin directories are protected.
+An app's manifest, executable, and installation markers cannot be overwritten
+by the app itself. Existing declarative catalog and event plugins are unchanged.
+
 ## Open and set up a plugin
 
 ### On the reader

@@ -1110,3 +1110,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Позицията не се чете. О�
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Позицията в EPUB липсва. Проверете дали изданието е същото на двата четеца."
 STR_SYNC_SD_ERROR: "Няма достъп до данните за синхр. на SD картата. Проверете я и опитайте пак."
 STR_SYNC_COULD_NOT_START: "Екранът за синхр. не се отвори. Опитайте пак."
+
+STR_HOME_LAUNCHER: "Начален екран"

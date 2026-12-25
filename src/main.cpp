@@ -109,6 +109,10 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "SilentRestart.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
+#if CROSSPOINT_DESSEN_APPS
+#include "activities/plugins/DessenAppActivity.h"
+#include "util/HomeApps.h"
+#endif
 #include "activities/boot_sleep/ChargingBookPreparation.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "activities/home/BookActions.h"
@@ -381,6 +385,9 @@ RTC_NOINIT_ATTR library::ScanSleepToken libraryScanSleepToken;
 RTC_NOINIT_ATTR uint32_t silentRebootMagic;
 RTC_NOINIT_ATTR uint32_t silentRebootTarget;
 RTC_NOINIT_ATTR uint32_t silentRebootPayload;
+#if CROSSPOINT_DESSEN_APPS
+RTC_NOINIT_ATTR char silentDessenAppPath[256];
+#endif
 RTC_NOINIT_ATTR uint32_t silentReaderPageBuildMagic;
 RTC_NOINIT_ATTR uint32_t silentReaderPageBuildBookHash;
 RTC_NOINIT_ATTR uint32_t silentReaderPageBuildPackedTarget;
@@ -392,6 +399,10 @@ static SlideSwitchToggle piccoSlideSwitch;
 constexpr uint32_t SILENT_REBOOT_MAGIC = 0xC1EAB007;
 constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
+#if CROSSPOINT_DESSEN_APPS
+constexpr uint32_t SILENT_REBOOT_TARGET_DESSEN = 10;
+static_assert(!isNetworkBootTargetValue(SILENT_REBOOT_TARGET_DESSEN));
+#endif
 // Common restart flags share the target word so destination payloads stay intact.
 constexpr uint32_t SILENT_REBOOT_FRONTLIGHT_VALID = 1U << 31;
 constexpr uint32_t SILENT_REBOOT_FRONTLIGHT_ON = 1U << 30;
@@ -543,6 +554,16 @@ bool silentRestartToNetwork(const NetworkBootTarget target, const uint32_t paylo
 }
 
 bool silentRestartToManageFonts() { return silentRestartToNetwork(NetworkBootTarget::MANAGE_FONTS); }
+
+#if CROSSPOINT_DESSEN_APPS
+bool silentRestartToDessenApp(const std::string& path) {
+  if (!SETTINGS.pluginsEnabled || path.empty() || path.size() >= sizeof(silentDessenAppPath)) return false;
+  memcpy(silentDessenAppPath, path.c_str(), path.size() + 1);
+  if (restartWithSilentToken(SILENT_REBOOT_TARGET_DESSEN, 0)) return true;
+  silentDessenAppPath[0] = '\0';
+  return false;
+}
+#endif
 
 static uint32_t encodeKOReaderSyncOrientation(const uint8_t orientation) {
   return orientation < CrossPointSettings::ORIENTATION_COUNT ? static_cast<uint32_t>(orientation) + 1 : 0;
@@ -1669,13 +1690,25 @@ void setup() {
   const bool hasRestartFrontlight = (silentRebootTarget & SILENT_REBOOT_FRONTLIGHT_VALID) != 0;
   const bool restartFrontlightOn = (silentRebootTarget & SILENT_REBOOT_FRONTLIGHT_ON) != 0;
   silentRebootTarget &= ~(SILENT_REBOOT_FRONTLIGHT_VALID | SILENT_REBOOT_FRONTLIGHT_ON);
-  const bool isValidSilentTarget =
-      silentRebootTarget <= SILENT_REBOOT_TARGET_READER || isNetworkBootTargetValue(silentRebootTarget);
+  const bool isValidSilentTarget = silentRebootTarget <= SILENT_REBOOT_TARGET_READER ||
+                                   isNetworkBootTargetValue(silentRebootTarget)
+#if CROSSPOINT_DESSEN_APPS
+                                   || silentRebootTarget == SILENT_REBOOT_TARGET_DESSEN
+#endif
+      ;
   const uint32_t snapshotTarget = (isSilentReboot && isValidSilentTarget) ? silentRebootTarget : 0;
   const uint32_t snapshotPayload = (isSilentReboot && isValidSilentTarget) ? silentRebootPayload : 0;
   const bool cleanImageBaseOnEntry =
       snapshotTarget == SILENT_REBOOT_TARGET_READER && (snapshotPayload & SILENT_REBOOT_READER_CLEAN_IMAGE_BASE) != 0;
-  const bool isNetworkResume = snapshotTarget >= static_cast<uint32_t>(NetworkBootTarget::OTA);
+  const bool isNetworkResume = isNetworkBootTargetValue(snapshotTarget);
+#if CROSSPOINT_DESSEN_APPS
+  // Consume even if no launch occurs (panic, OTA, invalid or missing app).
+  char snapshotDessenPath[sizeof(silentDessenAppPath)] = {};
+  if (snapshotTarget == SILENT_REBOOT_TARGET_DESSEN && memchr(silentDessenAppPath, '\0', sizeof(silentDessenAppPath))) {
+    memcpy(snapshotDessenPath, silentDessenAppPath, sizeof(snapshotDessenPath));
+  }
+  silentDessenAppPath[0] = '\0';
+#endif
   // Network screens need the reader-sized render stack on S3, including OTA
   // and KOReader Auth after their Wi-Fi child completes. C3 retains the smaller
   // network stack to preserve internal RAM.
@@ -2183,6 +2216,16 @@ void setup() {
     } else {
       activityManager.goToFileBrowser(APP_STATE.pendingOverlayResume.fileBrowserPath);
     }
+#if CROSSPOINT_DESSEN_APPS
+  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_DESSEN) {
+    auto app = SETTINGS.pluginsEnabled && isInstalledDessenApp(snapshotDessenPath, false)
+                   ? makeUniqueNoThrow<DessenAppActivity>(renderer, mappedInputManager, snapshotDessenPath, false, true)
+                   : nullptr;
+    if (app)
+      activityManager.replaceActivity(std::move(app));
+    else
+      activityManager.goHome(HomeMenuItem::NONE, HalDisplay::FAST_REFRESH, true);
+#endif
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_READER &&
              !APP_STATE.openEpubPath.empty()) {
     activityManager.goToReader(APP_STATE.openEpubPath, false, false, cleanImageBaseOnEntry);

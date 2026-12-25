@@ -107,6 +107,11 @@ class LibraryIndexFile {
 
   // Absolute path of the book, rebuilt from its folder record.
   bool readPath(const ClixRecord& record, std::string& out);
+  struct FolderLookup {
+    uint16_t id;
+    char path[256];
+  };
+  bool readFolders(FolderLookup* folders, size_t count);
   // A small, caller-owned offset table bounds folder walks during full-library scans.
   static constexpr uint16_t FOLDER_CHECKPOINT_COUNT = 128;
   bool buildFolderCheckpoints(uint32_t* offsets, uint16_t& stride);

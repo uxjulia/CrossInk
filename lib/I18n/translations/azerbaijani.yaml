@@ -1110,3 +1110,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Kitabın saxlanmış mövqeyi oxunmadı. K
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Bu EPUB-da sinxronlaşdırılmış mövqe tapılmadı. Hər iki cihazda eyni nəşrin olduğunu yoxlayın."
 STR_SYNC_SD_ERROR: "SD kartdakı sinxronlaşdırma məlumatlarına giriş mümkün olmadı. Kartı yoxlayıb yenidən cəhd edin."
 STR_SYNC_COULD_NOT_START: "Sinxronlaşdırma ekranı hazırlanmadı. Yenidən cəhd edin."
+
+STR_HOME_LAUNCHER: "Ana ekran başlatıcısı"

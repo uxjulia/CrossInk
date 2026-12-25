@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Nepavyko perskaityti išsaugotos knygos vi
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Sinchronizuota vieta šiame EPUB nerasta. Patikrinkite, ar abiejuose įrenginiuose tas pats leidimas."
 STR_SYNC_SD_ERROR: "Nepavyko pasiekti sinchronizavimo duomenų SD kortelėje. Patikrinkite kortelę ir bandykite vėl."
 STR_SYNC_COULD_NOT_START: "Nepavyko paruošti sinchronizavimo ekrano. Bandykite vėl."
+
+STR_HOME_LAUNCHER: "Pradžios ekrano paleidiklis"

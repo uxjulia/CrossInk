@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Kitabın kayıtlı konumu okunamadı. Kita
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Bu EPUB'da eşitlenen konum bulunamadı. İki cihazda da aynı baskının olduğunu kontrol edin."
 STR_SYNC_SD_ERROR: "SD karttaki eşitleme verilerine erişilemedi. Kartı kontrol edip yeniden deneyin."
 STR_SYNC_COULD_NOT_START: "Eşitleme ekranı hazırlanamadı. Yeniden deneyin."
+
+STR_HOME_LAUNCHER: "Ana ekran başlatıcısı"

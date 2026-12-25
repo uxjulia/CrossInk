@@ -51,6 +51,11 @@ bool silentRestartToReader(bool cleanImageBaseOnEntry = false);  // currently-op
 bool restartToHomeAfterStorageHandoff();
 bool silentRestartToNetwork(NetworkBootTarget target, uint32_t payload = 0);
 bool silentRestartToManageFonts();
+#if CROSSPOINT_DESSEN_APPS
+// Exit the reduced-memory Plugins boot and reopen a validated installed app
+// after normal firmware resources have been restored.
+bool silentRestartToDessenApp(const std::string& path);
+#endif
 
 void armSilentRestartReaderPageBuild(const std::string& bookPath, uint16_t spineIndex, uint16_t targetPage,
                                      bool autoPageTurnActive);

@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "A könyv mentett pozíciója nem olvashat�
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "A szinkronizált pozíció nem található ebben az EPUB-ban. Ellenőrizd, hogy mindkét eszközön ugyanaz a kiadás van."
 STR_SYNC_SD_ERROR: "Az SD-kártya szinkronizálási adatai nem érhetők el. Ellenőrizd a kártyát, majd próbáld újra."
 STR_SYNC_COULD_NOT_START: "A szinkronizálási képernyő nem készíthető elő. Próbáld újra."
+
+STR_HOME_LAUNCHER: "Kezdőképernyő-indító"

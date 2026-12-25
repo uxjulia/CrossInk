@@ -1109,3 +1109,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Não foi possível ler a posição salva d
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "A posição sincronizada não foi encontrada neste EPUB. Verifique se os dois dispositivos têm a mesma edição."
 STR_SYNC_SD_ERROR: "Não foi possível acessar os dados de sincronização no cartão SD. Verifique o cartão e tente novamente."
 STR_SYNC_COULD_NOT_START: "Não foi possível preparar a tela de sincronização. Tente novamente."
+
+STR_HOME_LAUNCHER: "Inicializador da tela inicial"

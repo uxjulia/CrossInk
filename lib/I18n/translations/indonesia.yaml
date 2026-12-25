@@ -1110,3 +1110,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Posisi buku yang tersimpan tidak dapat dib
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Posisi tersinkron tidak ditemukan dalam EPUB ini. Pastikan kedua perangkat menggunakan edisi yang sama."
 STR_SYNC_SD_ERROR: "Data sinkronisasi di kartu SD tidak dapat diakses. Periksa kartu dan coba lagi."
 STR_SYNC_COULD_NOT_START: "Layar sinkronisasi tidak dapat disiapkan. Coba lagi."
+
+STR_HOME_LAUNCHER: "Peluncur layar utama"

@@ -698,6 +698,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t dictionaryFontPointSize = 0;
   uint8_t batteryLogging = 0;
   uint8_t pluginsEnabled = 0;
+#if CROSSPOINT_DESSEN_APPS
+  // Absolute SD path of an installed custom Home launcher. Empty uses built-in Home.
+  char customHomeApp[256] = {};
+#endif
   uint8_t pluginHubPromptHidden = 0;
   // Show hidden files/directories (starting with '.') in the file browser (0 = hidden, 1 = show)
   uint8_t showHiddenFiles = 0;

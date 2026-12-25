@@ -1111,3 +1111,5 @@ STR_SYNC_LOCAL_POSITION_UNAVAILABLE: "Raamatu salvestatud asukohta ei saanud lug
 STR_SYNC_REMOTE_POSITION_UNAVAILABLE: "Sünkroonitud asukohta ei leitud sellest EPUB-ist. Kontrolli, et mõlemas seadmes oleks sama väljaanne."
 STR_SYNC_SD_ERROR: "SD-kaardil olevatele sünkroonimisandmetele ei pääsetud ligi. Kontrolli kaarti ja proovi uuesti."
 STR_SYNC_COULD_NOT_START: "Sünkroonimiskuva ei saanud ette valmistada. Proovi uuesti."
+
+STR_HOME_LAUNCHER: "Avakuva käivitaja"
