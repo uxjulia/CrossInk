@@ -34,9 +34,10 @@
 - When a dictionary lookup misses, automatically look for alternative forms and label the match ([#1038](https://github.com/uxjulia/CrossInk/issues/1038)).
 - Reduce firmware size by sharing menu setup and removing unused UI styling code (adapted from CrossPoint #4916).
 - Reduce memory retained when displaying book and chapter progress in the reader (adapted from CrossPoint #4954).
-- Lay out and draw EPUB text faster with scalable fonts on PSRAM readers, especially pages with mixed regular, bold and italic text (adapted from [Discussion #1057](https://github.com/uxjulia/CrossInk/discussions/1057) and [#1059](https://github.com/uxjulia/CrossInk/discussions/1059)).
+- Lay out and draw EPUB text faster with scalable fonts on PSRAM readers, especially pages with mixed regular, bold and italic text (adapted from [Discussion #1057](https://github.com/uxjulia/CrossInk/discussions/1057), [#1059](https://github.com/uxjulia/CrossInk/discussions/1059), and [#1062](https://github.com/uxjulia/CrossInk/discussions/1062) by Colin Grady).
 - Open large EPUBs and load chapters with fewer SD card operations, reusing the ZIP file list on readers with PSRAM and buffering metadata on all readers (adapted from [Discussions #1058](https://github.com/uxjulia/CrossInk/discussions/1058), [#1060](https://github.com/uxjulia/CrossInk/discussions/1060), and [#1061](https://github.com/uxjulia/CrossInk/discussions/1061)).
 - Skip the extra screen refresh while EPUB images load on BOOX Picco.
+- Load built-in reading fonts faster at startup and wake on ESP32-S3 readers ([Discussion #1063](https://github.com/uxjulia/CrossInk/discussions/1063) by Colin Grady).
 
 ### Fixed
 

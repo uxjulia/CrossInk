@@ -11,6 +11,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <new>
 
@@ -21,6 +22,8 @@
 
 namespace {
 SemaphoreHandle_t renderMutex = nullptr;
+// How many ScalableFontAccess scopes this task is inside.
+thread_local uint16_t accessDepth = 0;
 #ifdef SIMULATOR
 constexpr auto Pool = MemoryPool::None;
 #else
@@ -125,10 +128,10 @@ constexpr size_t KerningTableBytes = alignSize(sizeof(KerningEntry) * KerningCac
 constexpr size_t CacheTableBytes = PixelTableBytes + MetricTableBytes + KerningTableBytes;
 constexpr size_t PixelArenaBytes = CacheTableBytes + PixelBytes;
 struct Runtime;
-Runtime* liveRuntime = nullptr;
+std::atomic<Runtime*> liveRuntime{nullptr};
 struct Runtime {
-  Runtime() { liveRuntime = this; }
-  ~Runtime() { liveRuntime = nullptr; }
+  Runtime() { liveRuntime.store(this, std::memory_order_release); }
+  ~Runtime() { liveRuntime.store(nullptr, std::memory_order_release); }
   HeapByteBuffer workspace;
   FontLoadError beginError = FontLoadError::None;
   HeapByteBuffer pixels;
@@ -387,6 +390,9 @@ struct Runtime {
   }
 };
 Runtime& runtime() {
+  // Asked for several times per letter. The compiler takes a lock on every call
+  // to reach a function's static, so only the first call should get that far.
+  if (auto* live = liveRuntime.load(std::memory_order_acquire)) return *live;
   static Runtime value;
   return value;
 }
@@ -414,11 +420,14 @@ FontByteSummary summarizeFontBytes(const uint8_t* bytes, const size_t size) {
 }  // namespace
 void ScalableFontAccess::configure(SemaphoreHandle_t mutex) { renderMutex = mutex; }
 ScalableFontAccess::ScalableFontAccess() {
+  // Measuring or drawing a word holds the lock throughout, so its letters need not ask who has it.
+  if (accessDepth++) return;
   if (renderMutex && xSemaphoreGetMutexHolder(renderMutex) != xTaskGetCurrentTaskHandle()) {
     owned_ = xSemaphoreTake(renderMutex, portMAX_DELAY) == pdTRUE;
   }
 }
 ScalableFontAccess::~ScalableFontAccess() {
+  --accessDepth;
   if (owned_) xSemaphoreGive(renderMutex);
 }
 HalScalableFont::IdlePrewarmScope::IdlePrewarmScope() : previous_(runtime().idlePrewarm) {
@@ -433,7 +442,7 @@ HalScalableFont::BitmapPreparation HalScalableFont::prepareIdleBitmap(const EpdF
 }
 HalScalableFont::~HalScalableFont() {
   ScalableFontAccess access;
-  if (font_.ready() && liveRuntime) liveRuntime->clearCaches();
+  if (auto* live = liveRuntime.load(std::memory_order_acquire); live && font_.ready()) live->clearCaches();
   if (sizes_)
     for (size_t i = 0; i < SizeCount; ++i) sizes_[i].~Size();
   font_.deinit();
@@ -448,8 +457,14 @@ bool HalScalableFont::openMemory(const uint8_t* bytes, size_t size) {
   return openMemory(bytes, size, options);
 }
 
-bool HalScalableFont::openMemory(const uint8_t* bytes, size_t size,
-                                 const freeink::font::FtFont::RenderOptions& options) {
+bool HalScalableFont::openBuiltin(const uint8_t* bytes, const size_t size, const uint32_t identity) {
+  if (!inspectMemory(bytes, size)) return false;
+  freeink::font::FtFont::RenderOptions options;
+  options.hinting = freeink::font::FtFont::HintingMode::Auto;
+  return openSource(bytes, size, false, options, identity ^ AdapterRevision);
+}
+
+bool HalScalableFont::inspectMemory(const uint8_t* bytes, const size_t size) {
   lastLoadError_ = FontLoadError::Unsupported;
   if (!bytes || truetype::inspect(size, [&](size_t offset, uint8_t* dest, size_t count) {
                   std::memcpy(dest, bytes + offset, count);
@@ -459,6 +474,12 @@ bool HalScalableFont::openMemory(const uint8_t* bytes, size_t size,
     return false;
   }
   fontDataFailure_ = false;
+  return true;
+}
+
+bool HalScalableFont::openMemory(const uint8_t* bytes, size_t size,
+                                 const freeink::font::FtFont::RenderOptions& options) {
+  if (!inspectMemory(bytes, size)) return false;
   const auto summary = summarizeFontBytes(bytes, size);
   integrityChecksum_ = summary.checksum;
   integrityMismatch_ = summary.integrityMismatch;

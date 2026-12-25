@@ -16,6 +16,8 @@
 
 // Borrows the app's render mutex when already held; otherwise owns it for
 // this scope. A whole draw retains the outer RenderLock and borrowed pixels.
+// Nested scopes on one task cost nothing, so an outer scope must not release a
+// RenderLock it borrowed.
 class ScalableFontAccess {
  public:
   static void configure(SemaphoreHandle_t mutex);
@@ -67,6 +69,9 @@ class HalScalableFont {
   HalScalableFont& operator=(const HalScalableFont&) = delete;
   bool openMemory(const uint8_t* bytes, size_t size);
   bool openMemory(const uint8_t* bytes, size_t size, const freeink::font::FtFont::RenderOptions& options);
+  // For a font compiled into the firmware. `identity` was worked out when the
+  // firmware was built, so loading does not have to read and hash every byte.
+  bool openBuiltin(const uint8_t* bytes, size_t size, uint32_t identity);
   bool openFile(const char* path, size_t remainingBytes = MaxFileBytes);
   bool openFile(const char* path, size_t remainingBytes, const freeink::font::FtFont::RenderOptions& options,
                 FileMode mode = FileMode::Auto, size_t pendingFaces = 0);
@@ -105,6 +110,7 @@ class HalScalableFont {
     uint8_t cursor = 0;
     std::unique_ptr<ComplexShaper> shaper;
   };
+  bool inspectMemory(const uint8_t* bytes, size_t size);
   static const EpdGlyph* glyph(void* ctx, uint32_t cp);
   static const uint8_t* bitmap(void* ctx, const EpdGlyph* glyph);
   static bool covers(void* ctx, uint32_t cp);

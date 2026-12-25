@@ -1564,6 +1564,10 @@ void GfxRenderer::drawOrMeasureText(const int fontId, const int x, const int y, 
     return;
   }
 
+#if CROSSINK_SCALABLE_FONTS
+  // One lock for the whole word, instead of several for each letter.
+  ScalableFontAccess access;
+#endif
   const auto fontIt = fontMap.find(resolvedFontId);
   if (fontIt == fontMap.end()) {
     LOG_ERR("GFX", "Font %d not found", resolvedFontId);

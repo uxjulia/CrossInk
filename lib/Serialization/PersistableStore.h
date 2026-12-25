@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <Logging.h>
 
+#include <atomic>
 #include <mutex>
 #include <string>
 
@@ -112,7 +113,12 @@ class PersistableStore : public PersistableStoreBase {
   }
 
   static T& getInstance() {
+    // SETTINGS is read all the time. The compiler takes a lock on every call to
+    // reach a function's static, so only the first call should get that far.
+    static std::atomic<T*> ready{nullptr};
+    if (T* existing = ready.load(std::memory_order_acquire)) return *existing;
     static T instance;
+    ready.store(&instance, std::memory_order_release);
     return instance;
   }
 

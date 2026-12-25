@@ -2,6 +2,12 @@
 #include <PersistableStore.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <vector>
+
 namespace {
 constexpr char STORE_PATH[] = "/.crosspoint/recent.json";
 
@@ -12,6 +18,16 @@ JsonDocument documentWithPath(const char* path) {
 }
 
 const char* firstPath(const JsonDocument& doc) { return doc["books"][0]["path"] | ""; }
+
+std::atomic<int> storesBuilt{0};
+struct SlowStore : PersistableStore<SlowStore> {
+  SlowStore() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    value = 7;
+    ++storesBuilt;
+  }
+  int value = 0;
+};
 }  // namespace
 
 class PersistableStoreAtomicTest : public testing::Test {
@@ -212,4 +228,24 @@ TEST_F(PersistableStoreAtomicTest, OrphanMustContainOneCompleteStoreDocument) {
   JsonDocument loaded;
   ASSERT_TRUE(PersistableStoreBase::readDocFromFile(STORE_PATH, loaded));
   EXPECT_TRUE(loaded.is<JsonArray>());
+}
+
+TEST_F(PersistableStoreAtomicTest, TasksAskingAtOnceShareOneFinishedStore) {
+  std::atomic<bool> go{false};
+  std::vector<SlowStore*> found(8);
+  std::vector<int> values(found.size());
+  std::vector<std::thread> tasks;
+  for (size_t i = 0; i < found.size(); ++i) {
+    tasks.emplace_back([&, i] {
+      while (!go) std::this_thread::yield();
+      found[i] = &SlowStore::getInstance();
+      values[i] = found[i]->value;
+    });
+  }
+  go = true;
+  for (auto& task : tasks) task.join();
+
+  EXPECT_EQ(storesBuilt, 1);
+  EXPECT_EQ(std::count(found.begin(), found.end(), &SlowStore::getInstance()), 8);
+  EXPECT_EQ(std::count(values.begin(), values.end(), 7), 8);
 }

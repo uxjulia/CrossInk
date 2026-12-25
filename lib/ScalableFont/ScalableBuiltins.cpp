@@ -43,7 +43,8 @@ void ensureScalableBuiltinFamily(GfxRenderer& renderer, unsigned family) {
   for (unsigned style = 0; style < 4; ++style) {
     unsigned i = family * 4 + style;
     faces[i].emplace();
-    if (!faces[i]->openMemory(assets[i], lengths[i])) {
+    // The build already hashed every outline into OutlineFingerprint, which also names saved layouts.
+    if (!faces[i]->openBuiltin(assets[i], lengths[i], OutlineFingerprint + i)) {
       ok = false;
       break;
     }

@@ -82,6 +82,28 @@ int main(int argc, char** argv) {
     assert(!latin->coverageHandler(latin->glyphMissCtx, shaping::glyphToken(1)));
     assert(!latin->dynamicGlyphHandler(latin->glyphMissCtx, shaping::glyphToken(1)));
   }
+  // Firmware fonts take their identity from the build, and must draw as before.
+  for (size_t i = 0; i < 2; ++i) {
+    HalScalableFont firmware;
+    assert(!firmware.openBuiltin(nullptr, bytes[i].size(), 0x1234u));
+    assert(firmware.openBuiltin(bytes[i].data(), bytes[i].size(), 0x1234u + i));
+    HalScalableFont other;
+    assert(other.openBuiltin(bytes[i].data(), bytes[i].size(), 0x4321u));
+    assert(firmware.fingerprint() != other.fingerprint());
+    const auto* expected = builtin[i].atSize(14)->data;
+    const auto* actual = firmware.atSize(14)->data;
+    assert(actual->ascender == expected->ascender && actual->advanceY == expected->advanceY);
+    for (uint32_t cp = 33; cp < 127; ++cp) {
+      const EpdGlyph a = *expected->dynamicGlyphHandler(expected->glyphMissCtx, cp);
+      const EpdGlyph b = *actual->dynamicGlyphHandler(actual->glyphMissCtx, cp);
+      assert(a.width == b.width && a.height == b.height && a.advanceX == b.advanceX && a.left == b.left &&
+             a.top == b.top);
+      const size_t count = (size_t(a.width) * a.height + 3) / 4;
+      const auto* pixels = expected->bitmapHandler(expected->glyphMissCtx, &a);
+      const std::vector<uint8_t> want(pixels, pixels + count);
+      assert(std::equal(want.begin(), want.end(), actual->bitmapHandler(actual->glyphMissCtx, &b)));
+    }
+  }
   // These real regular/bold glyphs collide in the old direct-mapped cache:
   // 65 * 31 + face 1 == (98 * 31 + face 2) modulo 512. Page prewarm and
   // repeated BW/AA passes must retain both without rerasterizing either.
