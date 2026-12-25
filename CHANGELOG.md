@@ -71,6 +71,7 @@
 - Open folders on the first press when choosing a folder for **Prepare Books While Charging**.
 - Keep Bengali conjuncts and other Indic letter combinations together more reliably on X3 and X4 when memory is low, including in long paragraphs.
 - Hide side-button hints in landscape on the keyboard and in the folder picker.
+- Preserve intentional Unicode spacing, hyphenation, and publisher styles while removing unused CSS when optimizing EPUBs through File Transfer.
 
 ## [v2.1.0] - 2026-12-22
 

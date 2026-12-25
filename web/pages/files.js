@@ -2225,33 +2225,25 @@ function decodeHref(href) {
   }
 }
 
-const SCRUBBED_BLANK_CODEPOINT_RANGES = [
+// XML 1.0 forbids these C0 control characters. Do not remove legal
+// typography such as soft hyphens, zero-width joiners, bidi controls or
+// variation selectors: the reader uses them for line breaking and shaping.
+const INVALID_XML_CODEPOINT_RANGES = [
   [0x0000, 0x0008],
   [0x000b, 0x000c],
   [0x000e, 0x001f],
-  [0x007f, 0x009f],
-  [0x00ad, 0x00ad],
-  [0x034f, 0x034f],
-  [0x061c, 0x061c],
-  [0x180b, 0x180f],
-  [0x200b, 0x200f],
-  [0x202a, 0x202e],
-  [0x2060, 0x2064],
-  [0x2066, 0x206f],
-  [0xfe00, 0xfe0f],
-  [0xfeff, 0xfeff],
+  [0xfffe, 0xffff],
 ];
 
-const SCRUBBED_BLANK_CODEPOINT_RE =
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFE00-\uFE0F\uFEFF]/g;
+const INVALID_XML_CODEPOINT_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 const NUMERIC_CHARACTER_REFERENCE_RE = /&#(?:x([0-9A-Fa-f]+)|([0-9]+));/g;
-function isScrubbedBlankCodepoint(codePoint) {
-  return SCRUBBED_BLANK_CODEPOINT_RANGES.some(([start, end]) => codePoint >= start && codePoint <= end);
+function isInvalidXmlCodepoint(codePoint) {
+  return INVALID_XML_CODEPOINT_RANGES.some(([start, end]) => codePoint >= start && codePoint <= end);
 }
 
-function scrubBlankCodepoints(text) {
+function scrubInvalidXmlCodepoints(text) {
   let count = 0;
-  const withoutLiterals = text.replace(SCRUBBED_BLANK_CODEPOINT_RE, () => {
+  const withoutLiterals = text.replace(INVALID_XML_CODEPOINT_RE, () => {
     count++;
     return "";
   });
@@ -2259,7 +2251,7 @@ function scrubBlankCodepoints(text) {
   const cleaned = withoutLiterals.replace(NUMERIC_CHARACTER_REFERENCE_RE, (match, hexValue, decimalValue) => {
     const rawValue = hexValue || decimalValue;
     const codePoint = Number.parseInt(rawValue, hexValue ? 16 : 10);
-    if (Number.isFinite(codePoint) && isScrubbedBlankCodepoint(codePoint)) {
+    if (Number.isFinite(codePoint) && isInvalidXmlCodepoint(codePoint)) {
       count++;
       return "";
     }
@@ -2270,9 +2262,9 @@ function scrubBlankCodepoints(text) {
 }
 
 function scrubEpubTextResource(path, text) {
-  const scrubbed = scrubBlankCodepoints(text);
+  const scrubbed = scrubInvalidXmlCodepoints(text);
   if (scrubbed.count > 0) {
-    logFix("Blank codepoints", `${path.split("/").pop()} (${scrubbed.count} removed)`);
+    logFix("Invalid XML codepoints", `${path.split("/").pop()} (${scrubbed.count} removed)`);
   }
   return scrubbed.text;
 }
@@ -2498,6 +2490,346 @@ function rewriteImageSrcReferences(content, xhtmlPath, renamed, splitImages = {}
   );
 
   return { content: rewritten, changed };
+}
+
+// Keep the author's markup when no geometric transformation took place.
+// Replace an explicitly stored intrinsic pixel size with the resized size;
+// preserve independently authored sizing such as a small inline ornament.
+function updateConvertedImageDimensions(img, geometry) {
+  let modified = false;
+  for (const [attr, original, resized] of [
+    ["width", geometry.origW, geometry.finalW],
+    ["height", geometry.origH, geometry.finalH],
+  ]) {
+    const value = img.getAttribute(attr);
+    if (value === null) continue;
+    if (geometry.rotated) {
+      img.removeAttribute(attr);
+      modified = true;
+    } else if (original !== resized && /^\s*\d+\s*$/.test(value) && Number(value) === original) {
+      img.setAttribute(attr, String(resized));
+      modified = true;
+    }
+  }
+  return modified;
+}
+
+// Explicit splitting changes image geometry. Reset only the obsolete sizing
+// declarations, not classes, direction, visibility, roles, links, or other
+// layout/style semantics. All parts stay under the original ancestors.
+function rewriteSplitImage(img, xhtmlPath, parts) {
+  img.removeAttribute("width");
+  img.removeAttribute("height");
+  const originalStyle = img.getAttribute("style") || "";
+  img.setAttribute("style", originalStyle + ";width:auto!important;height:auto!important;max-width:100%");
+  // A dedicated artwork container may also contain obsolete whole-image
+  // dimensions. Keep its other styles/attributes; never restyle shared prose.
+  const container = img.closest("div,p,figure,aside,section");
+  if (container && !container.textContent.trim() && container.querySelectorAll("img").length === 1 &&
+      !container.querySelector("svg,video,audio,object")) {
+    container.setAttribute("style", (container.getAttribute("style") || "") + ";width:auto!important;height:auto!important");
+  }
+  img.setAttribute("src", relativeZipPath(xhtmlPath, parts[0].path));
+  let previous = img;
+  for (const part of parts.slice(1)) {
+    const continuation = img.cloneNode(false);
+    continuation.removeAttribute("id");
+    continuation.removeAttribute("name");
+    continuation.removeAttributeNS("http://www.w3.org/XML/1998/namespace", "id");
+    continuation.setAttribute("src", relativeZipPath(xhtmlPath, part.path));
+    continuation.setAttribute("alt", "");
+    previous.parentNode.insertBefore(continuation, previous.nextSibling);
+    previous = continuation;
+  }
+}
+
+// Only change an actual CSS image URL that resolves to a renamed EPUB
+// resource. Basename replacement across whole CSS files can corrupt live
+// selectors, quoted strings, custom properties, or imported stylesheet paths.
+function rewriteCssImageReferences(css, cssPath, renamed, splitImages) {
+  const tokens = /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\burl\(\s*(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|([^)]*?))\s*\)/gi;
+  return css.replace(tokens, (token, doubleQuoted, singleQuoted, unquoted) => {
+    const raw = doubleQuoted ?? singleQuoted ?? unquoted;
+    if (raw === undefined) return token;
+    const reference = raw.trim();
+    if (!reference || reference.includes("\\") || reference.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(reference)) return token;
+    const pathEnd = reference.search(/[?#]/);
+    const href = pathEnd < 0 ? reference : reference.slice(0, pathEnd);
+    const suffix = pathEnd < 0 ? "" : reference.slice(pathEnd);
+    const source = joinZipPath(dirname(cssPath), decodeHref(href));
+    const target = splitImages[source]?.parts[0]?.path || renamed[source];
+    if (!target || source === target) return token;
+    // Always quote the replacement; encoded file names remain safe in CSS.
+    const relative = relativeZipPath(cssPath, target).split("/").map(encodeURIComponent).join("/");
+    const escapedSuffix = suffix.replace(/["\\]/g, "\\$&");
+    return `url("${relative}${escapedSuffix}")`;
+  });
+}
+
+// Keep this conservative, source-preserving CSS pruning aligned with Inky. Only prove simple selectors
+// dead; do not reinterpret declarations or guess at unfamiliar syntax.
+function scanCssStatements(source) {
+  const statements = [];
+  let i = 0;
+  while (i < source.length) {
+    if (/\s/.test(source[i])) {
+      i++;
+      continue;
+    }
+    if (source.startsWith("/*", i)) {
+      const end = source.indexOf("*/", i + 2);
+      if (end < 0) return null;
+      i = end + 2;
+      continue;
+    }
+    const start = i;
+    let opening = -1;
+    const stack = [];
+    let complete = false;
+    while (i < source.length) {
+      const char = source[i];
+      if (source.startsWith("/*", i)) {
+        const end = source.indexOf("*/", i + 2);
+        if (end < 0) return null;
+        i = end + 2;
+        continue;
+      }
+      if (char === '"' || char === "'") {
+        const quote = char;
+        i++;
+        while (i < source.length && source[i] !== quote) {
+          if (source[i] === "\\") i++;
+          i++;
+        }
+        if (i >= source.length) return null;
+      } else if (char === "\\") {
+        i++;
+        if (i >= source.length) return null;
+      } else if (char === "(" || char === "[" || char === "{") {
+        if (char === "{" && stack.length === 0) opening = i;
+        stack.push(char);
+      } else if (char === ")" || char === "]" || char === "}") {
+        const expected = char === ")" ? "(" : char === "]" ? "[" : "{";
+        if (stack.pop() !== expected) return null;
+        if (char === "}" && stack.length === 0) {
+          statements.push({ start, end: i + 1, prelude: source.slice(start, opening), block: true });
+          i++;
+          complete = true;
+          break;
+        }
+      } else if (char === ";" && stack.length === 0) {
+        statements.push({ start, end: i + 1, prelude: source.slice(start, i), block: false });
+        i++;
+        complete = true;
+        break;
+      }
+      i++;
+    }
+    if (!complete) return null;
+  }
+  return statements;
+}
+
+const compoundPattern = /^(?:[a-zA-Z][a-zA-Z0-9_-]*|\*)?(?:[.#][a-zA-Z_][a-zA-Z0-9_-]*)*$/;
+const tokenPattern = /([.#])([a-zA-Z_][a-zA-Z0-9_-]*)/g;
+
+function cssSelectorMatchesUsed(selectorText, used) {
+  for (const part of selectorText.split(",")) {
+    const selector = part.trim().replace(/::?first-letter$/i, "");
+    const compounds = selector.split(/\s*>\s*|[ \t\r\n\f]+/);
+    // Preserve unknown Unicode/escaped names, attributes, pseudo selectors,
+    // and any compound beyond the grammar that can safely prove absence.
+    if (!selector || compounds.some((compound) => !compound || !compoundPattern.test(compound))) return true;
+    let possible = true;
+    for (const compound of compounds) {
+      const element = compound.split(/[.#]/, 1)[0].toLowerCase();
+      if (element && !["*", "html", "body"].includes(element) && !used.elements.has(element)) possible = false;
+      for (const match of compound.matchAll(tokenPattern)) {
+        if (!(match[1] === "." ? used.classes : used.ids).has(match[2].toLowerCase())) possible = false;
+      }
+    }
+    if (possible) return true;
+  }
+  return false;
+}
+
+function removeUnusedCssRules(cssText, used) {
+  const statements = scanCssStatements(cssText);
+  if (!statements) return { text: cssText, removedRules: 0 };
+  const pieces = [];
+  let cursor = 0;
+  let removedRules = 0;
+  for (const statement of statements) {
+    if (
+      statement.block &&
+      !statement.prelude.trimStart().startsWith("@") &&
+      !cssSelectorMatchesUsed(statement.prelude, used)
+    ) {
+      pieces.push(cssText.slice(cursor, statement.start));
+      cursor = statement.end;
+      removedRules++;
+    }
+  }
+  if (!removedRules) return { text: cssText, removedRules };
+  pieces.push(cssText.slice(cursor));
+  return { text: pieces.join(""), removedRules };
+}
+
+// Quoted paths can contain spaces, parentheses, and semicolons. Ambiguous
+// imports are not proof of absence; callers leave all CSS untouched.
+const importPattern = /^@import\s+(?:"([^"\\]*)"|'([^'\\]*)'|url\(\s*(?:"([^"\\]*)"|'([^'\\]*)'|([^\s"'()\\]+))\s*\))/i;
+function cssImportHrefs(cssText) {
+  const statements = scanCssStatements(cssText);
+  if (!statements) return null;
+  const hrefs = [];
+  for (const statement of statements) {
+    const prelude = statement.prelude.trimStart();
+    if (!/^@import\b/i.test(prelude)) continue;
+    const match = importPattern.exec(prelude);
+    if (statement.block || !match) return null;
+    const href = match.slice(1).find((value) => value !== undefined);
+    if (!href) return null;
+    hrefs.push(href);
+  }
+  return hrefs;
+}
+
+// Resolve only local ZIP resources. Quoted imports and root-relative paths
+// follow the same rules as the reader; unsupported/remote URLs are not files.
+function resolveOptimizerCssPath(base, href) {
+  const path = decodeHref((href || "").split(/[?#]/, 1)[0]).trim();
+  if (!path || path.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(path)) return "";
+  return joinZipPath(dirname(base), path);
+}
+
+function isOptimizerStylesheetLink(link) {
+  const rel = (link.getAttribute("rel") || "").toLowerCase().split(/\s+/);
+  return rel.includes("stylesheet") || (link.getAttribute("type") || "").toLowerCase() === "text/css";
+}
+
+// Analyze the final XHTML and retained XML/SVG resources, not the input
+// markup (images and split sections can introduce new selectors). If any
+// stylesheet/markup is uncertain, preserve the entire CSS graph. Never
+// remove an imported sheet just because its last rule was pruned.
+function pruneOptimizerCss(cssFiles, xhtmlFiles, otherMarkup, opfText, opfPath) {
+  if (!opfText || !opfPath || !cssFiles.size) return { opfText, rulesRemoved: 0, filesRemoved: 0 };
+  const unchanged = { opfText, rulesRemoved: 0, filesRemoved: 0 };
+  const parser = new DOMParser();
+  const opf = parser.parseFromString(opfText, "application/xml");
+  if (hasXmlParserError(opf)) return unchanged;
+  const used = { classes: new Set(), ids: new Set(), elements: new Set() };
+  const reachable = new Set();
+  const importedTargets = new Set();
+  const parsedDocuments = [];
+  const importsFor = (text, path) => {
+    if (text.includes("\ufffd")) return null;
+    const hrefs = cssImportHrefs(text);
+    if (hrefs === null) return null;
+    const imports = [];
+    for (const href of hrefs) {
+      const imported = resolveOptimizerCssPath(path, href);
+      if (!imported) continue;
+      // CSS in an unknown extension or an unresolved link cannot prove that
+      // the rest of the stylesheet dependency graph is dead.
+      if (!cssFiles.has(imported)) return null;
+      imports.push(imported);
+    }
+    return imports;
+  };
+
+  for (const files of [xhtmlFiles, otherMarkup]) {
+    for (const [path, text] of Object.entries(files)) {
+      // Processing-instruction stylesheet paths and markup that could not be
+      // parsed safely are not grounds for deleting a CSS asset.
+      if (text.includes("\ufffd") || /<\?xml-stylesheet\b/i.test(text)) return unchanged;
+      const doc = parser.parseFromString(text, "application/xhtml+xml");
+      if (hasXmlParserError(doc)) return unchanged;
+      const links = [];
+      for (const element of Array.from(doc.querySelectorAll("*"))) {
+        used.elements.add(element.localName.toLowerCase());
+        for (const cls of Array.from(element.classList)) used.classes.add(cls.toLowerCase());
+        const id = element.getAttribute("id");
+        if (id) used.ids.add(id.toLowerCase());
+        if (localName(element) === "link" && isOptimizerStylesheetLink(element)) {
+          const cssPath = resolveOptimizerCssPath(path, element.getAttribute("href"));
+          if (!cssPath) continue;
+          if (!cssFiles.has(cssPath)) return unchanged;
+          reachable.add(cssPath);
+          links.push(cssPath);
+        }
+        if (localName(element) === "style") {
+          const imports = importsFor(element.textContent || "", path);
+          if (imports === null) return unchanged;
+          for (const imported of imports) {
+            reachable.add(imported);
+            importedTargets.add(imported);
+          }
+        }
+      }
+      if (links.length) parsedDocuments.push({ files, path, text, links });
+    }
+  }
+
+  const importMap = new Map();
+  for (const [path, css] of cssFiles) {
+    const imports = importsFor(css.text, path);
+    if (imports === null) return unchanged;
+    importMap.set(path, imports);
+  }
+  const queue = Array.from(reachable);
+  for (let i = 0; i < queue.length; i++) {
+    for (const imported of importMap.get(queue[i]) || []) {
+      importedTargets.add(imported);
+      if (!reachable.has(imported)) {
+        reachable.add(imported);
+        queue.push(imported);
+      }
+    }
+  }
+
+  let rulesRemoved = 0;
+  const removedPaths = new Set();
+  const replacements = new Map();
+  for (const [path, css] of cssFiles) {
+    if (!reachable.has(path)) {
+      removedPaths.add(path);
+      continue;
+    }
+    const cleaned = removeUnusedCssRules(css.text, used);
+    rulesRemoved += cleaned.removedRules;
+    if (!cleaned.text.trim() && !importedTargets.has(path)) {
+      removedPaths.add(path);
+    } else if (cleaned.removedRules) {
+      replacements.set(path, { text: cleaned.text, changed: true });
+    }
+  }
+
+  // Don't publish any mutation until the complete graph is known. Rewrite
+  // only manifest entries/links of CSS assets that really were removed.
+  let opfChanged = false;
+  for (const item of getElementsByLocalName(opf, "item")) {
+    const href = item.getAttribute("href") || "";
+    if ((item.getAttribute("media-type") === "text/css" || /\.css$/i.test(href)) &&
+        removedPaths.has(resolveOptimizerCssPath(opfPath, href))) {
+      item.remove();
+      opfChanged = true;
+    }
+  }
+  for (const { files, path, text, links } of parsedDocuments) {
+    if (!links.some(cssPath => removedPaths.has(cssPath))) continue;
+    // Reparse only the affected chapters instead of retaining every DOM
+    // until the whole book's stylesheet graph has been inspected.
+    const doc = parser.parseFromString(text, "application/xhtml+xml");
+    for (const link of getElementsByLocalName(doc, "link")) {
+      if (isOptimizerStylesheetLink(link) && removedPaths.has(resolveOptimizerCssPath(path, link.getAttribute("href")))) {
+        link.remove();
+      }
+    }
+    files[path] = safeSerialize(doc, text);
+  }
+  for (const path of removedPaths) cssFiles.delete(path);
+  for (const [path, css] of replacements) cssFiles.set(path, css);
+  return { opfText: opfChanged ? safeSerialize(opf, opfText) : opfText, rulesRemoved, filesRemoved: removedPaths.size };
 }
 
 /** Remove XML comments from XHTML source text. Returns { text, count, bytes }. */
@@ -3873,6 +4205,11 @@ function fixSvgCover(content) {
       imgHref = m[1];
     }
 
+    // Preserve the author's cover document, stylesheet links, and language
+    // when its raster wrapper can be converted without rebuilding the page.
+    const unwrapped = fixSvgWrappedImages(content, "Cover");
+    if (unwrapped.fixed) return unwrapped;
+
     return {
       c: `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
@@ -3901,7 +4238,7 @@ function fixSvgCover(content) {
 }
 
 // Fix SVG-wrapped images - unwrap SVG and replace with plain img
-function fixSvgWrappedImages(content) {
+function fixSvgWrappedImages(content, fallbackAlt = "") {
   const hasSvg = content.includes("<svg") || content.includes("<svg:");
   if (!hasSvg || !content.includes("xlink:href")) return { c: content, fixed: false, count: 0 };
 
@@ -3942,8 +4279,25 @@ function fixSvgWrappedImages(content) {
       const height = imageEl.getAttribute("height") || svg.getAttribute("height");
       const img = doc.createElementNS("http://www.w3.org/1999/xhtml", "img");
       img.setAttribute("src", href);
-      img.setAttribute("alt", "");
-      img.setAttribute("style", "max-width:100%;height:auto");
+      img.setAttribute("alt", imageEl.getAttribute("alt") || svg.querySelector("title")?.textContent || fallbackAlt);
+      // The replacement image should keep publisher rendering and semantics.
+      // Keep wrapper/image classes and inline styles rather than dropping
+      // styling merely because a raster image was wrapped in SVG.
+      for (const element of [svg, imageEl]) {
+        for (const attr of Array.from(element.attributes)) {
+          const name = attr.name;
+          if (name === "class" || name === "style") {
+            const join = name === "class" ? " " : ";";
+            const existing = img.getAttribute(name);
+            img.setAttribute(name, existing ? existing + join + attr.value : attr.value);
+          } else if (["id", "dir", "hidden", "role", "lang", "title"].includes(name) ||
+                     name.startsWith("aria-") || name.startsWith("data-") ||
+                     name === "xml:lang" || name === "epub:type") {
+            if (!img.hasAttribute(name)) img.setAttributeNS(attr.namespaceURI, name, attr.value);
+          }
+        }
+      }
+      if (!img.hasAttribute("style")) img.setAttribute("style", "max-width:100%;height:auto");
       if (width) img.setAttribute("width", width);
       if (height) img.setAttribute("height", height);
       svg.parentNode.replaceChild(img, svg);
@@ -5024,6 +5378,7 @@ async function convertEpubFile(file, progressCallback) {
     ? await findEpubCoverImagePaths(zip)
     : new Set();
   const splitImages = {};
+  const convertedImageGeometry = {};
   const xhtmlFiles = {};
   let processedXhtmlFiles = {};
   let extraTextFiles = {};
@@ -5064,6 +5419,7 @@ async function convertEpubFile(file, progressCallback) {
 
       const parts = result.parts;
       const meta = result.meta;
+      convertedImageGeometry[path] = meta;
 
       const baseName = path.replace(/\.[^.]+$/, "");
       const newExt = ".jpg";
@@ -5173,127 +5529,50 @@ async function convertEpubFile(file, progressCallback) {
       if (!hasXmlParserError(doc)) {
         let modified = false;
 
-        // Remove width/height attributes from ALL img tags (dimensions may have changed)
-        // This prevents CrossInk and other readers from using wrong dimensions
-        const allImgElements = doc.querySelectorAll("img");
+        // Work from exact original paths and from a snapshot, so generated
+        // continuation images cannot be mistaken for additional source images.
+        const allImgElements = Array.from(doc.querySelectorAll("img"));
         for (const img of allImgElements) {
-          if (img.hasAttribute("width")) {
-            img.removeAttribute("width");
+          const src = img.getAttribute("src");
+          if (!src) continue;
+          const originalPath = joinZipPath(dirname(xhtmlPath), decodeHref(src.split(/[?#]/)[0]));
+          const split = splitImages[originalPath];
+          if (split?.parts.length > 1) {
+            rewriteSplitImage(img, xhtmlPath, split.parts);
             modified = true;
-          }
-          if (img.hasAttribute("height")) {
-            img.removeAttribute("height");
-            modified = true;
+            continue;
           }
 
-          const src = img.getAttribute("src");
-          if (src) {
-            const renamedSrc = renamedImageSrc(src, xhtmlPath, renamed);
-            if (renamedSrc.changed) {
-              img.setAttribute("src", renamedSrc.src);
-              modified = true;
-            }
+          // A source size explicitly chosen by a publisher is not the same
+          // as an intrinsic image size. Only update a stale intrinsic size
+          // when we actually resized the bitmap; an explicit rotation also
+          // invalidates the old geometry.
+          const geometry = convertedImageGeometry[originalPath];
+          if (geometry && updateConvertedImageDimensions(img, geometry)) modified = true;
+
+          const renamedSrc = renamedImageSrc(src, xhtmlPath, renamed);
+          if (renamedSrc.changed) {
+            img.setAttribute("src", renamedSrc.src);
+            modified = true;
           }
         }
 
-        // Handle split images with path collision prevention
-        if (Object.keys(splitImages).length > 0) {
-          // Get XHTML directory for resolving relative paths
-          const xhtmlDir = xhtmlPath.includes("/") ? xhtmlPath.substring(0, xhtmlPath.lastIndexOf("/")) : "";
-          const rootFolders = ["ops", "oebps", "epub", "content"];
-
-          for (const [fullPath, splitInfo] of Object.entries(splitImages)) {
-            const origName = splitInfo.origName;
-            const origDir = splitInfo.origDir;
-            const parts = splitInfo.parts;
-            const newName = origName.replace(/\.(png|gif|webp|bmp|jpeg|svg)$/i, ".jpg");
-
-            // Extract immediate parent directory for collision prevention
-            const splitDirParts = origDir.split("/").filter((p) => p);
-            const lastDir = splitDirParts.length > 0 ? splitDirParts[splitDirParts.length - 1].toLowerCase() : null;
-            const immediateParent =
-              lastDir && !rootFolders.includes(lastDir) ? splitDirParts[splitDirParts.length - 1] : null;
-
-            // Get XHTML's parent directory parts for relative path resolution
-            const xhtmlDirParts = xhtmlDir.split("/").filter((p) => p);
-
-            // Find all img elements
-            const allImgs = doc.querySelectorAll("img");
-            const matchingImgs = [];
-
-            for (const img of allImgs) {
-              const src = img.getAttribute("src") || "";
-              const srcParts = src.split("/").filter((p) => p && p !== ".." && p !== ".");
-              const srcName = srcParts.pop() || "";
-
-              // Check filename match
-              if (srcName !== origName && srcName !== newName) continue;
-
-              // Path collision prevention with root folder handling
-              if (immediateParent) {
-                // Image is in a specific subfolder (not root like OPS/OEBPS)
-                if (srcParts.length === 0) {
-                  // src has no path - check if XHTML is in same folder as image
-                  const xhtmlLastDir = xhtmlDirParts.length > 0 ? xhtmlDirParts[xhtmlDirParts.length - 1] : null;
-                  if (xhtmlLastDir !== immediateParent) continue;
-                } else {
-                  // src has path - verify parent directory matches
-                  if (srcParts[srcParts.length - 1] !== immediateParent) continue;
-                }
-              } else {
-                // Image is in root folder (like OEBPS/cover.jpg)
-                // Only match if src has NO subfolder path OR points to root folder
-                if (srcParts.length > 0) {
-                  const srcLastDir = srcParts[srcParts.length - 1].toLowerCase();
-                  if (!rootFolders.includes(srcLastDir)) continue;
-                }
-              }
-
-              matchingImgs.push(img);
+        // Retain the same local image references in embedded CSS and inline
+        // styles, without editing non-URL text.
+        for (const element of doc.querySelectorAll("style,[style]")) {
+          if (element.hasAttribute("style")) {
+            const style = element.getAttribute("style");
+            const rewritten = rewriteCssImageReferences(style, xhtmlPath, renamed, splitImages);
+            if (rewritten !== style) {
+              element.setAttribute("style", rewritten);
+              modified = true;
             }
-
-            // Process each matching img — Pro's strip+inject approach
-            for (const img of matchingImgs) {
-              const src = img.getAttribute("src") || "";
-
-              // Part 1: update src in-place, strip original sizing
-              img.setAttribute("src", src.replace(origName, parts[0].imgName).replace(newName, parts[0].imgName));
-
-              if (parts.length > 1) {
-                // Strip original width/height/class that were sized for the unsplit image
-                img.removeAttribute("width");
-                img.removeAttribute("height");
-                img.removeAttribute("class");
-                img.setAttribute("style", "max-width:100%;height:auto");
-
-                // Neutralize container height constraints that were sized for the original
-                let container = img.parentElement;
-                const safeContainers = ["div", "p", "figure", "aside", "section", "body"];
-                while (container && !safeContainers.includes(container.tagName.toLowerCase()))
-                  container = container.parentElement;
-                const insertTarget = container || img.parentElement;
-                // Strip constraining classes/styles from container — they were for the unsplit image
-                if (insertTarget && insertTarget.tagName.toLowerCase() !== "body") {
-                  insertTarget.removeAttribute("class");
-                  insertTarget.removeAttribute("style");
-                }
-                const insertParent = insertTarget.parentElement;
-                const insertRef = insertTarget.nextSibling;
-                const ns = doc.documentElement.namespaceURI || "http://www.w3.org/1999/xhtml";
-
-                // Insert new minimal wrappers for parts 2+ in reading order
-                for (let pi = 1; pi < parts.length; pi++) {
-                  const wrapper = doc.createElementNS(ns, "div");
-                  const newImg = doc.createElementNS(ns, "img");
-                  const partSrc = src.replace(origName, parts[pi].imgName).replace(newName, parts[pi].imgName);
-                  newImg.setAttribute("src", partSrc);
-                  newImg.setAttribute("alt", "");
-                  newImg.setAttribute("style", "max-width:100%;height:auto");
-                  wrapper.appendChild(newImg);
-                  if (insertRef) insertParent.insertBefore(wrapper, insertRef);
-                  else insertParent.appendChild(wrapper);
-                }
-              }
+          }
+          if (localName(element) === "style") {
+            const style = element.textContent || "";
+            const rewritten = rewriteCssImageReferences(style, xhtmlPath, renamed, splitImages);
+            if (rewritten !== style) {
+              element.textContent = rewritten;
               modified = true;
             }
           }
@@ -5371,6 +5650,16 @@ async function convertEpubFile(file, progressCallback) {
     }
   }
 
+  // Inventory external stylesheets once, after the markup transformations.
+  const cssFiles = new Map();
+  for (const [path, fileObj] of entries) {
+    if (fileObj.dir || !/\.css$/i.test(path)) continue;
+    const original = await safeReadText(fileObj);
+    const text = rewriteCssImageReferences(original, path, renamed, splitImages);
+    cssFiles.set(path, { text, changed: text !== original });
+  }
+  let cssWasPruned = false;
+
   // Third pass: update OPF using fixOPF (DOMParser with regex fallback)
   if (opfContent) {
     let t = scrubEpubTextResource(opfPath, opfContent);
@@ -5381,6 +5670,10 @@ async function convertEpubFile(file, progressCallback) {
     t = fixOPF(t, opfContent, opfDir, splitImages);
     t = addSplitSectionsToOpf(t, opfPath, sectionSplitResult.splitSections);
     t = rewriteSplitSectionReferences(t, opfPath, sectionSplitResult.anchorTargets);
+    const cssCleanup = pruneOptimizerCss(cssFiles, processedXhtmlFiles, extraTextFiles, t, opfPath);
+    t = cssCleanup.opfText;
+    cssWasPruned = cssCleanup.rulesRemoved > 0 || cssCleanup.filesRemoved > 0;
+    if (cssWasPruned) logFix("Unused CSS", `${cssCleanup.rulesRemoved} rules, ${cssCleanup.filesRemoved} files removed`);
     optimizedOpfContent = t;
     if (t !== opfContent) logFix("OPF", "manifest updated");
     out.file(opfPath, t, DEFLATE_OPTS);
@@ -5415,7 +5708,7 @@ async function convertEpubFile(file, progressCallback) {
       version: 1,
       target: { device: ACTIVE_DEVICE.toLowerCase(), width: MAX_WIDTH, height: MAX_HEIGHT, grayscaleLevels: 4 },
       generator: "crossink-web-uploader",
-      features: { htmlNormalized: true, fontsRemoved: removeEmbeddedFonts, cssFlattened: false, xLocations: true, prebuiltPxc: imageCacheEntries.length > 0 },
+      features: { htmlNormalized: true, fontsRemoved: removeEmbeddedFonts, cssFlattened: false, cssRemoved: cssWasPruned, xLocations: true, prebuiltPxc: imageCacheEntries.length > 0 },
       images: imageCacheEntries,
     }));
     out.file(CROSSINK_OPTIMIZER_MANIFEST_PATH, manifest, { compression: "STORE", createFolders: false });
@@ -5435,11 +5728,9 @@ async function convertEpubFile(file, progressCallback) {
 
     let data = await fileObj.async("arraybuffer");
     if (low.endsWith(".css")) {
-      let t = scrubEpubTextResource(path, await safeReadText(fileObj));
-      for (const [o, n] of Object.entries(renamed)) {
-        t = t.split(o.split("/").pop()).join(n.split("/").pop());
-      }
-      data = new TextEncoder().encode(t);
+      const css = cssFiles.get(path);
+      if (!css) continue;
+      if (css.changed) data = new TextEncoder().encode(css.text);
     } else if (low.endsWith(".ncx")) {
       let t = extraTextFiles[path] || scrubEpubTextResource(path, await safeReadText(fileObj));
       for (const [o, n] of Object.entries(renamed)) {
