@@ -10,8 +10,14 @@ nav_order: 2
 - Xteink X3 and X4
 - Xteink X4 Classic and X4 Pro
 - Seeed Studio Sticky
+- EEGO Reader A4
+- BOOX Picco
 
-Don't have a device yet? Get one directly from [Xteink](https://go.sjv.io/X4RGBb) or [Seeed Studio](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html?sensecap_affiliate=1Nxo3Gw&referring_service=link).
+Don't have a device yet? Check out the following links to purchase:
+
+- XTEINK devices from [Xteink](https://go.sjv.io/X4RGBb)
+- Sticky from [Seeed Studio](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html?sensecap_affiliate=1Nxo3Gw&referring_service=link)
+- Boox Picco on [Amazon](https://link.amazon/B05fEtKcn)
 
 Note: Your purchases using the above affiliate links help support ongoing development of Crossink.
 
@@ -48,6 +54,8 @@ The reader returns to the Home screen once the drive is ejected or the cable is 
 ## SD Card Firmware Update
 
 #### For installing newer versions of CrossInk. Can be used by USB locked devices.
+
+**BOOX Picco:** SD card and Wi-Fi firmware updates are unavailable. Use the [Picco USB installation method](./picco.md#installation-and-updates) instead.
 
 1. Follow the steps from the Web Installation method above. Inky has an option to download the firmware instead of flashing over USB.
 2. Copy the downloaded `firmware-*.bin` file to your SD card. It can go in any folder.
