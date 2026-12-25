@@ -769,7 +769,7 @@ EPUB books use the same five icon tabs on touch and button devices:
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Font** (letters)       | Reader Font (family, size, character spacing), Dictionary Font, Line/Word Spacing, Text Anti-Aliasing, Focus Reading, Guide Dots                                |
 | **Layout** (text lines)  | Margins, Orientation, Alignment, Images, Hyphenation, Publisher Page Numbers, paragraph spacing and publisher styling                                           |
-| **More** (three dots)    | Zoom Image (when an illustration is visible), Word lookup, Select Chapter, Go to %, Go to Stable Page when available, Auto Page Turn, Footnotes; Reading Stats on button devices when tracking is enabled     |
+| **More** (three dots)    | Zoom Image (when an illustration is visible), Word lookup, Select Chapter, Go to %, Go to Stable Page when available, Search Book, Auto Page Turn, Footnotes; Reading Stats on button devices when tracking is enabled     |
 | **Bookmarks** (bookmark) | Add/remove and view bookmarks, create/view clippings, screenshot, position QR; Sync Book, Nearby Position Sync, and Send Nearby Book on button devices          |
 | **Settings** (gear)      | Status Bars, Controls, Book Dictionary, EPUB Render Mode, Indexing Method, finished status, Track Reading Stats, cache/stats resets, Reset Book Reader Settings, Set as Default Reader Settings |
 

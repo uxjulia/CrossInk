@@ -182,7 +182,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES,
     TWO_FINGER_SWIPE_ROTATE_CCW,
     TWO_FINGER_SWIPE_ROTATE_CW,
-    TWO_FINGER_SWIPE_ZOOM_IMAGE = 16,  // 15 reserved for Search Book
+    TWO_FINGER_SWIPE_SEARCH_BOOK,
+    TWO_FINGER_SWIPE_ZOOM_IMAGE = 16,
     TWO_FINGER_SWIPE_ACTION_COUNT,
   };
 
@@ -307,7 +308,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     TOGGLE_PAGE_TURN_GESTURES = 40,
     ROTATE_CCW = 41,
     ROTATE_CW = 42,
-    ZOOM_IMAGE = 44,  // 43 reserved for Search Book
+    SEARCH_BOOK = 43,
+    ZOOM_IMAGE = 44,
     SHORT_PWRBTN_COUNT
   };
 
@@ -354,7 +356,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     CHORD_TOGGLE_PAGE_TURN_GESTURES = 36,
     CHORD_ROTATE_CCW = 37,
     CHORD_ROTATE_CW = 38,
-    CHORD_ZOOM_IMAGE = 40,  // 39 reserved for Search Book
+    CHORD_SEARCH_BOOK = 39,
+    CHORD_ZOOM_IMAGE = 40,
     POWER_CHORD_ACTION_COUNT
   };
 
@@ -456,7 +459,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     LONG_MENU_TOGGLE_PAGE_TURN_GESTURES = 29,
     LONG_MENU_ROTATE_CCW = 30,
     LONG_MENU_ROTATE_CW = 31,
-    LONG_MENU_ZOOM_IMAGE = 33,  // 32 reserved for Search Book
+    LONG_MENU_SEARCH_BOOK = 32,
+    LONG_MENU_ZOOM_IMAGE = 33,
     LONG_PRESS_MENU_ACTION_COUNT
   };
 

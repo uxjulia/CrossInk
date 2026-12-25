@@ -431,6 +431,8 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return Chord::CHORD_LIBRARY;
         case Action::SELECT_CHAPTER:
           return Chord::CHORD_SELECT_CHAPTER;
+        case Action::SEARCH_BOOK:
+          return Chord::CHORD_SEARCH_BOOK;
         case Action::ROTATE_CCW:
           return Chord::CHORD_ROTATE_CCW;
         case Action::ROTATE_CW:
@@ -541,6 +543,8 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return LongPress::LONG_MENU_BACK_HOME;
         case Action::SELECT_CHAPTER:
           return LongPress::LONG_MENU_SELECT_CHAPTER;
+        case Action::SEARCH_BOOK:
+          return LongPress::LONG_MENU_SEARCH_BOOK;
         case Action::ROTATE_CCW:
           return LongPress::LONG_MENU_ROTATE_CCW;
         case Action::ROTATE_CW:

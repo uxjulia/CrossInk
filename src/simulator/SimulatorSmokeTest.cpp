@@ -3894,7 +3894,12 @@ struct ScreenCalibrationSmokeTest {
           renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
           renderer.clearScreen();
           GUI.drawButtonHints(renderer, "Back", "OK", "Up", "Down", true);
+          const auto* pixels = renderer.getFrameBuffer();
+          const std::vector<uint8_t> frontOnly(pixels, pixels + renderer.getBufferSize());
           GUI.drawSideButtonHints(renderer, ">", "<");
+          const bool drewSideHints = std::memcmp(frontOnly.data(), pixels, frontOnly.size()) != 0;
+          const bool portrait = rotation == 0 || rotation == 2;
+          valid &= drewSideHints == (portrait && !mappedInputManager.hasTouchHardware());
           if (custom) {
             const int width = renderer.getScreenWidth(), height = renderer.getScreenHeight();
             // Outline endpoints use renderer's inclusive rectangle convention.
@@ -3986,6 +3991,12 @@ struct ScreenCalibrationSmokeTest {
     if (mappedInputManager.hasTouchHardware())
       valid &= keyboard->text.find('q') != std::string::npos && keyboard->text.find('p') != std::string::npos;
     capture("calibration-password-keyboard-max32");
+    for (const auto landscape : {GfxRenderer::LandscapeClockwise, GfxRenderer::LandscapeCounterClockwise}) {
+      renderer.setOrientation(landscape);
+      keyboard->render(std::move(lock));
+      capture("calibration-keyboard-landscape-" + std::to_string(landscape));
+    }
+    renderer.setOrientation(GfxRenderer::Portrait);
     keyboard->onExit();
     auto fonts = std::make_unique<FontSelectionActivity>(renderer, mappedInputManager, nullptr);
     fonts->updateLayoutMetrics();
@@ -4545,6 +4556,7 @@ class SimulatorSmokeTest {
     Release,
     HomeTap,
     HomeLongPress,
+    ConfigureSearchShortcut,
     ConfigureChapterShortcuts,
     RestoreChapterShortcuts,
     ConfigureChapterHomeDoubleTap,
@@ -6397,8 +6409,9 @@ class SimulatorSmokeTest {
     JsonDocument original;
     SETTINGS.toJson(original);
     SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
-    for (const auto choice : {CrossPointSettings::ROTATE_FLIP, CrossPointSettings::ROTATE_CCW,
-                              CrossPointSettings::ROTATE_CW, CrossPointSettings::ZOOM_IMAGE}) {
+    for (const auto shortcut :
+         {CrossPointSettings::ROTATE_FLIP, CrossPointSettings::ROTATE_CCW, CrossPointSettings::ROTATE_CW,
+          CrossPointSettings::SEARCH_BOOK, CrossPointSettings::ZOOM_IMAGE}) {
       std::fill(std::begin(SETTINGS.quickActionSlots), std::end(SETTINGS.quickActionSlots), CrossPointSettings::IGNORE);
       RenderLock lock;
       QuickActionsActivity editor(renderer, mappedInputManager);
@@ -6418,73 +6431,76 @@ class SimulatorSmokeTest {
       bool found = false;
       for (const auto action : QuickActions::shortcutActionOrder) {
         if (!QuickActions::isQuickActionSlotActionAvailable(action)) continue;
-        if (action == choice) {
+        if (action == shortcut) {
           found = true;
           break;
         }
         press(down);
       }
-      if (!found) fail("Reader action missing from Quick Action slots");
+      if (!found) fail("Shortcut missing from Quick Action slots");
       editor.render(std::move(lock));
-      captureStatusBarScreen(choice == CrossPointSettings::ZOOM_IMAGE ? "zoom-quick-action-picker"
-                                                                      : "rotate-quick-action-picker");
+      const char* prefix = shortcut == CrossPointSettings::SEARCH_BOOK  ? "search"
+                           : shortcut == CrossPointSettings::ZOOM_IMAGE ? "zoom"
+                                                                        : "rotate";
+      captureStatusBarScreen((std::string(prefix) + "-quick-action-picker").c_str());
       press(MappedInputManager::Button::Confirm);
       editor.render(std::move(lock));
-      captureStatusBarScreen(choice == CrossPointSettings::ZOOM_IMAGE ? "zoom-quick-action-assigned"
-                                                                      : "rotate-quick-action-assigned");
+      captureStatusBarScreen((std::string(prefix) + "-quick-action-assigned").c_str());
       // The overview starts on Shortcut; move past all five slots to Save.
       for (int i = 0; i < 6; ++i) press(down);
       press(MappedInputManager::Button::Confirm);
       editor.onExit();
-      if (SETTINGS.quickActionSlots[0] != choice) fail("Quick Action picker did not save reader action");
+      if (SETTINGS.quickActionSlots[0] != shortcut) fail("Quick Action picker did not save shortcut");
       JsonDocument saved;
       SETTINGS.toJson(saved);
       SETTINGS.quickActionSlots[0] = CrossPointSettings::IGNORE;
       SETTINGS.fromJson(saved.as<JsonVariantConst>());
-      if (SETTINGS.quickActionSlots[0] != choice) fail("Reader Quick Action did not survive reload");
+      if (SETTINGS.quickActionSlots[0] != shortcut) fail("Quick Action did not survive reload");
     }
     const auto all = getSettingsList();
     const auto controls = buildControlsSettingsParentList(all);
     using C = CrossPointSettings;
-    const auto verifyPair = [&](const SettingInfo& setting, uint8_t ccw, uint8_t cw) {
-      for (const auto [raw, label] : {std::pair{ccw, StrId::STR_ROTATE_CCW}, std::pair{cw, StrId::STR_ROTATE_CW}}) {
+    const auto verifyChoices = [&](const SettingInfo& setting, uint8_t ccw, uint8_t cw, uint8_t search) {
+      for (const auto [raw, label] : {std::pair{ccw, StrId::STR_ROTATE_CCW}, std::pair{cw, StrId::STR_ROTATE_CW},
+                                      std::pair{search, StrId::STR_SEARCH_BOOK}}) {
         const auto choice = std::find(setting.enumRawValues.begin(), setting.enumRawValues.end(), raw);
         if (choice == setting.enumRawValues.end() ||
             std::count(setting.enumRawValues.begin(), setting.enumRawValues.end(), raw) != 1 ||
             setting.enumValues[static_cast<size_t>(choice - setting.enumRawValues.begin())] != label)
-          fail("Directional rotation missing, duplicated or mislabeled: %s", setting.key);
-        if (!setting.valuePtr) fail("Directional rotation must have a persistent setting: %s", setting.key);
+          fail("Shortcut missing, duplicated or mislabeled: %s", setting.key);
+        if (!setting.valuePtr) fail("Shortcut must have a persistent setting: %s", setting.key);
         SETTINGS.fromJson(original.as<JsonVariantConst>());
         SETTINGS.*setting.valuePtr = raw;
         JsonDocument saved;
         SETTINGS.toJson(saved);
         SETTINGS.*setting.valuePtr = 255;
         SETTINGS.fromJson(saved.as<JsonVariantConst>());
-        if (SETTINGS.*setting.valuePtr != raw) fail("Directional rotation did not reload: %s", setting.key);
+        if (SETTINGS.*setting.valuePtr != raw) fail("Shortcut did not reload: %s", setting.key);
       }
     };
     const auto unfiltered = getBaseSettingsList();
-    const auto verifySetting = [&](const char* key, uint8_t ccw, uint8_t cw) {
+    const auto verifySetting = [&](const char* key, uint8_t ccw, uint8_t cw, uint8_t search) {
       const auto setting = std::find_if(unfiltered.begin(), unfiltered.end(),
                                         [key](const SettingInfo& candidate) { return settingKeyIs(candidate, key); });
       if (setting == unfiltered.end()) fail("Rotation setting is missing: %s", key);
-      verifyPair(*setting, ccw, cw);
+      verifyChoices(*setting, ccw, cw, search);
     };
     for (const auto* key : {"shortPwrBtn", "doublePwrBtn", "longPwrBtn", "homeButtonTapAction",
                             "homeButtonDoubleTapAction", "homeButtonLongPressAction"})
-      verifySetting(key, C::ROTATE_CCW, C::ROTATE_CW);
+      verifySetting(key, C::ROTATE_CCW, C::ROTATE_CW, C::SEARCH_BOOK);
     for (const auto* key : {"longPressMenuAction", "longPressBackAction"})
-      verifySetting(key, C::LONG_MENU_ROTATE_CCW, C::LONG_MENU_ROTATE_CW);
+      verifySetting(key, C::LONG_MENU_ROTATE_CCW, C::LONG_MENU_ROTATE_CW, C::LONG_MENU_SEARCH_BOOK);
     for (const auto* key : {"sideButtonChordAction", "powerChordAction"})
-      verifySetting(key, C::CHORD_ROTATE_CCW, C::CHORD_ROTATE_CW);
+      verifySetting(key, C::CHORD_ROTATE_CCW, C::CHORD_ROTATE_CW, C::CHORD_SEARCH_BOOK);
     for (const auto* key :
          {"sideButtonUpShort", "sideButtonUpDouble", "sideButtonUpLong", "sideButtonDownShort", "sideButtonDownDouble",
           "sideButtonDownLong", "frontButtonLeftLong", "frontButtonRightLong"})
-      verifySetting(key, C::SIDE_ROTATE_COUNTERCLOCKWISE, C::SIDE_ROTATE_CLOCKWISE);
+      verifySetting(key, C::SIDE_ROTATE_COUNTERCLOCKWISE, C::SIDE_ROTATE_CLOCKWISE, C::SEARCH_BOOK);
 #if CROSSINK_APP_CAP_TOUCH
     for (const auto* key : {"twoFingerSwipeUp", "twoFingerSwipeDown", "twoFingerSwipeLeft", "twoFingerSwipeRight",
                             "leftEdgeUp", "leftEdgeDown", "rightEdgeUp", "rightEdgeDown"})
-      verifySetting(key, C::TWO_FINGER_SWIPE_ROTATE_CCW, C::TWO_FINGER_SWIPE_ROTATE_CW);
+      verifySetting(key, C::TWO_FINGER_SWIPE_ROTATE_CCW, C::TWO_FINGER_SWIPE_ROTATE_CW,
+                    C::TWO_FINGER_SWIPE_SEARCH_BOOK);
 #endif
     SETTINGS.fromJson(original.as<JsonVariantConst>());
     SETTINGS.menuNavigation = C::MENU_NAV_DIRECTIONAL;
@@ -15381,6 +15397,14 @@ class SimulatorSmokeTest {
       inputScript.push_back(assertActivity("EpubReader"));
     }
     inputScript.push_back(
+        {ScriptActionType::ConfigureSearchShortcut, MappedInputManager::Button::Power, nullptr, 0, 0, 0});
+    addTap(MappedInputManager::Button::Power);
+    inputScript.push_back(render("Search Book from short Power", 4));
+    inputScript.push_back(assertActivity("KeyboardEntry"));
+    addTap(MappedInputManager::Button::Back);
+    inputScript.push_back(render("Reader after cancelling search", 4));
+    inputScript.push_back(assertActivity("EpubReader"));
+    inputScript.push_back(
         {ScriptActionType::RestoreChapterShortcuts, MappedInputManager::Button::Power, nullptr, 0, 0, 0});
 
     const int turns = pageTurnCount();
@@ -16047,6 +16071,9 @@ class SimulatorSmokeTest {
       case ScriptActionType::ConfigureChapterHomeDoubleTap:
         SETTINGS.homeButtonTapAction = CrossPointSettings::IGNORE;
         SETTINGS.homeButtonDoubleTapAction = CrossPointSettings::SELECT_CHAPTER;
+        break;
+      case ScriptActionType::ConfigureSearchShortcut:
+        SETTINGS.shortPwrBtn = CrossPointSettings::SEARCH_BOOK;
         break;
       case ScriptActionType::RestoreChapterShortcuts:
         SETTINGS.shortPwrBtn = savedChapterShortcuts[0];

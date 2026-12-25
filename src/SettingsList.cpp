@@ -344,22 +344,12 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
     emitDefinitions(rows, visitor, context);
   }
   static constexpr std::initializer_list<StrId> twoFingerSwipeActions = {
-      StrId::STR_NOT_SET,
-      StrId::STR_INCREASE_BRIGHTNESS,
-      StrId::STR_DECREASE_BRIGHTNESS,
-      StrId::STR_INCREASE_WARMTH,
-      StrId::STR_DECREASE_WARMTH,
-      StrId::STR_NEXT_CHAPTER,
-      StrId::STR_PREVIOUS_CHAPTER,
-      StrId::STR_INCREASE_FONT_SIZE,
-      StrId::STR_DECREASE_FONT_SIZE,
-      StrId::STR_BACK_HOME,
-      StrId::STR_HOME_READER,
-      StrId::STR_SELECT_CHAPTER,
-      StrId::STR_ZOOM_IMAGE,
-      StrId::STR_DISABLE_PAGE_TURN_GESTURES,
-      StrId::STR_ROTATE_CCW,
-      StrId::STR_ROTATE_CW,
+      StrId::STR_NOT_SET,          StrId::STR_INCREASE_BRIGHTNESS, StrId::STR_DECREASE_BRIGHTNESS,
+      StrId::STR_INCREASE_WARMTH,  StrId::STR_DECREASE_WARMTH,     StrId::STR_NEXT_CHAPTER,
+      StrId::STR_PREVIOUS_CHAPTER, StrId::STR_INCREASE_FONT_SIZE,  StrId::STR_DECREASE_FONT_SIZE,
+      StrId::STR_BACK_HOME,        StrId::STR_HOME_READER,         StrId::STR_SELECT_CHAPTER,
+      StrId::STR_SEARCH_BOOK,      StrId::STR_ZOOM_IMAGE,          StrId::STR_DISABLE_PAGE_TURN_GESTURES,
+      StrId::STR_ROTATE_CCW,       StrId::STR_ROTATE_CW,
   };
   static constexpr std::initializer_list<uint8_t> twoFingerSwipeActionValues = {
       CrossPointSettings::TWO_FINGER_SWIPE_NOT_SET,
@@ -374,6 +364,7 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
       CrossPointSettings::TWO_FINGER_SWIPE_BACK_HOME,
       CrossPointSettings::TWO_FINGER_SWIPE_HOME_READER,
       CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER,
+      CrossPointSettings::TWO_FINGER_SWIPE_SEARCH_BOOK,
       CrossPointSettings::TWO_FINGER_SWIPE_ZOOM_IMAGE,
       CrossPointSettings::TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES,
       CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CCW,

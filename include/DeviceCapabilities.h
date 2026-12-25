@@ -52,15 +52,6 @@ inline bool deviceUsesHorizontalSideButtonsForMenus(const HalGPIO& gpio) {
 #endif
 }
 
-inline bool deviceUsesSideButtonHintGutters(const HalGPIO& gpio) {
-  if (!deviceHasEdgeSideButtons(gpio)) return false;
-#if CROSSINK_APP_CAP_TOUCH
-  return !gpio.hasTouch();
-#else
-  return true;
-#endif
-}
-
 // Touch readers can safely dedicate both side buttons to a chord because Back
 // and Confirm remain available on-screen. X4 Classic has the same two edge
 // buttons plus a separate four-button front cluster, so it has the same escape

@@ -47,6 +47,7 @@ class ButtonShortcutController {
     TogglePageTurnGestures = 36,
     RotateCCW = 37,
     RotateCW = 38,
+    SearchBook = 39,
     ZoomImage = 40,
   };
 

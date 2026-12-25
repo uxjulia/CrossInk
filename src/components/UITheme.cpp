@@ -190,6 +190,13 @@ int UITheme::getNumberOfItemsPerPage(const GfxRenderer& renderer, bool hasHeader
   return UITheme::getInstance().getTheme().getListPageItems(availableHeight, hasSubtitle);
 }
 
+bool UITheme::shouldShowSideButtonHints(const GfxRenderer& renderer) {
+  const auto orientation = renderer.getOrientation();
+  // Touch capability is fixed per build; the shared layout covers both targets.
+  // cppcheck-suppress knownConditionTrueFalse
+  return !gpio.hasTouch() && (orientation == GfxRenderer::Portrait || orientation == GfxRenderer::PortraitInverted);
+}
+
 // Screen area excluding the button hints
 Rect UITheme::getScreenSafeArea(const GfxRenderer& renderer, bool hasFrontButtonHints, bool hasSideButtonHints) {
   auto orientation = renderer.getOrientation();
@@ -223,9 +230,7 @@ Rect UITheme::getScreenSafeArea(const GfxRenderer& renderer, bool hasFrontButton
   }
   int top, right, bottom, left;
   renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
-  // Touch capability is fixed per build; the shared layout covers both targets.
-  // cppcheck-suppress knownConditionTrueFalse
-  if (hasSideButtonHints && !gpio.hasTouch()) {
+  if (hasSideButtonHints && shouldShowSideButtonHints(renderer)) {
     auto insets = renderer.getViewableInsets();
     const int hintWidth = getMetrics().sideButtonHintsWidth;
     const auto reserve = [hintWidth](const int edge) {

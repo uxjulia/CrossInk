@@ -230,6 +230,7 @@ bool applyConfiguredSwipeAction(Activity& activity, ActivityManager& activityMan
       activity.handleTwoFingerRotation(action == CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CW);
       return true;
     case CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER:
+    case CrossPointSettings::TWO_FINGER_SWIPE_SEARCH_BOOK:
     case CrossPointSettings::TWO_FINGER_SWIPE_ZOOM_IMAGE:
     case CrossPointSettings::TWO_FINGER_SWIPE_NEXT_CHAPTER:
     case CrossPointSettings::TWO_FINGER_SWIPE_PREVIOUS_CHAPTER:

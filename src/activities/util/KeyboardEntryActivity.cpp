@@ -26,7 +26,6 @@ constexpr int KEYBOARD_MIN_GAP = 6;
 constexpr int KEYBOARD_PANEL_PADDING = 4;
 constexpr int BUTTON_KEY_HEIGHT = 42;
 constexpr int BUTTON_KEYBOARD_HINT_GAP = 4;
-constexpr int SIDE_HINT_CLEARANCE = 6;
 
 int keyboardGap(const ThemeMetrics& metrics) { return std::max(metrics.keyboardKeySpacing, KEYBOARD_MIN_GAP); }
 
@@ -544,12 +543,14 @@ KeyboardEntryActivity::InputFieldTouchTarget KeyboardEntryActivity::inputFieldTo
 int KeyboardEntryActivity::textFieldMargin() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int width = renderer.getScreenWidth();
-  int available = width;
-  if (deviceUsesSideButtonHintGutters(gpio)) available -= 2 * metrics.sideButtonHintsWidth;
+  const bool showSideHints = UITheme::shouldShowSideButtonHints(renderer);
+  const int sideHints = showSideHints && deviceHasEdgeSideButtons(gpio) ? metrics.sideButtonHintsWidth : 0;
+  const int available = width - 2 * sideHints;
   const int legacy = (width - available * metrics.keyboardTextFieldWidthPercent / 100) / 2;
-  const auto edges = renderer.getViewableInsets().rotated(static_cast<unsigned>(renderer.getOrientation())).edges;
-  const int sideHints = deviceUsesSideButtonHintGutters(gpio) ? metrics.sideButtonHintsWidth : 0;
-  return std::max(legacy, static_cast<int>(std::max(edges[1], edges[3])) + sideHints);
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  // Leave room for the cursor serifs beside the rotated front-button labels.
+  const int clearance = !mappedInput.hasTouchHardware() && !showSideHints ? keyboardGap(metrics) : sideHints;
+  return std::max(legacy, std::max(safe.x, width - safe.x - safe.width) + clearance);
 }
 
 fui::Rect KeyboardEntryActivity::keyboardRect() const {
@@ -810,7 +811,8 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const auto pageWidth = renderer.getScreenWidth();
   const auto& metrics = UITheme::getInstance().getMetrics();
 
-  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
+  const auto safeArea = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safeArea);
   if (mappedInput.hasTouchHardware()) {
     TouchHeaderBackButton::draw(renderer, header, title.c_str(), false);
   } else {
@@ -818,8 +820,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   }
 
   const int lineHeight = inputLineHeight;
-  const int inputStartY = TouchHeaderBackButton::contentTop(renderer, mappedInput) + metrics.verticalSpacing +
-                          metrics.verticalSpacing * 4 + metrics.keyboardVerticalOffset;
+  const int inputStartY = header.y + header.height + metrics.verticalSpacing * 5 + metrics.keyboardVerticalOffset;
   int inputHeight = 0;
 
   std::string displayText = displayTextForCurrentState();
@@ -983,14 +984,8 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const fui::Rect kbRect = keyboardRect();
   const int keysHeight = std::min(keyboardKeysHeight(metrics, currentLayout().rowCount, mappedInput.hasTouchHardware()),
                                   static_cast<int>(kbRect.height));
-  const auto orientation = renderer.getOrientation();
-  const bool sideHintsOverlapKeys =
-      deviceUsesSideButtonHintGutters(gpio) && (orientation == GfxRenderer::Orientation::LandscapeClockwise ||
-                                                orientation == GfxRenderer::Orientation::LandscapeCounterClockwise);
-  const int sideInset = sideHintsOverlapKeys ? metrics.sideButtonHintsWidth + SIDE_HINT_CLEARANCE : 0;
-  const fui::Rect keysRect{static_cast<int16_t>(kbRect.x + sideInset),
-                           static_cast<int16_t>(kbRect.y + (kbRect.height - keysHeight) / 2),
-                           static_cast<int16_t>(kbRect.width - 2 * sideInset), static_cast<int16_t>(keysHeight)};
+  const fui::Rect keysRect{kbRect.x, static_cast<int16_t>(kbRect.y + (kbRect.height - keysHeight) / 2), kbRect.width,
+                           static_cast<int16_t>(keysHeight)};
 
   const int tipsLh = renderer.getLineHeight(SMALL_FONT_ID);
   const int underlineBottom = inputStartY + inputHeight + lineHeight + metrics.verticalSpacing + 4;
@@ -1132,8 +1127,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   props.background = fui::Paint::none();
   // Fingers land low on the bottom row (occlusion) and there is no key below
   // to catch the miss — extend its hit band down to the button hints bar.
-  const auto safeBottom = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int calibratedBottom = safeBottom.y + safeBottom.height;
+  const int calibratedBottom = safeArea.y + safeArea.height;
   props.bottomHitOverflow = static_cast<int16_t>(std::max(0, calibratedBottom - keysRect.bottom()));
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
   // The pinned SDK uses a property. Newer SDKs select BlackFill at compile time.

@@ -1334,7 +1334,7 @@ void FileBrowserActivity::listScreen(UiApp::ScreenType& screen, void* user) {
 }
 
 bool FileBrowserActivity::showsSideButtonHints() const {
-  return mode == Mode::PickDirectory && !mappedInput.hasTouchHardware() && entryCount() > 0;
+  return mode == Mode::PickDirectory && UITheme::shouldShowSideButtonHints(renderer) && entryCount() > 0;
 }
 
 Rect FileBrowserActivity::listHeaderRect() const {

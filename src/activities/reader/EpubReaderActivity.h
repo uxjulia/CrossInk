@@ -27,6 +27,7 @@
 #include "BookPageEstimate.h"
 #include "BookReadingSpeed.h"
 #include "BookReadingStats.h"
+#include "BookSearchSelection.h"
 #include "BookmarkStore.h"
 #include "DailyReadingStats.h"
 #include "DeferredGrayscale.h"
@@ -419,6 +420,25 @@ class EpubReaderActivity final : public Activity {
   bool touchReaderPreviewAllocationAttempted = false;
 #endif
   uint16_t pendingClippingIndex = UINT16_MAX;
+  // Kept across a search result jump so Back from the chapter can show the same matches again.
+  BookSearchSelection bookSearchSelection;
+  // True from a search-result jump until the user turns a page or starts a new search;
+  // tells drawSearchHighlight() whether to look for the matched word on the current page.
+  std::atomic<bool> searchPreview{false};
+  void endSearchPreview();
+  // Retained for stepping and reopening the list.
+  std::string searchHighlightQuery;
+  // A search jump landed in a chapter that was still loading; resolveSearchHighlightOnJump()
+  // runs once that chapter's section is ready, instead of right away like a same-chapter jump.
+  bool pendingSearchHighlightResolve = false;
+  // Where the user was right before the first jump of the current search session (see
+  // captureSearchOrigin()/returnToSearchOrigin()). Only meaningful while a search session is
+  // active (searchPreview, or bookSearchSelection.listHits still held for reopening).
+  uint16_t searchOriginPage = 0;
+  uint16_t searchOriginSpine = 0;
+  int searchOriginPercent = 0;
+  uint16_t searchStartWord = 0;
+  uint8_t searchWordCount = 0;
   bool pendingScreenshot = false;
   void takePendingScreenshot();
   static constexpr uint32_t NO_PENDING_SAVE_ERROR = static_cast<uint32_t>(StrId::_COUNT);
@@ -607,6 +627,13 @@ class EpubReaderActivity final : public Activity {
   bool ensureGrayscaleStripScratch();
   void releaseGrayscaleStripScratch(bool force = false);
   void drawClippingHighlights(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft) const;
+  void drawSearchHighlight(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft) const;
+  void resolveSearchHighlightOnJump(Section& section);
+  void jumpToSearchHit(const BookmarkResult& bm, bool resolveHighlight = true);
+  void stepSearchResult(bool forward);
+  void openSearchResultsList();
+  void captureSearchOrigin();
+  void returnToSearchOrigin();
   void renderStatusBar(bool onlyChapterCountBars = false) const;
   void refreshChapterCountStatusBars();
   int lastPresentedSpine = -1;

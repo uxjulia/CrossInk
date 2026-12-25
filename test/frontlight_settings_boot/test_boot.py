@@ -143,6 +143,10 @@ def run(cxx, arduinojson):
             [action['INCREASE_BRIGHTNESS']] * 4,  # Edge actions may share assignments.
             [255, action['NOT_SET'], action['HOME_READER'], action['DECREASE_FONT_SIZE']],
         ]
+        for direction in range(4):
+            swipe = [action['NOT_SET']] * 4
+            swipe[direction] = action['SEARCH_BOOK']
+            fixtures.append(swipe)
         edge_keys = ['leftEdgeUp', 'leftEdgeDown', 'rightEdgeUp', 'rightEdgeDown']
         two_keys = ['twoFingerSwipeUp', 'twoFingerSwipeDown', 'twoFingerSwipeLeft', 'twoFingerSwipeRight']
         boots = 0
@@ -150,7 +154,7 @@ def run(cxx, arduinojson):
             for light in ('on', 'off', 'charging'):
                 for values in fixtures:
                     saved = dict(zip(edge_keys, values))
-                    saved.update(zip(two_keys, fixtures[0]))
+                    saved.update(zip(two_keys, values if action['SEARCH_BOOK'] in values else fixtures[0]))
                     path = work / 'settings.json'
                     path.write_text(json.dumps(saved))
                     expected = dict(saved)
