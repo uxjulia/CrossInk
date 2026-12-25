@@ -32,12 +32,16 @@ class HalFile {
   }
   size_t write(const void* data, size_t length) {
     if (!open_) return 0;
+    if (writeCalls_) ++*writeCalls_;
+    if (failWrites_) return 0;
     bytes_->resize(std::max(bytes_->size(), position_ + length));
     std::memcpy(bytes_->data() + position_, data, length);
     position_ += length;
     return length;
   }
-  void markOpen(std::vector<uint8_t>& bytes) {
+  void markOpen(std::vector<uint8_t>& bytes, size_t* writeCalls = nullptr, bool failWrites = false) {
+    writeCalls_ = writeCalls;
+    failWrites_ = failWrites;
     bytes_ = &bytes;
     position_ = 0;
     open_ = true;
@@ -46,18 +50,22 @@ class HalFile {
  private:
   std::vector<uint8_t>* bytes_ = nullptr;
   bool open_ = false;
+  size_t* writeCalls_ = nullptr;
+  bool failWrites_ = false;
   size_t position_ = 0;
 };
 
 struct TestStorage {
   int writeOpens = 0;
   int readOpens = 0;
+  size_t writeCalls = 0;
+  bool failWrites = false;
   std::vector<uint8_t> bytes;
 
   bool openFileForWrite(const char*, const std::string&, HalFile& file) {
     writeOpens++;
     bytes.clear();
-    file.markOpen(bytes);
+    file.markOpen(bytes, &writeCalls, failWrites);
     return true;
   }
   bool openFileForRead(const char*, const std::string&, HalFile& file) {

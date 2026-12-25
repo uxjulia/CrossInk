@@ -37,6 +37,7 @@ constexpr char MEDIA_TYPE_CSS[] = "text/css";
 constexpr char MEDIA_TYPE_IMAGE_PREFIX[] = "image/";
 constexpr char itemCacheFile[] = "/.items.bin";
 constexpr size_t ITEM_INDEX_ARENA_SLAB_BYTES = 4096;
+constexpr size_t ITEM_STORE_BUFFER_BYTES = 2048;
 
 bool startsWithImageMediaType(const std::string& mediaType) {
   constexpr size_t prefixLen = sizeof(MEDIA_TYPE_IMAGE_PREFIX) - 1;
@@ -137,6 +138,15 @@ bool readItemIdMatches(HalFile& file, const std::string& targetId, bool& matches
   return true;
 }
 }  // namespace
+
+void ContentOpfParser::finishItemStore() {
+  if (itemsOut && !itemsOut->flush()) {
+    LOG_ERR("COF", "Failed writing manifest items");
+    parseFailed = true;
+    if (parser) XML_StopParser(parser, XML_FALSE);
+  }
+  itemsOut.reset();
+}
 
 bool ContentOpfParser::appendItemIndexEntry(const ItemIndexEntry& entry) {
   if (!itemIndexTail || itemIndexTail->count == ITEM_INDEX_CHUNK_CAPACITY) {
@@ -271,6 +281,7 @@ ContentOpfParser::~ContentOpfParser() {
   if (metadataOnly) {
     return;
   }
+  finishItemStore();
   if (tempItemStore) {
     tempItemStore.close();
   }
@@ -406,14 +417,20 @@ void XMLCALL ContentOpfParser::startElement(void* userData, const XML_Char* name
 
   if (self->state == IN_PACKAGE && isOpfElement(name, "manifest")) {
     self->state = IN_MANIFEST;
+    self->finishItemStore();
     if (!Storage.openFileForWrite("COF", self->cachePath + itemCacheFile, self->tempItemStore)) {
-      LOG_ERR("COF", "Couldn't open temp items file for writing. This is probably going to be a fatal error.");
+      LOG_ERR("COF", "Couldn't open temp items file for writing");
+      self->parseFailed = true;
+      XML_StopParser(self->parser, XML_FALSE);
+    } else {
+      self->itemsOut.emplace(self->tempItemStore, ITEM_STORE_BUFFER_BYTES);
     }
     return;
   }
 
   if (self->state == IN_PACKAGE && isOpfElement(name, "spine")) {
     self->state = IN_SPINE;
+    self->finishItemStore();
     if (!Storage.openFileForRead("COF", self->cachePath + itemCacheFile, self->tempItemStore)) {
       LOG_ERR("COF", "Couldn't open temp items file for reading. This is probably going to be a fatal error.");
     }
@@ -427,6 +444,7 @@ void XMLCALL ContentOpfParser::startElement(void* userData, const XML_Char* name
 
   if (self->state == IN_PACKAGE && isOpfElement(name, "guide")) {
     self->state = IN_GUIDE;
+    self->finishItemStore();
     // TODO Remove print
     if (!Storage.openFileForRead("COF", self->cachePath + itemCacheFile, self->tempItemStore)) {
       LOG_ERR("COF", "Couldn't open temp items file for reading. This is probably going to be a fatal error.");
@@ -513,11 +531,11 @@ void XMLCALL ContentOpfParser::startElement(void* userData, const XML_Char* name
     }
 
     // Record index entry for fast lookup later
-    if (self->tempItemStore) {
+    if (self->itemsOut) {
       ItemIndexEntry entry;
       entry.idHash = fnvHash(itemId);
       entry.idLen = static_cast<uint16_t>(itemId.size());
-      entry.fileOffset = static_cast<uint32_t>(self->tempItemStore.position());
+      entry.fileOffset = static_cast<uint32_t>(self->itemsOut->position());
       if (!self->appendItemIndexEntry(entry)) {
         LOG_ERR("COF", "Manifest index arena OOM at %zu items", self->itemIndexCount);
         self->parseFailed = true;
@@ -531,10 +549,12 @@ void XMLCALL ContentOpfParser::startElement(void* userData, const XML_Char* name
 
     // Write manifest rows down to SD card. The full ID makes hash collisions
     // safe while the in-memory index keeps idref lookup fast.
-    serialization::writePod(self->tempItemStore, fnvHash(itemId));
-    serialization::writePod(self->tempItemStore, static_cast<uint16_t>(itemId.size()));
-    serialization::writeString(self->tempItemStore, itemId);
-    serialization::writeString(self->tempItemStore, href);
+    if (self->itemsOut) {
+      serialization::writePod(*self->itemsOut, fnvHash(itemId));
+      serialization::writePod(*self->itemsOut, static_cast<uint16_t>(itemId.size()));
+      serialization::writeString(*self->itemsOut, itemId);
+      serialization::writeString(*self->itemsOut, href);
+    }
 
     if (itemId == self->coverItemId) {
       // Some EPUBs set meta name="cover" to an XHTML wrapper item.
@@ -690,6 +710,7 @@ void XMLCALL ContentOpfParser::endElement(void* userData, const XML_Char* name) 
 
   if (self->state == IN_MANIFEST && isOpfElement(name, "manifest")) {
     self->state = IN_PACKAGE;
+    self->finishItemStore();
     self->tempItemStore.close();
     return;
   }

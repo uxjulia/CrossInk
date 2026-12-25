@@ -31,20 +31,32 @@ class BufferedFileWriter {
   BufferedFileWriter(const BufferedFileWriter&) = delete;
   BufferedFileWriter& operator=(const BufferedFileWriter&) = delete;
 
-  void write(const void* src, const size_t len) {
+  void write(const void* src, size_t len) {
     pos += len;
     const auto* p = static_cast<const uint8_t*>(src);
-    if (fill + len > cap) {
-      flushBuffer();
-    }
-    if (len >= cap) {  // also the cap == 0 passthrough
+    if (cap == 0) {  // passthrough
       okFlag &= file.write(p, len) == len;
       return;
     }
     // Typed local: cppcheck misreads unique_ptr<uint8_t[]>::get() arithmetic as void*.
     uint8_t* const data = buf.get();
-    memcpy(data + fill, p, len);
-    fill += len;
+    // Fill the buffer completely before each transfer. A file written from its
+    // start then stays sector aligned, so no transfer has to split a sector.
+    while (len > 0) {
+      if (fill == 0 && len >= cap) {  // whole blocks need no copy
+        const size_t blocks = len - len % cap;
+        okFlag &= file.write(p, blocks) == blocks;
+        p += blocks;
+        len -= blocks;
+        continue;
+      }
+      const size_t chunk = std::min(len, cap - fill);
+      memcpy(data + fill, p, chunk);
+      p += chunk;
+      fill += chunk;
+      len -= chunk;
+      if (fill == cap) flushBuffer();
+    }
   }
 
   // Logical write position (bytes written since the file was opened).

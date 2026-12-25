@@ -227,9 +227,10 @@ bool BookMetadataCache::beginTocPass() {
       spineFile.close();
       return false;
     }
+    serialization::BufferedFileReader spineIn(spineFile, BUILD_IO_BUFFER_SIZE);
     for (int i = 0; i < spineCount; i++) {
       SpineEntry entry;
-      if (!readSpineEntryChecked(spineFile, entry, spineFileSize)) {
+      if (!readSpineEntryChecked(spineIn, entry, spineFileSize)) {
         LOG_ERR("BMC", "Could not read spine tmp entry %d", i);
         buildIoFailure = true;
         spineHrefIndex.resetStorage();
@@ -248,7 +249,7 @@ bool BookMetadataCache::beginTocPass() {
               [](const SpineHrefIndexEntry& a, const SpineHrefIndexEntry& b) {
                 return a.hrefHash < b.hrefHash || (a.hrefHash == b.hrefHash && a.hrefLen < b.hrefLen);
               });
-    if (spineFile.position() != spineFileSize || !spineFile.seek(0)) {
+    if (spineIn.position() != spineFileSize || !spineFile.seek(0)) {
       LOG_ERR("BMC", "Spine tmp file has an invalid size or cannot be rewound");
       buildIoFailure = true;
       spineHrefIndex.resetStorage();

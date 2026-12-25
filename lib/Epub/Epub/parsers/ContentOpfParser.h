@@ -1,9 +1,11 @@
 #pragma once
 #include <Arena.h>
+#include <BufferedFile.h>
 #include <Print.h>
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "Epub.h"
@@ -38,6 +40,8 @@ class ContentOpfParser final : public Print {
   const bool metadataOnly;
   bool metadataComplete = false;
   HalFile tempItemStore;
+  // Manifest rows are small and alternate with ZIP reads; see BufferedFile.h.
+  std::optional<serialization::BufferedFileWriter> itemsOut;
   std::string coverItemId;
   Arena itemIndexArena;
   bool parseFailed = false;
@@ -96,6 +100,7 @@ class ContentOpfParser final : public Print {
   size_t itemIndexCount = 0;
   size_t itemIndexChunkCount = 0;
 
+  void finishItemStore();
   bool appendItemIndexEntry(const ItemIndexEntry& entry);
   void sortItemIndexChunks();
   bool findItemHref(const std::string& idref, std::string& href);

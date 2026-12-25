@@ -94,6 +94,19 @@ TEST_P(BufferedFileTest, FailedExternalSeekPreservesUnreadData) {
 
 INSTANTIATE_TEST_SUITE_P(BufferSizes, BufferedFileTest, testing::Values(0U, 1U, 4U, 16U));
 
+TEST(BufferedFile, EveryTransferButTheLastIsAWholeBuffer) {
+  HalFile file;
+  BufferedFileWriter writer(file, 16);
+  for (int i = 0; i < 10; ++i) {
+    writer.write("abcde", 5);
+    EXPECT_EQ(file.bytes.size() % 16, 0U);
+  }
+  EXPECT_EQ(file.writes, 3);
+  ASSERT_TRUE(writer.flush());
+  EXPECT_EQ(file.bytes.size(), 50U);
+  EXPECT_EQ(file.writes, 4);
+}
+
 TEST(BufferedFile, BufferedSeekAvoidsDeviceSeekAndExternalSeekInvalidatesWindow) {
   HalFile file;
   file.bytes = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};

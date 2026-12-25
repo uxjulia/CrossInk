@@ -360,3 +360,37 @@ TEST(ContentOpfParserMetadata, SyncIdentifierPrefixesAndBounds) {
   parse(bounded, huge);
   EXPECT_TRUE(bounded.isbn.empty());
 }
+
+TEST(ContentOpfParserMetadata, ResolvesEverySpineItemWhenTheManifestSpansManyBufferedWrites) {
+  Storage = {};
+  std::string xml = "<package><manifest>";
+  for (int i = 0; i < 300; ++i) {
+    const auto n = std::to_string(i);
+    xml += "<item id=\"item-" + n + "\" href=\"text/part-" + n + ".xhtml\" media-type=\"application/xhtml+xml\"/>";
+  }
+  xml += "</manifest><spine>";
+  // The last rows are still buffered when the manifest closes.
+  for (int i = 299; i >= 0; --i) xml += "<itemref idref=\"item-" + std::to_string(i) + "\"/>";
+  xml += "</spine></package>";
+  BookMetadataCache cache;
+  ContentOpfParser parser(kMissingCachePath, kContentPath, xml.size(), &cache);
+  parse(parser, xml);
+  ASSERT_EQ(cache.spine.size(), 300u);
+  RecordProperty("manifest_write_calls", static_cast<int>(Storage.writeCalls));
+  EXPECT_EQ(Storage.writeCalls, (Storage.bytes.size() + 2047) / 2048);
+  EXPECT_LT(Storage.writeCalls, 10u);
+  for (int i = 0; i < 300; ++i) EXPECT_EQ(cache.spine[i], "OPS/text/part-" + std::to_string(299 - i) + ".xhtml");
+}
+
+TEST(ContentOpfParserMetadata, RejectsManifestWhenBufferedWriteFails) {
+  Storage = {};
+  Storage.failWrites = true;
+  const std::string xml =
+      R"(<package><manifest><item id="one" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="one"/></spine></package>)";
+  BookMetadataCache cache;
+  ContentOpfParser parser(kMissingCachePath, kContentPath, xml.size(), &cache);
+  ASSERT_TRUE(parser.setup());
+  EXPECT_EQ(parser.write(reinterpret_cast<const uint8_t*>(xml.data()), xml.size()), 0u);
+  EXPECT_TRUE(cache.spine.empty());
+  Storage = {};
+}
