@@ -128,7 +128,7 @@ bool Page::serialize(Print& file) const {
   return serialization::tryWritePod(file, marker);
 }
 
-std::unique_ptr<Page> Page::deserialize(FsFile& file) {
+std::unique_ptr<Page> Page::deserialize(FsFile& file, bool) {
   uint32_t marker = 0;
   if (!serialization::tryReadPod(file, marker) || marker != 0x50414745) return nullptr;
   return std::make_unique<Page>();

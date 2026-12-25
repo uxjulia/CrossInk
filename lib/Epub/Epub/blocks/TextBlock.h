@@ -69,7 +69,10 @@ class TextBlock final : public Block {
   static constexpr size_t wordSpacesBytes(const uint16_t wordCount) { return (wordCount + 7U) / 8U; }
   static size_t arenaSize(uint16_t wordCount, bool hasFocus, bool hasGuideDots, bool hasWordFlags, bool hasWordSpaces,
                           uint16_t textBytes, bool hasWordSizes = false, bool hasSourceRanges = false);
-  void bindArenaPointers();
+  // Prerendered lines may pack the words directly after the TextBlock.
+  // Ordinary lines own a separate arena.
+  const uint8_t* arenaData() const { return arena ? arena.get() : reinterpret_cast<const uint8_t*>(this + 1); }
+  void bindArenaPointers(uint8_t* base);
 
  public:
   static constexpr uint8_t WORD_FLAG_BACKGROUND_BLACK = 0x01;
@@ -158,5 +161,5 @@ class TextBlock final : public Block {
  public:
   BlockType getType() override { return TEXT_BLOCK; }
   bool serialize(Print& file) const;
-  static std::unique_ptr<TextBlock> deserialize(HalFile& file);
+  static std::shared_ptr<TextBlock> deserialize(HalFile& file, bool preferPsramText = false);
 };

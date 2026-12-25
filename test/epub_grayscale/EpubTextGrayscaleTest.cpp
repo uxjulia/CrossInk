@@ -1448,3 +1448,48 @@ TEST(EpubTextGrayscaleTest, SmallCapsKeepsLightCoverageAndMonochromeFootprint) {
   for (int y = 15; y < 18; ++y)
     for (int x = 10; x < 13; ++x) EXPECT_EQ(renderer.isPixelBlack(x, y), x >= 12 || y >= 17) << x << ',' << y;
 }
+
+TEST(EpubTextGrayscaleTest, PrerenderLinesUsePsramAndSurvivePartialAllocationFailure) {
+  fakeheap::reset();
+  Page page;
+  const std::vector<std::string> words{"First", "second"};
+  const std::vector<int16_t> positions{0, 42};
+  const std::vector<EpdFontFamily::Style> styles{EpdFontFamily::REGULAR, EpdFontFamily::BOLD};
+  const std::vector<TextBlock::SourceRange> ranges{{12, 17}, {18, 24}};
+  for (int y : {10, 35}) {
+    auto block = std::shared_ptr<TextBlock>(new TextBlock(words, positions, styles, {}, {}, {}, {}, {}, BlockStyle{},
+                                                          {"ruby", ""}, {}, "", 0, {2, 4}, ranges));
+    page.elements.push_back(std::make_unique<PageLine>(block, 5, y));
+  }
+  auto data = std::make_shared<HostFileData>();
+  HalFile file(data);
+  ASSERT_TRUE(page.serialize(file));
+  ASSERT_TRUE(file.seek(0));
+  ASSERT_TRUE(Page::deserialize(file));
+  EXPECT_EQ(fakeheap::external.attempts, 0u);
+  fakeheap::external.failOnAttempt = 2;
+  ASSERT_TRUE(file.seek(0));
+  auto loaded = Page::deserialize(file, true);
+  ASSERT_TRUE(loaded);
+  ASSERT_EQ(loaded->elements.size(), 2u);
+  auto first = static_cast<PageLine&>(*loaded->elements[0]).getBlock();
+  ASSERT_TRUE(fakeheap::live.contains(first.get()));
+  EXPECT_TRUE(fakeheap::live.at(first.get()).external);
+  EXPECT_FALSE(fakeheap::live.contains(static_cast<PageLine&>(*loaded->elements[1]).getBlock().get()));
+  auto copy = std::make_shared<HostFileData>();
+  HalFile output(copy);
+  ASSERT_TRUE(loaded->serialize(output));
+  EXPECT_EQ(data->bytes, copy->bytes);
+  loaded.reset();
+  EXPECT_STREQ(first->wordText(1), "second");
+  EXPECT_EQ(first->wordXpos(1), 42);
+  EXPECT_EQ(first->wordSourceRange(1).start, 18u);
+  EXPECT_EQ(first->getRubyTexts().front(), "ruby");
+  first.reset();
+  EXPECT_TRUE(fakeheap::live.empty());
+
+  data->bytes.resize(data->bytes.size() / 2);
+  ASSERT_TRUE(file.seek(0));
+  EXPECT_FALSE(Page::deserialize(file, true));
+  EXPECT_TRUE(fakeheap::live.empty());
+}

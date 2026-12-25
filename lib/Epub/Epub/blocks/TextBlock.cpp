@@ -91,8 +91,7 @@ size_t TextBlock::arenaSize(const uint16_t wordCount, const bool hasFocus, const
          (hasSourceRanges ? static_cast<size_t>(wordCount) * sizeof(SourceRange) : 0);
 }
 
-void TextBlock::bindArenaPointers() {
-  uint8_t* base = arena.get();
+void TextBlock::bindArenaPointers(uint8_t* base) {
   const size_t wc = numWords;
   if (sourceRangesPresent) {
     sourceRangesArr = reinterpret_cast<const SourceRange*>(base);
@@ -247,7 +246,7 @@ TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<in
     isValid = false;
     return;
   }
-  bindArenaPointers();
+  bindArenaPointers(arena.get());
   if (sourceRangesPresent) {
     // Runtime-sized metadata shares the existing arena: eight bytes per word,
     // without another allocation for every rendered line.
@@ -604,7 +603,7 @@ bool TextBlock::serialize(Print& file) const {
   if (numWords > 0) {
     const size_t size = arenaSize(numWords, focusPresent, guideDotsPresent, wordFlagsPresent, wordSpacesPresent,
                                   textBytes, wordSizesPresent, sourceRangesPresent);
-    if (file.write(arena.get(), size) != size) {
+    if (file.write(arenaData(), size) != size) {
       LOG_ERR("TXB", "Serialization failed: arena write (%u bytes)", static_cast<uint32_t>(size));
       return false;
     }
@@ -645,7 +644,7 @@ bool TextBlock::serialize(Print& file) const {
          serialization::tryWritePod(file, blockStyle.ruledTextOffset);
 }
 
-std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
+std::shared_ptr<TextBlock> TextBlock::deserialize(HalFile& file, const bool preferPsramText) {
   uint16_t wc = 0;
   uint8_t hasFocus = 0;
   uint8_t hasGuideDots = 0;
@@ -680,11 +679,49 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
     return nullptr;
   }
 
-  std::unique_ptr<TextBlock> block(new (std::nothrow) TextBlock());
-  if (!block) {
-    LOG_ERR("TXB", "Deserialization failed: could not allocate TextBlock");
-    return nullptr;
+  const size_t size = arenaSize(wc, hasFocus, hasGuideDots, hasWordFlags, hasWordSpaces, textBytes, hasWordSizes,
+                                (hasSourceRanges & 1) != 0);
+  if (wc > 0) {
+    const int remaining = file.available();
+    if (remaining < 0 || static_cast<size_t>(remaining) < size) {
+      LOG_ERR("TXB", "Deserialization failed: truncated arena (%u bytes needed, %d available)",
+              static_cast<uint32_t>(size), remaining);
+      return nullptr;
+    }
   }
+
+  // Keep the speculative line and words in one aligned allocation. Wait
+  // until all input is validated before creating the shared ownership record.
+  auto freePacked = [](TextBlock* value) {
+    value->~TextBlock();
+    HeapByteBufferDeleter{}(reinterpret_cast<uint8_t*>(value));
+  };
+  std::unique_ptr<TextBlock, decltype(freePacked)> packed(nullptr, freePacked);
+  std::unique_ptr<TextBlock> ordinary;
+  uint8_t* words = nullptr;
+  if (preferPsramText && wc > 0) {
+    auto storage = makeAlignedByteBufferNoThrow(sizeof(TextBlock) + size, MemoryPool::Psram);
+    if (storage) {
+      words = storage.get() + sizeof(TextBlock);
+      packed.reset(::new (storage.release()) TextBlock());
+    }
+  }
+  if (!packed) {
+    ordinary.reset(new (std::nothrow) TextBlock());
+    if (!ordinary) {
+      LOG_ERR("TXB", "Deserialization failed: could not allocate TextBlock");
+      return nullptr;
+    }
+    if (wc > 0) {
+      ordinary->arena = makeUniqueNoThrow<uint8_t[]>(size);
+      if (!ordinary->arena) {
+        LOG_ERR("TXB", "OOM: arena %u bytes", static_cast<uint32_t>(size));
+        return nullptr;
+      }
+      words = ordinary->arena.get();
+    }
+  }
+  auto* block = packed ? packed.get() : ordinary.get();
   block->numWords = wc;
   block->textBytes = textBytes;
   block->focusPresent = hasFocus != 0;
@@ -698,25 +735,11 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
   block->characterSpacing = characterSpacing;
 
   if (wc > 0) {
-    const size_t size =
-        arenaSize(wc, block->focusPresent, block->guideDotsPresent, block->wordFlagsPresent, block->wordSpacesPresent,
-                  textBytes, block->wordSizesPresent, block->sourceRangesPresent);
-    const int remaining = file.available();
-    if (remaining < 0 || static_cast<size_t>(remaining) < size) {
-      LOG_ERR("TXB", "Deserialization failed: truncated arena (%u bytes needed, %d available)",
-              static_cast<uint32_t>(size), remaining);
-      return nullptr;
-    }
-    block->arena = makeUniqueNoThrow<uint8_t[]>(size);
-    if (!block->arena) {
-      LOG_ERR("TXB", "OOM: arena %u bytes", static_cast<uint32_t>(size));
-      return nullptr;
-    }
-    if (file.read(block->arena.get(), size) != static_cast<int>(size)) {
+    if (file.read(words, size) != static_cast<int>(size)) {
       LOG_ERR("TXB", "Deserialization failed: arena read (%u bytes)", static_cast<uint32_t>(size));
       return nullptr;
     }
-    block->bindArenaPointers();
+    block->bindArenaPointers(words);
 
     if (block->sourceRangesPresent) {
       for (uint16_t i = 0; i < wc; ++i) {
@@ -830,5 +853,6 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
     return nullptr;
   }
 
-  return block;
+  if (packed) return packed;
+  return ordinary;
 }

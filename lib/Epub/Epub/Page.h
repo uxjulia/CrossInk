@@ -49,7 +49,7 @@ class PageLine final : public PageElement {
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, bool foregroundBlack = true) override;
   bool serialize(Print& file) override;
   PageElementTag getTag() const override { return TAG_PageLine; }
-  static std::unique_ptr<PageLine> deserialize(FsFile& file);
+  static std::unique_ptr<PageLine> deserialize(FsFile& file, bool preferPsramText = false);
 };
 
 // New PageImage class
@@ -271,7 +271,7 @@ class Page {
   bool forEachTextLine(PageTextLineVisitor visitor, void* context) const;
   bool hasRecoverableUnshapedText(const GfxRenderer& renderer, int fontId) const;
   bool serialize(Print& file) const;
-  static std::unique_ptr<Page> deserialize(FsFile& file);
+  static std::unique_ptr<Page> deserialize(FsFile& file, bool preferPsramText = false);
 
   // Return the fixed-point page units protected by images on this page. Text
   // pages return zero; image-only pages are one full page (256 units), while

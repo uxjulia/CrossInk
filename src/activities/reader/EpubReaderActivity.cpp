@@ -9890,7 +9890,7 @@ void EpubReaderActivity::prerenderAdjacentPage(const int target, const int fontI
     if (!prerenderBw) return;
     prerenderBwBytes = bytes;
   }
-  auto page = section->loadPage(target);
+  auto page = section->loadPage(target, /*preferPsramText=*/true);
   auto* fonts = renderer.getFontCacheManager();
   if (!page || !fonts || page->hasImages() || !page->hasText()) return;
   auto scope = fonts->createPrewarmScope();

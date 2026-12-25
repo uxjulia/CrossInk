@@ -132,7 +132,7 @@ bool PageLine::serialize(Print& file) {
   return block->serialize(file);
 }
 
-std::unique_ptr<PageLine> PageLine::deserialize(FsFile& file) {
+std::unique_ptr<PageLine> PageLine::deserialize(FsFile& file, const bool preferPsramText) {
   int16_t xPos;
   int16_t yPos;
   if (!serialization::tryReadPod(file, xPos) || !serialization::tryReadPod(file, yPos)) {
@@ -140,7 +140,7 @@ std::unique_ptr<PageLine> PageLine::deserialize(FsFile& file) {
     return nullptr;
   }
 
-  auto tb = TextBlock::deserialize(file);
+  auto tb = TextBlock::deserialize(file, preferPsramText);
   if (!tb) {
     LOG_ERR("PGE", "Deserialization failed: PageLine text block was invalid");
     return nullptr;
@@ -1005,7 +1005,7 @@ bool Page::serialize(Print& file) const {
   return serialization::tryWritePod(file, fittedLineSpacingTenths);
 }
 
-std::unique_ptr<Page> Page::deserialize(FsFile& file) {
+std::unique_ptr<Page> Page::deserialize(FsFile& file, const bool preferPsramText) {
   auto* rawPage = new (std::nothrow) Page();
   if (!rawPage) {
     LOG_ERR("PGE", "Deserialization failed: could not allocate Page");
@@ -1037,7 +1037,7 @@ std::unique_ptr<Page> Page::deserialize(FsFile& file) {
     }
 
     if (tag == TAG_PageLine) {
-      auto pl = PageLine::deserialize(file);
+      auto pl = PageLine::deserialize(file, preferPsramText);
       if (!pl) {
         return nullptr;
       }
