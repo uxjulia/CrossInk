@@ -35,7 +35,7 @@ inline constexpr uint32_t CLIX_UNKNOWN_SERIES_POSITION = 0xFFFFFFFFu;
 // Bump when the fold or a permutation's sort key changes.
 // Forces fold and ranks to be rebuilt while firstSeen values are preserved, so
 // arrival history survives.
-inline constexpr uint8_t CLIX_FOLD_VERSION = 3;
+inline constexpr uint8_t CLIX_FOLD_VERSION = 4;
 
 inline constexpr uint32_t CLIX_ALIGN = 512;
 inline constexpr size_t CLIX_FOLD_BYTES = 96;
@@ -105,7 +105,7 @@ struct ClixRecord {
   uint8_t authorKeyLen;
   uint8_t metadataStatus;
   char fold[CLIX_FOLD_BYTES];
-  char authorKey[CLIX_AUTHOR_KEY_BYTES];
+  char authorKey[CLIX_AUTHOR_KEY_BYTES];  // marker + 64-bit fingerprint, not identity
   uint32_t modificationTime;
 };
 static_assert(sizeof(ClixRecord) == 128, "ClixRecord must be exactly 128 bytes");

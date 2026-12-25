@@ -873,6 +873,100 @@ TEST_F(LibraryBuilderTest, MetadataModeChangesInvalidateCachedMetadata) {
   EXPECT_EQ(fake::parses, 2u);
 }
 
+TEST_F(LibraryBuilderTest, UnrelatedAuthorsWithSharedCyrillicPrefixesStaySeparate) {
+  const char* paths[] = {"/a.epub", "/b.epub", "/c.epub", "/d.epub", "/e.epub", "/f.epub", "/g.epub"};
+  const char* names[] = {"Виктор Франкл",
+                         "Виктор Пелевин",
+                         "Александр Валентинович Вампилов",
+                         "Иосиф Александрович Бродский",
+                         "Александр Сергеевич Пушкин",
+                         "Иосиф Александрович Бродский",
+                         "Иосиф Александрович Бродский"};
+  for (size_t i = 0; i < std::size(paths); ++i) {
+    if (i >= 2) fake::add(paths[i]);
+    bookMetadata[paths[i]].author = names[i];
+  }
+  initial();
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  EXPECT_EQ(index.bookCount(), std::size(paths));
+  for (size_t i = 0; i < std::size(paths); ++i) {
+    ClixRecord record{};
+    std::string author;
+    ASSERT_TRUE(recordAtPath(index, paths[i], record));
+    ASSERT_TRUE(index.readAuthor(record, author));
+    EXPECT_EQ(author, names[i]) << paths[i];
+  }
+}
+
+TEST_F(LibraryBuilderTest, CollidingFingerprintDoesNotReplaceAnySourceAuthor) {
+  bookMetadata["/a.epub"].author = "Mary Wollstonecraft";
+  bookMetadata["/b.epub"].author = "Mary Wollstonecroft";
+  initial();
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  ClixRecord a{}, b{};
+  ASSERT_TRUE(recordAtPath(index, "/a.epub", a));
+  ASSERT_TRUE(recordAtPath(index, "/b.epub", b));
+  ASSERT_GT(a.authorKeyLen, 0u);
+  const uint16_t ordinal = index.ordinalForRow(SortOrder::TitleAsc, 0);
+  const uint32_t recordStart = index.header().recordStart;
+  std::string path;
+  ClixRecord first{};
+  ASSERT_TRUE(index.readRecord(ordinal, first));
+  ASSERT_TRUE(index.readPath(first, path));
+  const uint16_t bOrdinal = path == "/b.epub" ? ordinal : index.ordinalForRow(SortOrder::TitleAsc, 1);
+  index.close();
+
+  // Inject a candidate fingerprint collision in the current index. An added
+  // book forces reconciliation and reuse of both existing derived keys.
+  b.authorKeyLen = a.authorKeyLen;
+  memcpy(b.authorKey, a.authorKey, sizeof(b.authorKey));
+  auto& bytes = fake::files[INDEX]->bytes;
+  memcpy(bytes.data() + recordStart + bOrdinal * sizeof(ClixRecord), &b, sizeof(b));
+  fake::add("/c.epub");
+  bookMetadata["/c.epub"].author = "Jane Austen";
+  ASSERT_TRUE(buildLibraryIndex("/", stats, true));
+  ASSERT_TRUE(index.open(INDEX));
+  for (const char* p : {"/a.epub", "/b.epub"}) {
+    ClixRecord record{};
+    std::string author;
+    ASSERT_TRUE(recordAtPath(index, p, record));
+    ASSERT_TRUE(index.readAuthor(record, author));
+    EXPECT_EQ(author, bookMetadata[p].author) << p;
+  }
+}
+
+TEST_F(LibraryBuilderTest, OldAuthorKeyVersionRebuildsWithoutLosingArrival) {
+  bookMetadata["/a.epub"].author = "Виктор Франкл";
+  bookMetadata["/b.epub"].author = "Виктор Пелевин";
+  initial();
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  ClixRecord a{}, b{};
+  ASSERT_TRUE(recordAtPath(index, "/a.epub", a));
+  ASSERT_TRUE(recordAtPath(index, "/b.epub", b));
+  const auto aArrival = a.firstSeen, bArrival = b.firstSeen;
+  index.close();
+  // A stale fold generation must force a rebuild even with unchanged files,
+  // retaining source author metadata and the original arrival positions.
+  fake::files[INDEX]->bytes[offsetof(ClixHeader, foldVersion)] = CLIX_FOLD_VERSION - 1;
+  fake::parses = 0;
+  ASSERT_TRUE(buildLibraryIndex("/", stats, true));
+  EXPECT_EQ(fake::parses, 0u);
+  EXPECT_TRUE(stats.indexReplaced);
+  ASSERT_TRUE(index.open(INDEX));
+  ASSERT_TRUE(recordAtPath(index, "/a.epub", a));
+  ASSERT_TRUE(recordAtPath(index, "/b.epub", b));
+  EXPECT_EQ(a.firstSeen, aArrival);
+  EXPECT_EQ(b.firstSeen, bArrival);
+  std::string author;
+  ASSERT_TRUE(index.readAuthor(a, author));
+  EXPECT_EQ(author, "Виктор Франкл");
+  ASSERT_TRUE(index.readAuthor(b, author));
+  EXPECT_EQ(author, "Виктор Пелевин");
+}
+
 TEST_F(LibraryBuilderTest, RebuildVotesFromSourceAuthorInsteadOfPriorCanonicalAuthor) {
   fake::add("/c.epub");
   bookMetadata["/a.epub"].author = "Victor Hugo";

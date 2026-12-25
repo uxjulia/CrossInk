@@ -31,6 +31,7 @@
 
 ### Fixed
 
+- Keep unrelated authors with similar names separate in the Library, including Cyrillic names (#1055).
 - Enable charging on BOOX Picco units equipped with the AW32001 charger (#1051, FreeInk SDK #287).
 - Resolve incoming EPUB reading positions through the same XHTML parser used for outgoing sync, including nested text and direct body text (adapted from CrossPoint #4897).
 - Include enclosed characters such as ㈱, ㉑, and ㋐ when converting CJK SD fonts from a source font that has them (adapted from CrossPoint #4906).

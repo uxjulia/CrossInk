@@ -714,7 +714,7 @@ bool findPrior(WalkState& st, const uint64_t pathHash, uint32_t& position, uint1
   // An absent author is a fact, not a gap to fill: the row joins the Unknown
   // group rather than borrowing a name from its surroundings.
   const std::string folded = reuseSortKeys ? std::string() : fold(title);
-  const std::string key = reuseSortKeys ? std::string() : authorKey(author);
+  const std::string displayAuthor = cleanPersonName(author);
 
   entry.record.fileSize = fileSize;
   entry.record.modificationTime = modificationTime;
@@ -750,15 +750,25 @@ bool findPrior(WalkState& st, const uint64_t pathHash, uint32_t& position, uint1
   if (!reuseSortKeys) {
     const size_t foldBytes = std::min(folded.size(), CLIX_FOLD_BYTES);
     entry.record.foldLen = static_cast<uint8_t>(utf8SafeTruncateBuffer(folded.data(), static_cast<int>(foldBytes)));
-    entry.record.authorKeyLen = static_cast<uint8_t>(std::min(key.size(), CLIX_AUTHOR_KEY_BYTES));
     memset(entry.record.fold, 0, sizeof(entry.record.fold));
     memset(entry.record.authorKey, 0, sizeof(entry.record.authorKey));
     memcpy(entry.record.fold, folded.data(), entry.record.foldLen);
-    memcpy(entry.record.authorKey, key.data(), entry.record.authorKeyLen);
+    entry.record.authorKeyLen = 0;
+    // The source spelling may already have been clipped by a prior index.
+    // A UTF-8 cut can leave up to three unused bytes, so decline to merge
+    // near-capacity spellings rather than guess from an incomplete author.
+    const std::string key = displayAuthor.size() < STAGE_AUTHOR_BYTES - 3 ? authorKey(displayAuthor) : std::string();
+    if (!key.empty()) {
+      // Keep the 128-byte record stride and fixed-size sort run. A non-FF
+      // marker separates every fingerprint from the missing-author sentinel.
+      static_assert(CLIX_AUTHOR_KEY_BYTES >= 1 + sizeof(uint64_t));
+      entry.record.authorKey[0] = 1;
+      putBigEndian(entry.record.authorKey + 1, clixPathHash(key.data(), key.size()), sizeof(uint64_t));
+      entry.record.authorKeyLen = 1 + sizeof(uint64_t);
+    }
   }
   memcpy(entry.name, name.data(), entry.record.nameLen);
 
-  const std::string displayAuthor = cleanPersonName(author);
   entry.authorLen = static_cast<uint8_t>(utf8SafeTruncateBuffer(
       displayAuthor.data(), static_cast<int>(std::min(displayAuthor.size(), STAGE_AUTHOR_BYTES))));
   memcpy(entry.author, displayAuthor.data(), entry.authorLen);
@@ -1085,9 +1095,9 @@ struct IndexSink {
 // keeps "Lu Xun" and "Natsume Soseki" safe from a forename/surname rule
 // that would confidently get them backwards.
 //
-// Books are sorted by author key into a scratch file so each person's books
-// are contiguous; a group is read once to count spellings and once more to
-// record the winner. The result is CANON_PATH: for each title position, the
+// Books are sorted by author fingerprint into a scratch file so each person's
+// books are contiguous. A group is read once to verify full identities and
+// count spellings and once more to record the winner. The result is CANON_PATH: for each title position, the
 // stage index of the book whose spelling that row displays and sorts by.
 bool writeCanonicalAuthors(StageReader& stage, const uint16_t n, BuildStats& stats, uint32_t& serviceUnits) {
   {
@@ -1146,19 +1156,29 @@ bool writeCanonicalAuthors(StageReader& stage, const uint16_t n, BuildStats& sta
       }
       // A run of one has nothing to reconcile, and the unknown-author run (key
       // all 0xFF) must not be collapsed onto one arbitrary empty string.
-      const bool vote = ok && spellings && runEnd - runStart > 1 && static_cast<uint8_t>(first.key[0]) != 0xFF;
+      bool vote = ok && spellings && runEnd - runStart > 1 && static_cast<uint8_t>(first.key[0]) != 0xFF;
       uint16_t best = first.source;
       if (vote) {
         // Bounded by DISTINCT spellings rather than by run length: one person
         // has two or three spellings on a real card, however many books they
         // wrote. Beyond sixteen the vote decides among the first sixteen.
         uint8_t spellingCount = 0;
+        std::string identity;
         ok = authors.seek(runStart * sizeof(SortEntry));
         for (uint32_t a = runStart; ok && a < runEnd; a++) {
           serviceBuilder(serviceUnits);
           SortEntry entry{};
           ok = next(entry) && stage.author(entry.source, spelling);
-          if (!ok || spelling.empty()) continue;
+          if (!ok) break;
+          // A fingerprint is only a candidate group. Verify every complete
+          // normalized source name, including when the spelling table is full.
+          const std::string candidate = spelling.size() < STAGE_AUTHOR_BYTES - 3 ? authorKey(spelling) : std::string();
+          if (candidate.empty() || (a != runStart && candidate != identity)) {
+            // A collision or incomplete identity: retain each source spelling.
+            vote = false;
+            break;
+          }
+          if (a == runStart) identity = candidate;
           bool merged = false;
           for (uint8_t i = 0; i < spellingCount; i++) {
             SpellingSlot& slot = spellings[i];
@@ -1179,7 +1199,7 @@ bool writeCanonicalAuthors(StageReader& stage, const uint16_t n, BuildStats& sta
         int bestScore = -1;
         size_t bestLen = 0;
         const char* bestText = nullptr;
-        for (uint8_t i = 0; ok && i < spellingCount; i++) {
+        for (uint8_t i = 0; ok && vote && i < spellingCount; i++) {
           const SpellingSlot& slot = spellings[i];
           const bool better = slot.count > bestScore || (slot.count == bestScore && slot.len < bestLen) ||
                               (slot.count == bestScore && slot.len == bestLen &&

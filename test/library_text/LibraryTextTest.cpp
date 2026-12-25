@@ -155,27 +155,16 @@ TEST(LibraryAuthorKey, DistinctPeopleDoNotCollide) {
   EXPECT_NE(authorKey("Victor Hugo"), authorKey("Jules Verne"));
 }
 
-TEST(LibraryAuthorKey, FitsTheRecordFieldWithoutCollapsingToAForename) {
-  const std::string key = authorKey("Bartholomew Fitzgerald Wellington");
-  ASSERT_FALSE(key.empty());
-  EXPECT_LE(key.size(), library::AUTHOR_KEY_MAX_BYTES);
-  EXPECT_NE(key.back(), ' ');
-
-  // Sorting puts a short forename first, so cutting on a token boundary would
-  // reduce this to "mary" and merge every Alex in the library. The byte cut must
-  // keep enough of the surname to discriminate.
-  const std::string mary = authorKey("Wollstonecraft, Mary");
-  EXPECT_GT(mary.size(), 5u);
-  EXPECT_NE(mary, "mary");
-  EXPECT_NE(mary, authorKey("Mary Trevelyan"));
-
-  // A truncated key stays a prefix of the untruncated one, so grouping is stable
-  // however long the name is.
-  EXPECT_EQ(authorKey("Wollstonecraft, Maryse").rfind("mary", 0), 0u);
-
+TEST(LibraryAuthorKey, CompleteIdentityDoesNotTruncate) {
+  EXPECT_EQ(authorKey("Bartholomew Fitzgerald Wellington"), "bartholomew fitzgerald wellington");
+  EXPECT_EQ(authorKey("Wollstonecraft, Mary"), "mary wollstonecraft");
+  EXPECT_NE(authorKey("Mary Wollstonecraft"), authorKey("Mary Wollstonecraft Other"));
+  EXPECT_NE(authorKey("Виктор Франкл"), authorKey("Виктор Пелевин"));
+  EXPECT_NE(authorKey("Александр Сергеевич Пушкин"), authorKey("Иосиф Александрович Бродский"));
   EXPECT_FALSE(authorKey("Nebuchadnezzarson").empty());
   EXPECT_TRUE(authorKey("").empty());
-  EXPECT_TRUE(authorKey("Q. X. Z.").empty());  // initials only: no identity
+  EXPECT_TRUE(authorKey("Q. X. Z.").empty());
+  EXPECT_TRUE(authorKey("One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen").empty());
 }
 
 // --- matchesQuery ------------------------------------------------------------

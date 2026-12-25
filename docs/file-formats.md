@@ -474,7 +474,7 @@ version is `3`.
 struct ClixHeader {            // 64 bytes, padded to the first 512-byte sector
     char magic[4];              // "CLX1"
     u8 formatVersion;           // 6
-    u8 foldVersion;             // 3
+    u8 foldVersion;             // 4
     u8 flags;                   // bit0: ranks degraded, bit1: dedup degraded, bit2: arrival degraded
     u8 metadataEnabled;         // 0 or 1
     u16 bookCount;
@@ -501,7 +501,7 @@ struct ClixRecord {             // exactly 128 bytes; record k @ recordStart + 1
     u8 authorKeyLen;
     u8 metadataStatus;           // 0 not attempted, 1 extracted, 2 failed
     char fold[96];               // folded sort/search key
-    char authorKey[12];          // order-insensitive author identity
+    char authorKey[12];          // marker + 64-bit fingerprint of normalized author identity
     u32 modificationTime;        // packed FAT date/time, or 0 if unavailable
 };
 
@@ -509,6 +509,13 @@ struct ClixFolderHeader {        // one per indexed folder, back to back
     u8 pathLen;                  // 1..255; path bytes follow, no trailing '/'
 };
 ```
+
+Fold version 4 replaces the truncated 12-byte author key with a fixed-size
+fingerprint of the complete normalized name. The spelling vote also compares
+the complete normalized source names before reconciling a candidate group.
+Ambiguous, incomplete or colliding identities retain their original spellings.
+The record stride is unchanged, and rebuilding preserves source metadata and
+arrival history.
 
 The name blob for each record (found via `nameOff` into the `names` section)
 holds, back to back: an 8-byte FNV-1a path hash of the book's complete path
