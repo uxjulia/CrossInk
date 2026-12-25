@@ -2751,6 +2751,10 @@ struct DictionaryPagingSmokeTest {
         dictionary->backgroundContext_ = &valid;
         dictionary->backgroundRender_ = [](void*) { renderer.clearScreen(); };
       }
+      if (dictionary->wantsNativeGrayFrame() == modal) {
+        LOG_ERR("SMOKE", "Dictionary definition selected the wrong refresh path (modal=%d)", modal);
+        return false;
+      }
       dictionary->wrapText();
       if (dictionary->definitionReadFailed_ || dictionary->totalPages < 3) return false;
       const std::string sourcePath = dictionary->definitionSource_.path();
@@ -3245,6 +3249,10 @@ struct ScreenCalibrationSmokeTest {
         auto selection = std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInputManager, std::move(page),
                                                                         0, 0, "", "", false, prepared);
         if (!selection->buildWorkingSet(false) || selection->navigator.isEmpty()) return false;
+        if (selection->wantsNativeGrayFrame()) {
+          LOG_ERR("SMOKE", "Reader word selection must not request native UI grayscale");
+          return false;
+        }
         if (prepared) selection->renderDefinitionBackground();
         selection->render(std::move(lock));
         valid &= renderer.isPixelBlack(5, sentinelY);

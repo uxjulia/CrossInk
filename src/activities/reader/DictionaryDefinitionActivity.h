@@ -27,6 +27,11 @@ class DictionaryDefinitionActivity final : public Activity {
 #endif
  public:
   bool usesMenuButtonOrientation() const override { return false; }
+#if CROSSINK_HAS_NATIVE_GRAY16 || defined(SIMULATOR)
+  // Reader-backed definitions are overlays, not a switch to the native UI
+  // waveform. Standalone definitions (e.g. lookup history) retain UI rendering.
+  bool wantsNativeGrayFrame() const override { return !hasModalBackground(); }
+#endif
   using BackgroundRenderFn = void (*)(void* context);
 
   // showLookupButton=true:

@@ -43,7 +43,7 @@ class Activity {
   virtual void loop() {}
 
   virtual void render(RenderLock&&) {}
-#if CROSSINK_HAS_NATIVE_GRAY16
+#if CROSSINK_HAS_NATIVE_GRAY16 || defined(SIMULATOR)
   // Book pages and full-screen images keep their own display transactions.
   virtual bool wantsNativeGrayFrame() const { return !isReaderActivity(); }
 #endif

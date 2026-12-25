@@ -450,7 +450,11 @@ void DictionaryDefinitionActivity::redrawModalBackground() {
 }
 
 void DictionaryDefinitionActivity::displayModalBuffer() {
-  renderer.displayBuffer(modalCleanRefreshNeeded_ ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
+  if (modalCleanRefreshNeeded_) {
+    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  } else {
+    ReaderUtils::displayTextSelection(renderer);
+  }
   modalCleanRefreshNeeded_ = false;
 }
 
@@ -1764,11 +1768,7 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
 
     DictUtils::drawWordSelectButtonHints(renderer, mappedInput, navigator);
     wordSelectHintsVisible_ = true;
-    if (modalCleanRefreshNeeded_) {
-      displayModalBuffer();
-    } else {
-      ReaderUtils::displayTextSelection(renderer);
-    }
+    displayModalBuffer();
 
     prevHighlightIdx_ = currIdx;
     nextRenderMode_ = snapshotPrimed ? RenderMode::Differential : RenderMode::FullPage;

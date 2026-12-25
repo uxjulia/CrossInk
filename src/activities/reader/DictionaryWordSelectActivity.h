@@ -23,6 +23,11 @@ class DictionaryWordSelectActivity final : public Activity {
 #endif
  public:
   bool usesMenuButtonOrientation() const override { return false; }
+#if CROSSINK_HAS_NATIVE_GRAY16 || defined(SIMULATOR)
+  // Selection draws over the reading page. On native-grayscale panels, entering
+  // the calibrated UI frame would clean the entire reader frame before highlighting.
+  bool wantsNativeGrayFrame() const override { return false; }
+#endif
   using ReaderPageLoadFn = std::unique_ptr<Page> (*)(void* context, int pageOffset);
 
   // reservedBottomHeight is the post-bezel reserved space the caller (EpubReader)
