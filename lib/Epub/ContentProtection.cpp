@@ -21,6 +21,7 @@
 
 #include "BookKey.h"
 #include "Epub/parsers/EncryptionManifestProbe.h"
+#include "OpenProtectedBook.h"
 
 namespace freeink {
 namespace content {
@@ -88,14 +89,27 @@ class ProtectedBookDecryptor : public ContentDecryptor {
 }  // namespace
 
 std::unique_ptr<ContentDecryptor> openProtectedBook(const std::string& epubPath, std::string& err) {
+  return openProtectedBook(epubPath, err, nullptr);
+}
+
+std::unique_ptr<ContentDecryptor> openProtectedBook(const std::string& epubPath, std::string& err,
+                                                    ZipDirectoryCache* directory) {
   err.clear();
   // Heap at open for crash reports: free vs largest block tells fragmentation
   // (largest collapses) from a leak.
   LOG_INF("CPRO", "open: free=%u max_block=%u", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
 
-  // The reader's ZIP lookup scans without retaining a directory index.
-  size_t manifestSize = 0;
-  if (!ZipFile(epubPath).getInflatedFileSize("META-INF/encryption.xml", &manifestSize)) return nullptr;
+  {
+    size_t manifestSize = 0;
+    ZipFile zip(epubPath);
+    if (!zip.open()) return nullptr;
+    // Without PSRAM, or with a directory that the SD scan could read
+    // differently, this stays a scan that retains nothing.
+    if (directory) zip.loadSpineDirectory(*directory);
+    const bool listed = zip.getInflatedFileSize("META-INF/encryption.xml", &manifestSize);
+    zip.close();
+    if (!listed) return nullptr;
+  }
   {
     EncryptionManifestProbe manifest;
     if (!manifest.setup() || !ZipFile(epubPath).readFileToStream("META-INF/encryption.xml", manifest, 512) ||

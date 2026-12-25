@@ -484,3 +484,113 @@ TEST_F(ZipCentralDirectory, DirectoryScanEndsEveryReadOnASectorBoundary) {
   RecordProperty("split_sector_reads", static_cast<int>(Storage.splitSectorReads(path)));
   EXPECT_EQ(Storage.splitSectorReads(path), 0u);
 }
+
+TEST_F(ZipCentralDirectory, BatchLookupsWalkTheRetainedDirectoryWithTheSameResults) {
+  entries.push_back({entries[5].name, "a duplicate", 0, 0, 7});
+  Storage.put(path, buildZip(entries));
+  std::vector<ZipFile::SizeTarget> sizeTargets;
+  std::vector<ZipFile::EntryTarget> identityTargets;
+  for (size_t i = 0; i < entries.size() - 1; ++i) {
+    const auto& name = entries[i].name;
+    const uint64_t hash = ZipFile::fnvHash64(name.c_str(), name.size());
+    sizeTargets.push_back({hash, static_cast<uint16_t>(name.size()), static_cast<uint16_t>(i)});
+    identityTargets.push_back({hash, static_cast<uint16_t>(name.size()), static_cast<uint16_t>(i), name.c_str()});
+  }
+  const auto byHash = [](const auto& a, const auto& b) { return a.hash < b.hash; };
+  std::sort(sizeTargets.begin(), sizeTargets.end(), byHash);
+  std::sort(identityTargets.begin(), identityTargets.end(), byHash);
+
+  struct Result {
+    int sizeMatches, identityMatches, exactMatches;
+    std::vector<uint32_t> sizes;
+    std::vector<ZipFile::EntryIdentity> identities;
+  };
+  const auto lookUp = [&](ZipDirectoryCache* cache) {
+    Result result{0, 0, 0, std::vector<uint32_t>(entries.size()), std::vector<ZipFile::EntryIdentity>(entries.size())};
+    ZipFile zip(path, cache);
+    result.sizeMatches =
+        zip.fillUncompressedSizes(sizeTargets.data(), sizeTargets.size(), result.sizes.data(), entries.size());
+    result.identityMatches = zip.fillEntryIdentities(identityTargets.data(), identityTargets.size(),
+                                                     result.identities.data(), entries.size());
+    // An exact scan still refuses the duplicate name.
+    std::vector<ZipFile::EntryIdentity> scratch(entries.size());
+    result.exactMatches = zip.fillEntryIdentities(identityTargets.data(), identityTargets.size(), scratch.data(),
+                                                  entries.size(), UINT16_MAX, UINT32_MAX);
+    return result;
+  };
+  const auto sd = lookUp(nullptr);
+  const auto sdReads = Storage.readCalls(path);
+  ZipDirectoryCache cache;
+  const auto cached = lookUp(&cache);
+  ASSERT_TRUE(cache.bytes);
+  RecordProperty("sd_read_calls", static_cast<int>(sdReads));
+  RecordProperty("cached_read_calls", static_cast<int>(Storage.readCalls(path) - sdReads));
+  EXPECT_LT(Storage.readCalls(path) - sdReads, 8u);
+  EXPECT_LT(sd.exactMatches, 0);
+  EXPECT_EQ(cached.exactMatches, sd.exactMatches);
+  EXPECT_EQ(cached.sizeMatches, sd.sizeMatches);
+  EXPECT_EQ(cached.identityMatches, sd.identityMatches);
+  EXPECT_EQ(cached.sizes, sd.sizes);
+  for (size_t i = 0; i < entries.size(); ++i) {
+    EXPECT_EQ(cached.identities[i].found, sd.identities[i].found) << i;
+    EXPECT_EQ(cached.identities[i].crc32, sd.identities[i].crc32) << i;
+    EXPECT_EQ(cached.identities[i].uncompressedSize, sd.identities[i].uncompressedSize) << i;
+  }
+}
+
+TEST_F(ZipCentralDirectory, BoundedExactScanDoesNotFillAnOversizedColdDirectory) {
+  ZipDirectoryCache cache;
+  const auto& name = entries[599].name;
+  ZipFile::EntryTarget target{ZipFile::fnvHash64(name.c_str(), name.size()), static_cast<uint16_t>(name.size()), 0,
+                              name.c_str()};
+  ZipFile::EntryIdentity identity{};
+  EXPECT_LT(ZipFile(path, &cache).fillEntryIdentities(&target, 1, &identity, 1, 10, 4096), 0);
+  EXPECT_FALSE(cache.attempted);
+  EXPECT_FALSE(cache.bytes);
+}
+
+TEST_F(ZipCentralDirectory, LoadedDirectoryAnswersTheProtectionProbeAndLaterLookups) {
+  constexpr char manifest[] = "META-INF/encryption.xml";
+  for (const bool listed : {false, true}) {
+    if (listed) entries.push_back({manifest, "encrypted", 0, 0, 9});
+    Storage.put(path, buildZip(entries));
+    ZipDirectoryCache cache;
+    ZipFile zip(path);
+    EXPECT_FALSE(zip.loadSpineDirectory(cache)) << "the archive must be open";
+    ASSERT_TRUE(zip.open());
+    ASSERT_TRUE(zip.loadSpineDirectory(cache));
+    const auto reads = Storage.readCalls(path);
+    size_t size = 0;
+    EXPECT_EQ(zip.getInflatedFileSize(manifest, &size), listed);
+    zip.close();
+    EXPECT_TRUE(ZipFile(path, &cache).getInflatedFileSize(entries[599].name.c_str(), &size));
+    EXPECT_EQ(Storage.readCalls(path), reads);
+  }
+}
+
+TEST_F(ZipCentralDirectory, ProtectionProbeKeepsTheSdScanWhenTheDirectoryIsUnusual) {
+  constexpr char manifest[] = "META-INF/encryption.xml";
+  // The declared directory ends before the manifest, but the SD scan reads on.
+  auto understated = buildZip({{"a", "1", 0, 0, 1}, {manifest, "encrypted", 0, 0, 2}});
+  const auto end = understated.size() - 22;
+  understated[end + 8] = understated[end + 10] = 1;
+  understated[end + 12] = 47;
+  const auto embeddedNull = buildZip({{std::string(manifest) + std::string("\0x", 2), "encrypted", 0, 0, 2}});
+  const auto ordinary = buildZip({{"a", "1", 0, 0, 1}, {manifest, "encrypted", 0, 0, 2}});
+  struct Case {
+    std::vector<uint8_t> bytes;
+    bool psram;
+  };
+  for (const auto& test : {Case{understated, true}, Case{embeddedNull, true}, Case{ordinary, false}}) {
+    fakeheap::reset(test.psram);
+    Storage.put(path, test.bytes);
+    ZipDirectoryCache cache;
+    ZipFile zip(path);
+    ASSERT_TRUE(zip.open());
+    EXPECT_FALSE(zip.loadSpineDirectory(cache));
+    size_t size = 0;
+    EXPECT_TRUE(zip.getInflatedFileSize(manifest, &size));
+    EXPECT_EQ(size, 9u);
+    zip.close();
+  }
+}

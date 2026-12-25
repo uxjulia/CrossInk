@@ -461,10 +461,11 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
 
   ArenaVector<uint32_t> spineSizes(metadataArena);
   bool useBatchSizes = false;
-  // Avoid rereading large asset directories that exceed the bounded exact scan.
-  if (spineCount < LARGE_SPINE_THRESHOLD && directory && directory->bytes &&
-      (!tryExactSizeBatch || directory->count > 2u * spineCount || directory->length > 64 * 1024) &&
-      zip.useCachedSpineDirectory(*directory)) {
+  // Every size lookup below walks the directory in RAM when the book has one.
+  const bool cachedDirectory = directory && zip.useCachedSpineDirectory(*directory);
+  // Large asset directories exceed the bounded exact scan.
+  if (spineCount < LARGE_SPINE_THRESHOLD && cachedDirectory &&
+      (!tryExactSizeBatch || directory->count > 2u * spineCount || directory->length > 64 * 1024)) {
     tryExactSizeBatch = false;
   }
 

@@ -113,6 +113,8 @@ class ZipFile {
   ZipDetails zipDetails = {};
   ZipDirectoryCache* directoryCache = nullptr;
   bool prepareDirectoryCache();
+  // The cached directory, only when walking it gives the same result as the SD scan.
+  const ZipDirectoryCache* exactDirectory();
   bool sequentialSizes = false;
   std::unordered_map<std::string, FileStatSlim> fileStatSlimCache;
 
@@ -142,6 +144,8 @@ class ZipFile {
   bool loadAllFileStatSlims();
   // For a dedicated, open archive during spine indexing. The cache must outlive this scan.
   bool useCachedSpineDirectory(ZipDirectoryCache& cache);
+  // The same, reading the directory into the cache first when it is empty.
+  bool loadSpineDirectory(ZipDirectoryCache& cache);
   bool getInflatedFileSize(const char* filename, size_t* size);
   // A size/read pair for one member of an explicitly open archive. Search in
   // archive order, even when the central directory can't be cached in RAM.

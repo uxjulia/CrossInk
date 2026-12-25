@@ -40,6 +40,7 @@
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/TocNavParser.h"
 #include "Epub/parsers/TocNcxParser.h"
+#include "OpenProtectedBook.h"
 
 namespace {
 constexpr int kDefaultThumbHeight = 180;
@@ -1208,14 +1209,16 @@ Epub::CssParseStatus Epub::parseCssFiles(const bool forceRebuild, const bool pre
   return parsedAllCss ? CssParseStatus::Complete : CssParseStatus::Partial;
 }
 
-bool Epub::openProtection() const {
-  decryptor = freeink::content::openProtectedBook(filepath, protectionError);
+bool Epub::openProtection(const bool retainDirectory) const {
+  decryptor =
+      freeink::content::openProtectedBook(filepath, protectionError, retainDirectory ? &zipDirectoryCache : nullptr);
   if (!protectionError.empty()) LOG_ERR("EBP", "Protected book: %s", protectionError.c_str());
   return protectionError.empty();
 }
 
 bool Epub::loadCachedProgressMetadata() {
-  if (!openProtection()) return false;
+  zipDirectoryCache.clear();
+  if (!openProtection(true)) return false;
   bookMetadataCache = makeBookMetadataCacheNoThrow(cachePath, false);
   if (!bookMetadataCache || !bookMetadataCache->load()) return false;
   loadXLocations();
@@ -1229,7 +1232,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
   cssCacheReady = false;
   lastLoadFailure = OpenFailure::InvalidOrUnreadable;
   // Enforce access before loading any previously rendered cache.
-  if (!openProtection()) {
+  if (!openProtection(true)) {
     lastLoadFailure = protectionError == "access expired"         ? OpenFailure::LoanExpired
                       : protectionError == "loan date unverified" ? OpenFailure::LoanClockUnavailable
                       : protectionError == "out of memory"        ? OpenFailure::OutOfMemory
