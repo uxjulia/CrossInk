@@ -36,6 +36,7 @@
 - Reduce memory retained when displaying book and chapter progress in the reader (adapted from CrossPoint #4954).
 - Lay out and draw EPUB text faster with scalable fonts on PSRAM readers, especially pages with mixed regular, bold and italic text (adapted from [Discussion #1057](https://github.com/uxjulia/CrossInk/discussions/1057) and [#1059](https://github.com/uxjulia/CrossInk/discussions/1059)).
 - Open large EPUBs and load chapters with fewer SD card operations, reusing the ZIP file list on readers with PSRAM and buffering metadata on all readers (adapted from [Discussions #1058](https://github.com/uxjulia/CrossInk/discussions/1058), [#1060](https://github.com/uxjulia/CrossInk/discussions/1060), and [#1061](https://github.com/uxjulia/CrossInk/discussions/1061)).
+- Skip the extra screen refresh while EPUB images load on BOOX Picco.
 
 ### Fixed
 

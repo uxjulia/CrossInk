@@ -10131,8 +10131,6 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #else
   constexpr bool darkImageGrayscale = false;
 #endif
-  const bool pageHasImagesNeedingDecode =
-      !deferImageLoading && pageHasImages && page->hasImagesNeedingDecode(needsImageGrayscale);
 
 #if CROSSINK_APP_CAP_TOUCH
   const Rect previewHeader = activeFootnotePreview ? TouchHeaderBackButton::headerRect(renderer, mappedInput) : Rect{};
@@ -10205,7 +10203,9 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     }
     finalizeBufferComposition();
   };
-  if (updatePanel && pageHasImagesNeedingDecode) {
+#if !FREEINK_DEVICE_PICCO
+  // On Picco even a temporary placeholder can trigger a full cleanup after a grayscale image.
+  if (updatePanel && !deferImageLoading && pageHasImages && page->hasImagesNeedingDecode(needsImageGrayscale)) {
     drawTextAndRules(needsTextGrayscale);
     page->renderImagesWithPlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
                                        /*renderCachedImages=*/true, SETTINGS.imageGrayscale);
@@ -10220,10 +10220,10 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #endif
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
   }
+#endif
   if (pageHasImages && !deferImageLoading) {
-    // Show the new page's placeholders before ZIP extraction or sidecar
-    // materialization. The loan can overwrite the framebuffer, so rebuild
-    // the complete page after returning it; the panel keeps the preview.
+    // The loan can overwrite the framebuffer during image preparation.
+    // Rebuild the complete page after returning it.
     GfxRenderer::FrameBufferLoan loan(renderer);
     page->prepareImageCaches(needsImageGrayscale);
     loan.end();
