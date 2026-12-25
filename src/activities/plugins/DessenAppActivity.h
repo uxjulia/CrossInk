@@ -25,8 +25,10 @@ class DessenAppActivity final : public Activity {
   void onExit() override;
   bool isHomeActivity() const override { return homeLauncher; }
   bool isUsableBootScreen() const override { return false; }
+#if CROSSINK_HAS_NATIVE_GRAY16
   // A guest redraw may be incremental; its retained overlay snapshot contains only BW.
   bool wantsNativeGrayFrame() const override { return false; }
+#endif
   bool allowGlobalHomeSwipeGesture() const override { return false; }
   bool allowFrontlightPanelGesture() const override { return frameStored; }
   void loop() override;

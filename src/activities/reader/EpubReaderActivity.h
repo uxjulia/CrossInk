@@ -147,6 +147,7 @@ class EpubReaderActivity final : public Activity {
   HeapByteBuffer prerenderBw;
   size_t prerenderBwBytes = 0;
   std::optional<PrerenderKey> preparedTextPage;
+  std::unique_ptr<Page> preparedPageData;
   int8_t prerenderTurnDirection = 0;
 #endif
   // The on-disk settings record also carries the dictionary family. Keeping it

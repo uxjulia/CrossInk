@@ -235,3 +235,25 @@ TEST_F(DeferredGrayscaleTest, CombinedEntryUsesPairedMasksAndKeepsTheCleanupCade
     EXPECT_EQ(cadence, countdown);
   }
 }
+
+TEST_F(DeferredGrayscaleTest, PreparedTextSurvivesLiveOverlaysWithoutClearingEitherPlane) {
+  GfxRenderer renderer;
+  renderer.combinedBase = true;
+  ReaderUtils::DeferredGrayscalePlanes planes;
+  ASSERT_TRUE(ReaderUtils::allocateDeferredGrayscalePlanes(renderer, planes));
+  planes.lsb[0] = 0x12;
+  planes.msb[0] = 0x34;
+  int cadence = 3;
+  const auto overlay = [&] {
+    renderer.target[1] = 0x56;
+    renderer.pairedTarget[1] = 0x78;
+    return true;
+  };
+  ASSERT_TRUE(ReaderUtils::displayDeferredGrayscale(renderer, cadence, planes, overlay,
+                                                    /*pairTextPlanes=*/true, /*textPlanesPrepared=*/true));
+  EXPECT_EQ(renderer.lsb[0], 0x12);
+  EXPECT_EQ(renderer.msb[0], 0x34);
+  EXPECT_EQ(renderer.lsb[1], 0x56);
+  EXPECT_EQ(renderer.msb[1], 0x78);
+  EXPECT_EQ(cadence, 2);
+}
