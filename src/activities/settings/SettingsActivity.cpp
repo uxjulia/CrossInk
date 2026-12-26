@@ -1164,12 +1164,16 @@ void SettingsActivity::onTabEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<SettingsActivity*>(user);
   if (self->optionPopup.isActive()) return;
   if (event.value < 0 || event.value >= categoryCount) return;
-  self->selectedSettingIndex = 0;
-  self->enterCategory(event.value);
-  self->topIndex = 0;
+  self->selectCategoryFromTouch(event.value);
+}
+
+void SettingsActivity::selectCategoryFromTouch(const int category) {
+  selectedSettingIndex = 0;
+  enterCategory(category);
+  topIndex = 0;
   // The switched-to tab repaints as the selected pill; a flash overlay on top
   // of it just repaints the pill in the focused style.
-  self->app.clearTapFlash();
+  app.clearTapFlash();
 }
 
 void SettingsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
@@ -1454,6 +1458,19 @@ void SettingsActivity::loop() {
 #endif
     if (next != topIndex) {
       topIndex = next;
+      requestUpdate();
+    }
+    return;
+  }
+
+  // Match tapping the adjacent category. Stop at the outer tabs instead of
+  // wrapping. The edge Back gesture and modal inputs were handled above,
+  // while tab-less File Browser settings retain their original behavior.
+  if (mappedInput.hasTouch() && !isFileBrowserView() &&
+      (swipe == MappedInputManager::SwipeDir::Left || swipe == MappedInputManager::SwipeDir::Right)) {
+    const int category = selectedCategoryIndex + (swipe == MappedInputManager::SwipeDir::Left ? 1 : -1);
+    if (category >= 0 && category < categoryCount) {
+      selectCategoryFromTouch(category);
       requestUpdate();
     }
     return;

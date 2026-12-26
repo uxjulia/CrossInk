@@ -14,6 +14,10 @@ see [Controls](./controls.md) and
 Tap anything on screen to select or open it. In long lists, swipe up or down to
 move through the list.
 
+In Settings, swipe left across the middle of the screen to go to the next
+category, or right to go to the previous category (Display, Reader, Controls,
+System). A right swipe starting from the left edge still goes back.
+
 ## Restoring touch on EEGO
 
 If you turn off the EEGO touchscreen, restarting the device re-enables it

@@ -144,6 +144,7 @@
 #include "components/TouchRegistry.h"
 #include "components/UIScale.h"
 #include "components/UITheme.h"
+#include "components/UiAppHelpers.h"
 #include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "simulator/SimulatorHomeKeyInput.h"
@@ -1538,6 +1539,99 @@ struct ReaderDrawerLayoutSmokeTest {
   }
 #endif
 #if CROSSINK_APP_CAP_TOUCH
+  static bool verifySettingsTabSwipes(RenderLock& lock) {
+    const auto savedOrientation = renderer.getOrientation();
+    const auto savedTheme = SETTINGS.uiTheme;
+    const auto savedScale = SETTINGS.uiScale;
+    bool valid = true;
+    unsigned cases = 0;
+    for (uint8_t theme = 0; theme < CrossPointSettings::UI_THEME_COUNT; ++theme) {
+      SETTINGS.uiTheme = theme;
+      UITheme::getInstance().reload();
+      for (uint8_t scale = 0; scale < CrossPointSettings::UI_SCALE_COUNT; ++scale) {
+        SETTINGS.uiScale = scale;
+        for (unsigned rotation = 0; rotation < 4; ++rotation) {
+          renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
+          SettingsActivity editor(renderer, mappedInputManager);
+          editor.onEnter();
+          editor.render(std::move(lock));
+          const int w = renderer.getScreenWidth();
+          const int h = renderer.getScreenHeight();
+          const auto gesture = [&](SettingsActivity& menu, int x1, int y1, int x2, int y2) {
+            mappedInputManager.simulatorInjectTouchDown(x1, y1);
+            menu.loop();
+            mappedInputManager.simulatorClearInputFrame();
+            mappedInputManager.simulatorInjectTouchRelease(x2, y2);
+            menu.loop();
+            mappedInputManager.simulatorClearInputFrame();
+            menu.render(std::move(lock));
+          };
+          const auto swipe = [&](bool left) {
+            gesture(editor, left ? w * 3 / 4 : w / 3, h / 2, w * (left ? 1 : 3) / 4, h / 2);
+          };
+          swipe(false);
+          valid &= editor.selectedCategoryIndex == 0;
+          for (int expected = 1; expected < SettingsActivity::categoryCount; ++expected) {
+            editor.selectedSettingIndex = 1;
+            editor.topIndex = 1;
+            swipe(true);
+            valid &= editor.selectedCategoryIndex == expected && editor.selectedSettingIndex == 0 &&
+                     editor.topIndex == 0 && editor.activeSubmenu == SettingAction::None;
+          }
+          swipe(true);
+          valid &= editor.selectedCategoryIndex == SettingsActivity::categoryCount - 1;
+          for (int expected = SettingsActivity::categoryCount - 2; expected >= 0; --expected) {
+            swipe(false);
+            valid &= editor.selectedCategoryIndex == expected;
+          }
+
+          // A vertical swipe still scrolls (when needed), not switches tabs.
+          editor.enterCategory(2);
+          editor.render(std::move(lock));
+          const int expectedTop = scrollListBy(0, editor.visibleRows, editor.visibleRows, editor.settingsCount);
+          gesture(editor, w / 2, h * 3 / 4, w / 2, h / 4);
+          valid &= editor.selectedCategoryIndex == 2 && editor.topIndex == expectedTop;
+          // A left-edge Back gesture remains Back, even though it moves right.
+          editor.openSubmenu(SettingAction::ControlsTapsGestures);
+          editor.render(std::move(lock));
+          gesture(editor, w / 16, h / 2, w * 3 / 4, h / 2);
+          valid &= editor.selectedCategoryIndex == 2 && editor.activeSubmenu == SettingAction::None;
+          editor.openSubmenu(SettingAction::ControlsTapsGestures);
+          editor.render(std::move(lock));
+          swipe(true);
+          valid &= editor.selectedCategoryIndex == 3 && editor.activeSubmenu == SettingAction::None;
+          bool popupSelected = false;
+          const char* const options[] = {"One", "Two"};
+          editor.optionPopup.show("Test options", options, 2, 0, [&](int) { popupSelected = true; });
+          editor.render(std::move(lock));
+          swipe(false);
+          valid &= editor.selectedCategoryIndex == 3 && editor.optionPopup.isActive() && !popupSelected;
+          editor.optionPopup.clear();
+          editor.onExit();
+
+          renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
+          SettingsActivity files(renderer, mappedInputManager, false, true, SettingsActivity::View::FileBrowser);
+          files.onEnter();
+          files.render(std::move(lock));
+          gesture(files, w * 3 / 4, h / 2, w / 4, h / 2);
+          valid &= files.selectedCategoryIndex == 3 && files.isFileBrowserView();
+          files.onExit();
+          if (!valid) {
+            LOG_ERR("SMOKE", "Settings swipe failed: theme=%u scale=%u rotation=%u", theme, scale, rotation);
+            return false;
+          }
+          ++cases;
+        }
+      }
+    }
+    renderer.setOrientation(savedOrientation);
+    SETTINGS.uiTheme = savedTheme;
+    SETTINGS.uiScale = savedScale;
+    UITheme::getInstance().reload();
+    LOG_INF("SMOKE", "Settings category swipe matrix: %u cases passed", cases);
+    return valid;
+  }
+
   template <typename Capture>
   static bool verifySettingsBackZones(RenderLock& lock, const Capture& capture) {
     const auto savedOrientation = renderer.getOrientation();
@@ -13650,6 +13744,12 @@ class SimulatorSmokeTest {
           std::_Exit(0);
         }
 #if CROSSINK_APP_CAP_TOUCH
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_SETTINGS_TAB_SWIPES")) {
+          RenderLock lock;
+          if (!ReaderDrawerLayoutSmokeTest::verifySettingsTabSwipes(lock)) fail("Settings tab swipes failed");
+          LOG_INF("SMOKE", "Simulator smoke test passed: settings tab swipes");
+          std::_Exit(0);
+        }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_SETTINGS_BACK")) {
           RenderLock lock;
           const auto capture = [](const std::string& name) { captureStatusBarScreen(name.c_str()); };

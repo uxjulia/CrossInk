@@ -364,6 +364,7 @@ class SettingsActivity final : public Activity {
   void applyUiSettingChange(uint8_t CrossPointSettings::* valuePtr);
 
   void enterCategory(int categoryIndex);
+  void selectCategoryFromTouch(int category);
   void setCurrentSettingsForCategory();
   StrId activeSubmenuTitleId() const;
   void openSubmenu(SettingAction action);
