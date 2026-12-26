@@ -381,8 +381,31 @@ uint16_t HalPowerManager::getBatteryPercentage() const {
   }
 
   // Smooth once per poll, independent of how many times the UI measures or draws it.
-  const uint16_t percent = battery.readPercentage();
-  if (!_batteryPollStarted) {
+  // Charging raises terminal voltage; don't average samples across a known
+  // change in power state. The X4 has a USB-detect pin rather than charge STAT.
+  // Read the charge/voltage together if STAT is available; otherwise only use
+  // a dedicated USB-detect pin, never an unsupported charging=false result.
+  bool powerStateKnown = false;
+  bool powerState = false;
+  uint16_t percent = 0;
+  if (BoardConfig::ACTIVE.batteryAdc >= 0 && BoardConfig::ACTIVE.batteryChargeStatus >= 0) {
+    const auto status = battery.readStatus();
+    if (!status.percentageKnown) return _batteryCachedPercent / 10;
+    percent = status.percentage;
+    powerStateKnown = status.chargingKnown;
+    powerState = status.charging;
+  } else {
+    percent = battery.readPercentage();
+    if (BoardConfig::ACTIVE.batteryAdc >= 0 && BoardConfig::ACTIVE.usbDetect >= 0) {
+      powerState = battery.isExternalPowerPresent(&powerStateKnown);
+    }
+  }
+  const bool powerStateChanged = powerStateKnown && _adcPowerStateKnown && powerState != _adcPowerState;
+  if (powerStateKnown) {
+    _adcPowerState = powerState;
+    _adcPowerStateKnown = true;
+  }
+  if (!_batteryPollStarted || powerStateChanged) {
     _batteryCachedPercent = 10 * percent;
   } else {
     _batteryCachedPercent = (_batteryCachedPercent * 9 + percent * 10) / 10;

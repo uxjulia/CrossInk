@@ -33,6 +33,8 @@ class HalPowerManager {
                                           // path only — I2C/X3 path stores 0-100 directly)
   mutable unsigned long _batteryLastPollMs = 0;  // Timestamp of last battery read in milliseconds
   mutable bool _batteryPollStarted = false;      // Zero percent and millis() == 0 are valid samples.
+  mutable bool _adcPowerStateKnown = false;
+  mutable bool _adcPowerState = false;
 
 #if FREEINK_DEVICE_PICCO
   mutable BatteryEstimate _batteryEstimate;

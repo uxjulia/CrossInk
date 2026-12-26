@@ -76,6 +76,7 @@
 - Preserve intentional Unicode spacing, hyphenation, and publisher styles while removing unused CSS when optimizing EPUBs through File Transfer.
 - Respect **Long-Press Text** for single-word selections even if your finger moves slightly.
 - Preserve unreadable EPUB and XTC reading positions instead of overwriting them with the first page (adapted from CrossPoint #4866).
+- On X4, refresh the battery estimate when USB power is connected or disconnected (adapted from CrossPoint #4866).
 
 ## [v2.1.0] - 2026-12-22
 

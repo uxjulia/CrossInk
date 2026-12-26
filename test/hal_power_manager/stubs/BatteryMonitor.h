@@ -29,7 +29,9 @@ class BatteryMonitor {
     Status s;
     s.supported = true;
     s.percentageKnown = s.millivoltsKnown = !power_test::gaugeFails;
-    s.chargingKnown = s.externalPowerKnown = s.chargeCompleteKnown = true;
+    s.chargingKnown = power_test::chargingKnown;
+    s.externalPowerKnown = power_test::externalPowerKnown;
+    s.chargeCompleteKnown = true;
     s.percentage = power_test::percentage;
     s.millivolts = power_test::batteryMv;
     s.externalPower = power_test::usbPowered;
@@ -37,6 +39,11 @@ class BatteryMonitor {
     s.chargeComplete = power_test::chargeComplete;
     s.chargerStatus = power_test::chargerStatus;
     return s;
+  }
+  bool isExternalPowerPresent(bool* known) const {
+    ++power_test::externalPowerReads;
+    *known = power_test::externalPowerKnown;
+    return power_test::usbPowered;
   }
   static bool configureCharger() {
     ++power_test::chargerSetups;

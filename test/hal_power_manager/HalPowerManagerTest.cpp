@@ -16,6 +16,9 @@ class HalPowerManagerTest : public testing::Test {
     power_test::gaugeReads = 0;
     power_test::percentage = 80;
     power_test::gaugeFails = false;
+    power_test::charging = power_test::usbPowered = false;
+    power_test::chargingKnown = power_test::externalPowerKnown = true;
+    power_test::externalPowerReads = 0;
     power_test::calibrationPending = false;
     BoardConfig::ACTIVE = {};
   }
@@ -76,6 +79,99 @@ TEST_F(HalPowerManagerTest, AdcReadsStayStableAcrossStatusBarMeasurementAndDrawi
   power_test::percentage = 90;
   EXPECT_EQ(manager.getBatteryPercentage(), 79);
   EXPECT_EQ(power_test::gaugeReads, 2u);
+}
+
+TEST_F(HalPowerManagerTest, AdcUsbTransitionsResetTheSmoothedEstimateOnlyAtNormalPoll) {
+  HalPowerManager manager;
+  BoardConfig::ACTIVE.batteryGauge.gaugeAddr = 0;
+  BoardConfig::ACTIVE.batteryAdc = 0;
+  BoardConfig::ACTIVE.usbDetect = 20;
+  EXPECT_EQ(manager.getBatteryPercentage(), 80);
+  power_test::usbPowered = true;
+  power_test::percentage = 90;
+  power_test::now += 29999;
+  EXPECT_EQ(manager.getBatteryPercentage(), 80);
+  EXPECT_EQ(power_test::externalPowerReads, 1u);
+  ++power_test::now;
+  EXPECT_EQ(manager.getBatteryPercentage(), 90);
+  power_test::percentage = 100;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 91);
+  power_test::usbPowered = false;
+  power_test::percentage = 75;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 75);
+  EXPECT_EQ(power_test::gaugeReads, 4u);
+  EXPECT_EQ(power_test::externalPowerReads, 4u);
+}
+
+TEST_F(HalPowerManagerTest, UnknownPowerStateDoesNotResetOrOverwriteLastKnownState) {
+  HalPowerManager manager;
+  BoardConfig::ACTIVE.batteryGauge.gaugeAddr = 0;
+  BoardConfig::ACTIVE.batteryAdc = 0;
+  BoardConfig::ACTIVE.usbDetect = 20;
+  power_test::usbPowered = true;
+  EXPECT_EQ(manager.getBatteryPercentage(), 80);
+  power_test::externalPowerKnown = false;
+  power_test::usbPowered = false;
+  power_test::percentage = 70;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 79);
+  power_test::externalPowerKnown = true;
+  power_test::usbPowered = true;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 78);
+  power_test::usbPowered = false;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 70);
+}
+
+TEST_F(HalPowerManagerTest, AdcWithoutPowerSensorRetainsNormalSmoothing) {
+  HalPowerManager manager;
+  BoardConfig::ACTIVE.batteryGauge.gaugeAddr = 0;
+  BoardConfig::ACTIVE.batteryAdc = 0;
+  EXPECT_EQ(manager.getBatteryPercentage(), 80);
+  power_test::charging = power_test::usbPowered = true;
+  power_test::percentage = 90;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 81);
+  EXPECT_EQ(power_test::externalPowerReads, 0u);
+}
+
+TEST_F(HalPowerManagerTest, KnownChargeStatUsesOneBatterySampleAndNotUsb) {
+  HalPowerManager manager;
+  BoardConfig::ACTIVE.batteryGauge.gaugeAddr = 0;
+  BoardConfig::ACTIVE.batteryAdc = 1;
+  BoardConfig::ACTIVE.batteryChargeStatus = 11;
+  BoardConfig::ACTIVE.usbDetect = 20;
+  EXPECT_EQ(manager.getBatteryPercentage(), 80);
+  power_test::charging = true;
+  power_test::percentage = 90;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 90);
+  power_test::chargingKnown = false;
+  power_test::charging = false;
+  power_test::percentage = 80;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 89);
+  power_test::chargingKnown = true;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 80);
+  EXPECT_EQ(power_test::gaugeReads, 4u);
+  EXPECT_EQ(power_test::externalPowerReads, 0u);
+}
+
+TEST_F(HalPowerManagerTest, GaugeRoutingNeverSamplesAdcPowerState) {
+  HalPowerManager manager;
+  BoardConfig::ACTIVE.batteryAdc = 0;
+  BoardConfig::ACTIVE.usbDetect = 20;
+  EXPECT_EQ(manager.getBatteryPercentage(), 80);
+  power_test::usbPowered = true;
+  power_test::percentage = 90;
+  power_test::now += 30000;
+  EXPECT_EQ(manager.getBatteryPercentage(), 90);
+  EXPECT_EQ(power_test::gaugeReads, 2u);
+  EXPECT_EQ(power_test::externalPowerReads, 0u);
 }
 
 TEST_F(HalPowerManagerTest, AdcZeroIsAValidCachedSample) {

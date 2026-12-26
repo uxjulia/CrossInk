@@ -7,6 +7,8 @@ enum class Board { XteinkX3, XteinkX3Uc8279, XteinkX4 };
 struct Profile {
   Board board = Board::XteinkX3;
   int batteryAdc = -1;
+  int batteryChargeStatus = -1;
+  int usbDetect = -1;
   struct {
     int8_t power = 2;
   } input;
