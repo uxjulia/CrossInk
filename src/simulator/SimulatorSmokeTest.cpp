@@ -1370,6 +1370,91 @@ std::optional<uint32_t> EpubReaderCompletionSmokeTest::statusAnchor;
 
 // Inspect values after dispatching physical key edges through each real slider loop.
 struct SliderOrientationSmokeTest {
+#if CROSSINK_APP_CAP_TOUCH
+  template <typename Picker>
+  static void tap(Picker& picker, int x, int y) {
+    auto& input = picker.mappedInput;
+    input.simulatorInjectTouchDown(x, y);
+    picker.loop();
+    input.simulatorClearInputFrame();
+    input.simulatorInjectTouchRelease(x, y);
+    picker.loop();
+    input.simulatorClearInputFrame();
+  }
+
+  // Check the published rectangles after FreeInkUI minimum-size expansion.
+  template <typename App>
+  static bool checkStepRow(const App& app, int action, int trackAction, int& top, int bottom, int labelEnd = 0) {
+    freeink::ui::Interaction plus, minus, track;
+    const int x = app.device().safeRect().right() - 32;
+    for (int y = top; y < bottom; ++y) {
+      if (!app.hitPublished(x, y, action, plus)) continue;
+      const int center = plus.rect.y + plus.rect.height / 2;
+      if (!app.hitPublished(plus.rect.x - 1, center, trackAction, track) ||
+          !app.hitPublished(track.rect.x - 1, center, action, minus))
+        return false;
+      const int minimum = device_ui::pixels(44);
+      if (minus.rect.x < labelEnd || minus.value != -1 || plus.value != 1 || minus.rect.width < minimum ||
+          plus.rect.width < minimum || plus.rect.height < minimum || minus.rect.y != plus.rect.y ||
+          minus.rect.height != plus.rect.height || minus.rect.right() != track.rect.x ||
+          track.rect.right() != plus.rect.x || plus.rect.y < top || plus.rect.bottom() > bottom || track.rect.y < top ||
+          track.rect.bottom() > bottom)
+        return false;
+      top = std::max(plus.rect.bottom(), track.rect.bottom());
+      return true;
+    }
+    return false;
+  }
+
+  static bool checkPicker(IntervalSelectionActivity& picker) {
+    int top = picker.pickerHeaderRect().y + picker.pickerHeaderRect().height;
+    if (!checkStepRow(picker.app, picker.ACTION_STEP, picker.ACTION_SLIDER, top, renderer.getScreenHeight()))
+      return false;
+    freeink::ui::Interaction plus;
+    const int x = picker.app.device().safeRect().right() - 32;
+    if (!picker.app.hitPublished(x, top - 1, picker.ACTION_STEP, plus)) return false;
+    const int before = picker.value;
+    tap(picker, plus.rect.x, top - 1);
+    if (picker.value != before + picker.smallStep) return false;
+    tap(picker, picker.app.device().safeRect().x + 1, plus.rect.y);
+    return picker.value == before;
+  }
+
+  static bool checkDrawer(EpubReaderDrawerActivity& drawer) {
+    const auto back = drawer.simulatorActionRect(-1);
+    freeink::ui::Interaction tab;
+    if (back.width < device_ui::pixels(80) ||
+        !drawer.app.hitPublished(renderer.getScreenWidth() / 2, drawer.app.device().safeRect().bottom() - 32,
+                                 drawer.ACTION_TAB, tab))
+      return false;
+    int top = back.bottom();
+    int bottom = tab.rect.y;
+    if (drawer.state.pane == ReaderDrawerPane::AutoPageTurn) {
+      freeink::ui::Interaction confirm;
+      if (!drawer.app.hitPublished(renderer.getScreenWidth() / 2, bottom - 1, drawer.ACTION_CONFIRM, confirm) ||
+          confirm.rect.bottom() > bottom)
+        return false;
+      bottom = confirm.rect.y;
+    }
+    const auto pane = drawer.state.pane;
+    const bool dual = pane == ReaderDrawerPane::Spacing || pane == ReaderDrawerPane::Margins;
+    int labelEnd = 0;
+    if (dual) {
+      const auto& text = drawer.app.theme().bodyText;
+      const auto width = [&](const char* label) { return drawer.uiTarget.measureText(text.font, label, text).width; };
+      const int widest = pane == ReaderDrawerPane::Spacing
+                             ? std::max(width(tr(STR_LINE_SPACING)), width(tr(STR_WORD_SPACING)))
+                             : std::max(width(tr(STR_TOP_BOTTOM)), width(tr(STR_LEFT_RIGHT)));
+      labelEnd = drawer.app.device().safeRect().x + 16 + widest;
+    }
+    if (!checkStepRow(drawer.app, drawer.ACTION_STEP, drawer.ACTION_SLIDER, top, bottom, labelEnd)) return false;
+    if (dual && !checkStepRow(drawer.app, drawer.ACTION_STEP + 3, drawer.ACTION_SLIDER + 3, top, bottom, labelEnd))
+      return false;
+    tap(drawer, back.right() - 1, back.bottom() - 1);
+    return drawer.state.pane ==
+           (pane == ReaderDrawerPane::CharacterSpacing ? ReaderDrawerPane::ReaderFont : ReaderDrawerPane::Root);
+  }
+#endif
   static int value(const IntervalSelectionActivity& slider) { return slider.value; }
   static bool clearsHeader(const IntervalSelectionActivity& slider) {
     const auto header = slider.pickerHeaderRect();
@@ -1383,20 +1468,11 @@ struct SliderOrientationSmokeTest {
 #if CROSSINK_APP_CAP_TOUCH
     const auto bar = slider.legacyBarRect();
     const auto layout = slider.legacyLayout();
-    auto& input = slider.mappedInput;
     const int original = slider.value;
-    const auto tap = [&](const int x, const int y) {
-      input.simulatorInjectTouchDown(x, y);
-      slider.loop();
-      input.simulatorClearInputFrame();
-      input.simulatorInjectTouchRelease(x, y);
-      slider.loop();
-      input.simulatorClearInputFrame();
-    };
-    tap(bar.x + bar.width * 3 / 4, bar.y + bar.height / 2);
+    tap(slider, bar.x + bar.width * 3 / 4, bar.y + bar.height / 2);
     const int raised = slider.value;
     const auto safe = UITheme::getInstance().getScreenSafeArea(slider.renderer, false, false);
-    tap(safe.x + safe.width / 8, layout.stepsY + 28);
+    tap(slider, safe.x + safe.width / 8, layout.stepsY + 28);
     const bool ok = raised > original && slider.value == raised - slider.largeStep;
     slider.value = original;
     return ok;
@@ -5811,6 +5887,33 @@ class SimulatorSmokeTest {
                                   (calibrated ? "-calibrated" : ""))
                                      .c_str());
           autoTurn.onExit();
+#if CROSSINK_APP_CAP_TOUCH
+          if (input.hasTouchHardware()) {
+            IntervalSelectionActivity picker(renderer, input, "MarginLayout", StrId::STR_TOP_BOTTOM, 20, 5, 150, 1, 5,
+                                             StrId::STR_NONE_OPT, false, false, false, false, StrId::STR_NONE_OPT,
+                                             false, true, nullptr, 5, true);
+            picker.onEnter();
+            picker.render(std::move(lock));
+            if (!SliderOrientationSmokeTest::checkPicker(picker)) fail("Reader settings step corner missed");
+            picker.onExit();
+            EpubReaderDrawerActivity drawer(renderer, input, {}, nullptr, 0.0f, 0, 0, false, false, false, false, false,
+                                            false, false, false, true, true, 0, 0, 5, false);
+            drawer.onEnter();
+            for (const auto pane : {ReaderDrawerPane::Spacing, ReaderDrawerPane::Margins,
+                                    ReaderDrawerPane::CharacterSpacing, ReaderDrawerPane::AutoPageTurn}) {
+              SliderOrientationSmokeTest::open(drawer, pane, 0);
+              drawer.render(std::move(lock));
+              if (!SliderOrientationSmokeTest::checkDrawer(drawer))
+                fail("Reader touch targets overlap or are missing (pane=%d orientation=%d scale=%d calibrated=%d)",
+                     static_cast<int>(pane), orientation, scale, calibrated);
+              if (!calibrated && orientation == GfxRenderer::Portrait)
+                captureStatusBarScreen(
+                    ("reader-slider-" + std::to_string(static_cast<int>(pane)) + "-scale-" + std::to_string(scale))
+                        .c_str());
+            }
+            drawer.onExit();
+          }
+#endif
         }
       }
     }

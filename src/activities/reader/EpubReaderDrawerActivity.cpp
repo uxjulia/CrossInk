@@ -41,6 +41,7 @@
 #include "components/DrawerHandle.h"
 #include "components/ReaderBookSummary.h"
 #include "components/ReaderSliderHints.h"
+#include "components/ReaderSliderSteps.h"
 #include "components/SliderValue.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -82,7 +83,7 @@ constexpr int16_t tabBarHeightForDevice() {
 constexpr int16_t FONT_FAMILY_ROW_HEIGHT_REDUCTION = 8;
 constexpr int16_t BACK_CARET_VISUAL_INSET = 5;
 constexpr int16_t BACK_ICON_VISIBLE_LEFT_INSET = 7;
-constexpr int16_t BACK_CARET_HIT_WIDTH = 64;
+constexpr int16_t BACK_CARET_HIT_WIDTH = device_ui::pixels(96);
 constexpr int LANDSCAPE_ROOT_ROWS = 4;
 // Sentinel ACTION_KEYPAD_KEY values for the grid's two non-digit keys; digits use
 // their own 0-9 value. Backspace is a separate button (ACTION_KEYPAD_BACKSPACE),
@@ -243,6 +244,7 @@ void drawReaderSliderRow(fui::Screen<MaxInteractions>& screen, const ReaderSlide
   if (row.maximumLabel)
     stepWidth =
         std::max(stepWidth, screen.target().measureText(endpointText.font, row.maximumLabel, endpointText).width);
+  if (CROSSINK_APP_CAP_TOUCH) stepWidth = ReaderSliderSteps::width(screen.theme(), band.width, stepWidth);
   const int16_t sideGap = static_cast<int16_t>(stepWidth + screen.theme().spaceSm);
   // In the narrow button landscape column, put the range at the track ends
   // and the current value beside its caption. Keyboard step hints remain below.
@@ -255,26 +257,7 @@ void drawReaderSliderRow(fui::Screen<MaxInteractions>& screen, const ReaderSlide
       screen.target().text(fui::Rect{static_cast<int16_t>(band.right() - stepWidth), band.y, stepWidth, band.height},
                            row.maximumLabel, endpointStyle);
   } else {
-    fui::ButtonProps step;
-    step.text = screen.theme().bodyText;
-    step.text.bold = true;
-    step.styles = fui::plainStyles();
-    step.inputMask = fui::InputTouch;
-    step.enabled = row.enabled;
-    step.minTouchSize = stepWidth;
-    step.label = "-";
-    step.action = row.decrement;
-    step.value = -1;
-    step.hitPadding.right = screen.theme().spaceSm;
-    fui::button(screen.frame(), fui::Rect{band.x, band.y, stepWidth, band.height}, step);
-
-    const int16_t plusX = static_cast<int16_t>(band.right() - stepWidth);
-    step.label = "+";
-    step.action = row.increment;
-    step.value = 1;
-    step.hitPadding.left = screen.theme().spaceSm;
-    step.hitPadding.right = 0;
-    fui::button(screen.frame(), fui::Rect{plusX, band.y, stepWidth, band.height}, step);
+    ReaderSliderSteps::draw(screen, rect, band, stepWidth, row.decrement, row.increment, row.enabled);
   }
 
   const fui::Rect trackRect = band.inset(fui::Insets{0, sideGap, 0, sideGap});
@@ -1167,21 +1150,20 @@ void EpubReaderDrawerActivity::buildPaneHeader(UiApp::ScreenType& screen) {
   fui::ButtonProps back;
   back.action = ACTION_BACK;
   back.styles = fui::plainStyles();
-  back.minTouchSize = screen.theme().minTouchSize;
+  back.minTouchSize = 0;
   const int16_t buttonSize = static_cast<int16_t>(rect.height - 8);
   const auto& backIcon = uiLucideIcon(icon_back_32, buttonSize - 8);
   back.icon = fui::bitmapFromIcon(backIcon);
   const int visibleLeftInset =
       backIcon.w == icon_back_32.w ? BACK_ICON_VISIBLE_LEFT_INSET : device_ui::pixels(BACK_ICON_VISIBLE_LEFT_INSET);
-  // The caret stays at the left edge, but reserve a wide header-only tap band
-  // to its right. It does not grow vertically into the pane's first control.
-  back.hitPadding.right = std::max<int16_t>(0, static_cast<int16_t>(BACK_CARET_HIT_WIDTH - buttonSize));
   const int16_t centeredIconInset = std::max<int16_t>(0, static_cast<int16_t>((buttonSize - 8 - backIcon.w) / 2));
   const int16_t leadingInset = static_cast<int16_t>(BACK_CARET_VISUAL_INSET - 4 - centeredIconInset - visibleLeftInset);
-  fui::button(
-      screen.frame(),
-      fui::Rect{static_cast<int16_t>(rect.x + leadingInset), static_cast<int16_t>(rect.y + 4), buttonSize, buttonSize},
-      back);
+  // Cover the inset up to the sheet edge, but stop exactly at the first row.
+  const int16_t left = static_cast<int16_t>(rect.x - DRAWER_SIDE_INSET);
+  const int16_t iconX = static_cast<int16_t>(rect.x + leadingInset);
+  back.hitPadding = fui::Insets{4, static_cast<int16_t>(left + BACK_CARET_HIT_WIDTH - iconX - buttonSize), 4,
+                                static_cast<int16_t>(iconX - left)};
+  fui::button(screen.frame(), fui::Rect{iconX, static_cast<int16_t>(rect.y + 4), buttonSize, buttonSize}, back);
 }
 
 #ifdef SIMULATOR
@@ -1573,6 +1555,7 @@ void EpubReaderDrawerActivity::buildConfirmButton(UiApp::ScreenType& screen) {
   confirm.text.align = fui::TextAlign::Center;
   confirm.text.bold = true;
   confirm.minTouchSize = buttonHeight;
+  confirm.hitPadding.top = confirm.hitPadding.bottom = screen.theme().spaceLg;
   screen.button(confirm, rect);
 }
 

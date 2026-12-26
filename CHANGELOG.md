@@ -41,6 +41,7 @@
 - Skip the extra screen refresh while EPUB images load on BOOX Picco.
 - Load built-in reading fonts faster at startup and wake on ESP32-S3 readers ([Discussion #1063](https://github.com/uxjulia/CrossInk/discussions/1063) by Colin Grady).
 - On touch readers, the Dashboard theme uses the full screen height for a progress bar and the book's author on Home and the sleep screen. Average session time replaces the progress figure beside the cover.
+- Make Back and the + and − buttons easier to tap in reader settings, especially on Metalio 4 Plus.
 
 ### Fixed
 

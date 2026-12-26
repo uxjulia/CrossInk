@@ -18,6 +18,7 @@
 #include "components/UITheme.h"
 #include "util/InputReleaseGuard.h"
 #if CROSSINK_APP_CAP_TOUCH
+#include "components/ReaderSliderSteps.h"
 #include "components/UiAppHelpers.h"
 #endif
 #include "fontIds.h"
@@ -200,27 +201,11 @@ void IntervalSelectionActivity::buildSliderScreen(UiApp::ScreenType& screen) {
         Rect{touchScreen.x, previewTop, touchScreen.width, std::max(0, row.y - metrics.verticalSpacing - previewTop)};
   }
   const fui::Rect band{row.x, static_cast<int16_t>(row.y + controlTopInset), row.width, READER_SLIDER_CONTROL_HEIGHT};
-  const int16_t stepWidth = std::max<int16_t>(band.height, screen.theme().rowHeight);
+  const int16_t stepWidth = ReaderSliderSteps::width(screen.theme(), band.width, screen.theme().rowHeight);
   const int16_t sideGap = static_cast<int16_t>(stepWidth + screen.theme().spaceSm);
 
-  fui::ButtonProps step;
-  step.text = screen.theme().bodyText;
-  step.text.bold = true;
-  step.styles = fui::plainStyles();
-  step.inputMask = fui::InputTouch;
-  step.minTouchSize = stepWidth;
-  step.label = "-";
-  step.action = ACTION_STEP;
-  step.value = -1;
-  step.hitPadding.right = screen.theme().spaceSm;
-  fui::button(screen.frame(), fui::Rect{band.x, band.y, stepWidth, band.height}, step);
-
+  ReaderSliderSteps::draw(screen, row, band, stepWidth, ACTION_STEP, ACTION_STEP);
   const int16_t plusX = static_cast<int16_t>(band.right() - stepWidth);
-  step.label = "+";
-  step.value = 1;
-  step.hitPadding.left = screen.theme().spaceSm;
-  step.hitPadding.right = 0;
-  fui::button(screen.frame(), fui::Rect{plusX, band.y, stepWidth, band.height}, step);
 
   const fui::Rect track = band.inset(fui::Insets{0, sideGap, 0, sideGap});
   const int range = std::max(1, maxValue - minValue);
@@ -259,7 +244,7 @@ void IntervalSelectionActivity::buildSliderScreen(UiApp::ScreenType& screen) {
   screen.target().text(fui::Rect{band.x, endpointY, minimumWidth, lineHeight}, minimumLabel, endpointStyle);
 
   // Anchor the maximum label to the centered + text, leaving the button's outer padding clear.
-  const int16_t plusWidth = screen.target().measureText(step.text.font, "+", step.text).width;
+  const int16_t plusWidth = screen.target().measureText(valueStyle.font, "+", valueStyle).width;
   const int16_t maximumRight = static_cast<int16_t>(plusX + (stepWidth - plusWidth) / 2 + plusWidth);
   const int16_t maximumLeft = static_cast<int16_t>(band.x + band.width / 2);
   endpointStyle.align = fui::TextAlign::Right;
@@ -442,7 +427,7 @@ void IntervalSelectionActivity::loop() {
     return;
   }
 
-  if (showTouchHeaderBackButton && TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
+  if (showTouchHeaderBackButton && TouchHeaderBackButton::wasTapped(mappedInput, renderer, I18N.get(titleId))) {
     ActivityResult result;
     result.isCancelled = true;
     setResult(std::move(result));
