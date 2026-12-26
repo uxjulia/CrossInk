@@ -254,6 +254,45 @@ test('HTTPS File Transfer uploads repaired EPUBs without changing valid chapters
     assert.match(actual.opf, /<itemref idref="c2"\s*\/>/);
     assert.equal(actual.lossyDeclined, true);
     assert.equal(actual.piDeclined, true);
+    const sizing = await page.evaluate(async () => {
+      const toggle = document.getElementById('normalizeBodyFontSizeToggle');
+      const initial = toggle.checked;
+      const run = async (fixed) => {
+        const zip = new JSZip();
+        zip.file('mimetype', 'application/epub+zip');
+        zip.file('OPS/content.opf', '<package xmlns="http://www.idpf.org/2007/opf"><metadata>' +
+          (fixed ? '<meta property="rendition:layout">pre-paginated</meta>' : '') +
+          '</metadata><manifest><item id="c" href="body.xhtml" media-type="application/xhtml+xml"/></manifest>' +
+          '<spine><itemref idref="c"/></spine></package>');
+        zip.file('META-INF/container.xml', '<container><rootfiles><rootfile full-path="OPS/content.opf"/></rootfiles></container>');
+        zip.file('other.opf', '<package/>');
+        zip.file('OPS/body.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Body</title></head><body>' +
+          '<p class="small">“Hello!”</p><p class="small">A regular paragraph with a publisher-defined size and some words.</p>' +
+          '<p class="caption">This is a longer caption with a deliberately smaller size.</p></body></html>');
+        const file = new File([await zip.generateAsync({ type: 'uint8array' })], 'Sizing.epub');
+        const out = await JSZip.loadAsync(await convertEpubFile(file));
+        const manifest = JSON.parse(await out.file('META-INF/crossink/optimizer-v1.json').async('string'));
+        if (!out.file('other.opf')) throw new Error('Lost alternate package');
+        const text = await out.file('OPS/body.xhtml').async('string');
+        const doc = new DOMParser().parseFromString(text, 'application/xhtml+xml');
+        return [manifest.features.normalizeBodyFontSize, ...Array.from(doc.querySelectorAll('p'), p =>
+          p.getAttribute('style')?.includes('font-size: 1em !important') ?? false)];
+      };
+      const regular = await run(false);
+      const fixed = await run(true);
+      applyUploadSettings({ rememberSettings: true, normalizeBodyFontSize: false });
+      updateUploadSettingsPersistence();
+      toggle.checked = true;
+      restoreUploadSettingsFromStorage();
+      const optedOut = await run(false);
+      applyUploadSettings();
+      updateUploadSettingsPersistence();
+      return { initial, regular, fixed, optedOut };
+    });
+    assert.deepEqual(sizing, {
+      initial: true, regular: [true, true, true, false],
+      fixed: [true, false, false, false], optedOut: [false, false, false, false]
+    });
     // The malformed chapters above deliberately force a fail-closed CSS
     // graph. Exercise actual pruning through the same optimizer with a
     // separate strict XHTML EPUB and a transitive dependency graph.

@@ -79,7 +79,7 @@
 - Respect **Long-Press Text** for single-word selections even if your finger moves slightly.
 - Preserve unreadable EPUB and XTC reading positions instead of overwriting them with the first page (adapted from CrossPoint #4866).
 - On X4, refresh the battery estimate when USB power is connected or disconnected (adapted from CrossPoint #4866).
-- On readers with PSRAM, keep the main text of EPUBs at your chosen size while preserving the relative size of headings and notes. Books optimized by Inky keep their existing formatting (adapted from [Discussion #1066](https://github.com/uxjulia/CrossInk/discussions/1066) by Colin Grady).
+- On readers with PSRAM, keep the main text of EPUBs at your chosen size while preserving the relative size of headings and notes. Inky and File Transfer can normalize body text on all devices by default. Readers respect the saved choice in newly optimized books (adapted from [Discussion #1066](https://github.com/uxjulia/CrossInk/discussions/1066) by Colin Grady).
 
 ## [v2.1.0] - 2026-12-22
 

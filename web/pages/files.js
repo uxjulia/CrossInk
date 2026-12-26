@@ -1595,6 +1595,7 @@ const DEFAULT_UPLOAD_SETTINGS = Object.freeze({
   renameFromMetadata: false,
   splitLongSections: true,
   preserveCoverColor: true,
+  normalizeBodyFontSize: true,
   quality: DEFAULT_JPEG_QUALITY,
   referenceCharacters: X_DEFAULT_REFERENCE_CHARACTERS_PER_PAGE,
   deviceTarget: "auto",
@@ -1610,6 +1611,7 @@ function getCurrentUploadSettings() {
     renameFromMetadata: !!document.getElementById("renameFromMetadataToggle")?.checked,
     splitLongSections: !!document.getElementById("splitLongSectionsToggle")?.checked,
     preserveCoverColor: !!document.getElementById("preserveCoverColorToggle")?.checked,
+    normalizeBodyFontSize: document.getElementById("normalizeBodyFontSizeToggle").checked,
     removeEmbeddedFonts: removeEmbeddedFontsOverride ?? undefined,
     quality: parseInt(document.getElementById("qualitySlider")?.value || JPEG_QUALITY, 10),
     referenceCharacters: parseInt(
@@ -1634,6 +1636,7 @@ function applyUploadSettings(settings = {}) {
     // Existing remembered booleans are choices; a missing value follows this device.
     removeEmbeddedFontsOverride = typeof settings.removeEmbeddedFonts === "boolean" ? settings.removeEmbeddedFonts : null;
     updateEmbeddedFontToggle();
+    document.getElementById("normalizeBodyFontSizeToggle").checked = merged.normalizeBodyFontSize !== false;
     document.getElementById("export-log-checkbox").checked = !!merged.exportLog;
     document.getElementById("rememberUploadSettings").checked = !!settings.rememberSettings;
     document.getElementById("referenceCharactersInput").value = normalizedReferenceCharactersPerPage(
@@ -3308,15 +3311,118 @@ function getElementsByLocalName(root, localName) {
   return elements;
 }
 
-function parseOpfSpineHrefs(opfContent, opfPath) {
+// Keep the prose rules in sync with Inky's epubProseFontSize.ts.
+const epubNamespace = "http://www.idpf.org/2007/ops";
+const xhtmlNamespace = "http://www.w3.org/1999/xhtml";
+const proseContainers = new Set(["body", "div", "section", "article", "main"]);
+const special =
+  /(?:^|[^a-z])(?:caption|figcaption|heading|head[1-6]?|title|subtitle|byline|author|credit|attribution|dedication|epigraph|verse|poem|poetry|stanza|lyrics|blockquote|quote|footnote|endnote|rearnote|note|aside|sidebar|callout|pullquote|dropcap|initial|ornament|toc|navigation|copyright|colophon|frontmatter|backmatter|cover|legal|bibliography|glossary|index|table|list)(?:[^a-z]|$)/i;
+const specialStyle =
+  /(?:^|;)\s*(?:white-space\s*:\s*(?:pre\b|pre-wrap\b|pre-line\b|break-spaces\b)|position\s*:\s*(?:absolute|fixed)\b)/i;
+const override = "font-size: 1em !important";
+
+function hasSpecialContext(element) {
+  const labels = ["class", "id", "role", "aria-label", "epub:type"].map((attr) => element.getAttribute(attr) || "");
+  labels.push(element.getAttributeNS(epubNamespace, "type") || "");
+  return (
+    element.hasAttribute("hidden") ||
+    element.getAttribute("aria-hidden") === "true" ||
+    labels.some((label) => special.test(label.replace(/([a-z])([A-Z])/g, "$1 $2"))) ||
+    specialStyle.test(element.getAttribute("style") || "")
+  );
+}
+
+const standaloneRunTags = new Set(["b", "strong", "em", "i", "small", "samp", "q"]);
+
+// An isolated styled run is often an inset. A repeated span wrapping most of
+// the prose can instead carry the publisher's body size.
+function proseElements(paragraph, restore) {
+  const text = restore(paragraph.textContent || "").trim();
+  const elements = [paragraph];
+  for (let run = paragraph.firstElementChild; run && restore(run.textContent || "").trim() === text; run = run.firstElementChild) {
+    if (standaloneRunTags.has(run.localName) || hasSpecialContext(run)) return [];
+    if (run.localName !== "span") continue;
+    if (run.getAttribute("class")?.trim() || run.getAttribute("style")?.trim()) elements.push(run);
+    else if (run.hasAttribute("id")) return [];
+  }
+  return elements;
+}
+
+function normalizeElement(element) {
+  const style = (element.getAttribute("style") || "").trim();
+  if (style.replace(/;$/, "").endsWith(override)) return;
+  element.setAttribute("style", style ? `${style}${style.endsWith(";") ? "" : ";"} ${override};` : `${override};`);
+}
+
+function normalizeProseFontSize(doc, restore) {
+  // Learn prose styles before changing any inline declarations. Short dialogue
+  // may appear before the first long paragraph in a chapter.
+  const totals = new Map();
+  const prose = new Map();
+  const candidates = [];
+  for (const paragraph of doc.querySelectorAll("p")) {
+    if (paragraph.namespaceURI !== xhtmlNamespace && paragraph.namespaceURI !== null) continue;
+    if (
+      hasSpecialContext(paragraph) ||
+      paragraph.querySelector("br, img, svg, math, audio, video, object, pre, code")
+    ) {
+      continue;
+    }
+    let inBody = false;
+    for (let parent = paragraph.parentElement; parent; parent = parent.parentElement) {
+      if (!proseContainers.has(parent.localName) || hasSpecialContext(parent)) break;
+      if (parent.localName === "body") {
+        inBody = true;
+        break;
+      }
+    }
+    if (!inBody) continue;
+    const elements = proseElements(paragraph, restore);
+    if (!elements.length) continue;
+    // Use letters rather than spaces/words so this also works for CJK.
+    const text = restore(paragraph.textContent || "");
+    let letters = 0;
+    for (const _ of text.matchAll(/\p{L}/gu)) {
+      if (++letters === 55) break;
+    }
+    if (!letters) continue;
+    const parent = paragraph.parentElement;
+    if (!parent) continue;
+    const key = JSON.stringify(elements.map((el) => [
+      el.getAttribute("class")?.trim() || "",
+      el.getAttribute("style")?.trim() || ""
+    ]));
+    candidates.push({ parent, elements, key });
+    if (letters >= 55 || (letters >= 24 && /[.!?…。！？।]/u.test(text))) {
+      const styles = prose.get(parent) ?? new Map();
+      styles.set(key, (styles.get(key) ?? 0) + 1);
+      prose.set(parent, styles);
+      totals.set(parent, (totals.get(parent) ?? 0) + 1);
+    }
+  }
+  let modified = false;
+  for (const { parent, elements, key } of candidates) {
+    const count = prose.get(parent)?.get(key) ?? 0;
+    if (!count || (elements.length > 1 && (count < 2 || count * 2 <= (totals.get(parent) ?? 0)))) continue;
+    elements.forEach(normalizeElement);
+    modified = true;
+  }
+  return modified;
+}
+
+function parseOpfSpineHrefs(opfContent, opfPath, proseOnly = false) {
   const opfDir = opfPath.includes("/") ? opfPath.substring(0, opfPath.lastIndexOf("/")) : "";
   const opfBasePath = opfDir ? `${opfDir}/content.opf` : "content.opf";
 
   try {
     const doc = new DOMParser().parseFromString(opfContent, "application/xml");
     if (!doc.querySelector("parsererror")) {
-      const manifest = {};
+      if (proseOnly && getElementsByLocalName(doc, "meta").some((meta) =>
+        meta.getAttribute("property") === "rendition:layout" && meta.textContent.trim() === "pre-paginated"
+      )) return [];
+      const manifest = Object.create(null);
       for (const item of getElementsByLocalName(doc, "item")) {
+        if (proseOnly && item.getAttribute("properties")?.split(/\s+/).includes("nav")) continue;
         const id = item.getAttribute("id");
         const href = item.getAttribute("href");
         if (id && href) {
@@ -3326,6 +3432,8 @@ function parseOpfSpineHrefs(opfContent, opfPath) {
 
       const spineHrefs = [];
       for (const itemref of getElementsByLocalName(doc, "itemref")) {
+        if (proseOnly && (itemref.getAttribute("linear")?.toLowerCase() === "no" ||
+            itemref.getAttribute("properties")?.split(/\s+/).includes("rendition:layout-pre-paginated"))) continue;
         const idref = itemref.getAttribute("idref");
         if (idref && manifest[idref]) spineHrefs.push(manifest[idref]);
       }
@@ -3335,6 +3443,7 @@ function parseOpfSpineHrefs(opfContent, opfPath) {
     /* fall through to regex parser */
   }
 
+  if (proseOnly) return [];
   const manifest = {};
   const itemRegex = /<item\b[^>]*>/gi;
   let match;
@@ -5373,6 +5482,7 @@ async function convertEpubFile(file, progressCallback) {
 
   const zip = await JSZip.loadAsync(file);
   await assertEpubHasNoContentEncryption(zip);
+  const normalizeBodyFontSize = document.getElementById("normalizeBodyFontSizeToggle").checked;
   const removeEmbeddedFonts = shouldRemoveEmbeddedFonts();
   if (removeEmbeddedFonts) await removeEmbeddedFontsFromZip(zip);
   const renamed = {};
@@ -5393,8 +5503,8 @@ async function convertEpubFile(file, progressCallback) {
   const xhtmlFiles = {};
   let processedXhtmlFiles = {};
   let extraTextFiles = {};
-  let opfPath = null,
-    opfContent = null;
+  const opfPath = await findOPFPath(zip);
+  let opfContent = null;
   let mainIdentifier = null;
   let optimizedOpfContent = null;
 
@@ -5483,13 +5593,14 @@ async function convertEpubFile(file, progressCallback) {
       }
     } else if (low.match(/\.(xhtml|html|htm)$/)) {
       xhtmlFiles[path] = await safeReadText(fileObj);
-    } else if (low.endsWith(".opf")) {
-      opfPath = path;
+    } else if (path === opfPath) {
       opfContent = await safeReadText(fileObj);
     }
 
     if (progressCallback) progressCallback((i / entries.length) * 60);
   }
+
+  const prosePaths = new Set(normalizeBodyFontSize && opfContent ? parseOpfSpineHrefs(opfContent, opfPath, true) : []);
 
   // Second pass: update XHTML using DOMParser
   for (const [xhtmlPath, content] of Object.entries(xhtmlFiles)) {
@@ -5538,7 +5649,7 @@ async function convertEpubFile(file, progressCallback) {
       }
 
       if (!hasXmlParserError(doc)) {
-        let modified = false;
+        let modified = prosePaths.has(xhtmlPath) && normalizeProseFontSize(doc, whitespaceGuard.restore);
 
         // Work from exact original paths and from a snapshot, so generated
         // continuation images cannot be mistaken for additional source images.
@@ -5719,7 +5830,7 @@ async function convertEpubFile(file, progressCallback) {
       version: 1,
       target: { device: ACTIVE_DEVICE.toLowerCase(), width: MAX_WIDTH, height: MAX_HEIGHT, grayscaleLevels: 4 },
       generator: "crossink-web-uploader",
-      features: { htmlNormalized: true, fontsRemoved: removeEmbeddedFonts, cssFlattened: false, cssRemoved: cssWasPruned, xLocations: true, prebuiltPxc: imageCacheEntries.length > 0 },
+      features: { htmlNormalized: true, normalizeBodyFontSize, fontsRemoved: removeEmbeddedFonts, cssFlattened: false, cssRemoved: cssWasPruned, xLocations: true, prebuiltPxc: imageCacheEntries.length > 0 },
       images: imageCacheEntries,
     }));
     out.file(CROSSINK_OPTIMIZER_MANIFEST_PATH, manifest, { compression: "STORE", createFolders: false });
@@ -5734,7 +5845,7 @@ async function convertEpubFile(file, progressCallback) {
     const low = path.toLowerCase();
     if (low === X_LOCATION_MANIFEST_PATH.toLowerCase() || low === CROSSINK_OPTIMIZER_MANIFEST_PATH.toLowerCase() || low === "meta-inf/crossink/optimizer-images-v1.idx" ||
         low.startsWith(`${CROSSINK_PXC_DIR.toLowerCase()}/`)) continue;
-    if (low.match(/\.(png|gif|webp|bmp|jpg|jpeg|svg)$/) || low.match(/\.(xhtml|html|htm)$/) || low.endsWith(".opf"))
+    if (low.match(/\.(png|gif|webp|bmp|jpg|jpeg|svg)$/) || low.match(/\.(xhtml|html|htm)$/) || path === opfPath)
       continue;
 
     let data = await fileObj.async("arraybuffer");

@@ -29,6 +29,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Epub/OptimizerSizing.h"
 #include "Epub/ReferencePageNavigation.h"
 #include "Epub/css/CssCacheSource.h"
 #include "Epub/css/CssImports.h"
@@ -2341,19 +2342,19 @@ HeapByteBuffer Epub::readItemToPsram(const std::string& itemHref, size_t& size) 
   if (!getItemSize(itemHref, &bytes) || bytes == 0 || bytes > limit) return {};
   const auto heap = byteHeapSnapshot(MemoryPool::Psram);
   if (heap.largest < bytes || heap.free < bytes + reserve) return {};
-  // At most 3 MiB, only while decoding one image. Neither stack nor permanent
+  // At most 3 MiB, only while processing one item. Neither stack nor permanent
   // storage is appropriate; never consume C3/internal RAM for this shortcut.
   auto data = makePsramByteBufferNoThrow(bytes);
   if (!data) {
-    LOG_ERR("EBP", "No PSRAM for %u-byte image; using SD", static_cast<unsigned>(bytes));
+    LOG_ERR("EBP", "No PSRAM for %u-byte EPUB item", static_cast<unsigned>(bytes));
     return {};
   }
   ImageSourceSink sink(data.get(), bytes);
   if (!readItemContentsToStream(itemHref, sink, 4096) || sink.length != bytes) {
-    LOG_ERR("EBP", "Incomplete image source: %s", itemHref.c_str());
+    LOG_ERR("EBP", "Incomplete EPUB item: %s", itemHref.c_str());
     return {};
   }
-  LOG_DBG("EBP", "PSRAM image source: %u bytes", static_cast<unsigned>(bytes));
+  LOG_DBG("EBP", "PSRAM item: %u bytes", static_cast<unsigned>(bytes));
   size = bytes;
   return data;
 }
@@ -2579,10 +2580,22 @@ bool Epub::probeOptimizerManifest(uint32_t& crc, uint32_t& size) {
     optimizerManifest = ManifestState::Absent;
     return false;
   }
-  optimizerManifest = ManifestState::Present;
+  if (optimizerManifest == ManifestState::Unknown) optimizerManifest = ManifestState::Present;
   crc = identity.crc32;
   size = identity.uncompressedSize;
   return true;
+}
+
+void Epub::readOptimizerSizing(uint32_t crc, uint32_t size) {
+  // Use the bounded PSRAM reader. Image-heavy manifests can exceed the image
+  // indexer's 64 KiB limit, but the JSON filter retains only the sizing fields.
+  size_t bytes = 0;
+  auto data = readItemToPsram(kOptimizerManifestPath, bytes);
+  if (!data || bytes != size || OptimizerFormat::crc(0, data.get(), bytes) != crc) return;
+  const auto result = OptimizerSizing::parse(data.get(), bytes);
+  if (result == OptimizerSizing::Result::Unreadable) return;
+  optimizerManifest =
+      result == OptimizerSizing::Result::Specified ? ManifestState::SizingSpecified : ManifestState::Legacy;
 }
 
 bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size, size_t packagedSize) {
@@ -2693,7 +2706,9 @@ bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size, size_t packagedSiz
 // otherwise cost a full directory scan on every wake. Never persist decrypted data.
 void Epub::loadReaderManifests() {
   CssCacheSource::Identity source{};
-  if (decryptor || !CssCacheSource::read(filepath, 2, kXLocationsMaxBytes, source)) {
+  constexpr uint32_t sizingSpecified = 4;
+  const bool checkSizing = psramHeapAvailable();
+  if (decryptor || !CssCacheSource::read(filepath, checkSizing ? 3 : 2, kXLocationsMaxBytes, source)) {
     loadXLocations();
     ensureOptimizerImageIndex();
     return;
@@ -2709,7 +2724,9 @@ void Epub::loadReaderManifests() {
   FsFile file;
   if (Storage.openFileForRead("EBP", path, file)) {
     if (file.read(header.data(), sizeof(header)) == sizeof(header) &&
-        std::equal(source.begin(), source.end(), header.begin()) && header[6] <= 2 &&
+        std::equal(source.begin(), source.end(), header.begin()) &&
+        (header[6] <= 2 ||
+         (checkSizing && (header[6] == (1 | sizingSpecified) || header[6] == (2 | sizingSpecified)))) &&
         header[7] <= kXLocationsMaxBytes && file.size() == sizeof(header) + header[7]) {
       const size_t size = header[7];
       auto* data = size ? static_cast<uint8_t*>(malloc(size + 1)) : nullptr;
@@ -2717,7 +2734,10 @@ void Epub::loadReaderManifests() {
           (!size || (data && file.read(data, size) == static_cast<int>(size))) && checksum(data) == header[8];
       file.close();
       if (valid) {
-        optimizerManifest = header[6] ? ManifestState::Present : ManifestState::Absent;
+        const uint32_t status = header[6] & ~sizingSpecified;
+        optimizerManifest = !status                         ? ManifestState::Absent
+                            : (header[6] & sizingSpecified) ? ManifestState::SizingSpecified
+                                                            : ManifestState::Legacy;
         if (data) {
           data[size] = 0;
           parseLocations(data, size);
@@ -2725,8 +2745,8 @@ void Epub::loadReaderManifests() {
         // Valid layouts and pixel caches need no optimizer records. Keep
         // locations ready for the status bar and defer the ZIP/index scan.
         // Legacy JSON inflation needs the framebuffer loan available here.
-        readerImageIndexAttemptsLeft = header[6] == 2 && !optimizerIndexReady ? 2 : 0;
-        if (header[6] == 1) ensureOptimizerImageIndex();
+        readerImageIndexAttemptsLeft = status == 2 && !optimizerIndexReady ? 2 : 0;
+        if (status == 1) ensureOptimizerImageIndex();
         return;
       }
       free(data);
@@ -2771,6 +2791,7 @@ void Epub::loadReaderManifests() {
     return;
   }
   optimizerManifest = entries[0].found ? ManifestState::Present : ManifestState::Absent;
+  if (checkSizing && entries[0].found) readOptimizerSizing(entries[0].crc32, entries[0].uncompressedSize);
   size_t size = 0;
   uint8_t* data = nullptr;
   if (entries[1].found) {
@@ -2786,13 +2807,15 @@ void Epub::loadReaderManifests() {
   std::copy(source.begin(), source.end(), header.begin());
   const size_t packagedSize = entries[2].found ? entries[2].uncompressedSize : 0;
   header[6] = !entries[0].found ? 0 : packagedSize ? 2 : 1;
+  if (optimizerManifest == ManifestState::SizingSpecified) header[6] |= sizingSpecified;
   header[7] = size;
   header[8] = checksum(data);
+  const bool cacheable = !checkSizing || optimizerManifest != ManifestState::Present;
   if (data) {
     // Save while we own the bytes so the reader doesn't retain a second copy.
-    writeManifestCache(header, data);
+    if (cacheable) writeManifestCache(header, data);
     parseLocations(data, size);
-  } else {
+  } else if (cacheable) {
     pendingManifestHeader = header;
   }
   if (entries[0].found) prepareOptimizerIndex(entries[0].crc32, entries[0].uncompressedSize, packagedSize);

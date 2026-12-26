@@ -1368,8 +1368,10 @@ A missing or mismatched record falls back to individual chapter cache checks.
 ## `body_text.bin`
 
 Readers with PSRAM measure only when Embedded Style is enabled outside Light
-mode. Books containing Inky's `META-INF/crossink/optimizer-v1.json` skip both
-measurement and this cache, regardless of the optimizer settings.
+mode. Inky and File Transfer write a boolean `features.normalizeBodyFontSize`
+in `META-INF/crossink/optimizer-v1.json`. True requests normalization during
+optimization and false preserves publisher sizing. Both skip reader measurement
+and this cache. Older manifests without a boolean use normal reader sizing.
 
 The size most of a book's prose is styled at, measured once from up to three
 chapters near the middle of the book. The payload is 28 bytes: a six-word source
@@ -2814,8 +2816,9 @@ run after it, `u8` reserved) and `lookupCount` lookups (`u16` lookup index,
 ## EPUB `reader-manifests.bin`
 
 Optional for unprotected books. Nine little-endian 32-bit words hold the source
-identity (same six words as the terminal CSS marker, version 2 and limit 65536),
-optimizer status (0 absent, 1 manifest only, 2 packaged image index),
+identity (same six words as the terminal CSS marker, version 3 on PSRAM devices, version 2 otherwise, limit 65536),
+optimizer status (0 absent, 1 manifest only, 2 packaged image index, plus 4 in
+version 3 if the manifest specifies a body sizing preference),
 X-Locations byte count, and CRC32 of the first
 eight words plus the following raw JSON bytes. Zero bytes means no locations.
 Missing or invalid records fall back to the EPUB. Clear the book cache after

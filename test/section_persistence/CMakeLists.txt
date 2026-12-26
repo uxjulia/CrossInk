@@ -28,6 +28,7 @@ target_include_directories(SectionPersistenceTest PRIVATE
 
 target_link_libraries(SectionPersistenceTest PRIVATE
   crosspoint_test_common
+  ArduinoJson
   GTest::gtest_main
   expat
 )

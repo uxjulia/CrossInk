@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include "Epub/OptimizerSizing.h"
+
 // Include standard headers before the class/private macros below: libstdc++
 // templates declared with `class` do not compile if first parsed under them.
 #include <algorithm>
@@ -205,9 +207,26 @@ void storeText(const std::string& path, const std::string& contents) {
   Storage.put(path, std::vector<uint8_t>(contents.begin(), contents.end()));
 }
 
-TEST_F(SectionPersistenceTest, OnlyMeasureUnoptimizedBooksOnPsramOnce) {
+TEST_F(SectionPersistenceTest, OnlyBooleanSizingChoicesBypassReaderMeasurement) {
+  using OptimizerSizing::Result;
+  auto parse = [](const std::string& features) {
+    const std::string json = R"({"format":"crossink-optimizer","version":1,"features":)" + features + "}";
+    return OptimizerSizing::parse(reinterpret_cast<const uint8_t*>(json.data()), json.size());
+  };
+  EXPECT_EQ(Result::Unreadable, parse("{"));
+  EXPECT_EQ(Result::Specified, parse(R"({"normalizeBodyFontSize":true})"));
+  EXPECT_EQ(Result::Specified, parse(R"({"normalizeBodyFontSize":false})"));
+  EXPECT_EQ(Result::Legacy, parse(R"({"normalizeBodyFontSize":"false"})"));
+  EXPECT_EQ(Result::Legacy, parse(R"({"normalizeBodyFontSize":0})"));
+  EXPECT_EQ(Result::Legacy, parse(R"({"htmlNormalized":true})"));
+}
+
+TEST_F(SectionPersistenceTest, MeasureLegacyBooksOnPsramOnce) {
   SectionHarness inky, plain, constrained, unknown;
-  inky.epub.optimizerManifest = Epub::ManifestState::Present;
+  SectionHarness legacy;
+  legacy.epub.optimizerManifest = Epub::ManifestState::Legacy;
+  EXPECT_TRUE(legacy.epub.beginBodyTextMeasurement(true));
+  inky.epub.optimizerManifest = Epub::ManifestState::SizingSpecified;
   EXPECT_FALSE(inky.epub.beginBodyTextMeasurement(true));
   plain.epub.optimizerManifest = Epub::ManifestState::Absent;
   EXPECT_TRUE(plain.epub.beginBodyTextMeasurement(true));

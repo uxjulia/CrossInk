@@ -108,9 +108,10 @@ class Epub {
   uint16_t optimizerIndexCount = 0;
   bool optimizerIndexReady = false;
   uint8_t readerImageIndexAttemptsLeft = 0;
-  enum class ManifestState : uint8_t { Unknown, Absent, Present };
+  enum class ManifestState : uint8_t { Unknown, Absent, Present, Legacy, SizingSpecified };
   ManifestState optimizerManifest = ManifestState::Unknown;
   bool probeOptimizerManifest(uint32_t& crc, uint32_t& size);
+  void readOptimizerSizing(uint32_t crc, uint32_t size);
   void loadReaderManifests();
   bool prepareOptimizerIndex(uint32_t crc, uint32_t size, size_t packagedSize = 0);
   std::array<uint32_t, 9> pendingManifestHeader{};
@@ -139,14 +140,13 @@ class Epub {
     if (bodyTextMeasured_) return false;
     bodyTextMeasured_ = true;
     if (!hasPsram || decryptor) return false;
-    // Reader opens already know this from the ZIP directory or reader-manifests.bin.
-    // Background preparation skips manifests. Probe only the entry, never inflate it.
-    if (optimizerManifest == ManifestState::Unknown) {
+    // Normal opens already know the choice. Preparation can skip reader manifests.
+    if (optimizerManifest == ManifestState::Unknown || optimizerManifest == ManifestState::Present) {
       uint32_t crc, size;
-      probeOptimizerManifest(crc, size);
+      if (probeOptimizerManifest(crc, size)) readOptimizerSizing(crc, size);
     }
-    // Only a confirmed absence allows measurement. Retry I/O failures next open.
-    return optimizerManifest == ManifestState::Absent;
+    // An unreadable manifest is retryable. Never guess the user's preference.
+    return optimizerManifest == ManifestState::Absent || optimizerManifest == ManifestState::Legacy;
   }
   std::array<uint16_t, EpubBodyTextSize::LOOKUPS> bodyTextScales_{256, 256};
   enum class CssParseStatus : uint8_t {
