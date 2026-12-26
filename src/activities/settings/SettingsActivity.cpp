@@ -9,6 +9,7 @@
 #include <WiFi.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -61,6 +62,7 @@
 #include "activities/util/OptionSelectionActivity.h"
 #include "components/CompactHeader.h"
 #include "components/DeviceUiPanelClass.h"
+#include "components/DeviceUiScale.h"
 #include "components/SettingsHelpText.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -1608,6 +1610,28 @@ freeink::ui::Rect SettingsActivity::simulatorMetalioGestureContinuationRect() co
 #endif
 #endif
 
+#if CROSSINK_APP_DEVICE_METALIO_PLUS && defined(SIMULATOR)
+freeink::ui::Rect SettingsActivity::simulatorSettingsTabRect(const int category) const {
+  // Find the actual published slot rather than assuming equal widths.
+  for (int16_t y = 0; y < renderer.getScreenHeight(); y += 8) {
+    for (int16_t x = 0; x < renderer.getScreenWidth(); x += 8) {
+      fui::Interaction hit;
+      if (app.hitPublished(x, y, ACTION_TAB, hit) && hit.value == category) return hit.rect;
+    }
+  }
+  return {};
+}
+
+bool SettingsActivity::simulatorSettingsTabPointSafe(int x, int y, int category) const {
+  fui::Interaction hit;
+  if (!app.hitPublished(x, y, ACTION_TAB, hit) || hit.value != category || app.hitPublished(x, y, ACTION_ROW, hit))
+    return false;
+  const auto back = TouchHeaderBackButton::titleTouchRect(renderer, TouchHeaderBackButton::compactHeaderRect(renderer),
+                                                          settingsHeaderTitle(isFileBrowserView()));
+  return x < back.x || x >= back.x + back.width || y < back.y || y >= back.y + back.height;
+}
+#endif
+
 void SettingsActivity::toggleCurrentSetting() {
 #if CROSSINK_APP_METALIO_GESTURE_GUIDE
   if (isMetalioGestureFooterPage()) return;
@@ -2283,19 +2307,100 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   // too much width. Vertical padding stays for the pill height.
   tabProps.tabInset = fui::Insets{2, 2, 4, 2};
   tabProps.contentInset = fui::Insets{2, 4, 2, 4};
-  const int16_t tabLineHeight = screen.target().lineHeight(screen.theme().smallText.font);
+  const bool borderedTabs = metrics.tabBarAppearance == ThemeTabBarAppearance::BorderedText;
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+  // Metalio's visible pills and slots are drawn unchanged. Publish explicit
+  // full-area targets below, including the otherwise unused separator space.
+  // Avoid duplicate SDK targets so adjacent tabs cannot compete for a tap.
+  tabProps.action = fui::NO_ACTION;
+  const auto registerTabTarget = [&](const fui::Rect hit, const int i) {
+    screen.frame().hit(hit, ACTION_TAB, static_cast<int16_t>(i), fui::InputTouch,
+                       tabs[i].selected ? fui::StateSelected : fui::StateNormal);
+  };
+  std::array<int16_t, categoryCount> tabWidths{};
+  bool distributeTabs = false;
+  // Metalio Large uses the standard native 18 pt UI face. Keep equal touch slots when
+  // possible, or give a wider translated label its measured share of the
+  // band before reducing the font uniformly. The landscape rail retains its
+  // existing width and four equally tall slots.
+  if (SETTINGS.uiScale == CrossPointSettings::UI_SCALE_LARGE) {
+    const int available = screen.body().width;
+    const int equalWidth = available / categoryCount;
+    const int horizontalPadding = borderedTabs ? 0 : 12;
+    const auto fits = [&](const int fontId, std::array<int16_t, categoryCount>& widths) {
+      const auto font = renderer.getFontMap().find(fontId);
+      if (font == renderer.getFontMap().end()) return false;
+      int total = 0;
+      for (int i = 0; i < categoryCount; ++i) {
+        const auto& tab = tabs[i];
+        int labelWidth = renderer.getTextWidth(fontId, tab.label, EpdFontFamily::REGULAR);
+        if (borderedTabs || tabProps.text.bold)
+          labelWidth = std::max(labelWidth, renderer.getTextWidth(fontId, tab.label, EpdFontFamily::BOLD));
+        const int width = std::max<int>(screen.theme().minTouchSize, labelWidth + horizontalPadding);
+        if (width > available || (landscapeTouch && width > equalWidth)) return false;
+        widths[i] = static_cast<int16_t>(width);
+        total += width;
+      }
+      return landscapeTouch || total <= available;
+    };
+    int chosen = UI_12_FONT_ID;
+    bool found = false;
+    for (const int candidate : {UI_12_FONT_ID, UI_10_FONT_ID, device_ui::kCompactUi12Id}) {
+      if (fits(candidate, tabWidths)) {
+        chosen = candidate;
+        found = true;
+        break;
+      }
+    }
+    if (found && !landscapeTouch &&
+        std::any_of(tabWidths.begin(), tabWidths.end(), [equalWidth](int width) { return width > equalWidth; })) {
+      // Share the spare pixels evenly so short labels still have substantial
+      // touch targets. Consume the full band (including rounding remainder).
+      int spare = available;
+      for (const auto width : tabWidths) spare -= width;
+      for (int i = 0; i < categoryCount; ++i) {
+        tabWidths[i] += static_cast<int16_t>(spare / categoryCount + (i < spare % categoryCount ? 1 : 0));
+      }
+      distributeTabs = true;
+    }
+    // Borrow the existing title slot only for the tab band. Restore it before
+    // rendering settings content; other components' type sizes must not change.
+    uiTarget.setFont(fui::GfxRendererTarget::FONT_TITLE, chosen);
+    tabProps.text.font = fui::GfxRendererTarget::FONT_TITLE;
+#ifdef SIMULATOR
+    simulatorSettingsTabFont = chosen;
+    simulatorSettingsTabsFit = found;
+#endif
+  }
+#ifdef SIMULATOR
+  else {
+    simulatorSettingsTabFont = uiScaleSpec().smallFontId;
+    simulatorSettingsTabsFit = true;
+  }
+#endif
+#endif
+  const int16_t tabLineHeight = screen.target().lineHeight(tabProps.text.font);
   const bool touchTabs = mappedInput.hasTouch();
   const bool roomyTabs = touchTabs && device_ui::isRoomyPanel(renderer.getScreenWidth(), renderer.getScreenHeight());
   const int16_t preferredTabHeight = touchTabs ? (roomyTabs ? TOUCH_TAB_BAR_HEIGHT + 10 : TOUCH_TAB_BAR_HEIGHT)
                                                : static_cast<int16_t>(metrics.tabBarHeight);
-  const int16_t tabLineWithPadding = tabLineHeight + (roomyTabs ? 16 : 10);
+  int16_t tabLineWithPadding = tabLineHeight + (roomyTabs ? 16 : 10);
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+  if (SETTINGS.uiScale == CrossPointSettings::UI_SCALE_LARGE && !landscapeTouch) {
+    // Retain the roomy 78 px band even though the standard 18 pt face has
+    // a shorter line height. The selected pill and list viewport share the
+    // same band, so labels gain breathing room without overlap.
+    tabLineWithPadding = std::max<int16_t>(78, tabLineWithPadding + 12);
+    tabProps.tabInset.top += 2;
+    tabProps.tabInset.bottom += 2;
+  }
+#endif
   const int16_t tabBand = std::max(preferredTabHeight, tabLineWithPadding);
   // Legacy Lyra two-state treatment: with the selection on the tab band, the
   // band fills gray and the active tab is a solid pill; with the selection
   // down in the list, the band is plain and the active tab keeps a gray box
   // with an underline. The 1px rule under the band is always there.
   const bool tabsFocused = selectedSettingIndex == 0;
-  const bool borderedTabs = metrics.tabBarAppearance == ThemeTabBarAppearance::BorderedText;
   const bool roundedRaffTabs = SETTINGS.uiTheme == CrossPointSettings::UI_THEME::ROUNDEDRAFF;
   tabProps.divider = true;
   fui::StyleSet tabStyles;
@@ -2349,6 +2454,12 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
         screen.target().fill(tabRect, fui::Paint::dither(fui::Color::LightGray));
       }
       drawUiTabBar(screen, railProps, tabRect, metrics.tabBarAppearance);
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+      // The gap beside the rail belongs to categories, not the settings list.
+      registerTabTarget(
+          fui::Rect{tabRect.x, tabRect.y, static_cast<int16_t>(railWidth + metrics.verticalSpacing), tabRect.height},
+          i);
+#endif
       tabY = static_cast<int16_t>(tabY + tabHeight);
     }
     screen.target().fill(fui::Rect{static_cast<int16_t>(body.x + railWidth - 1), body.y, 1, body.height},
@@ -2361,9 +2472,42 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     if (!roundedRaffTabs && !borderedTabs && tabsFocused) {
       screen.target().fill(tabRect, fui::Paint::dither(fui::Color::LightGray));
     }
-    drawUiTabBar(screen, tabProps, tabRect, metrics.tabBarAppearance);
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+    if (distributeTabs) {
+      int16_t x = tabRect.x;
+      for (int i = 0; i < categoryCount; ++i) {
+        fui::TabBarProps single = tabProps;
+        single.tabs = &tabs[i];
+        single.count = 1;
+        drawUiTabBar(screen, single, fui::Rect{x, tabRect.y, tabWidths[i], tabRect.height}, metrics.tabBarAppearance);
+        x += tabWidths[i];
+      }
+    } else
+#endif
+    {
+      drawUiTabBar(screen, tabProps, tabRect, metrics.tabBarAppearance);
+    }
     screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+    // Include divider and the blank spacer beneath the strip; stop exactly
+    // at the settings list's next available pixel. Match variable tab widths.
+    const int16_t hitHeight = static_cast<int16_t>(screen.body().y - tabRect.y);
+    int16_t x = tabRect.x;
+    for (int i = 0; i < categoryCount; ++i) {
+      const int16_t width =
+          distributeTabs
+              ? tabWidths[i]
+              : static_cast<int16_t>(i == categoryCount - 1 ? tabRect.right() - x : tabRect.width / categoryCount);
+      registerTabTarget(fui::Rect{x, tabRect.y, width, hitHeight}, i);
+      x += width;
+    }
+#endif
   }
+
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+  if (SETTINGS.uiScale == CrossPointSettings::UI_SCALE_LARGE)
+    uiTarget.setFont(fui::GfxRendererTarget::FONT_TITLE, uiScaleSpec().titleFontId);
+#endif
 
   const StrId submenuTitle = activeSubmenuTitleId();
   if (submenuTitle != StrId::STR_NONE_OPT) {

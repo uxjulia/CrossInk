@@ -821,6 +821,8 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_SETTINGS_BACK"] = "1"
         if args.interval_layout:
             env["CROSSINK_SIMULATOR_SMOKE_INTERVAL_LAYOUT"] = "1"
+        if args.settings_tabs:
+            env["CROSSINK_SIMULATOR_SMOKE_SETTINGS_TABS"] = "1"
         if args.page_turn_directions:
             env["CROSSINK_SIMULATOR_SMOKE_PAGE_TURN_DIRECTIONS"] = "1"
         if args.menu_orientation:
@@ -1116,6 +1118,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--settings-tab-swipes", action="store_true", help="Check touch category navigation, modal isolation, and existing gestures across layouts")
     parser.add_argument("--settings-back", action="store_true", help="Check consistent back headers, tap targets and navigation across screens, themes, orientations and sizes (touch profiles)")
     parser.add_argument("--interval-layout", action="store_true", help="Check interval picker spacing and touch targets in all rotations and UI scales; captures via --about-captures")
+    parser.add_argument("--settings-tabs", action="store_true", help="Check Metalio Settings category text and actual touch targets")
     parser.add_argument("--page-turn-directions", action="store_true", help="Check physical page-turn directions in all rotations and settings persistence")
     parser.add_argument("--menu-orientation", action="store_true", help="Check physical menu labels/actions in all rotations independently of reader preferences; captures via --about-captures")
     parser.add_argument("--home-swipe", action="store_true", help="Check bottom-edge Home swipes, ordinary list swipes, and reader menu gestures on touch devices")
@@ -1140,6 +1143,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--touch-availability requires a touch simulator")
     if args.settings_tab_swipes and args.env not in ("x4-pro-simulator", "sticky-simulator", "metalio-eink4-plus-simulator"):
         parser.error("--settings-tab-swipes requires a touch simulator profile")
+    if args.settings_tabs and args.env != "metalio-eink4-plus-simulator":
+        parser.error("--settings-tabs requires --env metalio-eink4-plus-simulator")
     if args.settings_back and args.env not in ("x4-pro-simulator", "sticky-simulator", "metalio-eink4-plus-simulator"):
         parser.error("--settings-back requires a touch simulator profile")
     if args.font_browser_return and (not args.font_dir or not args.font_family):

@@ -5434,6 +5434,79 @@ class SimulatorSmokeTest {
     std::fclose(image);
   }
 
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+  static void verifyMetalioSettingsTabs() {
+    JsonDocument original;
+    SETTINGS.toJson(original);
+    const auto orientation = renderer.getOrientation();
+    const auto code = std::string(I18N.getCode());
+    int taps = 0;
+    for (uint8_t theme = 0; theme < CrossPointSettings::UI_THEME_COUNT; ++theme) {
+      SETTINGS.uiTheme = theme;
+      UITheme::getInstance().reload();
+      for (uint8_t scale = 0; scale < CrossPointSettings::UI_SCALE_COUNT; ++scale) {
+        SETTINGS.uiScale = scale;
+        for (const auto rotation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise,
+                                    GfxRenderer::PortraitInverted, GfxRenderer::LandscapeCounterClockwise}) {
+          renderer.setOrientation(rotation);
+          SETTINGS.orientation = static_cast<uint8_t>(rotation);
+          RenderLock lock;
+          SettingsActivity settings(renderer, mappedInputManager);
+          settings.onEnter();
+          settings.render(std::move(lock));
+          const int font = settings.simulatorSettingsTabFontId();
+          if (scale == CrossPointSettings::UI_SCALE_SMALL && font != UI_10_FONT_ID)
+            fail("Metalio Small Settings category font changed");
+          if (scale == CrossPointSettings::UI_SCALE_LARGE && !settings.simulatorSettingsTabLabelsFit())
+            fail("Metalio Settings categories do not fit: lang=%s theme=%u rotation=%u", code.c_str(), theme,
+                 unsigned(rotation));
+          if (scale == CrossPointSettings::UI_SCALE_LARGE && code == "EN" && font != UI_12_FONT_ID)
+            fail("Metalio Large English categories did not use native 18 pt face: theme=%u rotation=%u font=%d", theme,
+                 unsigned(rotation), font);
+          LOG_INF("SMOKE", "Metalio Settings tabs lang=%s scale=%u theme=%u rotation=%u font=%d", code.c_str(), scale,
+                  theme, unsigned(rotation), font);
+          captureStatusBarScreen(("metalio-settings-tabs-" + code + "-theme-" + std::to_string(theme) + "-scale-" +
+                                  std::to_string(scale) + "-rotation-" + std::to_string(rotation))
+                                     .c_str());
+          // Exercise all corners of each published region, not just the label.
+          // Walk the four tabs at each point so every tap after the initial
+          // one must actually change category (even when System resizes rail).
+          for (int point = 0; point < 5; ++point) {
+            for (int category = 0; category < 4; ++category) {
+              const auto rect = settings.simulatorSettingsTabRect(category);
+              if (rect.width <= 0 || rect.height <= 0) fail("Metalio Settings category has no touch target");
+              if (scale == CrossPointSettings::UI_SCALE_LARGE &&
+                  (rotation == GfxRenderer::Portrait || rotation == GfxRenderer::PortraitInverted) && rect.height < 77)
+                fail("Metalio Large category band lacks vertical breathing room");
+              const int x = point == 0 ? rect.x + rect.width / 2 : point == 1 || point == 3 ? rect.x : rect.right() - 1;
+              const int y = point == 0 ? rect.y + rect.height / 2 : point <= 2 ? rect.y : rect.bottom() - 1;
+              if (!settings.simulatorSettingsTabPointSafe(x, y, category))
+                fail("Metalio tab target overlaps Back/row: tab=%d point=%d theme=%u scale=%u rotation=%u xy=%d,%d",
+                     category, point, theme, scale, unsigned(rotation), x, y);
+              mappedInputManager.simulatorInjectTouchDown(x, y);
+              settings.loop();
+              mappedInputManager.simulatorClearInputFrame();
+              mappedInputManager.simulatorInjectTouchRelease(x, y);
+              settings.loop();
+              mappedInputManager.simulatorClearInputFrame();
+              settings.render(std::move(lock));
+              if (settings.simulatorCategoryIndex() != category)
+                fail("Edge tap opened wrong Metalio category: tab=%d point=%d theme=%u scale=%u rotation=%u", category,
+                     point, theme, scale, unsigned(rotation));
+              ++taps;
+            }
+          }
+          settings.onExit();
+        }
+      }
+    }
+    SETTINGS.fromJson(original.as<JsonVariantConst>());
+    UITheme::getInstance().reload();
+    renderer.setOrientation(orientation);
+    LOG_INF("SMOKE", "Metalio Settings categories: %d real touch targets verified", taps);
+  }
+#endif
+
 #if CROSSINK_APP_CAP_TOUCH
   static std::pair<int, int> homeCoverTouchPoint(const int coverIndex) {
     RenderLock lock;
@@ -13908,6 +13981,13 @@ class SimulatorSmokeTest {
           LOG_INF("SMOKE", "Simulator smoke test passed: interval layout");
           std::_Exit(0);
         }
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_SETTINGS_TABS")) {
+          verifyMetalioSettingsTabs();
+          LOG_INF("SMOKE", "Simulator smoke test passed: Metalio Settings categories");
+          std::_Exit(0);
+        }
+#endif
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_PAGE_TURN_DIRECTIONS")) {
           verifyPageTurnHelpLayout();
           verifyPageTurnDirections();

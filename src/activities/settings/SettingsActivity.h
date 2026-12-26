@@ -247,6 +247,10 @@ inline bool settingShowsNavigationCaret(const SettingInfo& setting) {
 
 class SettingsActivity final : public Activity {
 #ifdef SIMULATOR
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+  int simulatorSettingsTabFont = 0;
+  bool simulatorSettingsTabsFit = false;
+#endif
   bool simulatorPageTurnHelpComplete = false;
 #if CROSSINK_APP_METALIO_GESTURE_GUIDE
   bool simulatorMetalioGestureGuideComplete = false;
@@ -428,6 +432,12 @@ class SettingsActivity final : public Activity {
   bool simulatorPageTurnHelpFits() const {
     return simulatorPageTurnHelpComplete && settingsCount == 4 && visibleRows >= 1;
   }
+#if CROSSINK_APP_DEVICE_METALIO_PLUS
+  int simulatorSettingsTabFontId() const { return simulatorSettingsTabFont; }
+  bool simulatorSettingsTabLabelsFit() const { return simulatorSettingsTabsFit; }
+  freeink::ui::Rect simulatorSettingsTabRect(int category) const;
+  bool simulatorSettingsTabPointSafe(int x, int y, int category) const;
+#endif
   int simulatorCategoryIndex() const { return selectedCategoryIndex; }
   int simulatorSelectedIndex() const { return selectedSettingIndex; }
   bool simulatorOptionPopupActive() const { return optionPopup.isActive(); }

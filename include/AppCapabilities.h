@@ -42,11 +42,15 @@
 // Every button-only reader uses the full-screen menu and its bounded sample preview.
 #define CROSSINK_APP_READER_SAMPLE_PREVIEW (!CROSSINK_APP_CAP_TOUCH)
 
-// The alignment guide is specific to the Metalio 4 Plus touch panel.
+// Keep model-specific UI features identifiable in the native simulator too.
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS || defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
-#define CROSSINK_APP_METALIO_GESTURE_GUIDE 1
-#define CROSSINK_APP_METALIO_TOUCH_ROUTING 1
+#define CROSSINK_APP_DEVICE_METALIO_PLUS 1
 #else
-#define CROSSINK_APP_METALIO_GESTURE_GUIDE 0
-#define CROSSINK_APP_METALIO_TOUCH_ROUTING 0
+#define CROSSINK_APP_DEVICE_METALIO_PLUS 0
 #endif
+
+// The alignment guide is specific to the Metalio 4 Plus touch panel.
+#define CROSSINK_APP_METALIO_GESTURE_GUIDE CROSSINK_APP_DEVICE_METALIO_PLUS
+
+// Buffered-touch routing is specific to the Metalio Plus hardware and simulator.
+#define CROSSINK_APP_METALIO_TOUCH_ROUTING CROSSINK_APP_DEVICE_METALIO_PLUS
