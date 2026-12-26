@@ -272,9 +272,14 @@ Result parseDocument(Input input, const Schema& schema, Workspace* work, Metadat
     haveStrings = true;
     if (!found || !*value) continue;
     const char* english = schema.english(known.id);
-#if !defined(CROSSINK_LANGUAGE_BENCHMARK)
-    if (std::strcmp(english, value) == 0) continue;
+    if (std::strcmp(english, value) == 0) {
+#if defined(CROSSINK_LANGUAGE_BENCHMARK)
+      // Only the English comparison pack needs identical bytes in both backends.
+      if (std::strcmp(metadata.code, "BENCH") != 0) continue;
+#else
+      continue;
 #endif
+    }
     if (known.formatted && !compatibleFormat(english, value)) continue;
     const size_t size = std::strlen(value) + 1;
     if (end + RECORD_SIZE + size > SLOT_SIZE || end + RECORD_SIZE >= MISSING) return Result::TooLarge;

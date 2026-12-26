@@ -283,6 +283,23 @@ test('HTTPS File Transfer uploads repaired EPUBs without changing valid chapters
       const opf = parser.parseFromString(await optimized.file('OPS/content.opf').async('string'), 'application/xml');
       const doc = parser.parseFromString(await optimized.file('OPS/semantic.xhtml').async('string'), 'application/xhtml+xml');
 
+      // The manifest can identify XHTML independently of its file extension.
+      // Only the unscanned chapter links orphan.css and uses .dead.
+      const originalOpf = await zip.file('OPS/content.opf').async('string');
+      zip.file('OPS/content.opf', originalOpf.replace('</manifest>',
+        '<item id="extra" href="extra" media-type="application/xhtml+xml"/></manifest>'));
+      zip.file('OPS/extra', chapter.replace('live.css', 'orphan.css').replace('Heading', 'dead'));
+      const incomplete = await optimize(zip);
+      zip.remove('OPS/extra');
+      zip.file('OPS/content.opf', originalOpf);
+
+      // An encoded leading space belongs to the ZIP entry name.
+      zip.file('OPS/ layout.css', '.Heading {color:navy}');
+      zip.file('OPS/layout.css', '.Heading {color:gray}');
+      zip.file('OPS/semantic.xhtml', chapter.replace('dead.css', '%20layout.css'));
+      const spaced = await optimize(zip);
+      zip.file('OPS/semantic.xhtml', chapter);
+
       // Unknown CSS syntax is not evidence of an unused file. Abort pruning,
       // keep even the orphan/linked sheets and the original declarations.
       const uncertainSource = '@import url("unterminated.css"; .dead {margin:0}';
@@ -291,6 +308,10 @@ test('HTTPS File Transfer uploads repaired EPUBs without changing valid chapters
       const uncertainManifest = JSON.parse(await uncertain.file('META-INF/crossink/optimizer-v1.json').async('string'));
       return {
         css, imported,
+        keptSpaced: Boolean(spaced.file('OPS/ layout.css')),
+        keptLookalike: Boolean(spaced.file('OPS/layout.css')),
+        keptExtraSheet: Boolean(incomplete.file('OPS/orphan.css')),
+        keptExtraRule: (await incomplete.file('OPS/live.css').async('string')).includes('.dead {font-size:99px}'),
         emptyImported: await optimized.file('OPS/empty import.css').async('string'),
         hasInlineImported: Boolean(optimized.file('OPS/inline.css')),
         deadLinked: Boolean(optimized.file('OPS/dead.css')),
@@ -305,6 +326,10 @@ test('HTTPS File Transfer uploads repaired EPUBs without changing valid chapters
         uncertainSource,
       };
     }, sent);
+    assert.equal(pruning.keptSpaced, true);
+    assert.equal(pruning.keptLookalike, false);
+    assert.equal(pruning.keptExtraSheet, true);
+    assert.equal(pruning.keptExtraRule, true);
     assert.equal(pruning.cssRemoved, true);
     for (const kept of ['@import "chapter styles.css"', '@import url("empty import.css")',
       '.heading {text-align:center}', '#CHAPTER {margin-top:2em}', '.café {font-size:1.2rem}',

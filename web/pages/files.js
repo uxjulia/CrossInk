@@ -2697,9 +2697,11 @@ function cssImportHrefs(cssText) {
 // Resolve only local ZIP resources. Quoted imports and root-relative paths
 // follow the same rules as the reader; unsupported/remote URLs are not files.
 function resolveOptimizerCssPath(base, href) {
-  const path = decodeHref((href || "").split(/[?#]/, 1)[0]).trim();
+  const path = (href || "").trim().split(/[?#]/, 1)[0];
   if (!path || path.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(path)) return "";
-  return joinZipPath(dirname(base), path);
+  // Decide whether the path is rooted before decoding escaped filename bytes.
+  return path.startsWith("/") ? normalizeZipPath(decodeHref(path.slice(1)))
+    : normalizeZipPath(dirname(base) + "/" + decodeHref(path));
 }
 
 function isOptimizerStylesheetLink(link) {
@@ -2717,6 +2719,15 @@ function pruneOptimizerCss(cssFiles, xhtmlFiles, otherMarkup, opfText, opfPath) 
   const parser = new DOMParser();
   const opf = parser.parseFromString(opfText, "application/xml");
   if (hasXmlParserError(opf)) return unchanged;
+  // The optimizer inventories markup by extension, but EPUB identifies it
+  // by media type. Unscanned documents may reference any sheet or selector.
+  const items = getElementsByLocalName(opf, "item");
+  for (const item of items) {
+    const type = (item.getAttribute("media-type") || "").trim().toLowerCase();
+    if (!["application/xhtml+xml", "text/html", "image/svg+xml"].includes(type)) continue;
+    const path = resolveOptimizerCssPath(opfPath, item.getAttribute("href"));
+    if (!Object.hasOwn(xhtmlFiles, path) && !Object.hasOwn(otherMarkup, path)) return unchanged;
+  }
   const used = { classes: new Set(), ids: new Set(), elements: new Set() };
   const reachable = new Set();
   const importedTargets = new Set();
@@ -2807,7 +2818,7 @@ function pruneOptimizerCss(cssFiles, xhtmlFiles, otherMarkup, opfText, opfPath) 
   // Don't publish any mutation until the complete graph is known. Rewrite
   // only manifest entries/links of CSS assets that really were removed.
   let opfChanged = false;
-  for (const item of getElementsByLocalName(opf, "item")) {
+  for (const item of items) {
     const href = item.getAttribute("href") || "";
     if ((item.getAttribute("media-type") === "text/css" || /\.css$/i.test(href)) &&
         removedPaths.has(resolveOptimizerCssPath(opfPath, href))) {

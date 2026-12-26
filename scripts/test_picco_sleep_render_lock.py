@@ -63,7 +63,7 @@ struct Renderer {
 struct BaseTheme {
  static constexpr int batteryPercentSpacing=4;
  static void drawBatteryOutline(Renderer&,int,int,int,int){assert(held);}
- static void drawBatteryLightningBolt(Renderer&,int,int,bool){assert(held);}
+ static void drawBatteryLightningBolt(Renderer&,Rect,bool){assert(held);}
 };
 struct Gpio {bool isUsbConnected(){return usb;}} gpio;
 struct Power {

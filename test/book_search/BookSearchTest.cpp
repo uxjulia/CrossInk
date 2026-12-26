@@ -53,6 +53,16 @@ TEST(BookSearch, SeparatesChaptersAndRetainsEarlierResults) {
   EXPECT_STREQ(scanner.hits[1].snippet, "der READer");
 }
 
+TEST(BookSearch, SearchesVisibleCdataLiterallyAcrossChunks) {
+  for (size_t n : {1, 7, 1024}) {
+    BookTextScanner scanner;
+    ASSERT_TRUE(scanner.setQuery("quiet reader"));
+    scan(scanner, "<p hidden=''><![CDATA[quiet reader]]></p><p>qui<![CDATA[et reader <a> &amp; ]]]> end</p>", n);
+    ASSERT_EQ(scanner.hits.size(), 1);
+    EXPECT_STREQ(scanner.hits[0].snippet, "quiet reader <a> &amp; ] end");
+  }
+}
+
 TEST(BookSearch, WildcardsAndBoundaries) {
   for (const auto& query : {"r^ader", "r**d*r", "*ader", "read*", "r*eader"}) {
     BookTextScanner scanner;
@@ -143,6 +153,15 @@ TEST(BookSearch, LineBreaksAndWildcardPreviewUseVisibleWords) {
   scan(wildcard, "<p>before the very early bird after</p>", 2);
   ASSERT_EQ(wildcard.hits.size(), 1);
   EXPECT_EQ(wildcard.hits[0].previewQuery("the*bird"), "the very early bird");
+}
+
+TEST(BookSearch, PreviewKeepsWildcardsWhenQueryHasOuterSpaces) {
+  BookTextScanner scanner;
+  const std::string query = "  *ead*  ";
+  ASSERT_TRUE(scanner.setQuery(query));
+  scan(scanner, "<p>reader</p>", 1);
+  ASSERT_EQ(scanner.hits.size(), 1);
+  EXPECT_EQ(scanner.hits[0].previewQuery(query), "*ead*");
 }
 
 TEST(BookSearch, ContextIdentifiesRepeatedWords) {

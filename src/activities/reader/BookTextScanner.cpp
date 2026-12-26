@@ -154,8 +154,26 @@ size_t BookTextScanner::write(const uint8_t* buffer, const size_t size) {
 void BookTextScanner::feed(const uint8_t c) {
   ++bytesSeen;
   switch (mode) {
+    case Mode::Cdata:
+      // Only the final two brackets of ]]> are markup. Keep them across writes.
+      if (c == '>' && cdataBrackets == 2) {
+        mode = Mode::Text;
+        return;
+      }
+      if (c == ']') {
+        if (cdataBrackets < 2)
+          ++cdataBrackets;
+        else if (!skipDepth)
+          emit(']');
+        return;
+      }
+      while (cdataBrackets) {
+        --cdataBrackets;
+        if (!skipDepth) emit(']');
+      }
+      [[fallthrough]];
     case Mode::Text:
-      if (c == '<') {
+      if (mode == Mode::Text && c == '<') {
         mode = Mode::Tag;
         quote = attributeLength = 0;
         hidden = false;
@@ -165,7 +183,7 @@ void BookTextScanner::feed(const uint8_t c) {
         tagSelfClosing = false;
         return;
       }
-      if (c == '&') {
+      if (mode == Mode::Text && c == '&') {
         mode = Mode::Entity;
         entityLen = 0;
         return;
@@ -217,11 +235,14 @@ void BookTextScanner::feed(const uint8_t c) {
           tagClosing = true;
           return;
         }
-        if (isWordByte(c) || c == '!' || c == '-') {
+        if (isWordByte(c) || c == '!' || c == '-' || c == '[') {
           if (tagNameLen < sizeof(tagName) - 1) tagName[tagNameLen++] = static_cast<char>(foldAscii(c));
           if (tagNameLen == 3 && std::memcmp(tagName, "!--", 3) == 0) {
             mode = Mode::Comment;
             commentDashes = 0;
+          } else if (tagNameLen == 8 && std::memcmp(tagName, "![cdata[", 8) == 0) {
+            mode = Mode::Cdata;
+            cdataBrackets = 0;
           }
           return;
         }

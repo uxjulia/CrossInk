@@ -3,6 +3,7 @@ add_executable(PluginManifestClassificationTest
 )
 
 target_include_directories(PluginManifestClassificationTest PRIVATE
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/src
 )
 

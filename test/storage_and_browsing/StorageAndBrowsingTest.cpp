@@ -6,6 +6,8 @@
 #include <set>
 #include <string>
 #include <vector>
+
+#include "../../src/util/EpubDisplayProgress.h"
 #define LOG_ERR(...) ((void)0)
 #define LOG_DBG(...) ((void)0)
 using String = std::string;
@@ -75,6 +77,7 @@ struct LibraryActivity {
   void loadGridPageCovers();
 };
 // Percentage reads must not create an SD cache as a side effect.
+float loadCachedEpubPercentFromCachePath(const std::string&) { return -1.0f; }
 int percentWrites = 0;
 void saveCachedEpubPercentToCachePath(const std::string&, float) { ++percentWrites; }
 float clampProgressPercent(float p) { return std::clamp(p, 0.0f, 100.0f); }
@@ -85,6 +88,7 @@ struct Epub {
   Epub(const std::string&, const char*) {}
   bool loadCachedProgressMetadata() const { return true; }
   std::string getCachePath() const { return "/cache"; }
+  int getSpineItemsCount() const { return 4; }
   float calculateProgress(int, float page) const { return page / 4; }
 };
 struct BookMetadataCache {

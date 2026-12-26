@@ -57,7 +57,7 @@ struct HttpDownloader {
   enum class Transport { WOLFSSL };
   struct Session { void reset() {} };
   struct DownloadOptions { Transport transport; std::string_view authorizationOrigin; Session* session = nullptr;
-    std::string* finalUrl = nullptr; size_t maxBytes = 0; bool reserveFullRecord = false; };
+    std::string* finalUrl = nullptr; size_t maxBytes = 0; bool reserveFullRecord = false; const std::vector<std::string>* headers = nullptr; };
   static inline std::map<std::string, std::pair<std::string,std::string>> documents;
   static inline std::vector<std::string> urls;
   static inline std::string response, requestedUrl;
@@ -114,7 +114,8 @@ struct OpdsBookBrowserActivity {
   bool hasSearch() const { return !searchTemplate.empty() || !searchDescriptionUrl.empty(); }
   bool ensureSearchTemplate();
   void performSearch(const std::string&);
-  struct { std::string url = "http://opds.example/recent", username, password; } server;
+  struct { std::string url = "http://opds.example/recent", username, password;
+    std::vector<std::string> activeCustomHeaders() const { return {}; } } server;
   struct Input {
     std::string withPreviousPageArrow(const char* text) { return text; }
     std::string withNextPageArrow(const char* text) { return text; }

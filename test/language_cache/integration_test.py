@@ -151,6 +151,14 @@ with tempfile.TemporaryDirectory(prefix="crossink-language-") as temporary:
         assert run("boot", code, generation).startswith(code + "|")
         if code in {"AZ", "BS", "BG", "ID", "NB", "FA"}:
             assert run("lookup", code, generation, "STR_DOWNLOAD_LANGUAGES") != "Download Languages"
+    # The benchmark pack must store English bytes instead of measuring fallback.
+    benchmark = languages / "benchmark.yaml"
+    benchmark.write_text('_language_code: "BENCH"\n_language_name: "English benchmark"\nSTR_SETTINGS_TITLE: "Settings"\n')
+    assert run("install", code, generation, "/.crossink/languages/benchmark.yaml").startswith("BENCH|")
+    slots = (base / "flash.bin").read_bytes()[-0x20000:]
+    slot = next(slots[i:i + 65536] for i in (0, 65536) if slots[i + 40:i + 46] == b"BENCH\0")
+    assert int.from_bytes(slot[32:34], "little") == 1 and b"Settings\0" in slot[256:]
+    benchmark.unlink()
     # Duplicate identities remain visible and disabled, not arbitrarily selected.
     shutil.copy2(languages / "french.yaml", languages / "french-copy.yaml")
     assert any(line.startswith("FR|") and "|1|" in line for line in run("scan").splitlines())

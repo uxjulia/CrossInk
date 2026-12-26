@@ -12,6 +12,7 @@ enum {
   STR_NO_CREDENTIALS_MSG,
   STR_NO_REMOTE_MSG,
   STR_SYNC_FAILED_MSG,
+  STR_SYNC_SD_ERROR,
   STR_UNKNOWN_ERROR
 };
 inline const char* tr(int) { return "test"; }

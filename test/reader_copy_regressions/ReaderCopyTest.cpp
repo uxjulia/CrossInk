@@ -132,7 +132,7 @@ struct Epub {
   int guide = 2, guideReads = 0;
   int getSpineItemsCount() const { return spine.size(); }
   const Spine& getSpineItem(int i) const { return spine.at(i); }
-  int resolveHrefToSpineIndex(const std::string&) const;
+  int resolveHrefToSpineIndex(const std::string&, int = -1) const;
   int getSpineIndexForTextReference() {
     ++guideReads;
     return guide;
@@ -218,6 +218,7 @@ int main() {
   Epub book;
   book.spine = {{"a/chapter.xhtml"}, {"b/chapter.xhtml"}, {"other.xhtml"}};
   assert(book.resolveHrefToSpineIndex("b/chapter.xhtml#note") == 1);
+  assert(book.resolveHrefToSpineIndex("chapter.xhtml", 1) == 1);
   assert(book.resolveHrefToSpineIndex("a/chapter.xhtml") == 0);
   assert(book.resolveHrefToSpineIndex("c/chapter.xhtml") == 0);
   assert(book.resolveHrefToSpineIndex("other.xhtml") == 2);
