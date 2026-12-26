@@ -43,6 +43,10 @@ namespace {
 constexpr int kStatLabelFont = device_ui::compactChromeFontId(SMALL_FONT_ID);
 constexpr int kFooterLabelFont = device_ui::compactChromeFontId(UI_10_FONT_ID);
 constexpr int kDashboardTitleFont = device_ui::compactChromeFontId(UI_12_FONT_ID);
+// Standard-density touch screens have the same title and chapter slots at
+// 12 pt; give the chapter a quieter 10 pt tier without adding a font asset.
+constexpr int kDashboardChapterFont =
+    CROSSINK_APP_CAP_TOUCH && !device_ui::scaled ? UI_10_FONT_ID : kDashboardTitleFont;
 constexpr int kContentInsetX4 = device_ui::pixels(20);
 constexpr int kContentInsetX3 = device_ui::pixels(75);
 constexpr int kTopInset = device_ui::pixels(20);
@@ -709,16 +713,17 @@ void drawBookText(const GfxRenderer& renderer, const Rect& text, const RecentBoo
     textY += titleLineH;
   }
 
-  const char* subtitle =
-      (currentChapterTitle != nullptr && currentChapterTitle[0] != '\0') ? currentChapterTitle : book.author.c_str();
-  if (subtitle != nullptr && subtitle[0] != '\0') {
-    auto subtitleLines =
-        renderer.wrappedText(renderer.filenameFontId(kDashboardTitleFont), subtitle, textW, kBookChapterMaxLines);
+  const bool hasChapter = currentChapterTitle != nullptr && currentChapterTitle[0] != '\0';
+  const char* subtitle = hasChapter ? currentChapterTitle : book.author.c_str();
+  if (subtitle[0] != '\0') {
+    const int subtitleFont = renderer.filenameFontId(hasChapter ? kDashboardChapterFont : kDashboardTitleFont);
+    const int subtitleLineH = renderer.getLineHeight(subtitleFont);
+    auto subtitleLines = renderer.wrappedText(subtitleFont, subtitle, textW, kBookChapterMaxLines);
     int subtitleY = textY + kTitleChapterGap;
     for (const auto& line : subtitleLines) {
-      if (subtitleY + titleLineH > text.y + text.height) break;
-      renderer.drawText(renderer.filenameFontId(kDashboardTitleFont), text.x, subtitleY, line.c_str(), black);
-      subtitleY += titleLineH;
+      if (subtitleY + subtitleLineH > text.y + text.height) break;
+      renderer.drawText(subtitleFont, text.x, subtitleY, line.c_str(), black);
+      subtitleY += subtitleLineH;
     }
   }
 }
@@ -747,7 +752,7 @@ void drawTallBookText(const GfxRenderer& renderer, const Rect& text, const Recen
                       const char* currentChapterTitle, const bool black) {
   const int titleFont = renderer.filenameFontId(kTallTitleFont);
   const int authorFont = renderer.filenameFontId(kFooterLabelFont);
-  const int chapterFont = renderer.filenameFontId(kDashboardTitleFont);
+  const int chapterFont = renderer.filenameFontId(kDashboardChapterFont);
   const int titleLineH = renderer.getLineHeight(titleFont);
   const int authorLineH = renderer.getLineHeight(authorFont);
   const int chapterLineH = renderer.getLineHeight(chapterFont);
