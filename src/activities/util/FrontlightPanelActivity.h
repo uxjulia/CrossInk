@@ -107,6 +107,11 @@ class FrontlightPanelActivity final : public Activity {
   // it dismisses the overlay back to the current screen.
   bool handleHomeGesture() override;
   bool requiresFreshBackdrop() const override { return true; }
+#if CROSSINK_HAS_NATIVE_GRAY16 || defined(SIMULATOR)
+  // A reader-backed drawer overlays the book rather than switching to the
+  // calibrated UI waveform, which would clean the whole reader frame.
+  bool wantsNativeGrayFrame() const override { return !context.activeReaderBook; }
+#endif
 #ifdef SIMULATOR
   freeink::ui::Rect simulatorQuickActionRect(int index) const;
   freeink::ui::Rect simulatorHandleRect() const { return drawerHandleRect; }

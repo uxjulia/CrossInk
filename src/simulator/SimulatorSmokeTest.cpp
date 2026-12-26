@@ -1591,6 +1591,15 @@ struct ReaderDrawerLayoutSmokeTest {
               std::strcpy(context.bookDetails.timeLeft.book, "12h 30m");
               std::strcpy(context.bookDetails.timeLeft.chapter, "30m");
               FrontlightPanelActivity panel(renderer, mappedInputManager, std::move(context));
+              if (panel.wantsNativeGrayFrame()) {
+                LOG_ERR("SMOKE", "Reader-backed frontlight drawer requested the native UI waveform");
+                return false;
+              }
+              FrontlightPanelActivity homePanel(renderer, mappedInputManager);
+              if (!homePanel.wantsNativeGrayFrame()) {
+                LOG_ERR("SMOKE", "Home frontlight drawer lost the native UI waveform");
+                return false;
+              }
               panel.onEnter();
               panel.render(std::move(lock));
               const auto& lines = panel.simulatorChapterLines();

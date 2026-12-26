@@ -17,6 +17,7 @@
 #include "activities/ActivityManager.h"
 #include "activities/RenderLock.h"
 #include "activities/home/BookActions.h"
+#include "activities/reader/ReaderRefreshScope.h"
 #include "activities/settings/SettingsActivity.h"
 #include "components/DrawerHandle.h"
 #include "components/HeaderDate.h"
@@ -788,6 +789,12 @@ void FrontlightPanelActivity::render(RenderLock&&) {
   // The dialog is the topmost layer.
   if (optionPopup.isActive()) optionPopup.render(renderer);
 
+#if CROSSINK_HAS_NATIVE_GRAY16
+  if (context.activeReaderBook) {
+    ReaderUtils::displayTextSelection(renderer);
+    return;
+  }
+#endif
   renderer.displayBuffer();
 }
 
