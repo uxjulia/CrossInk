@@ -24,7 +24,7 @@ target_include_directories(FlashBlobCachePartitionTest PRIVATE stubs
 target_compile_features(FlashBlobCachePartitionTest PRIVATE cxx_std_20)
 target_compile_definitions(FlashBlobCachePartitionTest PRIVATE SIMULATOR=1)
 target_compile_options(FlashBlobCachePartitionTest PRIVATE -UNDEBUG)
-foreach(scenario IN ITEMS free occupied corrupt transient shrink)
+foreach(scenario IN ITEMS free compact upgrade occupied corrupt transient shrink)
   add_test(NAME FlashBlobCachePartition.${scenario} COMMAND FlashBlobCachePartitionTest ${scenario})
 endforeach()
 

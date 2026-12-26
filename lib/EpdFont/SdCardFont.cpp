@@ -788,7 +788,8 @@ bool SdCardFont::loadShapingBlob(void* ctx, ComplexShaper::Blob* out) {
 #if CROSSINK_SHAPING_FLASH_CACHE
       // A valid source that needs the reserved flash tail can recover on a
       // later boot. Do not permanently classify it as malformed.
-      if (!asset_flash_layout::hasShapingReservation() && s.shapingBlobLength <= FlashBlobCache::MAX_BLOB_BYTES) {
+      if (!asset_flash_layout::hasShapingReservation(s.shapingBlobLength) &&
+          s.shapingBlobLength <= FlashBlobCache::MAX_BLOB_BYTES) {
         ComplexShaper::noteSourceUnavailable(true);
       }
 #endif

@@ -430,6 +430,9 @@ Result Store::begin(Flash flash, Supported supported, size_t reservedTailBytes, 
       put32(header_ + 16, u32(work->localHeader + 16));
     }
   }
+  // Bank 1 can have a free tail while the active bank 0 still needs more
+  // space. Keep removals possible and defer the reservation until reboot.
+  if (usedBytes() > writeCapacity_) writeCapacity_ = bankSize_;
   ready_ = true;
   return Result::Ok;
 }

@@ -7,7 +7,8 @@
 //
 // No-PSRAM boards only: layout fonts (5-80 KB) otherwise occupy reader RAM.
 // CrossInk reserves 384 KiB at the end of hyphenation bank 1 for a directory
-// and two 128 KiB slots. Bank starts and language slots keep their existing
+// and two 128 KiB slots, or 132 KiB with two 64 KiB slots on smaller partitions.
+// Bank starts and language slots keep their existing
 // addresses. Old installed patterns that occupy the tail disable this cache
 // until a later install/removal frees it and the device restarts.
 // Blobs are keyed and verified by content hash. Only idle slots are recycled.

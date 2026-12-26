@@ -2725,7 +2725,7 @@ The layout font that follows is an OpenType font holding only `head`, `hhea`,
 128 KB flash slot) `CPac`. Its glyph order is the one the style's glyph tokens
 (U+F0000 + glyph ID) index.
 
-On the standard C3 flash layout, the shaper can map two 128 KiB blobs from the last 384 KiB of hyphenation bank 1. The first 128 KiB region holds the directory. Bank starts and language slots retain their addresses. If an existing pack occupies the tail, the cache leaves it alone. New pack installs reserve the tail when it is free.
+On the standard C3 flash layout, the shaper can map two 128 KiB blobs from the last 384 KiB of hyphenation bank 1. The first 128 KiB region holds the directory. On smaller C3 partitions from 1 MiB up to 1.625 MiB (exclusive), the last 132 KiB of bank 1 holds a 4 KiB directory and two 64 KiB slots. Bank starts and language slots retain their addresses. If an existing pack occupies the tail, the cache leaves it alone. New pack installs reserve the tail when it is free.
 
 ### `CPac`: lookup filters
 

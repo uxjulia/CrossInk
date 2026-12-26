@@ -48,7 +48,7 @@ bool open(uint32_t* size) {
   if (!partition.begin(true) || partition.size() < asset_flash_layout::LanguageBytes) return false;
   const size_t hyphenationBytes = partition.size() - asset_flash_layout::LanguageBytes;
   capacity = asset_flash_layout::shapingReserve(hyphenationBytes);
-  if (!capacity) return false;
+  if (!capacity || capacity != asset_flash_layout::shapingTailReserved.load()) return false;
   const hyphenation_pack::Flash flash{&partition,
                                       hyphenationBytes,
                                       [](void* ctx, size_t offset, void* bytes, size_t length) {
@@ -96,13 +96,14 @@ void unmap(uint32_t handle) {
 namespace FlashBlobCache {
 namespace {
 
-constexpr uint32_t kMagic = 0x32465043;  // "CPF2": 128 KB slots (a "CPFB" directory had 64 KB slots)
-constexpr uint32_t kSlotSize = MAX_BLOB_BYTES;
+constexpr uint32_t kMagic = 0x32465043;  // "CPF2": the reservation size determines slot geometry
+uint32_t slotSize = MAX_BLOB_BYTES;
+uint32_t firstSlot = MAX_BLOB_BYTES;
 constexpr uint32_t kSlots = 8;  // at most this many slots; the directory always has this many entries
 // ComplexShaper keeps two faces live (regular and bold) without PSRAM; fewer
 // slots would rewrite flash on every style change.
 constexpr uint32_t kMinSlots = 2;
-constexpr uint32_t kDirSector = 4096;  // directory at offset 0; slot i at (i + 1) * kSlotSize
+constexpr uint32_t kDirSector = 4096;
 constexpr uint32_t kCopyChunk = 4096;
 
 struct DirEntry {
@@ -143,7 +144,7 @@ void rememberRejected(const uint32_t key) {
   if (gRejectedCount < kSlots) gRejectedCount++;
 }
 
-uint32_t slotOffset(const uint32_t slot) { return (slot + 1) * kSlotSize; }
+uint32_t slotOffset(const uint32_t slot) { return firstSlot + slot * slotSize; }
 
 bool usable() {
 #ifndef FLASH_BLOB_CACHE_EXTERNAL_BACKEND
@@ -153,8 +154,14 @@ bool usable() {
 #endif
   if (gUsable < 0) {
     uint32_t size = 0;
-    const uint32_t regions = backend::open(&size) ? size / kSlotSize : 0;  // the first holds the directory
-    gSlotCount = regions > kSlots ? kSlots : (regions > 0 ? regions - 1 : 0);
+    if (backend::open(&size)) {
+      if (size == asset_flash_layout::CompactShapingBytes) {
+        slotSize = asset_flash_layout::CompactSlotBytes;
+        firstSlot = kDirSector;
+      }
+      const uint32_t slots = size > firstSlot ? (size - firstSlot) / slotSize : 0;
+      gSlotCount = slots > kSlots ? kSlots : slots;
+    }
     gUsable = gSlotCount >= kMinSlots ? 1 : 0;
     if (gUsable) {
       LOG_DBG("FBC", "Flash partition of %u bytes: %u layout font slots", size, gSlotCount);
@@ -191,7 +198,7 @@ const uint8_t* mapVerified(const uint32_t slot, const uint32_t key, const uint32
 
 // `chunk` holds kCopyChunk bytes.
 bool copyIn(const uint32_t slot, const uint32_t length, const Reader read, void* ctx, uint8_t* chunk) {
-  if (!backend::erase(slotOffset(slot), kSlotSize)) return false;
+  if (!backend::erase(slotOffset(slot), slotSize)) return false;
   for (uint32_t done = 0; done < length;) {
     const uint32_t n = length - done < kCopyChunk ? length - done : kCopyChunk;
     if (!read(ctx, done, chunk, n) || !backend::write(slotOffset(slot) + done, chunk, n)) return false;
@@ -258,7 +265,7 @@ const uint8_t* acquire(const uint32_t key, const uint32_t length, const Reader r
 }
 
 bool canHold(const uint32_t key, const uint32_t length) {
-  return key != 0 && length != 0 && length <= kSlotSize && !isRejected(key) && usable();
+  return key != 0 && length != 0 && length <= MAX_BLOB_BYTES && !isRejected(key) && usable() && length <= slotSize;
 }
 
 void release(void* data) {
