@@ -49,7 +49,7 @@ static constexpr const char kEtymologyTreeMarker[] = "Etymology tree";
 static constexpr int kDictionarySwitchTouchHeight = TouchActionButtons::kDefaultHeight;
 #if CROSSINK_APP_CAP_TOUCH
 static constexpr unsigned long kTouchDefinitionLookupHoldMs = 1000;
-static constexpr int kDictionaryCloseTouchSize = 48;
+static constexpr int kDictionaryCloseTouchSize = device_ui::pixels(48);
 #endif
 
 class DictionaryDefinitionActivity;
@@ -528,10 +528,11 @@ Rect DictionaryDefinitionActivity::closeButtonRect() const {
   const Rect header = definitionHeaderRect();
   const int size = std::min(kDictionaryCloseTouchSize, std::min(header.width, header.height));
   if (hasModalBackground()) {
-    // Anchor the close control to the frame, above and right of the headword row.
-    return Rect{modalX_ + modalWidth_ - size, modalY_, size, size};
+    // Align with the padded headword row instead of the outer dialog corner.
+    return Rect{header.x + header.width - size, header.y + (header.height - size) / 2, size, size};
   }
-  return Rect{header.x + header.width - size, header.y + header.height - size, size, size};
+  const int inset = std::min(device_ui::pixels(8), header.width - size);
+  return Rect{header.x + header.width - size - inset, header.y + header.height - size, size, size};
 }
 #endif
 
@@ -1579,8 +1580,8 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
 #if CROSSINK_APP_CAP_TOUCH
   if (mappedInput.hasTouch()) {
     const Rect close = closeButtonRect();
-    drawLucideIcon(renderer, icon_close_32, close.x + (close.width - icon_close_32.w) / 2,
-                   close.y + (close.height - icon_close_32.h) / 2);
+    const auto& icon = uiLucideIcon(icon_close_32, std::min(close.width, close.height));
+    drawLucideUiIcon(renderer, icon, close.x + (close.width - icon.w) / 2, close.y + (close.height - icon.h) / 2);
     titleRight = close.x - metrics.optionPopupInnerPadding;
   }
 #endif

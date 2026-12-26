@@ -1118,7 +1118,11 @@ void DictionaryWordSelectActivity::updateTouchDrag() {
 
   touchDragLookup_ = false;
   touchPageEndIndex_ = -1;
-  const bool applyAction = applyWordHoldAction_ && !touchDragHasMoved_ && !hasCrossPageSelection_;
+  // Small contact movements may exceed the drag threshold without extending
+  // the highlight. Only a multi-word or cross-page selection should bypass
+  // the configured single-word long-press action.
+  const bool applyAction =
+      applyWordHoldAction_ && !hasCrossPageSelection_ && navigator.getLookupSelectionWordCount() == 1;
   applyWordHoldAction_ = false;
   hasPendingClippingRequest_ = false;
   captureClippingRequest();

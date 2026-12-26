@@ -2777,6 +2777,22 @@ struct DictionaryPagingSmokeTest {
       SETTINGS.shortPwrBtn = C::PAGE_TURN;
       SETTINGS.longPwrBtn = C::SLEEP;
       dictionary->render(std::move(lock));
+#if CROSSINK_APP_CAP_TOUCH
+      if (mappedInputManager.hasTouchHardware() && modal) {
+        const Rect header = dictionary->definitionHeaderRect();
+        const Rect close = dictionary->closeButtonRect();
+        const int inset = UITheme::getInstance().getMetrics().optionPopupInnerPadding;
+        const auto& icon = uiLucideIcon(icon_close_32, std::min(close.width, close.height));
+        if (close.x + close.width != dictionary->modalX_ + dictionary->modalWidth_ - inset ||
+            close.y < dictionary->modalY_ + inset || close.y + close.height > header.y + header.height ||
+            close.width != device_ui::pixels(48) || icon.w != device_ui::pixels(32) ||
+            !renderer.isPixelBlack(close.x + close.width / 2, close.y + close.height / 2)) {
+          LOG_ERR("SMOKE", "Dictionary close control is not padded and scaled: x=%d y=%d size=%d icon=%d", close.x,
+                  close.y, close.width, icon.w);
+          return false;
+        }
+      }
+#endif
       capture(modal ? "dictionary-modal-page-1" : "dictionary-page-1");
       releasePower();
       if (!checkPage(1)) return false;

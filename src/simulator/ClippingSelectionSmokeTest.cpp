@@ -857,24 +857,40 @@ bool ClippingSelectionSmokeTest::tick() {
         --stage;
         break;
       }
-      if (holdMode == 0) {
+      if (holdMode == 0 || holdMode == 5) {
         require(selection->touchDragLookup_, "Long press lost the contact when opening text selection");
         initialIndex = selection->navigator.getCurrentFlatIndex();
-        moveEndpoint(initialIndex + 4);
+        moveEndpoint(initialIndex + (holdMode == 0 ? 4 : -4));
         stage = 91;
+      } else if (holdMode == 1 || holdMode == 2) {
+        require(selection->touchDragLookup_, "Long press lost the contact when opening text selection");
+        initialIndex = selection->navigator.getCurrentFlatIndex();
+        const auto* word = selection->navigator.getSelected();
+        require(word && word->screenX + word->width > holdX + 4, "Fixture word too narrow for jitter test");
+        // A small real finger movement is still within the highlighted word,
+        // but exceeds ClipSelectionPaging's four-pixel drag threshold.
+        mappedInputManager.simulatorInjectTouchMove(holdX + 4, holdY);
+        stage = 92;
       } else {
         mappedInputManager.simulatorInjectTouchRelease(holdX, holdY);
       }
       break;
     case 91:
-      require(
-          selection && selection->touchDragLookup_ && selection->navigator.getCurrentFlatIndex() == initialIndex + 4,
-          "Dragging after the long press did not extend the highlight");
+      require(selection && selection->touchDragLookup_ &&
+                  selection->navigator.getCurrentFlatIndex() == initialIndex + (holdMode == 0 ? 4 : -4),
+              "Dragging after the long press did not extend the highlight");
       mappedInputManager.simulatorInjectTouchRelease(x, y);
       stage = 84;
       break;
+    case 92:
+      require(selection && selection->touchDragHasMoved_ && selection->navigator.getLookupSelectionWordCount() == 1 &&
+                  selection->navigator.getCurrentFlatIndex() == initialIndex,
+              "Jitter did not exceed the drag threshold while retaining the held word");
+      mappedInputManager.simulatorInjectTouchRelease(holdX + 4, holdY);
+      stage = 84;
+      break;
     case 84:
-      if (holdMode == 0) {
+      if (holdMode == 0 || holdMode == 5) {
         actionsReady();
         require(selection->navigator.getLookupSelectionWordCount() == 5,
                 "Lifting the finger did not keep the five selected words");
@@ -882,6 +898,8 @@ bool ClippingSelectionSmokeTest::tick() {
         capture("word-hold-menu");
         press(TextSelectionOverlay::Rect{0, 0, 2, 2});
       } else if (holdMode == 1) {
+        require(!selection || selection->touchDragLookup_ || !selection->touchSelectionActive_,
+                "Single-word Clip with slight finger movement unexpectedly opened the toolbar");
         if (!reader) {
           --stage;
           break;
@@ -891,6 +909,8 @@ bool ClippingSelectionSmokeTest::tick() {
         ++holdMode;
         stage = 87;
       } else {
+        require(!selection || selection->touchDragLookup_ || !selection->touchSelectionActive_,
+                "Single-word Look Up with slight finger movement unexpectedly opened the toolbar");
         auto* definition = dynamic_cast<DictionaryDefinitionActivity*>(activityManager.simulatorCurrentActivity());
         if (!definition) {
           --stage;
@@ -913,13 +933,24 @@ bool ClippingSelectionSmokeTest::tick() {
       break;
     case 85:
       mappedInputManager.simulatorInjectTouchRelease(x, y);
-      ++holdMode;
-      stage = 87;
+      if (holdMode == 5) {
+        stage = 86;
+      } else {
+        ++holdMode;
+        stage = 87;
+      }
       break;
     case 86:
       if (!reader) {
         if (selection) mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Back);
         --stage;
+        break;
+      }
+      if (holdMode == 4) {
+        // An intentional multi-word drag should still ask for an action even
+        // when this book inherits the global Look Up preference.
+        ++holdMode;
+        stage = 82;
         break;
       }
       if (holdMode == 2 || holdMode == 3) {
