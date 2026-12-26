@@ -48,6 +48,8 @@ target_compile_features(I18nIntegrationTool PRIVATE cxx_std_20)
 target_compile_options(I18nIntegrationTool PRIVATE -Wall -Wextra -Werror)
 add_test(NAME I18nIntegrationTest COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration_test.py
   $<TARGET_FILE:I18nIntegrationTool> ${REPO_ROOT})
+add_test(NAME MetalioI18nIntegrationTest COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration_test.py
+  $<TARGET_FILE:I18nIntegrationTool> ${REPO_ROOT} 0x80000)
 
 add_executable(LanguageSettingsAtomicTest AtomicFileTest.cpp ${REPO_ROOT}/lib/Serialization/AtomicFile.cpp)
 target_include_directories(LanguageSettingsAtomicTest PRIVATE ${REPO_ROOT}/lib/Serialization)

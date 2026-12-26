@@ -1,0 +1,10 @@
+# Metalio E-Ink4 Plus, 16 MiB flash. Matches CrossPoint's enlarged layout.
+# CrossInk uses its existing SD/PSRAM asset cache when SPIFFS is 512 KiB.
+# Application-only OTA does not migrate the partition table.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x7B0000,
+app1,     app,  ota_1,   0x7C0000, 0x7B0000,
+spiffs,   data, spiffs,  0xF70000, 0x80000,
+coredump, data, coredump,0xFF0000, 0x10000,

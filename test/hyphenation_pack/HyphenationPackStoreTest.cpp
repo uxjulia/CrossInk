@@ -114,6 +114,26 @@ int main(int argc, char** argv) {
     return 0;
   }
 
+  if (mode == "install-sd") {
+    const Bytes compactFlash(0x80000, 0xff);
+    write(flashPath, compactFlash);
+    const auto german = pack("de");
+    write(root / ".crossink/hyphenation/hyph-de.cphyph", german);
+    assert(HyphenationPackStore::begin());
+    assert(!std::filesystem::exists(sdPath));
+    assert(HyphenationPackStore::install("de") == Result::Ok);
+    auto provisioned = read(sdPath);
+    Entry entry;
+    assert(boot(provisioned).find("de", entry));
+    assert(std::filesystem::file_size(flashPath) == compactFlash.size());
+    std::ifstream preserved(flashPath, std::ios::binary);
+    assert(Bytes(std::istreambuf_iterator<char>(preserved), {}) == compactFlash);
+    assert(HalFile::liveFiles == 0);
+    verifyIdentity("de", 0);  // become active after reboot, like flash installs
+    std::filesystem::remove_all(root);
+    return 0;
+  }
+
   Bytes region(PARTITION_SIZE, 0xff);
   uint32_t deIdentity = 0, zzIdentity = 0;
   auto german = pack("de");
@@ -131,7 +151,12 @@ int main(int argc, char** argv) {
   }
   const bool sdBacked = mode == "eager-sd";
   if (sdBacked) {
+#if defined(SIMULATOR_DEVICE_METALIO_EINK4_PLUS)
+    // Expanded Metalio Plus uses a 512 KiB flash cache and initializes eagerly.
+    write(flashPath, Bytes(0x80000, 0xff));
+#else
     write(flashPath, Bytes(0x40000, 0xff));  // native SD fallback for compact factory layout
+#endif
     write(sdPath, region);
   } else {
     write(flashPath, mode == "deferred" ? Bytes(PARTITION_SIZE, 0xff) : region);

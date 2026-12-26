@@ -7,7 +7,7 @@ The JSON sidecars are integrity records from the build job, not signatures.
 """
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -42,17 +42,22 @@ DEVICES = {
     "picco": Device("picco", "picco", 9, "esp32s3", 94, "partitions_picco.csv"),
     "eego_a4": Device("eego_a4", "eego_a4", 9, "esp32s3", 94, "partitions.csv"),
     "metalio-eink4-plus": Device("metalio-eink4-plus", "metalio_eink4_plus", 32, "esp32s31", 243,
-                                  "partitions.csv", bootloader_offset=0x2000, core_version="6.2.0",
+                                  "partitions_metalio_eink4_plus.csv", bootloader_offset=0x2000, core_version="6.2.0",
                                   boot_app0_size=0x2000),
 }
 
 # These tables are also contracts with the stock bootloaders/app-only updater.
 # Picco's factory recovery partition must never be counted as an update slot.
 STANDARD_SLOTS = [("app0", 0x10, 0x10000, 0x640000), ("app1", 0x11, 0x650000, 0x640000)]
+METALIO_SLOTS = [("app0", 0x10, 0x10000, 0x7B0000), ("app1", 0x11, 0x7C0000, 0x7B0000)]
 PICCO_SLOTS = [("safeboot", 0, 0x20000, 0xC0000), ("app", 0x10, 0xE0000, 0xE70000)]
 STANDARD_DATA = [
     ("nvs", 2, 0x9000, 0x5000), ("otadata", 0, 0xE000, 0x2000),
     ("spiffs", 0x82, 0xC90000, 0x360000), ("coredump", 3, 0xFF0000, 0x10000),
+]
+METALIO_DATA = [
+    ("nvs", 2, 0x9000, 0x5000), ("otadata", 0, 0xE000, 0x2000),
+    ("spiffs", 0x82, 0xF70000, 0x80000), ("coredump", 3, 0xFF0000, 0x10000),
 ]
 PICCO_DATA = [
     ("nvs", 2, 0x9000, 0xC000), ("otadata", 0, 0x15000, 0x2000),
@@ -141,10 +146,31 @@ def verify_bootloader(data, application, device):
 
 
 def enabled_devices(repo, source):
-    # RC workflow-only rebuilds may select a source before S31 was added.
+    # RC workflow-only rebuilds may select a source before S31 was added, or
+    # before its layout changed. Select a known layout from that source, not
+    # from the downloaded partition image or its provenance claim.
     config = run(repo, "git", "show", f"{source}:platformio.ini").decode()
-    return {env: device for env, device in DEVICES.items()
-            if device.bootloader_offset is None or re.search(rf"^\[env:{re.escape(env)}\]\s*$", config, re.M)}
+    devices = {env: device for env, device in DEVICES.items()
+               if device.bootloader_offset is None or re.search(rf"^\[env:{re.escape(env)}\]\s*$", config, re.M)}
+    env = "metalio-eink4-plus"
+    if env in devices:
+        profile = re.search(r"^\[metalio_eink4_plus\][^\S\n]*\n(.*?)(?=^\[|\Z)", config, re.M | re.S)
+        require(profile is not None, "Metalio partition profile missing from source")
+        fields = re.findall(r"^board_build\.partitions[^\S\n]*=[^\S\n]*([^\s;#]+)", profile[1], re.M)
+        require(len(fields) == 1 and fields[0] in ("partitions.csv", "partitions_metalio_eink4_plus.csv"),
+                "unrecognized Metalio partition profile in source")
+        devices[env] = replace(devices[env], partition_file=fields[0])
+    return devices
+
+
+def partition_layout(device):
+    if device.partition_file == "partitions_picco.csv":
+        return PICCO_SLOTS, PICCO_DATA
+    if device.partition_file == "partitions_metalio_eink4_plus.csv":
+        require(device.name == "metalio-eink4-plus", "expanded Metalio partition profile on wrong device")
+        return METALIO_SLOTS, METALIO_DATA
+    require(device.partition_file == "partitions.csv", "unrecognized partition profile")
+    return STANDARD_SLOTS, STANDARD_DATA
 
 
 def parse_partitions(data, device, image_size):
@@ -170,9 +196,9 @@ def parse_partitions(data, device, image_size):
         raise ValueError("partition table MD5 missing")
     ordered = sorted(ranges)
     require(all(left[1] <= right[0] for left, right in zip(ordered, ordered[1:])), "overlapping partitions")
-    expected = PICCO_SLOTS if device.name == "picco" else STANDARD_SLOTS
+    expected, expected_data = partition_layout(device)
     require(slots == expected, f"unexpected application slot layout for {device.name}")
-    require(stores == (PICCO_DATA if device.name == "picco" else STANDARD_DATA),
+    require(stores == expected_data,
             f"unexpected data partition layout for {device.name}")
     require(image_size <= min(size for _, subtype, _, size in slots if subtype >= 0x10),
             "firmware does not fit in the selected application slots")
@@ -222,6 +248,9 @@ def collect_build_inputs(repo, env, device):
             f"unexpected PlatformIO Core version; {env} requires {device.core_version}")
     effective = run(repo, "pio", "project", "config", "--json-output")
     env_config = dict(dict(json.loads(effective))[f"env:{env}"])
+    if device.name == "metalio-eink4-plus":
+        require(env_config.get("board_build.partitions") == device.partition_file,
+                "effective Metalio partition profile differs from source")
     configs = {}
     for path in ["platformio.ini", "platformio.local.ini", "sdkconfig.defaults", f"sdkconfig.{env}",
                  device.partition_file]:
@@ -270,7 +299,7 @@ def verify_boot_app0(data, device):
 
 
 def record(repo, env, source, binary, elf, partitions, bootloader, boot_app0=None):
-    device = DEVICES[env]
+    device = enabled_devices(repo, source)[env] if env == "metalio-eink4-plus" else DEVICES[env]
     pin = verify_checkout(repo, source, device.sdk_path)
     data = binary.read_bytes()
     elf_sha, sdk_project = parse_image(data, device)
@@ -345,7 +374,7 @@ def verify_bundle(directory, suffix, source, pins, devices=DEVICES, companion_su
             "sdk_project": sdk_project,
         }
         require(all(info.get(k) == v for k, v in expected.items()), f"provenance mismatch: {name}")
-        slots = PICCO_SLOTS if device.name == "picco" else STANDARD_SLOTS
+        slots, _ = partition_layout(device)
         expected_slots = [{"name": n, "subtype": t, "offset": o, "size": s} for n, t, o, s in slots]
         require(info.get("app_partitions") == expected_slots, f"unexpected provenance partition layout: {name}")
         require(len(data) <= min(s for _, t, _, s in slots if t >= 0x10), f"firmware oversized: {name}")

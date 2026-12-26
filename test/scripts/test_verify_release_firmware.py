@@ -75,10 +75,7 @@ def make_boot_app0(*, sequence=1, state=0xFFFFFFFF, dirty_second=False, zero_sec
 
 
 def make_partitions(device, *, bad_ota_offset=False):
-    if device.name == "picco":
-        slots, stores = v.PICCO_SLOTS, v.PICCO_DATA
-    else:
-        slots, stores = v.STANDARD_SLOTS, v.STANDARD_DATA
+    slots, stores = v.partition_layout(device)
     entries = bytearray()
     for kind, layout in ((0, slots), (1, stores)):
         for name, subtype, offset, size in layout:
@@ -122,9 +119,46 @@ class ReleaseArtifactTest(unittest.TestCase):
 
     def test_rc_workflow_can_verify_sources_before_s31_support(self):
         path = Path(".")
-        for section, count in (("[env:default]", 6), ("[env:metalio-eink4-plus]", 7)):
-            with patch.object(v, "run", return_value=section.encode()):
-                self.assertEqual(len(v.enabled_devices(path, SOURCE)), count)
+        with patch.object(v, "run", return_value=b"[env:default]"):
+            self.assertEqual(len(v.enabled_devices(path, SOURCE)), 6)
+        prefix = "[metalio_eink4_plus]\nboard_build.partitions = "
+        suffix = "\n[env:metalio-eink4-plus]\nextends = metalio_eink4_plus\n"
+        for filename in ("partitions.csv", "partitions_metalio_eink4_plus.csv"):
+            with self.subTest(partition_file=filename), patch.object(
+                v, "run", return_value=(prefix + filename + suffix).encode()
+            ):
+                devices = v.enabled_devices(path, SOURCE)
+                self.assertEqual(len(devices), 7)
+                self.assertEqual(devices["metalio-eink4-plus"].partition_file, filename)
+        with patch.object(v, "run", return_value=(prefix + "unknown.csv" + suffix).encode()):
+            with self.assertRaisesRegex(ValueError, "unrecognized Metalio partition"):
+                v.enabled_devices(path, SOURCE)
+        with patch.object(v, "run", return_value=b"[env:metalio-eink4-plus]"):
+            with self.assertRaisesRegex(ValueError, "profile missing"):
+                v.enabled_devices(path, SOURCE)
+
+    def test_metalio_partition_layout_matches_crosspoint_and_rejects_wrong_profile(self):
+        device = v.DEVICES["metalio-eink4-plus"]
+        legacy = v.replace(device, partition_file="partitions.csv")
+        self.assertEqual(v.partition_layout(device), (
+            [("app0", 0x10, 0x10000, 0x7B0000), ("app1", 0x11, 0x7C0000, 0x7B0000)],
+            [("nvs", 2, 0x9000, 0x5000), ("otadata", 0, 0xE000, 0x2000),
+             ("spiffs", 0x82, 0xF70000, 0x80000), ("coredump", 3, 0xFF0000, 0x10000)],
+        ))
+        expanded = make_partitions(device)
+        standard = make_partitions(legacy)
+        v.parse_partitions(expanded, device, 0x7B0000)
+        v.parse_partitions(standard, legacy, 0x640000)
+        with self.assertRaisesRegex(ValueError, "does not fit"):
+            v.parse_partitions(expanded, device, 0x7B0001)
+        with self.assertRaisesRegex(ValueError, "does not fit"):
+            v.parse_partitions(standard, legacy, 0x640001)
+        with self.assertRaisesRegex(ValueError, "application slot layout"):
+            v.parse_partitions(standard, device, 0x10000)
+        with self.assertRaisesRegex(ValueError, "application slot layout"):
+            v.parse_partitions(expanded, legacy, 0x10000)
+        with self.assertRaisesRegex(ValueError, "application slot layout"):
+            v.parse_partitions(expanded, v.DEVICES["x4-pro"], 0x10000)
 
     def test_ci_repository_name_case(self):
         device = v.DEVICES["default"]
@@ -239,7 +273,7 @@ class ReleaseArtifactTest(unittest.TestCase):
                 asset.write_bytes(make_image(device))
                 with patch.object(v, "verify_checkout", return_value=PINS[device.sdk_path]), patch.object(
                     v, "collect_build_inputs", return_value={"config_sha256": "test"}
-                ):
+                ), patch.object(v, "enabled_devices", return_value=v.DEVICES):
                     manifest = v.record(root, env, SOURCE, asset, elf, partition, bootloader, boot_app0)
                     asset.with_suffix(".bin.provenance.json").write_text(json.dumps(manifest))
                     elf.write_bytes(make_elf(device) + b"mismatch")

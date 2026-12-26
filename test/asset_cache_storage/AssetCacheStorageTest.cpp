@@ -129,7 +129,8 @@ int main() {
   file.close();
   assert(actual == factory);
 #ifdef CROSSINK_ASSET_CACHE_TEST_PSRAM
-  // Stock Picco. Both old banks and the two language slots contain distinct data.
+  // Compact 512 KiB SPIFFS (stock Picco and expanded Metalio Plus). Both old
+  // banks and the two language slots contain distinct data.
   constexpr size_t slot = 65536, oldBank = (0x80000 - 2 * slot) / 2;
   std::string picco(0x80000, 'A');
   std::fill(picco.begin() + oldBank, picco.begin() + 2 * oldBank, 'B');

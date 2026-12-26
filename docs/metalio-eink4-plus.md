@@ -34,6 +34,24 @@ this UI setting. Existing preferences and UI sizes on other devices are unchange
 The default name is **CrossInk Metalio 4 Plus**. Nearby transfers use the short
 name **Metalio 4 Plus** to fit the existing protocol; custom names still win.
 
+## Flash layout
+
+Metalio Plus uses the same partition layout as CrossPoint's expanded 16 MiB
+layout: two 7.69 MiB application slots, at `0x10000` and `0x7c0000`, and
+512 KiB of SPIFFS. This gives firmware more space while keeping NVS and OTA
+metadata at the same addresses. Language and hyphenation packs use the existing
+SD-cache/PSRAM fallback on the smaller data partition, as on Picco.
+
+Existing early CrossInk test installations with 6.25 MiB slots must be
+reinstalled once via USB using the matching four-image bundle to adopt the
+new layout; an SD-card/OTA update only writes the app and will not migrate
+partitions. Back up the full flash and SD card first. Reinstall any missing
+language/hyphenation packs from the SD source packs after migration; do not
+erase all flash or replace NVS. The compatible partition table alone does not
+make another build's bootloader safe: the application and bootloader must
+still use the same ESP-IDF build. Update Inky's Metalio companion assets and
+layout verification alongside this change before public use.
+
 ## Buttons
 
 Home uses its own **Controls → Home Button** settings. The two bezel page

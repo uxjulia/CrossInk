@@ -18,7 +18,7 @@ add_test(NAME HyphenationCatalogExporterTest COMMAND
 # Exercise the application store, real bank validation and real language
 # registry using disposable host flash/SD images, not a mocked lookup.
 find_package(Threads REQUIRED)
-foreach(target LazyHyphenationPackStoreTest EagerHyphenationPackStoreTest)
+foreach(target LazyHyphenationPackStoreTest EagerHyphenationPackStoreTest MetalioHyphenationPackStoreTest)
   add_executable(${target} HyphenationPackStoreTest.cpp
     ${REPO_ROOT}/src/HyphenationPackStore.cpp
     ${REPO_ROOT}/lib/HyphenationPack/HyphenationPack.cpp
@@ -39,7 +39,11 @@ foreach(target LazyHyphenationPackStoreTest EagerHyphenationPackStoreTest)
 endforeach()
 target_compile_definitions(LazyHyphenationPackStoreTest PRIVATE SIMULATOR_DEVICE_X4_PRO CROSSINK_SCALABLE_FONTS=1)
 target_compile_definitions(EagerHyphenationPackStoreTest PRIVATE CROSSINK_SCALABLE_FONTS=0)
+target_compile_definitions(MetalioHyphenationPackStoreTest PRIVATE SIMULATOR_DEVICE_METALIO_EINK4_PLUS CROSSINK_SCALABLE_FONTS=1)
 foreach(mode blank external list remove install validate failed concurrent corrupt deferred eager-sd)
   add_test(NAME LazyHyphenationPackStoreTest-${mode} COMMAND LazyHyphenationPackStoreTest ${mode})
 endforeach()
 add_test(NAME EagerHyphenationPackStoreTest COMMAND EagerHyphenationPackStoreTest eager)
+
+add_test(NAME MetalioHyphenationPackStoreTest COMMAND MetalioHyphenationPackStoreTest eager-sd)
+add_test(NAME MetalioHyphenationPackInstallTest COMMAND MetalioHyphenationPackStoreTest install-sd)

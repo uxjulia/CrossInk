@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 binary, root = sys.argv[1], Path(sys.argv[2]).resolve()
+compact_flash_size = int(sys.argv[3], 0) if len(sys.argv) > 3 else 0x14000
 sys.path.insert(0, str(root / "scripts"))
 from generate_language_template import generate
 with tempfile.TemporaryDirectory(prefix="crossink-language-") as temporary:
@@ -52,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix="crossink-language-") as temporary:
                       '_keyboard: "HE"\nSTR_SETTINGS_TITLE: "Custom settings"\n', encoding="utf-8")
     # The reported factory layout uses an SD cache, leaving every flash byte
     # untouched. Cached strings survive source removal and never read SD in get().
-    factory_flash = b"\xa5" * 0x14000
+    factory_flash = b"\xa5" * compact_flash_size
     (base / "flash.bin").write_bytes(factory_flash)
     assert run("boot", "ZZ-CUSTOM").startswith("EN|English|Settings|")
     sd_cache = base / "sd/.crosspoint/asset-cache.bin"
