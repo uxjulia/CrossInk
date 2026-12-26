@@ -2886,6 +2886,14 @@ void EpubReaderActivity::onEnter() {
     }
   }
 
+  if (!progressLoaded && !pendingPercentJump) {
+    const auto path = epub->getCachePath() + "/progress.bin";
+    if (Storage.exists(path.c_str()) || Storage.exists((path + ".bak").c_str())) {
+      progressSaveDebouncer.protectFallback(static_cast<uint32_t>(currentSpineIndex) << 16);
+      LOG_ERR("ERS", "Existing saved position unreadable; preserving until the reader moves");
+    }
+  }
+
   if (resumePageBuildAfterRestart) {
     if (static_cast<int>(restartPageBuildSpine) < epub->getSpineItemsCount()) {
       currentSpineIndex = restartPageBuildSpine;
@@ -3012,7 +3020,7 @@ void EpubReaderActivity::onExit() {
   }
   if (sleepSyncBook && epub) {
     sleepSyncBook->path = epub->getPath();
-    sleepSyncBook->progressSafe = progressSaved;
+    sleepSyncBook->progressSafe = progressSaved && !progressSaveDebouncer.hasUnreadableProgress();
   }
   pluginEvents.exit(getCurrentBookPath(), searchPreview ? searchOriginPercent : getScreenshotInfo().progressPercent);
   if (relayoutWindow) {
@@ -3922,6 +3930,14 @@ void EpubReaderActivity::applyKeptPosition(const KeptPosition::Offer& offer) {
       position.hasVisibleTextOffset ? std::optional<uint32_t>(position.visibleTextOffset) : std::nullopt;
   section.reset();
   if (EpubReaderUtils::saveProgress(*epub, position.spineIndex, position.pageNumber, pageCount, visibleTextOffset)) {
+    if (progressSaveDebouncer.hasUnreadableProgress()) {
+      // An exit before the first remote page is painted must not flush the
+      // formerly observed fallback over this explicitly recovered position.
+      progressSaveDebouncer = {};
+      progressSaveDebouncer.markPersisted(
+          (static_cast<uint32_t>(position.spineIndex) << 16) | static_cast<uint16_t>(position.pageNumber),
+          static_cast<uint32_t>(pageCount));
+    }
     RecentBookProgress::saveCachedEpubPercent(*epub, position.spineIndex, position.pageNumber, pageCount);
   } else {
     LOG_ERR("ERS", "Cannot save kept position; the reader saves it on the next page turn");
@@ -5493,7 +5509,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       std::string localChapterName = (tocIdx >= 0) ? epub->getTocItem(tocIdx).title : "";
       const std::string savedEpubPath = epub->getPath();
 
-      if (!saveProgress(currentSpineIndex, currentPage, totalPages)) {
+      if (progressSaveDebouncer.preservesFallback((static_cast<uint32_t>(currentSpineIndex) << 16) |
+                                                  static_cast<uint16_t>(currentPage)) ||
+          !saveProgress(currentSpineIndex, currentPage, totalPages)) {
         LOG_ERR("NBPS", "Aborting nearby position sync because current progress could not be saved");
         queueProgressSaveError();
         requestUpdate();
@@ -9008,6 +9026,12 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
   if (!epub) {
     return false;
   }
+  // Manual server sync reloads the saved file and already supports download-only
+  // recovery. Do not publish an unknown fallback or update Home's cached percent.
+  if (progressSaveDebouncer.preservesFallback((static_cast<uint32_t>(spineIndex) << 16) |
+                                              static_cast<uint16_t>(currentPage))) {
+    return true;
+  }
   // A preview section's page table describes the note, not the chapter being saved, so
   // its offsets must never be attached to the reading-origin save.
   if (!visibleTextOffset && !activeFootnotePreview && section && spineIndex == currentSpineIndex && currentPage >= 0 &&
@@ -9058,6 +9082,7 @@ bool EpubReaderActivity::saveReadingProgress() {
     if (!saveProgress(currentSpineIndex, cachedChapterPageNumber, cachedChapterTotalPageCount, false,
                       window.paintedOffset))
       return false;
+    if (progressSaveDebouncer.hasUnreadableProgress()) return true;
     // A turn can move currentPage before the display task paints it. Sleep
     // must remember the last displayed page, even for equal text offsets.
     if (window.paintedPage >= 0 && window.checkpointedPage != window.paintedPage) {

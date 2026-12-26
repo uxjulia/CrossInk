@@ -17,6 +17,8 @@ class ReaderProgressSaveDebouncer {
   uint8_t pendingPageChanges_ = 0;
   bool initialized_ = false;
   bool pending_ = false;
+  bool unreadableProgress_ = false;
+  uint32_t fallbackPositionKey_ = 0;
 
  public:
   bool observe(const uint32_t positionKey) { return observe(positionKey, 0); }
@@ -49,6 +51,17 @@ class ReaderProgressSaveDebouncer {
            (pendingPageChanges_ >= PAGE_CHANGE_INTERVAL || now - lastPersistedAtMs_ >= MAX_SAVE_INTERVAL_MS);
   }
 
+  // A failed read of an existing progress file is not a first-time open.
+  // Keep its bytes until a different position is successfully saved.
+  void protectFallback(const uint32_t positionKey) {
+    unreadableProgress_ = true;
+    fallbackPositionKey_ = positionKey;
+  }
+  bool preservesFallback(const uint32_t positionKey) const {
+    return unreadableProgress_ && fallbackPositionKey_ == positionKey;
+  }
+  bool hasUnreadableProgress() const { return unreadableProgress_; }
+
   bool hasPending() const { return pending_; }
   uint32_t lastObservedPosition() const { return lastPositionKey_; }
   uint32_t lastObservedMetadata() const { return lastMetadataKey_; }
@@ -56,6 +69,7 @@ class ReaderProgressSaveDebouncer {
   void markPersisted(const uint32_t positionKey) { markPersisted(positionKey, 0); }
 
   void markPersisted(const uint32_t positionKey, const uint32_t metadataKey) {
+    unreadableProgress_ = false;
     if (!initialized_) {
       initialized_ = true;
       lastPositionKey_ = positionKey;

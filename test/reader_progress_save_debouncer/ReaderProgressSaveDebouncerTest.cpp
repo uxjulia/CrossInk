@@ -55,3 +55,36 @@ TEST(ReaderProgressSaveDebouncer, PositionOnlyCallersKeepExistingBehavior) {
   EXPECT_TRUE(debouncer.hasPending());
   EXPECT_EQ(debouncer.lastObservedMetadata(), 0U);
 }
+
+TEST(ReaderProgressSaveDebouncer, UnreadableFallbackRemainsProtectedUntilSuccessfulSave) {
+  ReaderProgressSaveDebouncer debouncer;
+  constexpr uint32_t first = 3U << 16;
+  debouncer.protectFallback(first);
+  EXPECT_TRUE(debouncer.preservesFallback(first));
+  debouncer.observe(first, 100);
+  // A metadata update, rerender, or pending flush is not reader navigation.
+  debouncer.observe(first, 120);
+  EXPECT_TRUE(debouncer.preservesFallback(first));
+  EXPECT_TRUE(debouncer.hasUnreadableProgress());
+  debouncer.observe(first + 1, 120);
+  EXPECT_FALSE(debouncer.preservesFallback(first + 1));
+  EXPECT_TRUE(debouncer.hasUnreadableProgress());
+  debouncer.markPersisted(first + 1, 120);
+  EXPECT_FALSE(debouncer.hasUnreadableProgress());
+  EXPECT_FALSE(debouncer.preservesFallback(first));
+}
+
+TEST(ReaderProgressSaveDebouncer, ExplicitRemoteRecoveryClearsFallbackProtection) {
+  ReaderProgressSaveDebouncer debouncer;
+  debouncer.protectFallback(0);
+  EXPECT_TRUE(debouncer.hasUnreadableProgress());
+  debouncer.observe(0, 20);
+  EXPECT_TRUE(debouncer.hasPending());
+  // Applying remote progress explicitly saved a new position and retires
+  // the old pending fallback, even before the first remote page is shown.
+  debouncer = {};
+  debouncer.markPersisted(5, 20);
+  EXPECT_FALSE(debouncer.hasPending());
+  EXPECT_FALSE(debouncer.preservesFallback(0));
+  EXPECT_EQ(debouncer.lastObservedPosition(), 5U);
+}
