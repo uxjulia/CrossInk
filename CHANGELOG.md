@@ -5,7 +5,7 @@
 - **Sync Books** now also fetches up to five recent remote EPUB positions, including books you have not opened on this reader yet. Open a matching book later, even offline, to choose whether to continue from the remote position (Discussion #1047).
 - Set up to two custom HTTP headers per OPDS server for catalogs protected by services like Cloudflare Access (adapted from CrossPoint #3016).
 - Use **Settings > System > Advanced > SD Debug Logging** to collect CrossInk logs on the SD card without USB serial. Recording stops after 30 minutes of awake use or when the log reaches its size limit.
-- **Support for Metalio 4 Plus (ESP32-S31).** Includes native grayscale interface and sleep covers, high-density layouts, haptics, and customizable front and side button shortcuts.
+- **Support for Metalio 4 Plus (ESP32-S31).** Includes native grayscale interface and sleep covers, high-density layouts, haptics, and customizable front and side button shortcuts. The reader prepares the next EPUB text page while you read.
 - Choose which directions mean Previous and Next when rotating with Orientation Aware in **Page Turn Directions** under the Orientation Aware setting for Side Buttons or Front Buttons (where available).
 - Choose a separator for the top or bottom reader status bar without centering its items ([Discussion #1023](https://github.com/uxjulia/CrossInk/discussions/1023)).
 - Assign a Double-Press shortcut to the power button or either side button. Existing assignments and wake behavior stay unchanged until you opt in.

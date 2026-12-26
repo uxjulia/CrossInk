@@ -1,5 +1,6 @@
 #include <Epub/blocks/TextBlock.h>
 #include <FontCacheManager.h>
+#include <FontDecompressor.h>
 #include <GfxRenderer.h>
 #include <gtest/gtest.h>
 
@@ -87,6 +88,20 @@ TEST(IdleTextScanTest, RichTextCollectsExactRunsWithoutMetricsKerningOrRasteriza
   EXPECT_GT(font.metrics, 0);
   EXPECT_GT(font.raster, 0);  // Instrumentation is live, not a scan-only stub.
   renderer.endStripTarget();
+
+  // A speculative normal scan can still find cold glyphs. Input arriving
+  // after the first bitmap must stop this batch, including scope teardown.
+  FontDecompressor decompressor;
+  manager.setFontDecompressor(&decompressor);
+  font.raster = 0;
+  {
+    auto scan = manager.createPrewarmScope();
+    renderer.drawText(1, 0, 0, "ABCDE");
+    EXPECT_FALSE(scan.endScanAndPrewarm([](void* p) { return *static_cast<int*>(p) > 0; }, &font.raster));
+  }
+  EXPECT_EQ(font.raster, 1);
+  EXPECT_FALSE(manager.isScanning());
+  manager.setFontDecompressor(nullptr);
 }
 
 TEST(IdleTextScanTest, StripCullingPreservesPixelsAndSkipsScalableRunWork) {

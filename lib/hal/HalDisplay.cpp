@@ -235,7 +235,7 @@ void HalDisplay::powerOffBetweenFrames() { einkDisplay.powerOffBetweenFrames(); 
 bool HalDisplay::supportsAsyncRefresh() const { return einkDisplay.supportsAsyncRefresh(); }
 
 bool HalDisplay::supportsTextPagePrerender() const {
-  if (BoardConfig::isEegoA4()) return true;
+  if (BoardConfig::isEegoA4() || BoardConfig::isMetalioEInk4Plus()) return true;
   const auto* controller = getControllerName();
   return (BoardConfig::isX4Pro() || BoardConfig::isX4Classic()) && controller &&
          (std::strcmp(controller, "UC8179") == 0 || std::strcmp(controller, "UC8279") == 0);

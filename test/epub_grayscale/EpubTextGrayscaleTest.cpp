@@ -5,6 +5,7 @@
 #include <GfxRenderer.h>
 #include <ReaderRefreshScope.h>
 #include <SdCardFont.h>
+#include <TextPagePrerender.h>
 #include <TouchReaderPreviewModel.h>
 #include <gtest/gtest.h>
 
@@ -1492,4 +1493,47 @@ TEST(EpubTextGrayscaleTest, PrerenderLinesUsePsramAndSurvivePartialAllocationFai
   ASSERT_TRUE(file.seek(0));
   EXPECT_FALSE(Page::deserialize(file, true));
   EXPECT_TRUE(fakeheap::live.empty());
+}
+
+TEST(EpubTextGrayscaleTest, IdlePageMatchesBothForegroundPassesAndCancellationRestoresLiveTarget) {
+  fakeheap::reset();
+  RasterFont fixture(19);
+  HalDisplay display(1216, 684);
+  GfxRenderer renderer(display);
+  renderer.begin();
+  renderer.insertFont(1, EpdFontFamily(&fixture.font));
+  renderer.setOrientation(GfxRenderer::Portrait);
+  Page page;
+  auto block = std::shared_ptr<TextBlock>(new TextBlock(
+      {"Page", "two"}, {0, 95}, {EpdFontFamily::REGULAR, EpdFontFamily::REGULAR}, {}, {}, {}, {}, {}, BlockStyle{}));
+  page.elements.push_back(std::make_unique<PageLine>(block, 5, 26));
+  ReaderUtils::DeferredGrayscalePlanes planes;
+  ASSERT_TRUE(ReaderUtils::allocateDeferredGrayscalePlanes(renderer, planes));
+  std::vector<uint8_t> target(planes.bytes), low(planes.bytes), high(planes.bytes);
+  renderer.clearScreen(0xFF);
+  {
+    const GfxRenderer::ScaledGlyphAntialiasScope aa(renderer, true);
+    page.renderText(renderer, 1, 25, 10);
+  }
+  const auto expected = display.bw;
+  renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
+  renderer.beginGrayPairTarget(low.data(), high.data());
+  page.renderText(renderer, 1, 25, 10);
+  renderer.endStripTarget();
+  renderer.setRenderMode(GfxRenderer::BW);
+  renderer.clearScreen(0xA5);
+  const auto live = display.bw;
+  ASSERT_NE(expected, live);
+  for (int cancelAt : {1, 3, 0}) {
+    int count = cancelAt;
+    const auto stop = [](void* p) { return --*static_cast<int*>(p) == 0; };
+    EXPECT_EQ(ReaderUtils::prerenderText(renderer, page, 1, 25, 10, target.data(), planes, stop, &count),
+              cancelAt == 0);
+    EXPECT_EQ(renderer.getRenderMode(), GfxRenderer::BW);
+    EXPECT_EQ(display.bw, live);
+    renderer.clearScreen(0xA5);
+  }
+  EXPECT_EQ(target, expected);
+  EXPECT_EQ(memcmp(planes.lsb.get(), low.data(), planes.bytes), 0);
+  EXPECT_EQ(memcmp(planes.msb.get(), high.data(), planes.bytes), 0);
 }

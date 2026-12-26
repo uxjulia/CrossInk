@@ -25,7 +25,8 @@ class FontCacheManager {
   void releaseInactiveSdFontCaches(int activeFontId);
   void releaseSdFontCachesKeepingAdvances(int activeFontId);
   bool prewarmCache(int fontId, const char* utf8Text, uint8_t styleMask = 0x0F,
-                    PreparationPolicy policy = PreparationPolicy::Normal);
+                    PreparationPolicy policy = PreparationPolicy::Normal, bool (*stop)(void*) = nullptr,
+                    void* context = nullptr);
   void logStats(const char* label = "render");
   void resetStats();
 
@@ -56,7 +57,8 @@ class FontCacheManager {
    public:
     explicit PrewarmScope(FontCacheManager& manager, PreparationPolicy policy);
     ~PrewarmScope();
-    bool endScanAndPrewarm();
+    bool endScanAndPrewarm(bool (*stop)(void*) = nullptr, void* context = nullptr);
+    void cancelScan();
 #if CROSSINK_SCALABLE_FONTS
     void endScanForIdle(IdleScalableJob& job);
 #endif

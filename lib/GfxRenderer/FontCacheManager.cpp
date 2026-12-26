@@ -85,8 +85,8 @@ void FontCacheManager::releaseSdFontCachesKeepingAdvances(const int activeFontId
   }
 }
 
-bool FontCacheManager::prewarmCache(int fontId, const char* utf8Text, uint8_t styleMask,
-                                    const PreparationPolicy policy) {
+bool FontCacheManager::prewarmCache(int fontId, const char* utf8Text, uint8_t styleMask, const PreparationPolicy policy,
+                                    [[maybe_unused]] bool (*stop)(void*), [[maybe_unused]] void* context) {
 #if CROSSINK_SCALABLE_FONTS
   EpdGlyph decoded;
   ScalableFontAccess access;
@@ -115,6 +115,7 @@ bool FontCacheManager::prewarmCache(int fontId, const char* utf8Text, uint8_t st
       const auto& family = fontMap_.at(fontId);
       const char* text = utf8Text;
       while (*text) {
+        if (stop && stop(context)) return false;
         uint32_t cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text));
         if (!cp) break;
         cp = family.applyLigatures(cp, text, style);
@@ -248,7 +249,7 @@ FontCacheManager::PrewarmScope::PrewarmScope(FontCacheManager& manager, const Pr
   memset(manager_->scanGroupUses_, 0, sizeof(manager_->scanGroupUses_));
 }
 
-bool FontCacheManager::PrewarmScope::endScanAndPrewarm() {
+bool FontCacheManager::PrewarmScope::endScanAndPrewarm(bool (*stop)(void*), void* context) {
   manager_->scanMode_ = ScanMode::None;
   if (manager_->scanCodepointCount_ == 0) return true;
 
@@ -309,6 +310,10 @@ bool FontCacheManager::PrewarmScope::endScanAndPrewarm() {
     const uint8_t group = groupOrder[position];
     const uint16_t groupCount = manager_->scanGroupCounts_[group];
     if (groupCount == 0) continue;
+    if (stop && stop(context)) {
+      ok = false;
+      break;
+    }
 
     const uint16_t groupStart = groupStarts[group];
     uint32_t* const codepoints = manager_->scanCodepoints_ + groupStart;
@@ -339,7 +344,7 @@ bool FontCacheManager::PrewarmScope::endScanAndPrewarm() {
       char* output = utf8Text;
       for (uint16_t i = 0; i < groupCount; i++) output = appendUtf8Codepoint(output, codepoints[i]);
       *output = '\0';
-      if (!manager_->prewarmCache(fontId, utf8Text, 1 << style, policy_)) ok = false;
+      if (!manager_->prewarmCache(fontId, utf8Text, 1 << style, policy_, stop, context)) ok = false;
       continue;
     }
 #endif
@@ -362,12 +367,16 @@ bool FontCacheManager::PrewarmScope::endScanAndPrewarm() {
   return ok;
 }
 
+void FontCacheManager::PrewarmScope::cancelScan() {
+  manager_->scanMode_ = ScanMode::None;
+  manager_->scanCodepointCount_ = manager_->scanFontCount_ = 0;
+}
+
 FontCacheManager::PrewarmScope::~PrewarmScope() {
   if (active_) {
     if (policy_ == PreparationPolicy::IdleScalable) {
       // Abandoned optional scans must never turn into synchronous cold raster work.
-      manager_->scanMode_ = ScanMode::None;
-      manager_->scanCodepointCount_ = manager_->scanFontCount_ = 0;
+      cancelScan();
     } else {
       endScanAndPrewarm();  // no-op if already called
       manager_->clearCache();
