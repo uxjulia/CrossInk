@@ -753,8 +753,8 @@ void ActivityManager::processPendingActivities() {
         continue;
       }
 
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
-      gpio.discardBufferedTouch();
+#if CROSSINK_APP_METALIO_TOUCH_ROUTING
+      mappedInput.discardBufferedTouch();
 #endif
       const bool closedFrontlightPanel = currentActivity->name == "FrontlightPanel";
       ActivityResult pendingResult = std::move(currentActivity->result);
@@ -849,22 +849,21 @@ void ActivityManager::processPendingActivities() {
           stackActivities.pop_back();
         }
       } else if (pendingAction == PendingAction::Push) {
+#if CROSSINK_APP_METALIO_TOUCH_ROUTING
+        // A backdrop refresh may have republished the outgoing targets between
+        // the push request and this lock acquisition. Invalidate them at the
+        // actual activity hand-off as well (Replace/Pop use exitActivity()).
+        TouchRegistry::getInstance().clear();
+#endif
         // Move current activity to stack
         if (currentActivity) cancelReaderPinch(*currentActivity);
         stackActivities.push_back(std::move(currentActivity));
       }
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#if CROSSINK_APP_METALIO_TOUCH_ROUTING
       // The long-press text selector takes ownership of the same contact, not
       // just its starting word. Discarding it here reports an immediate lift.
       if (pendingAction != PendingAction::Push || !pendingActivity->continuesTouchOnPush()) {
-#ifdef SIMULATOR
-        // Native touch injection has no SDK queue. Model cancelling the same
-        // held contact without suppressing the next, independent press.
-        int x, y;
-        if (mappedInput.isScreenTouchHeld(x, y)) mappedInput.suppressCurrentTouchContact();
-#else
-        gpio.discardBufferedTouch();
-#endif
+        mappedInput.discardBufferedTouch();
       }
 #endif
       pendingAction = PendingAction::None;

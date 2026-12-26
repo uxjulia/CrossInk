@@ -10,6 +10,14 @@
 
 #include <algorithm>
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
+#include <atomic>
+#endif
+
+#include "BufferedTouchInput.h"
 #include "InputWake.h"
 
 #if FREEINK_MCU_S3 || FREEINK_DEVICE_X3
@@ -24,10 +32,37 @@ extern "C" bool tud_mounted(void);
 HalGPIO gpio;
 
 namespace {
-constexpr unsigned long BUTTON_DEBOUNCE_REPOLL_MS = 6;
 // Poll cadence adapted from Sichroteph/YACP commit
 // 6d1f10f4bae52d282a088f9b2e45aaac96da8377 (MIT).
 constexpr unsigned long X3_USB_POLL_MS = 1000;
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+// CrossPoint #4742 measured hundreds of ms of shared-I2C contention during
+// panel refreshes. Keep those charger/gauge reads off the input loop. The
+// first sample is taken before the display starts; later samples are cached.
+constexpr uint32_t USB_POLL_MS = 500;
+TaskHandle_t usbPollTask = nullptr;  // Main-task owned.
+std::atomic<bool> usbPollRunning{false};
+std::atomic<bool> usbPolledConnected{false};
+
+bool sampleUsbPower() {
+  static const BatteryMonitor battery;
+  bool known = false;
+  const bool present = battery.isExternalPowerPresent(&known);
+  return known ? present : battery.isCharging();
+}
+
+void usbPollTaskEntry(void*) {
+  // One timed wait per sample, not an extra 100Hz task when idle. A
+  // shutdown notification breaks the wait immediately; an in-flight read
+  // completes and then consumes the notification before exiting.
+  while (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(USB_POLL_MS)) == 0) {
+    usbPolledConnected.store(sampleUsbPower());
+  }
+  usbPollRunning.store(false);
+  vTaskDelete(nullptr);
+}
+#endif
 
 // The X3-vs-X4 fingerprint (freeink::detectXteinkVerdict) only makes sense on
 // Xteink hardware; other boards keep their compile-time BoardConfig profile.
@@ -176,11 +211,33 @@ void HalGPIO::begin() {
   inputMgr.begin();
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   if (!inputMgr.beginBufferedTouch()) LOG_ERR("GPIO", "Touch sampler unavailable; using main-loop polling");
+  if (!usbPollRunning.load()) {
+    usbPolledConnected.store(sampleUsbPower());
+    usbPollRunning.store(true);
+    // Upstream measured ~1.5 KiB worst-case stack on the S31. Keep its
+    // measured 2 KiB budget and use the existing synchronous fallback on OOM.
+    if (xTaskCreate(usbPollTaskEntry, "usb_poll", 2048, nullptr, 2, &usbPollTask) != pdPASS) {
+      usbPollRunning.store(false);
+      LOG_ERR("GPIO", "USB poller unavailable; using synchronous fallback");
+    }
+  }
 #endif
   InputWake::begin();
 }
 
-bool HalGPIO::waitForInput(const uint32_t timeoutMs) { return InputWake::wait(timeoutMs, inputMgr); }
+bool HalGPIO::waitForInput(const uint32_t timeoutMs) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The SDK owns the FT6336U IRQ and buffered capture; the app's GPIO
+  // wake semaphore cannot see it. Preserve the idle 50ms sleep budget, but
+  // check for captured contact/IRQ in 10ms slices without touching I2C.
+  return buffered_touch_input::wait(
+      timeoutMs, [] { return static_cast<uint32_t>(millis()); },
+      [this](uint32_t slice) { return InputWake::wait(slice, inputMgr); },
+      [this] { return inputMgr.touchContactPending(); });
+#else
+  return InputWake::wait(timeoutMs, inputMgr);
+#endif
+}
 void HalGPIO::startButtonCapture() {
 #if !FREEINK_DEVICE_METALIO_EINK4_PLUS
   // On Metalio the SDK's expander hook owns cached button state. Calling it
@@ -193,7 +250,16 @@ uint32_t HalGPIO::buttonSampleTime() const { return InputWake::capturing() ? but
 
 bool HalGPIO::hasPendingButtonInput() const { return InputWake::hasPendingButtons() || inputMgr.isDebouncePending(); }
 
-bool HalGPIO::prepareForDeepSleep() { return inputMgr.prepareForDeepSleep(); }
+bool HalGPIO::prepareForDeepSleep() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (usbPollRunning.load()) {
+    xTaskNotifyGive(usbPollTask);
+    while (usbPollRunning.load()) vTaskDelay(1);
+    usbPollTask = nullptr;
+  }
+#endif
+  return inputMgr.prepareForDeepSleep();
+}
 
 bool HalGPIO::hasToggleSwitch() const { return inputMgr.hasToggleSwitch(); }
 
@@ -213,14 +279,9 @@ void HalGPIO::update() {
               buttonFrame.released, static_cast<unsigned long>(buttonFrame.heldMs));
     }
   } else {
-    inputMgr.update();
-    if (inputMgr.isDebouncePending()) {
-      // The SDK commits a state change after it remains stable for more than
-      // 5 ms. Re-poll before the low-power loop's next ~100 ms sample so short
-      // physical button presses are not discarded.
-      delay(BUTTON_DEBOUNCE_REPOLL_MS);
-      inputMgr.update();
-    }
+    // Metalio's buffered decoder needs one semantic frame per application
+    // loop. Other boards retain the existing immediate debounce repoll.
+    buffered_touch_input::updateFrame<FREEINK_DEVICE_METALIO_EINK4_PLUS>(inputMgr, [](uint32_t ms) { delay(ms); });
   }
 
   usbStateChanged = false;
@@ -438,6 +499,9 @@ bool HalGPIO::isUsbConnected() const {
   if (BoardConfig::ACTIVE.usbDetect >= 0) {
     return digitalRead(BoardConfig::ACTIVE.usbDetect) == (BoardConfig::ACTIVE.usbDetectActiveHigh ? HIGH : LOW);
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (usbPollRunning.load()) return usbPolledConnected.load();
+#endif
 #if FREEINK_MCU_S3 || FREEINK_DEVICE_METALIO_EINK4_PLUS
 #if FREEINK_MCU_S3 && !FREEINK_DEVICE_PICCO
   // Native-USB host traffic is cheap to sample; charging is the fallback for

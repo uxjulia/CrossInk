@@ -5463,6 +5463,12 @@ class SimulatorSmokeTest {
       mappedInputManager.simulatorClearInputFrame();
     };
     for (int theme = 0; theme < CrossPointSettings::UI_THEME_COUNT; ++theme) {
+      // The preceding theme may have opened a book. Re-establish MRU order so
+      // the same first/second cover fixtures are exercised in every theme.
+      for (const char* path : {secondPath, firstPath}) {
+        RECENT_BOOKS.addOrUpdateBook(path, path == firstPath ? "First book" : "Second book", {}, {},
+                                     RecentBook::CoverState::Missing);
+      }
       SETTINGS.uiTheme = static_cast<uint8_t>(theme);
       UITheme::getInstance().reload();
       activityManager.replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInputManager, HomeMenuItem::NONE,
@@ -5558,6 +5564,37 @@ class SimulatorSmokeTest {
         if (!activityManager.isReaderActivity() || activityManager.getCurrentBookPath() != secondPath)
           fail("Short tap stopped opening the selected Cover Grid book");
       }
+#if CROSSINK_APP_METALIO_TOUCH_ROUTING
+      // A fresh tap after both a modal dismissal and a Reader -> Home
+      // transition must navigate on its first release, never on touch-down.
+      if (!activityManager.isReaderActivity()) {
+        activityManager.requestUpdateAndWait();
+        const auto [coverX, coverY] = homeCoverTouchPoint(0);
+        mappedInputManager.simulatorInjectTouchDown(coverX, coverY);
+        frame();
+        if (!activityManager.isCurrentActivityNamed("Home"))
+          fail("Home opened a book before release in theme %d", theme);
+        mappedInputManager.simulatorInjectTouchRelease(coverX, coverY);
+        frame();
+        if (!activityManager.isReaderActivity())
+          fail("First tap after Home menu dismissal was lost in theme %d", theme);
+      }
+      activityManager.goHome();
+      frame();
+      activityManager.requestUpdateAndWait();
+      const auto [coverX, coverY] = homeCoverTouchPoint(0);
+      mappedInputManager.simulatorInjectTouchDown(coverX, coverY);
+      frame();
+      if (!activityManager.isCurrentActivityNamed("Home")) fail("Home opened a book before release in theme %d", theme);
+      mappedInputManager.simulatorInjectTouchRelease(coverX, coverY);
+      frame();
+      if (!activityManager.isReaderActivity()) fail("First tap after exiting the reader was lost in theme %d", theme);
+      // Flush reader exit / MRU metadata before the next theme restores its
+      // original fixture titles.
+      activityManager.goHome();
+      frame();
+      activityManager.requestUpdateAndWait();
+#endif
     }
     LOG_INF("SMOKE", "Simulator smoke test passed: Home cover menus in all eight themes");
     std::_Exit(0);

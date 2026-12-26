@@ -15,8 +15,8 @@ class TouchRegistry {
 
   static TouchRegistry& getInstance();
 
-  void setEnabled(bool enabled) { enabled_ = enabled; }
-  bool isEnabled() const { return enabled_; }
+  void setEnabled(bool enabled) { enabled_.store(enabled); }
+  bool isEnabled() const { return enabled_.load(); }
 
   void beginFrame();
   void add(const Rect& rect, int id, Kind kind);
@@ -36,12 +36,20 @@ class TouchRegistry {
     uint8_t kind;
   };
 
-  uint8_t backIndex() const { return live_.load(std::memory_order_relaxed) ^ 1u; }
+  // Atomically track the visible buffer and the screen's invalidation epoch.
+  // clear() must not mutate the render task's working buffer or allow an
+  // in-flight render of the outgoing screen to publish after navigation.
+  static constexpr uint32_t INDEX = 1;
+  static constexpr uint32_t VALID = 2;
+  static constexpr uint32_t EPOCH_STEP = 4;
 
   std::array<std::array<Target, CAPACITY>, 2> buffers_{};
   std::array<size_t, 2> counts_{0, 0};
-  std::atomic<uint8_t> live_{0};
-  bool enabled_ = false;
+  std::atomic<uint32_t> live_{0};
+  std::atomic<bool> enabled_{false};
+  uint32_t frameState_ = 0;
+  uint8_t building_ = 0;
+  bool frameOpen_ = false;  // Renderer-owned; closed on the first publish.
 };
 #else
 // Header-only empty type lets shared render code compile while the compiler

@@ -209,6 +209,8 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   Frontlight.setOn(false);
+  // Stop the USB and touch readers before cutting the shared I2C rails.
+  if (!gpio.prepareForDeepSleep()) LOG_ERR("PWR", "Touch sleep preparation failed");
   freeink::metalioplus::powerOff();
   // Returning means the external power switch did not respond.
   freeink::metalioplus::powerOff();
