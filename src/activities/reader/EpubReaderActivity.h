@@ -31,6 +31,9 @@
 #include "BookmarkStore.h"
 #include "DailyReadingStats.h"
 #include "DeferredGrayscale.h"
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+#include "TextPageHistory.h"
+#endif
 #include "EndOfBookOptions.h"
 #include "EpubLinkReturnState.h"
 #include "EpubReaderMenuModel.h"
@@ -160,6 +163,7 @@ class EpubReaderActivity final : public Activity {
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   std::optional<PrerenderKey> idlePrerender;
   bool idlePrerenderFontsReady = false;
+  ReaderUtils::TextPageHistory<PrerenderKey> textHistory;
 #endif
 #endif
   // The on-disk settings record also carries the dictionary family. Keeping it

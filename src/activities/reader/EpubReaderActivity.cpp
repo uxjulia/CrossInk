@@ -3429,6 +3429,9 @@ bool EpubReaderActivity::backgroundSectionBuildHasHeap() {
     const auto before = heap;
 #if CROSSINK_EPUB_PRERENDER
     preparedPageData.reset();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    textHistory.clear();
+#endif
 #endif
     ImageBlock::releaseSessionPixelCache();
     if (auto* fontCache = renderer.getFontCacheManager()) {
@@ -7594,6 +7597,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
 #if CROSSINK_EPUB_PRERENDER
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   idlePrerender.reset();
+  if (!prerenderTurnDirection || !section) textHistory.clear();
 #endif
   // Drop speculative data before a relayout, chapter change or other redraw.
   if (!prerenderTurnDirection || !section) {
@@ -10030,11 +10034,25 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
                                  !pendingManualPageTurns.hasPending() && !renderer.grayPlanesAreAbsolute() &&
                                  (renderer.combinesGrayscaleBase() || renderer.supportsDeferredGrayscaleBase()) &&
                                  display.supportsTextPagePrerender();
-  const bool prerenderHit =
+  const bool forwardHit =
       prerenderEligible && pagesUntilFullRefresh > 1 && turnDirection && prerenderBw && preparedTextPage &&
       deferredGrayscalePlanes.lsb && deferredGrayscalePlanes.msb && prerenderBwBytes == renderer.getBufferSize() &&
       deferredGrayscalePlanes.bytes == prerenderBwBytes &&
       *preparedTextPage == prerenderKey(section->currentPage, fontId, orientedMarginTop, orientedMarginLeft);
+  const uint8_t* preparedBw = forwardHit ? prerenderBw.get() : nullptr;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const bool rememberText = prerenderEligible && !renderer.isDisplayInverted() &&
+                            (pagesUntilFullRefresh > 1 || (pagesUntilFullRefresh == 0 && !cleanImageBasePending));
+  if (!rememberText) textHistory.clear();
+  const auto historyKey =
+      rememberText ? prerenderKey(section->currentPage, fontId, orientedMarginTop, orientedMarginLeft) : PrerenderKey{};
+  if (rememberText && turnDirection < 0 && pagesUntilFullRefresh > 1 &&
+      deferredGrayscalePlanes.bytes == renderer.getBufferSize()) {
+    preparedBw = textHistory.restore(historyKey, deferredGrayscalePlanes);
+  }
+  const bool captureText = rememberText && turnDirection >= 0 && hasPrerenderHeap();
+#endif
+  const bool prerenderHit = preparedBw != nullptr;
   preparedTextPage.reset();
   preparedPageData.reset();
 #else
@@ -10218,16 +10236,22 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   const ReaderRuling ruling{SETTINGS.ruledLines, orientedMarginLeft,
                             renderer.getScreenWidth() - orientedMarginLeft - orientedMarginRight, contentBottom,
                             SETTINGS.lineHeightPercent};
+  const auto finishTextBase = [&] {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+    if (captureText) textHistory.begin(historyKey, renderer.getFrameBuffer(), renderer.getBufferSize());
+#endif
+    ruling.drawPage(renderer, *page, fontId, orientedMarginTop);
+  };
   const auto drawTextAndRules = [&](const bool grayscaleBase) {
     const GfxRenderer::ScaledGlyphAntialiasScope antialias(renderer, grayscaleBase);
     page->renderText(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
-    ruling.drawPage(renderer, *page, fontId, orientedMarginTop);
+    finishTextBase();
   };
   const auto composePageBuffer = [&](bool omitImages = false) {
 #if CROSSINK_EPUB_PRERENDER
     if (prerenderHit) {
-      memcpy(renderer.getFrameBuffer(), prerenderBw.get(), prerenderBwBytes);
-      ruling.drawPage(renderer, *page, fontId, orientedMarginTop);
+      memcpy(renderer.getFrameBuffer(), preparedBw, renderer.getBufferSize());
+      finishTextBase();
     } else
 #endif
     {
@@ -10244,10 +10268,13 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   };
 
   bool imageReplayOk = true;
-  const auto composeGrayscaleBuffer = [&]() {
+  const auto composeGrayscaleBuffer = [&]([[maybe_unused]] bool paired = false) {
     if (needsTextGrayscale && !prerenderHit) {
       page->renderText(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
     }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+    if (paired && captureText) textHistory.finish(historyKey, deferredGrayscalePlanes);
+#endif
     if (needsImageGrayscale) {
       imageReplayOk = page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop) && imageReplayOk;
     }
@@ -10472,7 +10499,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
       ReaderUtils::displayDeferredGrayscale(
           renderer, deferredRefreshCountdown, deferredGrayscalePlanes,
           [&]() {
-            composeGrayscaleBuffer();
+            composeGrayscaleBuffer(true);
             return true;
           },
           /*pairTextPlanes=*/!activeFootnotePreview, prerenderHit, presentPrerender, presentContext,

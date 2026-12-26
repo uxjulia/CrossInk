@@ -5,6 +5,7 @@
 #include <GfxRenderer.h>
 #include <ReaderRefreshScope.h>
 #include <SdCardFont.h>
+#include <TextPageHistory.h>
 #include <TextPagePrerender.h>
 #include <TouchReaderPreviewModel.h>
 #include <gtest/gtest.h>
@@ -1536,4 +1537,40 @@ TEST(EpubTextGrayscaleTest, IdlePageMatchesBothForegroundPassesAndCancellationRe
   EXPECT_EQ(target, expected);
   EXPECT_EQ(memcmp(planes.lsb.get(), low.data(), planes.bytes), 0);
   EXPECT_EQ(memcmp(planes.msb.get(), high.data(), planes.bytes), 0);
+}
+
+TEST(EpubTextGrayscaleTest, HistoryIsBoundedAndKeepsOnlyCompleteCleanPages) {
+  fakeheap::reset();
+  HalDisplay display(1216, 684);
+  GfxRenderer renderer(display);
+  renderer.begin();
+  ReaderUtils::DeferredGrayscalePlanes planes;
+  ASSERT_TRUE(ReaderUtils::allocateDeferredGrayscalePlanes(renderer, planes));
+  ReaderUtils::TextPageHistory<int> history;
+  fakeheap::external.fail = 1;
+  history.begin(0, display.bw.data(), planes.bytes);
+  history.finish(0, planes);
+  EXPECT_EQ(history.restore(0, planes), nullptr);
+  for (int page = 1; page <= 3; ++page) {
+    renderer.clearScreen(page);
+    history.begin(page, display.bw.data(), planes.bytes);
+    EXPECT_EQ(history.restore(page, planes), nullptr);
+    renderer.clearScreen(0xFF);
+    memset(planes.lsb.get(), page + 1, planes.bytes);
+    memset(planes.msb.get(), page + 2, planes.bytes);
+    history.finish(page, planes);
+  }
+  EXPECT_EQ(fakeheap::live.size(), 4u);
+  EXPECT_EQ(history.restore(1, planes), nullptr);
+  const auto* bw = history.restore(2, planes);
+  ASSERT_NE(bw, nullptr);
+  EXPECT_EQ(*bw, 2);
+  EXPECT_EQ(planes.lsb[0], 3);
+  EXPECT_EQ(planes.msb[0], 4);
+  history.begin(3, display.bw.data(), planes.bytes);
+  history.finish(3, planes);
+  ASSERT_NE(history.restore(2, planes), nullptr);
+  history.clear();
+  EXPECT_EQ(fakeheap::live.size(), 2u);
+  EXPECT_EQ(history.restore(2, planes), nullptr);
 }
