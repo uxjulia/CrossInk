@@ -207,6 +207,18 @@ void LibrarySettingsActivity::buildScreen(UiApp::ScreenType& screen) {
   props.rowGap = 0;
   props.labelText = props.valueText = props.headerText = screen.theme().bodyText;
   props.headerText.bold = true;
+  if constexpr (device_ui::scaled) {
+    // Keep the existing section layout but give larger text and switches
+    // the same touch height and breathing room as regular Settings.
+    props.rowHeight = std::max<int16_t>(screen.theme().rowHeight, device_ui::pixels(44));
+    props.textGap = device_ui::pixels(props.textGap);
+    props.sectionGap = device_ui::pixels(props.sectionGap);
+    props.headerRowHeight = screen.target().lineHeight(props.headerText.font) + device_ui::pixels(6);
+    props.toggleWidth = device_ui::pixels(props.toggleWidth);
+    props.toggleHeight = device_ui::pixels(props.toggleHeight);
+    props.toggleKnobInset = device_ui::pixels(props.toggleKnobInset);
+    props.toggleBorderWidth = device_ui::pixels(props.toggleBorderWidth);
+  }
   props.rtl = I18N.isRightToLeft();
   props.rowStyles = screen.theme().listRow;
   props.rowStyles.selected.background = fui::Paint::dither(fui::Color::LightGray);

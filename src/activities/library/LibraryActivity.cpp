@@ -48,8 +48,8 @@ constexpr fui::ActionId ACTION_DELETE = 3;
 constexpr fui::ActionId ACTION_CONTROL = 2;
 constexpr unsigned long LONG_PRESS_MS = 1000;
 constexpr unsigned long ACTION_FEEDBACK_MS = 1000;
-constexpr int HEADER_CONTROL_SIZE = 44;
-constexpr int HEADER_CONTROL_GAP = 10;
+constexpr int HEADER_CONTROL_SIZE = device_ui::pixels(44);
+constexpr int HEADER_CONTROL_GAP = device_ui::pixels(10);
 constexpr int FOOTER_HEIGHT = 28;
 constexpr int GRID_COLUMNS = 3;
 constexpr int GRID_PAGE_SIZE = 9;
@@ -1254,17 +1254,17 @@ uint32_t LibraryActivity::groupForRow(const int row) {
 }
 
 void LibraryActivity::buildSortHeader(UiApp::ScreenType& screen) {
-  const int16_t bandHeight = std::max<int16_t>(44, screen.theme().rowHeight);
+  const int16_t bandHeight = std::max<int16_t>(device_ui::pixels(44), screen.theme().rowHeight);
   const auto band = screen.take(fui::LayoutAnchor::Top, bandHeight);
   const int16_t margin = UITheme::getInstance().getMetrics().contentSidePadding;
   auto labelStyle = screen.theme().bodyText;
   labelStyle.bold = true;
   const int16_t labelWidth = std::min<int16_t>(
       band.width / 3, uiTarget.measureText(labelStyle.font, tr(STR_LIBRARY_SORT_BY), labelStyle).width);
-  // The 32px glyph sits inside a wider selection box with even side padding.
-  const int16_t iconWidth = 48;
+  // The native-size glyph sits inside a wider selection box with even side padding.
+  const int16_t iconWidth = device_ui::pixels(48);
   const int16_t methodWidth = std::min<int16_t>(
-      band.width - labelWidth - iconWidth - 4 * margin,
+      std::max<int16_t>(0, band.width - labelWidth - iconWidth - 4 * margin),
       std::max<int16_t>(
           (sort == Sort::AuthorLast || sort == Sort::AuthorFirst) ? 220 : 0,
           uiTarget.measureText(screen.theme().bodyText.font, sortLabel(), screen.theme().bodyText).width + 20));
@@ -1284,7 +1284,9 @@ void LibraryActivity::buildSortHeader(UiApp::ScreenType& screen) {
       mappedInput.hasTouchHardware() && showSelection && selection == 3 ? fui::StateSelected : fui::StateNormal;
   screen.button(button, method);
   button.label = nullptr;
-  button.icon = fui::bitmapFromIcon(descending ? icon_arrow_down_wide_narrow_32 : icon_arrow_up_narrow_wide_32);
+  button.icon =
+      fui::bitmapFromIcon(uiLucideIcon(descending ? icon_arrow_down_wide_narrow_32 : icon_arrow_up_narrow_wide_32,
+                                       std::min(direction.width - 8, direction.height - 4)));
   button.state =
       mappedInput.hasTouchHardware() && showSelection && selection == 4 ? fui::StateSelected : fui::StateNormal;
   screen.button(button, direction);
@@ -1310,7 +1312,7 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
   screen.setContentMarginFromScreen(fui::Insets{headerBottom, static_cast<int16_t>(bounds[1]),
                                                 static_cast<int16_t>(FOOTER_HEIGHT + buttonHintsHeight + bounds[2]),
                                                 static_cast<int16_t>(bounds[3])});
-  // Every header icon owns a 44px touch box, with 10px of clearance.
+  // Header actions occupy separate density-sized touch targets.
   const int16_t controlSize = HEADER_CONTROL_SIZE;
   const auto header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
   const int16_t right = static_cast<int16_t>(renderer.getScreenWidth() - bounds[1] - headerControlRightInset());
@@ -1320,24 +1322,24 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
     action.inputMask = fui::InputTouch;
     action.styles = fui::plainStyles();
     action.styles.selected = screen.theme().button.selected;
-    action.icon = fui::bitmapFromIcon(icon_refresh_cw_32);
+    action.icon = fui::bitmapFromIcon(uiLucideIcon(icon_refresh_cw_32, controlSize - 8));
     action.value = 0;
     action.state = showSelection && selection == 0 ? fui::StateSelected : fui::StateNormal;
     screen.button(action,
                   fui::Rect{static_cast<int16_t>(right - 3 * controlSize - 2 * HEADER_CONTROL_GAP),
                             static_cast<int16_t>(header.y + header.height - controlSize), controlSize, controlSize});
-    action.icon = fui::bitmapFromIcon(icon_search_32);
+    action.icon = fui::bitmapFromIcon(uiLucideIcon(icon_search_32, controlSize - 8));
     action.value = 1;
     action.state = showSelection && selection == 1 ? fui::StateSelected : fui::StateNormal;
     screen.button(action,
                   fui::Rect{static_cast<int16_t>(right - 2 * controlSize - HEADER_CONTROL_GAP),
                             static_cast<int16_t>(header.y + header.height - controlSize), controlSize, controlSize});
-    action.icon = fui::bitmapFromIcon(icon_ellipsis_vertical_32);
+    action.icon = fui::bitmapFromIcon(uiLucideIcon(icon_ellipsis_vertical_32, controlSize - 8));
     action.value = 2;
     action.state = showSelection && selection == 2 ? fui::StateSelected : fui::StateNormal;
     // Give the small overflow icon a 56px touch target. Keep its bottom edge at
     // the header boundary so the expanded target cannot steal taps from sorting.
-    action.hitPadding = fui::Insets{12, 6, 0, 6};
+    action.hitPadding = fui::Insets{device_ui::pixels(12), device_ui::pixels(6), 0, device_ui::pixels(6)};
     screen.button(action,
                   fui::Rect{static_cast<int16_t>(right - controlSize),
                             static_cast<int16_t>(header.y + header.height - controlSize), controlSize, controlSize});
@@ -1385,7 +1387,8 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.reveal = &reveal;
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch | fui::InputLongPress;
-  props.iconSize = 28;
+  // Keep the legacy size, but use the selected mask at native size on dense screens.
+  props.iconSize = device_ui::scaled ? 0 : 28;
   props.labelText = screen.theme().bodyText;
   props.labelText.bold = true;
   props.labelText.maxLines = 1;
@@ -1500,8 +1503,10 @@ void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
     }
     if (!drawn) {
       renderer.fillRoundedRect(x, y, coverWidth, coverHeight, GRID_COVER_CORNER_RADIUS, Color::White);
-      if (coverWidth >= 36 && coverHeight >= 36)
-        drawLucideIcon(renderer, icon_book_marked_32, x + (coverWidth - 32) / 2, y + (coverHeight - 32) / 2);
+      if (coverWidth >= 36 && coverHeight >= 36) {
+        const auto& icon = uiLucideIcon(icon_book_marked_32, std::min(coverWidth, coverHeight) - 4);
+        drawLucideIcon(renderer, icon, x + (coverWidth - icon.w) / 2, y + (coverHeight - icon.h) / 2);
+      }
     }
     renderer.maskRoundedRectOutsideCorners(x, y, coverWidth, coverHeight, GRID_COVER_CORNER_RADIUS, Color::White);
     renderer.drawRoundedRect(x, y, coverWidth, coverHeight, 2, GRID_COVER_CORNER_RADIUS, true);

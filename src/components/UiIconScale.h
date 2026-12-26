@@ -2,10 +2,12 @@
 
 #include "components/DeviceUiScale.h"
 #include "components/icons/denseKeyboardIcons.h"
+#include "components/icons/denseLibraryIcons.h"
 #include "components/icons/denseListIcons.h"
 #include "components/icons/denseReadingStatsIcons.h"
 #include "components/icons/denseTouchHeaderIcons.h"
 #include "components/icons/keyboardIcons.h"
+#include "components/icons/libraryIcons.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/readingStatsIcons.h"
 #include "components/icons/touchHeaderIcons.h"
@@ -97,6 +99,10 @@ inline const freeink::Icon& uiLucideIcon(const freeink::Icon& standard, const in
     DENSE_ICON(close, 32, 48);
     DENSE_ICON(backspace, 28, 42);
     DENSE_ICON(reading_stats, 32, 48);
+    DENSE_ICON(arrow_down_wide_narrow, 32, 48);
+    DENSE_ICON(arrow_up_narrow_wide, 32, 48);
+    DENSE_ICON(refresh_cw, 32, 48);
+    DENSE_ICON(ellipsis_vertical, 32, 48);
 #undef DENSE_ICON
   }
   return standard;
