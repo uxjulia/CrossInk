@@ -8433,6 +8433,51 @@ class SimulatorSmokeTest {
     RenderLock lock;
     const auto capture = [&](const std::string& name) { captureStatusBarScreen(name.c_str()); };
     const char* longTitle = "Les paramètres globaux très longs avec descendantes gypsy jumping";
+    if (device_ui::scaled && mappedInputManager.hasTouchHardware()) {
+      // The preparing and connected USB screens both hide the Back control.
+      // Their divider must nevertheless use the same expanded touch header.
+      const auto savedTheme = SETTINGS.uiTheme;
+      const auto savedScale = SETTINGS.uiScale;
+      SETTINGS.uiTheme = CrossPointSettings::MINIMAL;
+      SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
+      UITheme::getInstance().reload();
+      for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise}) {
+        renderer.setOrientation(orientation);
+        for (const uint8_t size : {0, 2}) {
+          SETTINGS.displayStatusBarTextSize = size;
+          const auto header = TouchHeaderBackButton::compactHeaderRect(renderer);
+          const auto& metrics = UITheme::getInstance().getMetrics();
+          auto usb = std::make_unique<UsbDriveActivity>(renderer, mappedInputManager);
+          usb->render(std::move(lock));
+          int dividerY = -1;
+          for (int y = header.y + header.height - 5; y < header.y + header.height; ++y) {
+            bool solid = true;
+            for (int x = 0; x < renderer.getScreenWidth(); ++x) solid &= renderer.isPixelBlack(x, y);
+            if (solid) {
+              dividerY = y;
+              break;
+            }
+          }
+          if (dividerY < 0) fail("USB Drive divider did not retain its expanded touch header");
+          const int titleX = header.x + metrics.contentSidePadding;
+          const int titleRight = titleX + renderer.getTextWidth(UI_12_FONT_ID, tr(STR_USB_DRIVE), EpdFontFamily::BOLD);
+          int titleBottom = -1;
+          for (int y = header.y + metrics.batteryBarHeight; y < dividerY; ++y) {
+            for (int x = titleX; x < titleRight; ++x) {
+              if (renderer.isPixelBlack(x, y)) titleBottom = y;
+            }
+          }
+          if (titleBottom < 0 || dividerY - titleBottom - 1 < device_ui::pixels(4))
+            fail("USB Drive title too close to divider");
+          capture("usb-drive-header-o-" + std::to_string(orientation) + "-global-" + std::to_string(size));
+        }
+      }
+      SETTINGS.uiTheme = savedTheme;
+      SETTINGS.uiScale = savedScale;
+      SETTINGS.displayStatusBarTextSize = 0;
+      UITheme::getInstance().reload();
+      renderer.setOrientation(originalOrientation);
+    }
     {
       // A frame keeps its sample even if a new poll becomes due between its two bars.
       renderer.setOrientation(GfxRenderer::Portrait);

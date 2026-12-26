@@ -259,8 +259,15 @@ void UsbDriveActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const char* title = tr(STR_USB_DRIVE);
   const bool canExitWithInput = state == State::WaitingForHost || state == State::IoError;
-  if (mappedInput.hasTouchHardware() && canExitWithInput) {
-    TouchHeaderBackButton::drawCompact(renderer, title);
+  if (mappedInput.hasTouchHardware()) {
+    if (canExitWithInput) {
+      TouchHeaderBackButton::drawCompact(renderer, title);
+    } else {
+      // Keep the expanded touch header when the Back control disappears.
+      // Otherwise high-density screens lose the title's divider clearance.
+      const Rect header = TouchHeaderBackButton::compactHeaderRect(renderer);
+      CompactHeader::drawTitle(renderer, title, false, &header);
+    }
   } else {
     CompactHeader::drawTitle(renderer, title);
   }
