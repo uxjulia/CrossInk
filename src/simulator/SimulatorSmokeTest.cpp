@@ -1539,6 +1539,106 @@ struct ReaderDrawerLayoutSmokeTest {
   }
 #endif
 #if CROSSINK_APP_CAP_TOUCH
+  template <typename Capture>
+  static bool verifyFrontlightChapterWrap(RenderLock& lock, const Capture& capture) {
+    const auto savedOrientation = renderer.getOrientation();
+    const auto savedTheme = SETTINGS.uiTheme;
+    const auto savedScale = SETTINGS.uiScale;
+    unsigned cases = 0;
+    unsigned wrapped = 0;
+    for (uint8_t theme = 0; theme < CrossPointSettings::UI_THEME_COUNT; ++theme) {
+      SETTINGS.uiTheme = theme;
+      UITheme::getInstance().reload();
+      for (uint8_t scale = 0; scale < CrossPointSettings::UI_SCALE_COUNT; ++scale) {
+        SETTINGS.uiScale = scale;
+        for (unsigned rotation = 0; rotation < 4; ++rotation) {
+          for (bool details : {false, true}) {
+            for (int kind = 0; kind < 6; ++kind) {
+              renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
+              const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+              const int font = renderer.filenameFontId(details ? uiScaleSpec().bodyFontId : UI_10_FONT_ID);
+              const auto target = makeUiTarget(renderer);
+              const int padding =
+                  details ? uiThemeTokens(target).spaceLg * 2 : UITheme::getInstance().getMetrics().contentSidePadding;
+              const int width = safe.width - padding * 2;
+              std::string chapter;
+              if (kind == 1) chapter = "Chapter 1";
+              std::string chapterParent;
+              if (kind == 2 || kind == 3 || kind == 5) {
+                chapter = kind == 3 ? "MMMM" : "Chapter Three";
+                while (renderer.getTextWidth(font, chapter.c_str()) <= (kind == 5 ? width * 3 : width)) {
+                  chapter += kind == 3 ? "MMMM" : " another word";
+                }
+              }
+              if (kind == 4) {
+                chapter = "Chapter One";
+                chapterParent = "Part One";
+                while (renderer.getTextWidth(font, (chapterParent + " → " + chapter).c_str()) <= width) {
+                  chapterParent += " another word";
+                }
+              }
+              FrontlightPanelContext context;
+              context.activeReaderBook = true;
+              context.showReaderDetails = details;
+              context.bookTitle = "Layout fixture";
+              context.bookDetails.title = context.bookTitle;
+              context.bookDetails.author = "Fixture Author";
+              context.bookDetails.chapter = chapter;
+              context.bookDetails.chapterParent = chapterParent;
+              context.bookDetails.chapterPage = 1;
+              context.bookDetails.chapterPageCount = 10;
+              std::strcpy(context.bookDetails.timeLeft.book, "12h 30m");
+              std::strcpy(context.bookDetails.timeLeft.chapter, "30m");
+              FrontlightPanelActivity panel(renderer, mappedInputManager, std::move(context));
+              panel.onEnter();
+              panel.render(std::move(lock));
+              const auto& lines = panel.simulatorChapterLines();
+              const auto handle = panel.simulatorHandleRect();
+              const bool portrait = rotation % 2 == 0;
+              const bool valid = lines.size() <= 2 && (kind != 0 || lines.empty()) &&
+                                 (kind != 1 || !portrait || (lines.size() == 1 && lines.front() == chapter)) &&
+                                 (kind < 2 || !portrait || lines.size() == 2) &&
+                                 std::all_of(lines.begin(), lines.end(),
+                                             [&](const std::string& line) {
+                                               return renderer.getTextWidth(font, line.c_str()) <= width;
+                                             }) &&
+                                 panel.simulatorContentBottom <= panel.simulatorActionBarTop && handle.height > 0 &&
+                                 handle.bottom() <= safe.y + safe.height;
+              const bool complete =
+                  lines.size() != 2 || (kind == 2   ? lines[0] + " " + lines[1] == chapter
+                                        : kind == 3 ? lines[0] + lines[1] == chapter
+                                        : kind == 4 ? lines[0] + " " + lines[1] == chapterParent + " → " + chapter
+                                        : kind == 5 ? !lines[0].ends_with("…") && lines[1].ends_with("…")
+                                                    : true);
+              if (!valid || !complete) {
+                LOG_ERR("SMOKE",
+                        "Chapter wrap failure theme=%u scale=%u rotation=%u details=%d kind=%d lines=%u "
+                        "content=%d actions=%d handle=%d safe=%d",
+                        theme, scale, rotation, details, kind, static_cast<unsigned>(lines.size()),
+                        panel.simulatorContentBottom, panel.simulatorActionBarTop, handle.bottom(),
+                        safe.y + safe.height);
+                panel.onExit();
+                return false;
+              }
+              if (lines.size() == 2) ++wrapped;
+              if (theme == CrossPointSettings::LYRA && scale == CrossPointSettings::UI_SCALE_LARGE && rotation == 0 &&
+                  !details && kind == 2)
+                capture("frontlight-wrapped-chapter");
+              panel.onExit();
+              ++cases;
+            }
+          }
+        }
+      }
+    }
+    renderer.setOrientation(savedOrientation);
+    SETTINGS.uiTheme = savedTheme;
+    SETTINGS.uiScale = savedScale;
+    UITheme::getInstance().reload();
+    LOG_INF("SMOKE", "Frontlight chapter wrap: %u cases, %u two-line titles", cases, wrapped);
+    return true;
+  }
+
   static bool verifySettingsTabSwipes(RenderLock& lock) {
     const auto savedOrientation = renderer.getOrientation();
     const auto savedTheme = SETTINGS.uiTheme;
@@ -13744,6 +13844,14 @@ class SimulatorSmokeTest {
           std::_Exit(0);
         }
 #if CROSSINK_APP_CAP_TOUCH
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_FRONTLIGHT_CHAPTER_WRAP")) {
+          RenderLock lock;
+          if (!ReaderDrawerLayoutSmokeTest::verifyFrontlightChapterWrap(
+                  lock, [](const std::string& name) { captureStatusBarScreen(name.c_str()); }))
+            fail("Frontlight chapter wrapping failed");
+          LOG_INF("SMOKE", "Simulator smoke test passed: frontlight chapter wrap");
+          std::_Exit(0);
+        }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_SETTINGS_TAB_SWIPES")) {
           RenderLock lock;
           if (!ReaderDrawerLayoutSmokeTest::verifySettingsTabSwipes(lock)) fail("Settings tab swipes failed");

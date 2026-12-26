@@ -26,7 +26,7 @@
 - Use the screen's measured gray levels for unfiltered book covers and custom sleep images where supported (adapted from CrossPoint #4774).
 - Reduce screen flicker during font and plugin downloads, Calibre transfers, and firmware updates by refreshing only the changing area on supported displays (adapted from CrossPoint #4799).
 - Speed up EPUB page turns on supported X4 Pro, X4 Classic, and EEGO A4 panels by preparing the next text page during refresh and reusing it without another SD card read when memory allows (adapted from CrossPoint #4518).
-- Show the part name next to nested EPUB chapter titles in the Frontlight drawer.
+- Show the part name next to nested EPUB chapter titles in the Frontlight drawer, and wrap long chapter titles onto two lines when space allows.
 - On touch readers, outline the available targets in the EPUB Footnotes picker so it is clear where to tap (adapted from CrossPoint #4842).
 - On readers with PSRAM, reopen long EPUB chapters and return to your place sooner after changing fonts or spacing. Text stays in place while page counts update, and the status bars show estimates until pagination finishes.
 - On dual-core readers with PSRAM, prepare upcoming EPUB chapters in the background while you read.

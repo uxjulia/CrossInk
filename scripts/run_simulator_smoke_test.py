@@ -790,6 +790,8 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_READER_TOP_DRAWER"] = "1"
         if args.frontlight_sync:
             env["CROSSINK_SIMULATOR_SMOKE_FRONTLIGHT_SYNC"] = "1"
+        if args.frontlight_chapter_wrap:
+            env["CROSSINK_SIMULATOR_SMOKE_FRONTLIGHT_CHAPTER_WRAP"] = "1"
         if args.frontlight_layout:
             env["CROSSINK_SIMULATOR_SMOKE_FRONTLIGHT_LAYOUT"] = "1"
         if args.frontlight_captures:
@@ -927,6 +929,8 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator did not complete Wi-Fi transmit-power checks", file=sys.stderr)
         return 2
 
+    if args.frontlight_chapter_wrap and "Simulator smoke test passed: frontlight chapter wrap" not in proc.stdout:
+        raise AssertionError("Frontlight chapter wrap test did not pass")
     if args.settings_tab_swipes and "Simulator smoke test passed: settings tab swipes" not in proc.stdout:
         raise AssertionError("Settings tab swipe test did not pass")
     if args.settings_back and "Simulator smoke test passed: settings back zones" not in proc.stdout:
@@ -1098,6 +1102,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--file-browser-sync-return", action="store_true", help="Check browser sync return across network reboots")
     parser.add_argument("--reader-top-drawer", action="store_true", help="Check capability-based reader top drawer, details/light controls, dismissal, bottom menu and Home action")
     parser.add_argument("--frontlight-sync", action="store_true", help="Check frontlight sync outside the reader with stats enabled and disabled (X4 Pro)")
+    parser.add_argument("--frontlight-chapter-wrap", action="store_true", help="Check long chapter titles in Frontlight and reader-details drawers across themes, rotations and scales")
     parser.add_argument("--frontlight-layout", action="store_true", help="Check frontlight drawer bounds, handle swipes/taps, reader return and explicit Home across scales, orientations and themes (X4 Pro)")
     parser.add_argument("--frontlight-captures", help="Directory for frontlight layout framebuffer captures (PGM)")
     parser.add_argument("--opds-catalog", action="store_true", help="Check OPDS catalog release and download return flows")
