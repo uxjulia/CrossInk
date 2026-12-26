@@ -20,13 +20,14 @@ It is written for software developers who may be new to embedded development.
 - [Plugin Development Guide](./plugin-development.md)
 - [EEGO A4 Hardware and Validation](./eego-a4-hardware.md)
 - [Picco Hardware and Validation](./picco-hardware.md)
+- [Metalio E4 Plus Hardware and Validation](../metalio-eink4-plus.md)
 
 If you are new, start with [Getting Started](./getting-started.md).
 
 ## Preparing release downloads
 
 **Compile Release** and **Compile Release Candidate** prepare language and
-hyphenation downloads on S3 and in `crossink-assets` before creating the firmware
+hyphenation downloads in the release asset storage (S3) and in `crossink-assets` before creating the firmware
 draft. Wait for the entire compile workflow to succeed before publishing the
 draft. Failed language uploads fail the compile workflow and prevent draft
 creation; publishing the release no longer starts a separate language upload.

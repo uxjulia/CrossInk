@@ -50,7 +50,7 @@ priority when both formats exist. Ordinary gzip without a dictzip RA table is
 unsupported. Abrupt power loss may leave an unused scratch file on SD; it is safe
 to delete when the reader is stopped.
 
-Paging re-parses the definition from its start. This trades extra sequential reads for predictable memory usage on the ESP32-C3.
+Paging re-parses the definition from its start. This trades extra sequential reads for predictable memory usage, especially on devices without PSRAM.
 
 Chained lookups use `LookupChain`, which stores compact history positions and page numbers instead of owned copies of every headword. The chain is bounded by `LookupHistory::MAX_VISIBLE_ENTRIES` (currently 50).
 

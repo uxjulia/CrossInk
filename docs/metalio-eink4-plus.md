@@ -1,4 +1,9 @@
-# Metalio E-Ink4 Plus bring-up
+---
+title: Metalio E4 Plus
+nav_order: 15.5
+---
+
+# Metalio E-Ink4 Plus
 
 The Plus is an ESP32-S31 device. It is not the original Metalio E-Ink 4 or an
 ESP32-S3 reader. Do not use another device's firmware, bootloader or partition
@@ -39,9 +44,9 @@ Page and Next Page, respectively. The physical **Side Shortcut** under
 **Controls → Side Buttons** offers **Short-Press**, **Double-Press**, and
 **Long-Press** while reading. All three double actions default to **Ignore**.
 Menu navigation is unchanged, and Home and the touch Back control remain available.
-Orientation-aware controls and the Classic/Directional menu modes use the
-same front-button routing as Xteink. In inverted portrait, the all-buttons
-mode reverses the bezel pair without moving the separate BOOT key.
+**Orientation Aware** is an on/off toggle for the capacitive page keys. Enable it to configure
+[Page Turn Directions](./controls.md#side-button-actions). The separate Home
+key retains its own assignments.
 
 ## Haptics
 

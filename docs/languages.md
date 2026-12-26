@@ -210,13 +210,12 @@ before downloading an update. Missing translations appear in English.
 
 ## Add missing characters with UI Fallback Font
 
-On supported devices such as the X4 Classic, X4 Pro, and Sticky, **UI Fallback Font**
+On devices with PSRAM, **UI Fallback Font**
 can fill in characters missing from the built-in font, such as Chinese characters
 in menu text or book titles.
 It also applies to filenames, dialogs, keyboards, chapter lists, bookmarks, and
 other interface text. It keeps characters the built-in font already supports
-and does not change your reading font. This option is unavailable on the X3 and
-X4.
+and does not change your reading font. This option is unavailable on devices without PSRAM.
 
 1. Copy a static `.ttf` or `.otf` font into a family folder, for example
    `/.crossink/languages/fonts/Noto Sans SC/`.

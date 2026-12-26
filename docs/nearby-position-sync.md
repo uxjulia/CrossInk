@@ -30,7 +30,7 @@ CrossInk checks that both readers have the same book using the **Document Matchi
 
 1. Open the same EPUB on both readers.
 2. On the reader with the position you want to copy, go to that page.
-3. On both readers, open **Nearby Position Sync**. On an X3, X4, or X4 Classic, open the Reader Menu and look in the tab with the bookmark and sync options. You can also assign **Nearby Position Sync** to a shortcut or Quick Action in **Settings > Controls**.
+3. On both readers, open **Nearby Position Sync**. On button-only devices, open the Reader Menu and look in the tab with the bookmark and sync options. You can also assign **Nearby Position Sync** to a shortcut or Quick Action in **Settings > Controls**.
 4. Press **Share** on the reader that is already at the correct page.
 5. The other reader shows the nearby position beside its current local position.
 6. On the receiving reader, press **Select** to apply the nearby position, or **Back** to leave the current position unchanged.

@@ -34,7 +34,7 @@ on the SD card. Use `--only FamilyA,FamilyB` to generate selected families.
 ## Converting Custom Fonts with Python (Advanced)
 
 This section is for people comfortable with the command line. The steps below
-create `.cpfont` packs. X4 Classic, X4 Pro, and Sticky can use static `.ttf` or
+create `.cpfont` packs. Devices with PSRAM can use static `.ttf` or
 `.otf` files directly instead.
 
 ### Prerequisites
@@ -110,7 +110,7 @@ and [web font upload #3717](https://github.com/crosspoint-reader/crosspoint-read
 Upstream accepts the `.otf` extension but its FreeInk SDK has no CFF (OpenType
 outline) driver, so extension support alone is not full OpenType support.
 
-CrossInk's S3 builds enable the SDK's CFF driver (`FREEINK_FONT_ENABLE_CFF`), so
+CrossInk's scalable-font builds enable the SDK's CFF driver (`FREEINK_FONT_ENABLE_CFF`), so
 static OpenType CFF fonts really render, including CFF fonts named `.ttf`. The
 existing PSRAM feature gates, style metadata, font memory arenas, and
 content-based cache identities are kept. The font catalog version changed so old
@@ -119,7 +119,7 @@ OpenType faces.
 
 ## Fonts embedded in EPUBs
 
-On a PSRAM-equipped reader (such as X4 Pro or Sticky), open a book, then open
+On a device with PSRAM, open a book, then open
 the reader menu → Layout → Publisher fonts:
 
 - **Off**: Use your selected reading font instead of the book's embedded fonts.
@@ -144,8 +144,7 @@ The loader keeps metadata for at most 32 faces and loads a family only when
 layout uses it. Ignored body families consume no font-file budget. Loaded
 faces are limited to 2 MiB each and 4 MiB per book, subject to the existing
 scalable-font memory reserve. Unsupported
-or unavailable faces fall back to the selected reader font. X3/X4 do not
-load embedded fonts. Extracted files live in the book cache and can be
+or unavailable faces fall back to the selected reader font. Devices without PSRAM do not load embedded fonts. Extracted files live in the book cache and can be
 removed with that book's cache. Layout caches rebuild when the publisher
 mode or required font data changes. Cached sections remember the families
 requested during their reader session, restore them before reuse, and rebuild

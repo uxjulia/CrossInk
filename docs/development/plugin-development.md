@@ -414,8 +414,9 @@ Test on a reader with a disposable SD-card copy before distributing a release:
   are not included in release assets and books stay outside the install folder.
 - If subscribing to events, test offline queueing, retries, duplicate delivery,
   and disabling Plugins. Treat `{event.id}` as an idempotency key at the service.
-- Try an X3/X4 for a broadly compatible plugin; a successful S3 test alone does
-  not prove that catalog size or memory use is suitable for those readers.
+- Test on a device without PSRAM for a broadly compatible plugin; a successful
+  test on a device with PSRAM alone does not prove that catalog size or memory
+  use is suitable for more constrained readers.
 
 Firmware contributors can run the browser host tests without building firmware:
 

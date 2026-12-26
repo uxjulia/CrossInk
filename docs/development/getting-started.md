@@ -14,7 +14,7 @@ This guide helps you build and run CrossInk locally.
 - Python 3.8+
 - `clang-format` 21+ in your `PATH` (CI uses clang-format 21)
 - USB-C cable
-- Xteink X4 or X3 device for hardware testing
+- A supported reader for hardware testing
 
 If `./bin/clang-format-fix` fails with either of these errors, install clang-format 21:
 
@@ -66,13 +66,22 @@ pio run -e simulator -j1
 pio run -e default -j1
 ```
 
-Always select one environment and use `-j1`. EEGO A4 uses `eego_a4`
-for production builds and `eego_a4-debug` for development with serial logs.
-Both are included in PR build validation; stable and RC workflows publish
-`firmware-eego_a4-*.bin`. See [EEGO A4](./eego-a4-hardware.md) for flashing and
-hardware checks.
+Always select one environment for your exact device and use `-j1`. The current firmware targets in `platformio.ini` are:
 
-S3 debug builds log errors and info by default. To include verbose debug logs,
+| Device | Production | Debug |
+| --- | --- | --- |
+| Xteink X3 / X4 | `default` | `debug` |
+| Xteink X4 Classic | `x4-classic` | `x4-classic-debug` |
+| Xteink X4 Pro | `x4-pro` | `x4-pro-debug` |
+| Seeed Studio Sticky | `sticky` | `sticky-debug` |
+| EEGO Reader A4 | `eego_a4` | `eego_a4-debug` |
+| BOOX Picco | `picco` | `picco-debug` |
+| Metalio E4 Plus | `metalio-eink4-plus` | `metalio-eink4-plus-debug` |
+
+See `platformio.ini` for the current environments and
+[device-specific guides](./README.md) for flashing and hardware checks. Metalio E4 Plus requires PlatformIO Core 6.2.0 and its own S31 toolchain; see [Metalio](../metalio-eink4-plus.md).
+
+The S3 debug environments log errors and info by default. To include verbose debug logs,
 set `s3_debug_log_level = 2` under `[crossink]` in `platformio.local.ini`.
 
 ### Font download hosting

@@ -15,7 +15,7 @@ Welcome to CrossInk, a personal fork of CrossPoint Reader.
 - [User Guide](./user-guide.md)
 - [Installation](./installation.md)
 - [SD Card Fonts](./sd-card-fonts.md)
-- [Scalable Fonts (Sticky, X4 Classic, X4 Pro)](./scalable-fonts.md)
+- [Scalable Fonts (Devices with PSRAM)](./scalable-fonts.md)
 - [Reader Features](./reader-features.md)
 - [Dictionary](./dictionary.md)
 - [Controls](./controls.md)
@@ -28,6 +28,7 @@ Welcome to CrossInk, a personal fork of CrossPoint Reader.
 - [Languages](./languages.md)
 - [Plugins](./sd-plugins.md)
 - [BOOX Picco](./picco.md)
+- [Metalio E4 Plus](./metalio-eink4-plus.md)
 - [Web Server Guide](./webserver.md)
 - [Troubleshooting](./troubleshooting.md)
 

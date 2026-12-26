@@ -14,13 +14,13 @@ that have the matching hardware:
 
 | Entry | Where it appears |
 | ----- | ---------------- |
-| **Home Button** | Xteink X4 Pro (it has a Home key) |
+| **Home Button** | Devices with a dedicated Home key |
 | **Power Button** | All devices |
-| **Front Buttons** | Button devices (Xteink X3 and X4) |
+| **Front Buttons** | Devices with configurable front buttons (physical or capacitive) |
 | **Side Buttons** | All devices |
 | **Quick Actions** | All devices |
-| **Taps & Gestures** | Touchscreen devices (Sticky and X4 Pro) |
-| **Tilt Page Turn**, **Tilt Direction** | Devices with a tilt sensor (X3 and Sticky) |
+| **Taps & Gestures** | Touchscreen devices |
+| **Tilt Page Turn**, **Tilt Direction** | Devices with a supported motion sensor |
 | **Menu navigation** | Button devices |
 
 ## Button timing
@@ -33,7 +33,7 @@ Power and 1,000 ms for reader Back. The capacitive Home-key hold and screen
 holds for selection/gestures, as well as power-on wake, remain independent.
 
 **Double-Press Threshold** lets you choose 150–500 ms (10 ms increments) for
-Power and side-button double presses, Home double taps, and Metalio front-button double taps. **Default
+Power and side-button double presses, Home double taps, and configurable capacitive front-button double taps. **Default
 (220 ms)** keeps the current 220 ms physical-button window and the 300 ms
 Home double-tap window. No new delay is added if a double-press shortcut is
 not assigned. Choose the marked Default notch to return to the original behavior.
@@ -42,7 +42,7 @@ not assigned. Choose the marked Default notch to return to the original behavior
 
 ### Home Button
 
-X4 Pro only. See [Home Button (X4 Pro)](#home-button-x4-pro) below.
+Devices with a dedicated Home key. See [Home Button](#home-button-dedicated-home-key) below.
 
 ### Power Button
 
@@ -54,8 +54,8 @@ X4 Pro only. See [Home Button (X4 Pro)](#home-button-x4-pro) below.
 
 ### Front Buttons
 
-On Metalio 4 Plus, each capacitive page key has **Tap**, **Double Tap**, and
-**Long-Press** actions. **Double Tap** defaults to **Ignore**.
+On devices with configurable capacitive front page keys (such as Metalio E4 Plus), each key has **Tap**, **Double Tap**, and
+**Long-Press** actions. **Orientation Aware** is an on/off toggle. **Double Tap** defaults to **Ignore**.
 
 On devices with physical front buttons:
 
@@ -74,11 +74,11 @@ On devices with physical front buttons:
 ### Side Buttons
 
 - **Orientation Aware**
-- **Up + Down Combo** (X4 and touchscreen devices except EEGO)
+- **Up + Down Combo** (where supported; unavailable on EEGO and devices without an alternative Back/Confirm control)
 - **Left/Up** short-press, double-press, and long-press actions
 - **Right/Down** short-press, double-press, and long-press actions
 
-On Metalio 4 Plus, **Side Shortcut** also offers **Short-Press**, **Double-Press**,
+On devices with a dedicated **Side Shortcut** button (such as Metalio E4 Plus), it also offers **Short-Press**, **Double-Press**,
 and **Long-Press** while reading. **Double-Press** defaults to **Ignore**.
 Side Shortcut still selects items on Home and in menus.
 
@@ -325,8 +325,7 @@ works.
 
 ## Up + Down Shortcut
 
-On the Xteink X4 and on touchscreen devices other than EEGO, **Settings >
-Controls > Side Buttons > Up + Down Combo** runs an action when you press both side buttons
+On devices that offer **Up + Down Combo** in **Settings > Controls > Side Buttons**, the shortcut runs an action when you press both side buttons
 together. It is off by default. On a touchscreen device, if you have turned the
 reader touchscreen off, this combo does something else instead: it opens a menu
 so you can always turn the touchscreen back on.
@@ -337,9 +336,11 @@ Previously saved Up + Down assignments do not run. If you disable the
 touchscreen, restarting the EEGO re-enables it automatically. This reboot
 recovery behavior applies only to EEGO.
 
-## Home Button (X4 Pro)
+<a id="home-button-x4-pro"></a>
 
-The X4 Pro has a Home key. Open **Settings > Controls > Home Button** to set:
+## Home Button (Dedicated Home Key)
+
+On devices with a dedicated Home key, open **Settings > Controls > Home Button** to set:
 
 - **In Reader**: **Enabled** or **Disabled**. When disabled, the Home key is
   locked while you read, which helps avoid accidental presses.
@@ -359,8 +360,9 @@ themselves cannot go in the menu.
 A shortcut can only belong to one thing. Choosing a trigger for Quick Actions
 replaces whatever that button press did before. The available triggers are
 short- or long-press Power, **Power + Up Combo**, **Up + Down Combo**, each
-side-button short or long press, and on X4 Pro, **Tap Home**, **Long-Press
-Home**, or **Double Tap Home**. Button devices can also use **Long-press Back**
+side-button short or long press, and on devices with a dedicated Home
+key, **Tap Home**, **Long-Press Home**, or **Double Tap Home**. Configurable front-button long presses
+are available on devices with front buttons. Button-only devices can also use **Long-press Back**
 and **Long-press Menu**. EEGO does not offer **Up + Down Combo** as a trigger.
 
 ## Quick Lock

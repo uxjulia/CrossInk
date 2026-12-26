@@ -2,11 +2,11 @@
 
 The goal of this CrossPoint fork is to provide useful enhancements while still adhering to the core principles of Crosspoint. If you have a major feature request, it should first be directed at the main project since this is a downstream project that consumes their updates.
 
-The content below is taken directly from Crosspoint and aligns with CrossInk's vision as well.
+The content below is adapted from CrossPoint and aligns with CrossInk's vision as well.
 
 ## 1. Core Mission
 
-To provide a lightweight, high-performance firmware that maximizes the potential of the X4, prioritizing legibility and usability over "swiss-army-knife" functionality.
+To provide a lightweight, high-performance firmware that maximizes the potential of supported e-readers, prioritizing legibility and usability over "swiss-army-knife" functionality.
 
 ## 2. Scope
 
@@ -29,17 +29,17 @@ To provide a lightweight, high-performance firmware that maximizes the potential
   without breaking focus.
 * **Clock Display (device dependent):**
 
-| Device | Scope |
+| Capability | Scope |
 | -- | -- |
-| X3 | The X3 uses a dedicated DS3231 RTC, which maintains accurate time across sleep cycles and can be treated as a reliable wall clock. |
-| X4 | The X4 relies on the ESP32-C3's internal RTC, which drifts significantly during deep sleep. NTP sync could correct this, with an appropriate user experience around connecting to the internet on wake or on demand. This causes some tension with the **Active Connectivity** section below, so please open a discussion about this UX if it's a feature you would find useful. |
+| Dedicated real-time clock (RTC), such as the DS3231 on X3 | Maintains time across sleep cycles. |
+| No dedicated RTC, such as X4 | Relies on the internal clock, which may drift or lose its time after power loss. Sync the clock over Wi-Fi when needed. |
 
 ### Out-of-Scope
 
 *These items are rejected because they compromise the device's stability or mission.*
 
 * **Interactive Apps:** No Notepads, Calculators, or Games. This is a reader, not a PDA.
-* **Active Connectivity:** No RSS readers, News aggregators, or Web browsers. Background Wi-Fi tasks drain the battery and complicate the single-core CPU's execution.
+* **Active Connectivity:** No RSS readers, News aggregators, or Web browsers. Background Wi-Fi tasks drain the battery and compete for limited system resources.
 * **Media Playback:** No Audio players or Audiobooks.
 * **Complex Annotation:** No typed out notes. These features are better suited for devices with better input capabilities and more powerful chips.
 

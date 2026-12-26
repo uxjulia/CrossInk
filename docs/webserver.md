@@ -31,7 +31,7 @@ trust, or in hotspot mode when you control who is connected.
 | **Calibre Wireless** | You want to receive books from the CrossPoint Calibre plugin workflow. |
 | **Create Hotspot**   | You want the reader to create its own open Wi-Fi network.              |
 
-The File Transfer screen also lists **USB Drive** (X4 Classic and X4 Pro only),
+The File Transfer screen also lists **USB Drive** (where supported),
 the **Sync Server** actions, and **Nearby Device** options. Those do not use the
 web server. See [Reading Stats Sync](./reading-stats-sync.md) and
 [Nearby File Transfer](./nearby-file-transfer.md).
@@ -155,7 +155,7 @@ the plugin. See [Plugins](./sd-plugins.md) for installation and sign-in help.
 The Fonts tab lists installed SD-card font families and lets you upload new ones.
 Choose a folder holding one font family at a time. `.cpfont` files work on every
 reader. Static `.ttf` and `.otf` files (up to 2 MiB each) are accepted only on
-X4 Classic, X4 Pro, and Sticky; on other readers the page says so. The reader
+devices with PSRAM; on other readers the page says so. The reader
 checks the family name, file names, and file contents before accepting an upload.
 See [SD Card Fonts](./sd-card-fonts.md) and [Scalable Fonts](./scalable-fonts.md).
 

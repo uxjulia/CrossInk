@@ -88,7 +88,7 @@ Related docs:
 
 ## Custom Scalable Fonts
 
-On X4 Classic, X4 Pro, and Sticky, you can use your own TrueType
+On devices with PSRAM, you can use your own TrueType
 (`.ttf`) or OpenType (`.otf`) fonts. Copy the files into the `/fonts` folder on
 the SD card, either together or in a folder named after the font family. Restart
 the reader or refresh its font list, then choose the family from the font
@@ -339,8 +339,8 @@ filtering, reset controls, and backups. Reading stats can also be shown as a
 sleep screen, including **Minimal Stats**.
 
 > [!NOTE]
-> Date-based stats need a device with a real-time clock (RTC). The X4 does not
-> have one, so it shows less detailed stats than the X3.
+> Date-based stats need a valid clock and time zone. Devices without a
+> dedicated real-time clock may need to sync the clock again after power loss.
 
 For two-device syncing, see [Reading Stats Sync](./reading-stats-sync.md).
 
@@ -402,9 +402,9 @@ Examples include:
 
 - Reader-only front-button actions
 - Front and side button mappings that follow the current orientation
-- Tilt page turns (X3 and Sticky)
+- Tilt page turns (devices with a supported motion sensor)
 - Shortcut actions on the Power button and button combinations
-- Touch gestures such as pinch to resize the font (touchscreen devices)
+- Touch gestures such as pinch to resize the font (multi-touch devices)
 - Side-button shortcuts for changing font size, chapter, or orientation
 - Quick access to Controls from the Reader Menu's **Settings** tab
 

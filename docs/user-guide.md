@@ -41,7 +41,7 @@ This guide covers day-to-day device use. Your books, settings, and reading progr
     - [Page Turning](#page-turning)
     - [Chapter Navigation](#chapter-navigation)
     - [Auto Page Turn](#auto-page-turn)
-    - [Tilt Page Turn (X3 and Sticky)](#tilt-page-turn-x3-and-sticky)
+    - [Tilt Page Turn](#tilt-page-turn)
     - [Touch Reader Controls](#touch-reader-controls)
     - [Slider Controls](#slider-controls)
     - [Footnote Navigation](#footnote-navigation)
@@ -58,7 +58,7 @@ This guide covers day-to-day device use. Your books, settings, and reading progr
 
 ### Button Layout
 
-CrossInk supports many devices with various button layouts. For the X3/X4 devices with front buttons, by default they will use the following layout from left to right, and this guide will refer to them by those names.
+CrossInk supports many devices with various button layouts. For devices with the four-button front layout (such as the Xteink X3, X4 and X4 Classic), the default layout from left to right is as follows. This guide refers to the buttons by their assigned names. On other devices, use the corresponding physical button or on-screen control.
 
 <table>
   <thead>
@@ -191,7 +191,7 @@ book or image directly from another nearby CrossInk reader without joining a
 Wi-Fi network. See [Nearby File Transfer](./nearby-file-transfer.md) for the
 complete sender and receiver workflow.
 
-On X4 Pro, the screen also includes **USB Drive**. This exposes the reader's SD
+On devices with USB Drive support, the screen also includes **USB Drive**. This exposes the reader's SD
 card to a computer over USB for direct file management. See the
 [USB Drive instructions](./installation.md#usb-drive) for the safe-eject and
 disconnect behavior.
@@ -239,7 +239,7 @@ device model and build.
   - "Lyra Extended" - Lyra, but displays 3 books instead of 1 on the **[Home Screen](#31-home-screen)**
   - "Lyra Carousel" - A carousel-based Lyra home layout
   - "RoundedRaff" - A rounded theme with additional visual styling (button devices only)
-  - "Cover Grid" (supported devices, such as Sticky and X4 Pro) - Shows the current book and up to six additional book covers; tap a cover to open that book
+  - "Cover Grid" (devices with PSRAM) - Shows the current book and up to six additional book covers; select a cover to open that book
 
   Themes that show reading stats hide those stats while **Track Reading Stats** is off.
 
@@ -277,7 +277,7 @@ individual global changes. **Delete Book Cache** does not reset these choices.
 
 - **Font Options**: Opens a submenu with the font and text spacing choices:
   - **Font Family**: The font used for reading. "Lexend Deca" (default) and "Bitter" are built in; fonts you add to the SD card appear here too (see [Custom Fonts](#39-custom-fonts-sd-card)).
-  - **Font Size**: The sizes depend on your device and font. X3/X4 devices offer 10, 12, 14, and 16 pt. X4 Classic, X4 Pro, and Sticky use scalable fonts with every whole point size from **8-22 pt**; see [Scalable Fonts](./scalable-fonts.md). The default is 14 pt.
+  - **Font Size**: The sizes depend on your device and font. Devices without PSRAM offer built-in sizes of 10, 12, 14, and 16 pt. Devices with PSRAM use scalable fonts in 1 pt steps from 8 pt to the device-specific maximum; see [Scalable Fonts](./scalable-fonts.md). The default depends on the device.
   - **TTF Rendering** (scalable-font devices): Fine-tune how TrueType fonts are drawn.
   - **Dictionary Font** and **Dictionary Font Size** (when a dictionary is installed): The font used in word lookups. The default is to use the reader font.
   - **Line Spacing**: The gap between lines, as a percentage from 70% to 200% (default 100%).
@@ -319,7 +319,7 @@ which status-bar items are shown.
 
 #### 3.6.3 Controls
 
-Which entries you see depends on your device. Button devices show **Front Buttons** and **Menu navigation**; touch devices show **Taps & Gestures**; X4 Pro also has **Home Button**; devices with a motion sensor show **Tilt Page Turn** and **Tilt Direction**. For the full reference, see [Controls](./controls.md).
+Which entries you see depends on your device. Devices with configurable front buttons show **Front Buttons**; button-only devices show **Menu navigation**; touchscreen devices show **Taps & Gestures**; devices with a dedicated Home key show **Home Button**; devices with a supported motion sensor show **Tilt Page Turn** and **Tilt Direction**. For the full reference, see [Controls](./controls.md).
 
 - **Power Button**: Set what a short press and a long press (about 0.4 seconds) of the Power button do. On supported devices you can also set the **Power + Up Combo** shortcut. Available actions include:
   - "Ignore" (default short-press action) - Do nothing for this press length
@@ -542,8 +542,7 @@ In **Page Overlay** mode, white BMP pixels and transparent PNG pixels let the cu
 > For best results:
 >
 > - Use uncompressed BMP files, preferably with 4-bit or 8-bit indexed BMP.
-> - X4: Use a resolution of 480x800 pixels to match the device's screen resolution.
-> - X3: Use a resolution of 528x792 pixels to match the device's screen resolution.
+> - Match your device's native screen resolution or use Inky to size the image for your device.
 
 > [!TIP]
 > You can set an image as the sleep screen cover from the image viewer in **[Browse Files](#33-browse-files-screen)**. The viewer asks for confirmation before saving your selection.
@@ -582,7 +581,7 @@ If new images are not being picked, upload them through **File Transfer** or
 **Nearby File Transfer** so the reader notices the change.
 
 > [!TIP]
-> Use an uncompressed BMP at your device's screen resolution for the best result: 480x800 pixels on X4 or 528x792 pixels on X3. Images with other dimensions are centered and scaled down as needed.
+> Use an uncompressed BMP at your device's native screen resolution for the best result. Images with other dimensions are centered and scaled down as needed.
 
 ---
 
@@ -628,9 +627,11 @@ These are the default side-button holds. Front buttons do nothing on a long pres
 
 Auto Page Turn automatically advances pages at a set interval, useful for hands-free reading. This feature can be enabled and configured from the **[Reader Menu](#5-reader-menu)** while reading an EPUB.
 
-### Tilt Page Turn (X3 and Sticky)
+<a id="tilt-page-turn-x3-and-sticky"></a>
 
-On devices with a motion sensor, currently the **Xteink X3** and **Sticky**, you can turn pages by tilting the device. Turn it on and choose the tilt direction (**Left-Right** or **Forward-Back**) in **Settings > Controls**.
+### Tilt Page Turn
+
+On devices with a supported motion sensor, you can turn pages by tilting the device. Turn it on and choose the tilt direction (**Left-Right** or **Forward-Back**) in **Settings > Controls**.
 
 ### Touch Reader Controls
 
@@ -657,24 +658,20 @@ right third for the previous page. If only one direction allows taps, taps
 across the page turn in that direction. The top and bottom gesture bands are
 reserved for vertical gestures, so taps in those bands do not turn pages.
 
-For **EPUB readers**, vertical gestures depend on the device:
+For **EPUB readers** on touchscreen devices:
 
-- On **Sticky**, swipe up to open the reader menu. Swipe down to open the
-  reader-details/frontlight panel; use that panel's header to return Home.
-- On **X4 Pro**, swipe up to open the reader menu and swipe down to open the
-  frontlight panel, which also shows chapter pages and book progress while
-  reading. The capacitive Home key returns Home on a short press and
-  opens the reader menu on a long press by default. Configure these actions, or
+- Swipe up to open the reader menu. Swipe down to open the reader-details
+  panel (including frontlight controls on devices with a frontlight); use the
+  panel's header to return Home.
+- On devices with a dedicated Home key, its default tap action returns Home
+  and its long press opens the reader menu. Configure these actions, or
   disable the key while reading, in **Settings > Controls > Home Button**.
-- On other touchscreen devices, swipe down to open the reader menu and swipe up
-  to return Home.
 
-**XTC** and **TXT** books have fewer swipe shortcuts. For
-example, Sticky TXT has the down-swipe reader-details/frontlight panel but no
-swipe-to-menu or swipe-to-Home action; on X4 Pro, XTC keeps the swipe-up reader
-menu while its down-swipe frontlight panel is top-edge only, and TXT has no
-swipe-to-menu action. These vertical gestures are separate from the page-turn
-settings above.
+**XTC** and **TXT** books have fewer swipe shortcuts. On touchscreen devices
+without a Home key, swipe down to open the reader-details panel. On devices
+with a Home key, swipe down from the top edge to open the frontlight panel.
+XTC supports the swipe-up reader menu; TXT does not. These
+vertical gestures are separate from the page-turn settings above.
 
 Choose **Disabled** in **Next Page** or **Previous Page** to stop touch page
 turns in that direction without disabling the touchscreen's vertical reader-menu
@@ -842,4 +839,4 @@ For network, upload, and settings problems, see [Troubleshooting](./troubleshoot
 
 **If the Home screen also fails**, back up the SD card on a computer. To reset settings, remove the affected settings file and its recovery copies from `.crosspoint/`. To rebuild a book’s pages, remove the `layout/` subfolder inside its `.crosspoint/epub_<hash>/` folder. See [Data and Cache](./data-cache.md).
 
-**If a firmware update went wrong:** Put a working `firmware.bin` on the root of the SD card, turn the device off, then hold **Power** and **Up** while turning it on (use **Down** instead of **Up** on X4 Pro and X4 Classic). CrossInk opens a screen where you pick the `.bin` file to install. You can also reflash over USB; see [Installation](./installation.md).
+**If a firmware update went wrong:** On devices with SD recovery flashing, put a working firmware BIN for your exact model on the root of the SD card, turn the device off, then hold **Power** and **Up** while turning it on (use **Down** instead of **Up** on X4 Pro and X4 Classic). CrossInk opens a screen where you pick the `.bin` file to install. BOOX Picco and Metalio E4 Plus do not use this SD recovery shortcut; use the device-specific USB installer/recovery instructions instead. See [Installation](./installation.md).

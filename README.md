@@ -9,6 +9,9 @@
 - Seeed Studio Sticky
 - EEGO Reader A4
 - BOOX Picco
+- Metalio E4 Plus
+
+Device support depends on the firmware version; check the [release assets](https://github.com/uxjulia/CrossInk/releases) for your exact model.
 
 ## What's different in this fork
 
@@ -34,7 +37,7 @@ My goal with this fork was to maintain the core Crosspoint firmware while integr
 - Music notation and selected supplemental Unicode glyph support to be able to render Project Hail Mary accurately.
 - Added a custom `Minimal` theme and sleep screen option for the minimalists out there.
 - Added a custom `Dashboard` theme and sleep screen option for reading stats enthusiasts.
-- Reader font sizes: 10 to 16 pt built in on Xteink X3/X4. X4 Classic, X4 Pro, Sticky, and EEGO A4 use scalable fonts with 1 pt steps from 8 to 22 pt.
+- Reader font sizes: fixed-size built-in fonts on devices without PSRAM, and scalable fonts in 1 pt steps on devices with PSRAM.
 - Added ~~strikethrough~~ support.
 - Made <u>underlines</u> thicker for better visibility.
 - Added support for `<hr>` section breaks.
@@ -60,10 +63,10 @@ My goal with this fork was to maintain the core Crosspoint firmware while integr
 
 ### Reader Fonts
 
-The default fonts have been replaced with Lexend Deca and Bitter. These fonts have been chosen specifically to improve reading fluency and e-ink performance. These 'sturdier' typefaces feature uniform stroke weights and open geometries, allowing the X4/X3 to render crisp, high-contrast text with font-aliasing on while significantly reducing ghosting and artifacts.
+The default fonts have been replaced with Lexend Deca and Bitter. These fonts have been chosen specifically to improve reading fluency and e-ink performance. These 'sturdier' typefaces feature uniform stroke weights and open geometries, helping e-ink readers render crisp, high-contrast text with anti-aliasing.
 
 - [Lexend Deca](https://fonts.google.com/specimen/Lexend+Deca) - A research-backed sans-serif typeface designed to improve reading fluency. Lexend was engineered based on the theory that reading issues are often a design problem (visual crowding) rather than a cognitive one.
-- [Bitter](https://fonts.google.com/specimen/Bitter) - A "contemporary" slab serif typeface for text, it is specially designed for comfortably reading on digital screens. The consistent stroke weight of Bitter helps it render particularly well on e-ink devices. The medium weight has been chosen specifically for improved rendering on the X4/X3.
+- [Bitter](https://fonts.google.com/specimen/Bitter) - A "contemporary" slab serif typeface for text, it is specially designed for comfortably reading on digital screens. The consistent stroke weight of Bitter helps it render particularly well on e-ink devices. The medium weight has been chosen specifically for improved rendering on e-ink displays.
 
 The UI now uses [Inter](https://fonts.google.com/specimen/Inter) as the display font which has improved readability at smaller sizes.
 
@@ -75,8 +78,8 @@ The UI now uses [Inter](https://fonts.google.com/specimen/Inter) as the display 
 
 ### Font Sizes
 
-- Xteink X3 and X4: built-in reader font sizes are 10 pt, 12 pt, 14 pt, and 16 pt.
-- X4 Classic, X4 Pro, Sticky, and EEGO A4: Lexend Deca and Bitter are scalable, so you can pick any size from 8 pt to 22 pt in 1 pt steps.
+- Devices without PSRAM: built-in reader font sizes are 10 pt, 12 pt, 14 pt, and 16 pt.
+- Devices with PSRAM: Lexend Deca and Bitter are scalable, so you can select sizes in 1 pt steps from 8 pt to the maximum supported by your device. See [Scalable Fonts](./docs/scalable-fonts.md) for the size ranges.
 
 See [SD Card Fonts](./docs/sd-card-fonts.md) for installing additional font families and size ranges.
 
@@ -96,7 +99,7 @@ See [Controls](./docs/controls.md) for the full action list and defaults.
 
 ## Tips for the best reading experience
 
-CrossInk runs on a small, low-power chip with limited memory (especially on the Xteink X3 and X4), so very large folders or complex EPUBs can be slower than they would be on a phone, tablet, or computer.
+CrossInk runs on a small, low-power chip with limited memory (especially on devices without PSRAM), so very large folders or complex EPUBs can be slower than they would be on a phone, tablet, or computer.
 
 - Keep folders under about 200 files. For the smoothest browsing, aim for 50-100 files per folder.
 - Having 1000+ books on the SD card is fine if they are split into smaller folders, such as by author, series, genre, or read/unread status.
@@ -112,7 +115,7 @@ CrossInk runs on a small, low-power chip with limited memory (especially on the 
 
 The fastest way to install CrossInk is with Inky, CrossInk's web companion app: https://inky.crossink.dev/#flash-tools. Connect your reader to your computer with a USB cable and follow the steps on the page.
 
-You can also download a `firmware-*.bin` file from the [releases page](https://github.com/uxjulia/CrossInk/releases) and flash it with the web installer or the command line.
+You can also download the firmware for your exact model from the [releases page](https://github.com/uxjulia/CrossInk/releases). Follow the device-specific installation instructions; some devices require additional files or a particular flashing method for first-time installation.
 
 See [Installation](./docs/installation.md) for step-by-step flashing and revert instructions.
 
@@ -157,7 +160,7 @@ Connect your device to your computer via a USB cable. Before the first build, in
 git submodule update --init --recursive
 ```
 
-Then flash the firmware using the correct environment for the device. The `default` environment is for the X3/X4 devices. The ESP32-S3 readers have their own named environments. EEGO A4 uses `eego_a4` (production) and `eego_a4-debug` (debug); see the [EEGO A4 build and hardware guide](docs/development/eego-a4-hardware.md).
+Then flash the firmware using the correct environment for the device. The `default` environment is for the X3/X4 devices. Other readers have their own named environments. See the [build target list](docs/development/getting-started.md#build) and any device-specific flashing instructions before uploading.
 
 ```sh
 pio run -e default --target upload

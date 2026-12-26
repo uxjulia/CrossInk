@@ -5,9 +5,7 @@ nav_order: 8.5
 
 # EPUB Indexing Methods
 
-Most people never need to change this setting. If a book sits on
-an **Indexing** message for a very long time before the first page appears,
-switch that book to **Incremental**.
+Incremental indexing is the default. Devices with PSRAM always use Incremental; devices without PSRAM can also choose Full Section.
 
 ## What is indexing?
 
@@ -20,15 +18,13 @@ indexed once. Changing the font or spacing means it has to be done again.
 
 | Method       | What happens | Good for |
 | ------------ | ------------ | -------- |
-| **Full Section** (default) | The whole chapter is prepared before you see it. | Most books. After a short wait at the start of a chapter, page turns within that chapter need no further preparation. |
-| **Incremental** | Only the pages you need right now are prepared. The rest is prepared in small steps while you read. | Books with enormous chapters, where waiting for a whole chapter is too long. |
+| **Full Section** (devices without PSRAM only) | The whole chapter is prepared before you see it. | Most books. After a short wait at the start of a chapter, page turns within that chapter need no further preparation. |
+| **Incremental** (default) | Only the pages you need right now are prepared. The rest is prepared in small steps while you read. | Books with enormous chapters, where waiting for a whole chapter is too long. |
 
 ## Which should I choose?
 
-- Leave it on **Full Section** if books open at a comfortable speed.
-- Switch to **Incremental** if a book pauses for a long time on **Indexing**
-  before showing its first page. This is most common with omnibus editions and
-  EPUBs that were never split into proper chapters.
+- Leave it on **Incremental** for faster access to the first pages, especially in omnibus editions and EPUBs with very long chapters.
+- On devices without PSRAM, **Full Section** is still available if you prefer completing a chapter before reading it. Existing explicit choices are preserved.
 
 With **Incremental**, you may occasionally see **Indexing** pop up if you jump
 far ahead, follow a link deep into a chapter, or turn pages faster than
@@ -36,7 +32,7 @@ CrossInk can prepare them. That is normal. It is just catching up.
 
 ## How to change it
 
-For all books: open **Settings > Reader > Indexing Method** and choose
+On devices without PSRAM, you can change this setting. For all books: open **Settings > Reader > Indexing Method** and choose
 **Incremental** or **Full Section**.
 
 For one book only: open the Reader Menu, choose the **Settings** tab, then

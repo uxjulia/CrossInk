@@ -11,7 +11,10 @@ nav_order: 2
 - Xteink X4 Classic and X4 Pro
 - Seeed Studio Sticky
 - EEGO Reader A4
-- BOOX Picco
+- [BOOX Picco](./picco.md)
+- [Metalio E4 Plus](./metalio-eink4-plus.md)
+
+Device support depends on the firmware version. Choose an official release that lists your exact model.
 
 Don't have a device yet? Check out the following links to purchase:
 
@@ -41,9 +44,11 @@ Flashing means writing the CrossInk firmware (the reader's software) onto the de
 
 Keep the reader connected until Inky says it is finished. Some devices need to be put into download mode first. If Inky asks, follow the steps it shows. Always select your exact device model.
 
+**Metalio E4 Plus:** For a first-time installation, use Inky with an official release that supports the model; the standalone firmware BIN is for updates to an existing compatible CrossInk installation. See the [Metalio installation notes](./metalio-eink4-plus.md#validation).
+
 ## USB Drive
 
-On the X4 Classic and X4 Pro, you can plug the reader into your computer and use its SD card like a USB stick. This is handy for copying books and fonts.
+On devices with **USB Drive** support, you can plug the reader into your computer and use its SD card like a USB stick. This is handy for copying books and fonts.
 
 1. On the reader, go to **Home > File Transfer > USB Drive**.
 2. Connect the reader to your computer with a USB-C cable.
@@ -62,7 +67,7 @@ The reader returns to the Home screen once the drive is ejected or the cable is 
 3. On the reader, go to **Settings > System > SD Card Firmware Update**, choose the `.bin` file, and confirm the update.
 4. Do not turn the reader off until the update finishes.
 
-If your reader already runs CrossInk, **Settings > System > Check for Updates** can also check for the latest version and install it over Wi-Fi.
+If your reader supports on-device firmware updates and already runs CrossInk, **Settings > System > Check for Updates** can also check for the latest version and install it over Wi-Fi.
 
 ## USB Locked Devices
 

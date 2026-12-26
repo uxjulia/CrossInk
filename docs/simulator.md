@@ -38,7 +38,7 @@ pio run -e simulator
 .pio/build/simulator/program
 ```
 
-Use the X4 Pro environment to enable its touch, frontlight, and Home-key behavior:
+Choose a simulator profile in `platformio.ini` to match the device and capabilities being tested. For example, the X4 Pro profile enables its touch, frontlight, and Home-key behavior:
 
 ```sh
 pio run -e x4-pro-simulator -t run_simulator
@@ -53,9 +53,9 @@ pio run -e x4-pro-simulator -t run_simulator
 | Return | Confirm / Select |
 | Escape | Back |
 | P | Power |
-| H | X4 Pro Home key (tap to go Home; hold for 700 ms to toggle the reader menu) |
+| H | Home key on profiles that have one (tap to go Home; hold for 700 ms to toggle the reader menu) |
 
-The `H` mapping is active only in `x4-pro-simulator`.
+The `H` mapping is active on `x4-pro-simulator` and `metalio-eink4-plus-simulator`. Use the simulator for UI and native logic checks; use the firmware emulator or hardware to validate device behavior.
 
 ## Cache Note
 

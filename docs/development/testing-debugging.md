@@ -20,7 +20,7 @@ pio run -e simulator
 pio run -e default
 ```
 
-`pio run` without `-e` builds the X3/X4 and Sticky firmware targets from `platformio.ini`. Use it for a comprehensive build check, but prefer explicit environments while iterating.
+`pio run` without `-e` builds only the targets listed in `default_envs` in `platformio.ini`, not every supported device. Select the appropriate environment explicitly, especially for device-specific toolchains. See [Getting Started](./getting-started.md#build) for the target list.
 
 ## Flash and monitor
 

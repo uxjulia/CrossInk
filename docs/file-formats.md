@@ -1337,7 +1337,7 @@ through cache cleanup, so measurement and drawing use the same glyph substitutio
 The new identity rebuilds existing full and partial layouts for these families;
 body-only and built-in font identities stay unchanged. No binary payload changes.
 
-On X3 and X4, larger EPUB text uses the loaded bitmap. A larger SD font no
+On devices using the bitmap-only font backend, larger EPUB text uses the loaded bitmap. A larger SD font no
 longer participates in the reader font identity, so cached layouts that used
 one rebuild automatically.
 
@@ -2210,12 +2210,14 @@ replacement at the same path on X3/X4, Sticky (SPI SD) and X4 Pro (SDMMC).
 Revision 18 adds the serialized `list-style-type` property used to number
 ordered lists and suppress list markers. It also includes the PSRAM streamed
 stylesheet path introduced in revision 16, which admits sources up to 512 KiB
-on PSRAM readers while C3 retains its 128 KiB limit. Existing rule-count and
+on devices with PSRAM, while devices without usable PSRAM retain the 128 KiB limit. Existing rule-count and
 internal-memory guards still apply. Rebuilding an invalid CSS cache also
 invalidates section caches through the existing EPUB-load path, so books that
 previously cached zero rules can restore hidden content and layout rules.
 
-## S3 scalable reader fonts
+<a id="s3-scalable-reader-fonts"></a>
+
+## Scalable reader fonts (PSRAM devices)
 
 Static TTF support uses font-content and backend identities to invalidate
 affected EPUB layouts. Section-cache serialization is unchanged. Existing
