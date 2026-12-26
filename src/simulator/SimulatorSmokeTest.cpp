@@ -146,6 +146,7 @@
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "components/themes/dashboard/DashboardTheme.h"
+#include "components/themes/minimal/CalibratedThemeLayout.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "simulator/SimulatorHomeKeyInput.h"
 #include "sync/BookSyncFile.h"
@@ -3109,6 +3110,60 @@ struct ScreenCalibrationSmokeTest {
     }
     return true;
   }
+  // Realistic short and long books on the panel's own insets, for Home and Sleep.
+  static bool tallDashboard(const StatusBarFeatureSmokeTest::Capture& capture, const ScreenInsets& insets) {
+    SETTINGS.uiTheme = CrossPointSettings::DASHBOARD;
+    UITheme::getInstance().reload();
+    renderer.setOrientation(GfxRenderer::Portrait);
+    renderer.setViewableInsets(insets);
+    BookReadingStats stats{};
+    stats.sessionCount = 14;
+    stats.totalReadingSeconds = 24120;
+    stats.totalPagesTurned = 412;
+    stats.estimatedTimeLeftSeconds = 31980;
+    GlobalReadingStats global{};
+    global.timeOfDaySeconds[static_cast<size_t>(ReadingTimeBucket::Evening)] = 3600;
+    DashboardTheme dashboard;
+    const auto cover = DashboardTheme::getHomeCoverRect(renderer);
+    bool valid = true;
+    for (const bool longText : {false, true}) {
+      RecentBook book;
+      book.path = "/books/tall-dashboard.epub";
+      book.title = longText ? "The Salt Road and Other Journeys Along the Coast" : "The Salt Road";
+      book.author = "M. Hale";
+      const char* chapter =
+          longText ? "Chapter 12: The Lower Harbor at the End of Winter" : "Chapter 12: The Lower Harbor";
+      const std::string suffix = longText ? "-long" : "-short";
+      for (const bool tracking : {true, false}) {
+        SETTINGS.trackReadingStats = tracking;
+        renderer.clearScreen();
+        bool rendered = false, stored = false, restored = false;
+        GUI.drawRecentBookCover(
+            renderer, CalibratedThemeLayout::homeTile(renderer), {book}, 0, rendered, stored, restored,
+            [] { return false; }, &stats, 43.0f, &global, chapter);
+        // Find the filled start of the bar, then check that its end is the unfilled dither.
+        int barY = -1;
+        for (int y = cover.y + cover.height + 4; barY < 0 && y < cover.y + cover.height + device_ui::pixels(80); ++y) {
+          int filled = 0;
+          for (int x = cover.x; x < cover.x + 100; ++x) filled += renderer.isPixelBlack(x, y);
+          if (filled == 100) barY = y + device_ui::pixels(4);
+        }
+        int unfilled = 0;
+        const int unfilledX = cover.x + device_ui::pixels(240);
+        for (int x = unfilledX; barY >= 0 && x < unfilledX + 60; ++x) unfilled += renderer.isPixelBlack(x, barY);
+        valid &= barY >= 0 && unfilled > 0 && unfilled < 60;
+        capture("tall-dashboard-home" + suffix + (tracking ? "" : "-untracked"));
+      }
+      SETTINGS.trackReadingStats = true;
+      for (const bool inverted : {false, true}) {
+        dashboard.drawSleepScreen(renderer, book, &stats, &global, 43.0f, chapter, inverted);
+        capture("tall-dashboard-sleep" + suffix + (inverted ? "-inverted" : ""));
+      }
+    }
+    if (!valid) LOG_ERR("SMOKE", "Tall Dashboard progress bar is missing or misplaced");
+    return valid;
+  }
+
   static bool themeArtwork(const StatusBarFeatureSmokeTest::Capture& capture) {
     const auto originalInsets = renderer.getViewableInsets();
     const auto originalOrientation = renderer.getOrientation();
@@ -3186,7 +3241,9 @@ struct ScreenCalibrationSmokeTest {
                   renderer, Rect{safe.x, top, safe.width, metrics.homeCoverTileHeight},
                   empty ? std::vector<RecentBook>{} : std::vector<RecentBook>{book}, 0, rendered, stored, restored,
                   [] { return false; }, &stats, 42.0f, &global, "A long chapter title that must stay above the footer");
-              valid &= check(empty ? "empty-home" : "home", false, true);
+              // Touch devices leave the hint strip empty, so the tall Dashboard uses it.
+              const bool usesHintStrip = gpio.hasTouch() && theme == CrossPointSettings::DASHBOARD;
+              valid &= check(empty ? "empty-home" : "home", false, !usesHintStrip);
               if (coverMode == 1) valid &= coverPixels(homeCover);
               uint64_t hash = 1469598103934665603ull;
               for (size_t i = 0; i < renderer.getBufferSize(); ++i)
@@ -3267,6 +3324,7 @@ struct ScreenCalibrationSmokeTest {
         valid = false;
       }
     }
+    if (gpio.hasTouch()) valid &= tallDashboard(capture, originalInsets);
     SETTINGS.uiTheme = originalTheme;
     SETTINGS.trackReadingStats = originalTracking;
     UITheme::getInstance().reload();

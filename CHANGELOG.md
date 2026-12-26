@@ -39,6 +39,7 @@
 - Open large EPUBs and load chapters with fewer SD card operations, reusing the ZIP file list on readers with PSRAM and buffering metadata on all readers (adapted from [Discussions #1058](https://github.com/uxjulia/CrossInk/discussions/1058), [#1060](https://github.com/uxjulia/CrossInk/discussions/1060), and [#1061](https://github.com/uxjulia/CrossInk/discussions/1061)).
 - Skip the extra screen refresh while EPUB images load on BOOX Picco.
 - Load built-in reading fonts faster at startup and wake on ESP32-S3 readers ([Discussion #1063](https://github.com/uxjulia/CrossInk/discussions/1063) by Colin Grady).
+- On touch readers, the Dashboard theme uses the full screen height for a progress bar and the book's author on Home and the sleep screen. Average session time replaces the progress figure beside the cover.
 
 ### Fixed
 
