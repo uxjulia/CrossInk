@@ -73,7 +73,7 @@ constexpr int kStatsValueLabelGap = device_ui::pixels(1);
 constexpr bool kHasTallLayout = CROSSINK_APP_CAP_TOUCH;
 constexpr int kTallTitleFont = UI_12_FONT_ID;
 constexpr int kProgressTopGap = device_ui::pixels(40);
-constexpr int kProgressBarHeight = device_ui::pixels(11);
+constexpr int kProgressBarHeight = device_ui::pixels(8);
 constexpr int kProgressPercentGap = device_ui::pixels(12);
 constexpr int kTallFooterBottomGap = device_ui::pixels(35);
 constexpr int kTallDividerGap = device_ui::pixels(29);
@@ -731,9 +731,13 @@ void drawProgress(const GfxRenderer& renderer, const Rect& rect, const float pro
   // Reserve the widest label so the bar keeps its length as the book advances.
   const int labelW = renderer.getTextWidth(kDashboardTitleFont, "100%", EpdFontFamily::BOLD);
   const int barW = std::max(0, rect.width - labelW - kProgressPercentGap);
-  renderer.fillRectDither(rect.x, rect.y, barW, rect.height, black ? Color::LightGray : Color::DarkGray);
-  const int filledW = static_cast<int>(progress / 100.0f * barW);
-  if (filledW > 0) renderer.fillRect(rect.x, rect.y, filledW, rect.height, black);
+  const int radius = rect.height / 2;
+  renderer.fillRoundedRect(rect.x, rect.y, barW, rect.height, radius, black ? Color::LightGray : Color::DarkGray);
+  if (progress > 0.0f) {
+    // Never narrower than its two round ends, so the first few percent stay visible.
+    const int filledW = std::min(barW, std::max(rect.height, static_cast<int>(progress / 100.0f * barW)));
+    renderer.fillRoundedRect(rect.x, rect.y, filledW, rect.height, radius, black ? Color::Black : Color::White);
+  }
   const int labelY = rect.y + (rect.height - renderer.getLineHeight(kDashboardTitleFont)) / 2;
   drawRightAlignedText(renderer, kDashboardTitleFont, rect, labelY, label, true, black);
 }

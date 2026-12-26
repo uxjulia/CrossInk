@@ -3141,17 +3141,20 @@ struct ScreenCalibrationSmokeTest {
         GUI.drawRecentBookCover(
             renderer, CalibratedThemeLayout::homeTile(renderer), {book}, 0, rendered, stored, restored,
             [] { return false; }, &stats, 43.0f, &global, chapter);
-        // Find the filled start of the bar, then check that its end is the unfilled dither.
+        // Find the filled part of the bar inside its round end, then check that the rest is the unfilled dither.
+        const int filledX = cover.x + device_ui::pixels(8);
         int barY = -1;
         for (int y = cover.y + cover.height + 4; barY < 0 && y < cover.y + cover.height + device_ui::pixels(80); ++y) {
           int filled = 0;
-          for (int x = cover.x; x < cover.x + 100; ++x) filled += renderer.isPixelBlack(x, y);
-          if (filled == 100) barY = y + device_ui::pixels(4);
+          for (int x = filledX; x < filledX + 100; ++x) filled += renderer.isPixelBlack(x, y);
+          if (filled == 100) barY = y;
         }
         int unfilled = 0;
         const int unfilledX = cover.x + device_ui::pixels(240);
-        for (int x = unfilledX; barY >= 0 && x < unfilledX + 60; ++x) unfilled += renderer.isPixelBlack(x, barY);
-        valid &= barY >= 0 && unfilled > 0 && unfilled < 60;
+        for (int y = barY; barY >= 0 && y < barY + 4; ++y) {
+          for (int x = unfilledX; x < unfilledX + 60; ++x) unfilled += renderer.isPixelBlack(x, y);
+        }
+        valid &= barY >= 0 && unfilled > 0 && unfilled < 4 * 60;
         capture("tall-dashboard-home" + suffix + (tracking ? "" : "-untracked"));
       }
       SETTINGS.trackReadingStats = true;
