@@ -1175,6 +1175,14 @@ void SettingsActivity::onTabEvent(const fui::ActionEvent& event, void* user) {
 void SettingsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<SettingsActivity*>(user);
   if (self->optionPopup.isActive()) return;
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  if (self->hasMetalioGestureGuide() && event.value == self->settingsCount) {
+    self->topIndex = self->settingsCount;
+    self->app.clearTapFlash();
+    self->requestUpdate();
+    return;
+  }
+#endif
   if (event.value < 0 || event.value >= static_cast<int16_t>(self->settingsCount)) return;
   if ((*self->currentSettings)[event.value].type == SettingType::SECTION_HEADER) return;
 #if CROSSINK_APP_METALIO_GESTURE_GUIDE
@@ -1570,6 +1578,17 @@ bool SettingsActivity::handleHomeGesture() {
 bool SettingsActivity::hasMetalioGestureGuide() const {
   return activeSubmenu == SettingAction::ControlsTapsGestures || activeSubmenu == SettingAction::ControlsTwoFingerSwipe;
 }
+
+#ifdef SIMULATOR
+freeink::ui::Rect SettingsActivity::simulatorMetalioGestureContinuationRect() const {
+  const int16_t x = renderer.getScreenWidth() / 2;
+  for (int16_t y = 0; y < renderer.getScreenHeight(); y += 4) {
+    freeink::ui::Interaction hit;
+    if (app.hitPublished(x, y, ACTION_ROW, hit) && hit.value == settingsCount) return hit.rect;
+  }
+  return {};
+}
+#endif
 #endif
 
 void SettingsActivity::toggleCurrentSetting() {
@@ -2427,7 +2446,13 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
 #ifdef SIMULATOR
   simulatorMetalioGestureGuideComplete = metalioGestureGuideShown;
 #endif
-  if (!metalioGestureGuideShown && !footerPage) screen.list(props);
+  if (!metalioGestureGuideShown && !footerPage) {
+    if (hasMetalioGestureGuide()) {
+      drawMetalioGestureContinuation(screen, props, items);
+    } else {
+      screen.list(props);
+    }
+  }
 #else
   topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);
   props.topIndex = static_cast<uint16_t>(topIndex);

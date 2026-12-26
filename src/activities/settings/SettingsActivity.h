@@ -418,6 +418,7 @@ class SettingsActivity final : public Activity {
     selectedSettingIndex = 1;
   }
   bool simulatorMetalioGestureGuideFits() const { return simulatorMetalioGestureGuideComplete; }
+  freeink::ui::Rect simulatorMetalioGestureContinuationRect() const;
   bool simulatorMetalioGestureFooterPage() const { return isMetalioGestureFooterPage(); }
 #endif
   bool simulatorLastPageTurnRowVisible() const {

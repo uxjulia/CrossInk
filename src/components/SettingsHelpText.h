@@ -6,10 +6,14 @@
 
 #include <algorithm>
 #include <string_view>
+#include <vector>
 
 #include "AppCapabilities.h"
 #include "components/UIThemeTokens.h"
 #include "fontIds.h"
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+#include "components/icons/listIcons.h"
+#endif
 
 // Reserve space for the wrapped note above the list without creating a focusable row.
 // The same UTF-8-aware layout runs both the measurement and the actual paint.
@@ -107,8 +111,8 @@ bool drawMetalioGestureFooter(Screen& screen, const GfxRenderer& renderer, const
   namespace fui = freeink::ui;
   const auto body = screen.body();
   const int16_t gap = screen.theme().spaceSm;
-  const int16_t longEdge = static_cast<int16_t>(std::min({160, (body.width - 2 * sidePadding) / 4, body.height / 4}));
-  if (longEdge < 36) return false;
+  const int maxLongEdge = std::min({160, (body.width - 2 * sidePadding) / 4, body.height / 4});
+  if (maxLongEdge < 36) return false;
   auto style = screen.theme().smallText;
   style.bold = false;
   style.maxLines = 16;
@@ -120,9 +124,9 @@ bool drawMetalioGestureFooter(Screen& screen, const GfxRenderer& renderer, const
                     ++lines;
                     if (std::string_view(line).ends_with("\xE2\x80\xA6")) complete = false;
                   });
-  const int guideHeight = lines * screen.target().lineHeight(style.font) + longEdge + 4 * gap + 1;
+  const int textHeight = lines * screen.target().lineHeight(style.font);
   if (!complete || !lines) {
-    return footerPage && drawMetalioGestureGuide(screen, renderer, sidePadding, longEdge);
+    return footerPage && drawMetalioGestureGuide(screen, renderer, sidePadding, maxLongEdge);
   }
   auto drawTail = [&](uint16_t first, bool render) {
     auto tail = props;
@@ -132,7 +136,12 @@ bool drawMetalioGestureFooter(Screen& screen, const GfxRenderer& renderer, const
     tail.topIndex = 0;
     const auto themed = screen.resolveListProps(tail);
     const int height = fui::listContentHeight(screen.target(), nullptr, body, themed);
-    if (height + guideHeight > body.height) return false;
+    // Use the space that actually remains after the settings rather than
+    // requiring the maximum-size illustration. Keep contacts and outlines
+    // legible; on the separate guide page retain the larger illustration.
+    const int available = body.height - height - textHeight - (tail.count ? 4 * gap + 1 : 2 * gap);
+    const int longEdge = std::min(maxLongEdge, available);
+    if (longEdge < (footerPage ? maxLongEdge : std::min(96, maxLongEdge))) return 0;
     if (render && tail.count) {
       screen.list(tail, static_cast<int16_t>(height));
       screen.spacer(gap);
@@ -141,7 +150,7 @@ bool drawMetalioGestureFooter(Screen& screen, const GfxRenderer& renderer, const
       rule.width -= 2 * sidePadding;
       if (rule.width > 0) screen.target().fill(rule, fui::Paint::solid(fui::Color::Black));
     }
-    return true;
+    return longEdge;
   };
   uint16_t first = props.topIndex;
   if (footerPage) {
@@ -149,9 +158,30 @@ bool drawMetalioGestureFooter(Screen& screen, const GfxRenderer& renderer, const
     // remains scrollable in either direction, even if no row fits here.
     first = props.count;
     while (first > 0 && drawTail(first - 1, false)) --first;
-    if (first == props.count) return drawMetalioGestureGuide(screen, renderer, sidePadding, longEdge);
+    if (first == props.count) return drawMetalioGestureGuide(screen, renderer, sidePadding, maxLongEdge);
   }
-  if (!drawTail(first, true)) return false;
-  return drawMetalioGestureGuide(screen, renderer, sidePadding, longEdge);
+  const int longEdge = drawTail(first, true);
+  if (!longEdge) return false;
+  return drawMetalioGestureGuide(screen, renderer, sidePadding, static_cast<int16_t>(longEdge));
+}
+
+// When the guide needs another page, represent its continuation as the last
+// list entry. This places a tappable cue directly below the settings if
+// there is room, and makes the normal scroll indicator count the guide even
+// if the preceding settings fill the viewport. No fake setting is persisted.
+template <typename Screen>
+void drawMetalioGestureContinuation(Screen& screen, freeink::ui::ListProps props,
+                                    std::vector<freeink::ui::ListItem>& items) {
+  namespace fui = freeink::ui;
+  fui::ListItem more;
+  more.label = tr(STR_MORE);
+  more.icon = fui::bitmapFromIcon(icon_chevron_down_24);
+  more.bold = true;
+  more.actionValue = static_cast<int16_t>(props.count);
+  items.push_back(more);
+  props.items = items.data();
+  ++props.count;
+  props.partialTrailingRow = true;
+  screen.list(props);
 }
 #endif

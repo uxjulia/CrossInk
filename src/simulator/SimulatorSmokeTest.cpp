@@ -5420,6 +5420,9 @@ class SimulatorSmokeTest {
     SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     SETTINGS.sideButtonOrientationAware = 1;
     SETTINGS.frontButtonOrientationAware = CrossPointSettings::FRONT_ORIENTATION_AWARE_NAV_BUTTONS;
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+    int continuationTaps = 0;
+#endif
     for (uint8_t t = 0; t < CrossPointSettings::UI_THEME_COUNT; ++t) {
       SETTINGS.uiTheme = t;
       UITheme::getInstance().reload();
@@ -5483,11 +5486,38 @@ class SimulatorSmokeTest {
                 mappedInputManager.simulatorClearInputFrame();
                 menu.render(std::move(lock));
               };
+              // Test the real touch hit target rather than calling the guide
+              // action directly; the continuation can be a clipped preview.
+              const auto tapContinuation = [&](auto& menu, const std::string& name) {
+                const auto rect = menu.simulatorMetalioGestureContinuationRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
+                if (t == theme) captureStatusBarScreen(name.c_str());
+                const int x = rect.x + rect.width / 2;
+                const int y = rect.y + rect.height / 2;
+                mappedInputManager.simulatorInjectTouchDown(x, y);
+                menu.loop();
+                mappedInputManager.simulatorClearInputFrame();
+                mappedInputManager.simulatorInjectTouchRelease(x, y);
+                menu.loop();
+                mappedInputManager.simulatorClearInputFrame();
+                menu.render(std::move(lock));
+                if (!menu.simulatorMetalioGestureFooterPage() || !menu.simulatorMetalioGestureGuideFits())
+                  fail("Metalio gesture guide continuation tap did not open the full guide");
+                ++continuationTaps;
+                swipe(menu, false);
+                if (menu.simulatorMetalioGestureFooterPage()) fail("Cannot return from the guide continuation");
+              };
               renderer.setOrientation(rotation);
               SettingsActivity guideGlobal(renderer, mappedInputManager);
               guideGlobal.onEnter();
               guideGlobal.simulatorOpenMetalioGestureGuide(action);
               guideGlobal.render(std::move(lock));
+              if (t == theme)
+                captureStatusBarScreen(("metalio-guide-initial-global-" + suffix + "-" + std::to_string(rotation) +
+                                        "-scale-" + std::to_string(scale))
+                                           .c_str());
+              tapContinuation(guideGlobal, "metalio-guide-more-global-" + suffix + "-" + std::to_string(rotation) +
+                                               "-scale-" + std::to_string(scale));
               for (int i = 0; i < 16 && !guideGlobal.simulatorMetalioGestureGuideFits(); ++i) {
                 mappedInputManager.simulatorInjectRelease(
                     mappedInputManager.menuButton(MappedInputManager::Button::Down));
@@ -5500,6 +5530,8 @@ class SimulatorSmokeTest {
                 swipe(guideGlobal, false);
                 if (guideGlobal.simulatorMetalioGestureFooterPage())
                   fail("Cannot swipe back from Metalio gesture guide");
+                tapContinuation(guideGlobal, "metalio-guide-more-global-" + suffix + "-" + std::to_string(rotation) +
+                                                 "-scale-" + std::to_string(scale));
                 for (int i = 0; i < 16 && !guideGlobal.simulatorMetalioGestureGuideFits(); ++i)
                   swipe(guideGlobal, true);
                 if (!guideGlobal.simulatorMetalioGestureGuideFits()) fail("Cannot swipe to Metalio gesture guide");
@@ -5512,6 +5544,12 @@ class SimulatorSmokeTest {
               guideReader.onEnter();
               guideReader.simulatorOpenMetalioGestureGuide(action);
               guideReader.render(std::move(lock));
+              if (t == theme)
+                captureStatusBarScreen(("metalio-guide-initial-reader-" + suffix + "-" + std::to_string(rotation) +
+                                        "-scale-" + std::to_string(scale))
+                                           .c_str());
+              tapContinuation(guideReader, "metalio-guide-more-reader-" + suffix + "-" + std::to_string(rotation) +
+                                               "-scale-" + std::to_string(scale));
               for (int i = 0; i < 16 && !guideReader.simulatorMetalioGestureGuideFits(); ++i) {
                 mappedInputManager.simulatorInjectRelease(
                     mappedInputManager.menuButton(MappedInputManager::Button::Down));
@@ -5524,6 +5562,8 @@ class SimulatorSmokeTest {
                 swipe(guideReader, false);
                 if (guideReader.simulatorMetalioGestureFooterPage())
                   fail("Cannot swipe back from Metalio gesture guide");
+                tapContinuation(guideReader, "metalio-guide-more-reader-" + suffix + "-" + std::to_string(rotation) +
+                                                 "-scale-" + std::to_string(scale));
                 for (int i = 0; i < 16 && !guideReader.simulatorMetalioGestureGuideFits(); ++i)
                   swipe(guideReader, true);
                 if (!guideReader.simulatorMetalioGestureGuideFits()) fail("Cannot swipe to Metalio gesture guide");
@@ -5537,6 +5577,10 @@ class SimulatorSmokeTest {
         }
       }
     }
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+    if (!continuationTaps) fail("Metalio gesture guide continuation never appeared");
+    LOG_INF("SMOKE", "Metalio gesture guide continuation: %d real touch targets opened full guide", continuationTaps);
+#endif
     SETTINGS.fromJson(original.as<JsonVariantConst>());
     UITheme::getInstance().reload();
     renderer.setOrientation(orientation);

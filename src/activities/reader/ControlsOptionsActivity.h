@@ -78,6 +78,7 @@ class ControlsOptionsActivity final : public Activity {
 #if CROSSINK_APP_METALIO_GESTURE_GUIDE
   void simulatorOpenMetalioGestureGuide(SettingAction action) { openSubmenu(action); }
   bool simulatorMetalioGestureGuideFits() const { return simulatorMetalioGestureGuideComplete; }
+  freeink::ui::Rect simulatorMetalioGestureContinuationRect() const;
   bool simulatorMetalioGestureFooterPage() const { return isMetalioGestureFooterPage(); }
 #endif
   bool simulatorLastPageTurnRowVisible() const {
