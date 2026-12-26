@@ -5451,6 +5451,73 @@ class SimulatorSmokeTest {
           if (!reader.simulatorLastPageTurnRowVisible() || !reader.simulatorPageTurnHelpFits())
             fail("Reader Page Turn Directions last row not visible after scrolling");
           reader.onExit();
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+          {
+            for (const auto action : {SettingAction::ControlsTapsGestures, SettingAction::ControlsTwoFingerSwipe}) {
+              const std::string suffix = action == SettingAction::ControlsTapsGestures ? "taps" : "swipe";
+              const auto swipe = [&](Activity& menu, const bool up) {
+                const int x = renderer.getScreenWidth() * 3 / 4;
+                const int startY = renderer.getScreenHeight() * (up ? 3 : 1) / 4;
+                const int endY = renderer.getScreenHeight() * (up ? 1 : 3) / 4;
+                mappedInputManager.simulatorInjectTouchDown(x, startY);
+                menu.loop();
+                mappedInputManager.simulatorClearInputFrame();
+                mappedInputManager.simulatorInjectTouchRelease(x, endY);
+                menu.loop();
+                mappedInputManager.simulatorClearInputFrame();
+                menu.render(std::move(lock));
+              };
+              renderer.setOrientation(rotation);
+              SettingsActivity guideGlobal(renderer, mappedInputManager);
+              guideGlobal.onEnter();
+              guideGlobal.simulatorOpenMetalioGestureGuide(action);
+              guideGlobal.render(std::move(lock));
+              for (int i = 0; i < 16 && !guideGlobal.simulatorMetalioGestureGuideFits(); ++i) {
+                mappedInputManager.simulatorInjectRelease(
+                    mappedInputManager.menuButton(MappedInputManager::Button::Down));
+                guideGlobal.loop();
+                mappedInputManager.simulatorClearInputFrame();
+                guideGlobal.render(std::move(lock));
+              }
+              if (!guideGlobal.simulatorMetalioGestureGuideFits()) fail("Metalio global gesture guide clipped");
+              if (guideGlobal.simulatorMetalioGestureFooterPage()) {
+                swipe(guideGlobal, false);
+                if (guideGlobal.simulatorMetalioGestureFooterPage())
+                  fail("Cannot swipe back from Metalio gesture guide");
+                for (int i = 0; i < 16 && !guideGlobal.simulatorMetalioGestureGuideFits(); ++i)
+                  swipe(guideGlobal, true);
+                if (!guideGlobal.simulatorMetalioGestureGuideFits()) fail("Cannot swipe to Metalio gesture guide");
+              }
+              if (t == theme && scale == CrossPointSettings::UI_SCALE_LARGE)
+                captureStatusBarScreen(("metalio-guide-global-" + suffix + "-" + std::to_string(rotation)).c_str());
+              guideGlobal.onExit();
+              renderer.setOrientation(rotation);
+              ControlsOptionsActivity guideReader(renderer, mappedInputManager);
+              guideReader.onEnter();
+              guideReader.simulatorOpenMetalioGestureGuide(action);
+              guideReader.render(std::move(lock));
+              for (int i = 0; i < 16 && !guideReader.simulatorMetalioGestureGuideFits(); ++i) {
+                mappedInputManager.simulatorInjectRelease(
+                    mappedInputManager.menuButton(MappedInputManager::Button::Down));
+                guideReader.loop();
+                mappedInputManager.simulatorClearInputFrame();
+                guideReader.render(std::move(lock));
+              }
+              if (!guideReader.simulatorMetalioGestureGuideFits()) fail("Metalio reader gesture guide clipped");
+              if (guideReader.simulatorMetalioGestureFooterPage()) {
+                swipe(guideReader, false);
+                if (guideReader.simulatorMetalioGestureFooterPage())
+                  fail("Cannot swipe back from Metalio gesture guide");
+                for (int i = 0; i < 16 && !guideReader.simulatorMetalioGestureGuideFits(); ++i)
+                  swipe(guideReader, true);
+                if (!guideReader.simulatorMetalioGestureGuideFits()) fail("Cannot swipe to Metalio gesture guide");
+              }
+              if (t == theme && scale == CrossPointSettings::UI_SCALE_LARGE)
+                captureStatusBarScreen(("metalio-guide-reader-" + suffix + "-" + std::to_string(rotation)).c_str());
+              guideReader.onExit();
+            }
+          }
+#endif
         }
       }
     }

@@ -208,6 +208,19 @@ void ControlsOptionsActivity::closeSubmenu() {
 
 void ControlsOptionsActivity::moveSelection(bool forward) {
   if (settingsCount <= 0) return;
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  if (hasMetalioGestureGuide()) {
+    if (isMetalioGestureFooterPage()) {
+      selectedIndex = forward ? 0 : settingsCount - 1;
+      topIndex = followListSelection(selectedIndex, 0, visibleRows, settingsCount);
+      return;
+    }
+    if (forward && selectedIndex == settingsCount - 1 && !metalioGestureGuideShown) {
+      topIndex = settingsCount;
+      return;
+    }
+  }
+#endif
 
   for (int i = 0; i < settingsCount; i++) {
     selectedIndex = forward ? ButtonNavigator::nextIndex(selectedIndex, settingsCount)
@@ -265,7 +278,16 @@ void ControlsOptionsActivity::openEnumOptionPicker(const SettingInfo& setting) {
   requestUpdate();
 }
 
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+bool ControlsOptionsActivity::hasMetalioGestureGuide() const {
+  return activeSubmenu == SettingAction::ControlsTapsGestures || activeSubmenu == SettingAction::ControlsTwoFingerSwipe;
+}
+#endif
+
 void ControlsOptionsActivity::toggleCurrentSetting() {
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  if (isMetalioGestureFooterPage()) return;
+#endif
   if (selectedIndex < 0 || selectedIndex >= settingsCount) return;
   const auto& setting = (*currentSettings)[selectedIndex];
   if (isPageGestureSettingDisabled(setting)) return;
@@ -351,7 +373,18 @@ void ControlsOptionsActivity::loop() {
     const auto swipe = mappedInput.wasSwipe();
     if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
       const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows;
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+      int next = scrollListBy(topIndex, delta, visibleRows, settingsCount);
+      if (hasMetalioGestureGuide()) {
+        if (isMetalioGestureFooterPage()) {
+          next = delta > 0 ? topIndex : scrollListBy(settingsCount, 0, visibleRows, settingsCount);
+        } else if (delta > 0 && next == topIndex && !metalioGestureGuideShown) {
+          next = settingsCount;
+        }
+      }
+#else
       const int next = scrollListBy(topIndex, delta, visibleRows, settingsCount);
+#endif
       if (next != topIndex) {
         topIndex = next;
         requestUpdate();
@@ -399,6 +432,11 @@ void ControlsOptionsActivity::onRowEvent(const fui::ActionEvent& event, void* us
   auto* self = static_cast<ControlsOptionsActivity*>(user);
   if (self->optionPopup.isActive() || event.value < 0 || event.value >= self->settingsCount) return;
   if ((*self->currentSettings)[event.value].type == SettingType::SECTION_HEADER) return;
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  if (self->isMetalioGestureFooterPage()) {
+    self->topIndex = scrollListBy(self->settingsCount, 0, self->visibleRows, self->settingsCount);
+  }
+#endif
   self->selectedIndex = event.value;
   self->app.clearTapFlash();
   self->toggleCurrentSetting();
@@ -498,9 +536,22 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
   if (activeSubmenu == SettingAction::ControlsPageTurnDirections) simulatorPageTurnHelpComplete &= rows > 0;
 #endif
   visibleRows = rows > 0 ? rows : 1;
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  const bool footerPage = isMetalioGestureFooterPage();
+  if (!footerPage) topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);
+  props.topIndex = static_cast<uint16_t>(topIndex);
+  metalioGestureGuideShown =
+      hasMetalioGestureGuide() &&
+      drawMetalioGestureFooter(screen, renderer, static_cast<int16_t>(metrics.contentSidePadding), props, footerPage);
+#ifdef SIMULATOR
+  simulatorMetalioGestureGuideComplete = metalioGestureGuideShown;
+#endif
+  if (!metalioGestureGuideShown && !footerPage) screen.list(props);
+#else
   topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);
   props.topIndex = static_cast<uint16_t>(topIndex);
   screen.list(props);
+#endif
 }
 
 void ControlsOptionsActivity::render(RenderLock&&) {

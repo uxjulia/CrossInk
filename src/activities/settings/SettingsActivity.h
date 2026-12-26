@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "AppCapabilities.h"
 #include "CrossPointSettings.h"
 #include "FilenameFontSystem.h"
 #include "activities/Activity.h"
@@ -247,6 +248,9 @@ inline bool settingShowsNavigationCaret(const SettingInfo& setting) {
 class SettingsActivity final : public Activity {
 #ifdef SIMULATOR
   bool simulatorPageTurnHelpComplete = false;
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  bool simulatorMetalioGestureGuideComplete = false;
+#endif
 #endif
 #ifdef SIMULATOR
   friend struct ScreenCalibrationSmokeTest;
@@ -346,6 +350,11 @@ class SettingsActivity final : public Activity {
   std::atomic<bool> uiReady{false};
   int visibleRows = 1;  // rows per page at the current scale; set by the screen builder
   int topIndex = 0;     // viewport scroll position, decoupled from the selection
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  bool metalioGestureGuideShown = false;
+  bool hasMetalioGestureGuide() const;
+  bool isMetalioGestureFooterPage() const { return hasMetalioGestureGuide() && topIndex >= settingsCount; }
+#endif
 
   static void settingsScreen(UiApp::ScreenType& screen, void* user);
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
@@ -401,6 +410,16 @@ class SettingsActivity final : public Activity {
     setCurrentSettingsForCategory();
     selectedSettingIndex = 1;
   }
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  void simulatorOpenMetalioGestureGuide(SettingAction action) {
+    selectedCategoryIndex = 2;
+    activeSubmenu = action;
+    setCurrentSettingsForCategory();
+    selectedSettingIndex = 1;
+  }
+  bool simulatorMetalioGestureGuideFits() const { return simulatorMetalioGestureGuideComplete; }
+  bool simulatorMetalioGestureFooterPage() const { return isMetalioGestureFooterPage(); }
+#endif
   bool simulatorLastPageTurnRowVisible() const {
     return selectedSettingIndex - 1 == 3 && topIndex <= 3 && topIndex + visibleRows > 3;
   }

@@ -8,6 +8,7 @@
 
 #include "../Activity.h"
 #include "../settings/SettingsActivity.h"
+#include "AppCapabilities.h"
 #include "components/MenuNavigationNote.h"
 #include "components/OptionPopup.h"
 #include "components/UIThemeTokens.h"
@@ -17,6 +18,9 @@
 class ControlsOptionsActivity final : public Activity {
 #ifdef SIMULATOR
   bool simulatorPageTurnHelpComplete = false;
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  bool simulatorMetalioGestureGuideComplete = false;
+#endif
 #endif
   ButtonNavigator buttonNavigator;
   int selectedIndex = 0;
@@ -44,6 +48,11 @@ class ControlsOptionsActivity final : public Activity {
   std::atomic<bool> uiReady{false};
   int visibleRows = 1;
   int topIndex = 0;
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  bool metalioGestureGuideShown = false;
+  bool hasMetalioGestureGuide() const;
+  bool isMetalioGestureFooterPage() const { return hasMetalioGestureGuide() && topIndex >= settingsCount; }
+#endif
 
   void rebuildSettingsList();
   void refreshOrientationOptions(uint8_t CrossPointSettings::* field);
@@ -66,6 +75,11 @@ class ControlsOptionsActivity final : public Activity {
         app(uiTarget, uiTarget.deviceContext()) {}
 #ifdef SIMULATOR
   void simulatorOpenPageTurnDirections() { openSubmenu(SettingAction::ControlsPageTurnDirections); }
+#if CROSSINK_APP_METALIO_GESTURE_GUIDE
+  void simulatorOpenMetalioGestureGuide(SettingAction action) { openSubmenu(action); }
+  bool simulatorMetalioGestureGuideFits() const { return simulatorMetalioGestureGuideComplete; }
+  bool simulatorMetalioGestureFooterPage() const { return isMetalioGestureFooterPage(); }
+#endif
   bool simulatorLastPageTurnRowVisible() const {
     return selectedIndex == 3 && topIndex <= 3 && topIndex + visibleRows > 3;
   }

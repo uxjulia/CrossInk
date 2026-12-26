@@ -907,6 +907,7 @@ STR_EPUB_OPEN_FAILED_BODY: "CrossInk não conseguiu ler este EPUB. O ficheiro po
 STR_EPUB_OPEN_MEMORY_BODY: "CrossInk não conseguiu abrir este livro porque o dispositivo ficou sem memória."
 STR_TAPS_AND_GESTURES: "Toques e gestos"
 STR_TWO_FINGER_SWIPE: "Deslizar com dois dedos"
+STR_METALIO_GESTURE_HELP: "Se um gesto com dois dedos não for reconhecido, coloca os dedos paralelamente à margem mais longa do dispositivo, como ilustrado."
 STR_TWO_FINGER_SWIPE_UP: "Deslize para cima"
 STR_TWO_FINGER_SWIPE_DOWN: "Deslize para baixo"
 STR_TWO_FINGER_SWIPE_LEFT: "Deslize para a esquerda"
