@@ -392,11 +392,13 @@ void ensureReaderSdFontLoaded(GfxRenderer& renderer, Epub* epub) {
     LOG_ERR("READER", "Could not prepare requested embedded styles");
   }
   const auto* css = epub ? epub->getCssParser() : nullptr;
-  const bool useCssSizes =
-      SETTINGS.embeddedStyle && normalizeRenderMode(SETTINGS.epubRenderMode) != EpubRenderMode::Light;
-  sdFontSystem.setContentSizeScales(css && useCssSizes && SETTINGS.sdFontFamilyName[0]
-                                        ? css->contentFontSizeScales()
-                                        : std::array<uint16_t, 2>{512, 192});
+  const auto renderMode = normalizeRenderMode(SETTINGS.epubRenderMode);
+  const bool useCssSizes = SETTINGS.embeddedStyle && renderMode != EpubRenderMode::Light;
+  if (epub && useCssSizes) epub->ensureBodyTextScale();
+  sdFontSystem.setContentSizeScales(
+      css && useCssSizes && SETTINGS.sdFontFamilyName[0]
+          ? css->contentFontSizeScales(EpubBodyTextSize::size(epub->bodyTextScale(renderMode)))
+          : std::array<uint16_t, 2>{512, 192});
   sdFontSystem.ensureLoaded(renderer);
   // S3 scalable faces are already kept in PSRAM. Keep their small catalog while
   // reading too, so opening Font Size does not rescan the SD card. Bitmap/C3

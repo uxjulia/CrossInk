@@ -14,6 +14,7 @@
 
 #include "../GfxRenderer/ImageToneProfile.h"
 #include "Epub/BookMetadataCache.h"
+#include "Epub/EpubBodyTextSize.h"
 #include "Epub/EpubCancellation.h"
 #include "Epub/css/CssParser.h"
 #include "Epub/image/PxcV2.h"
@@ -107,7 +108,9 @@ class Epub {
   uint16_t optimizerIndexCount = 0;
   bool optimizerIndexReady = false;
   uint8_t readerImageIndexAttemptsLeft = 0;
-  bool optimizerManifestAbsent = false;
+  enum class ManifestState : uint8_t { Unknown, Absent, Present };
+  ManifestState optimizerManifest = ManifestState::Unknown;
+  bool probeOptimizerManifest(uint32_t& crc, uint32_t& size);
   void loadReaderManifests();
   bool prepareOptimizerIndex(uint32_t crc, uint32_t size, size_t packagedSize = 0);
   std::array<uint32_t, 9> pendingManifestHeader{};
@@ -130,6 +133,22 @@ class Epub {
   mutable ZipDirectoryCache zipDirectoryCache;
   OpenFailure lastLoadFailure = OpenFailure::None;
   bool sourceSpineMapDeclared = false;
+  bool bodyTextMeasured_ = false;
+  bool beginBodyTextMeasurement(bool hasPsram) {
+    // One attempt per open, so the size cannot change halfway through a session.
+    if (bodyTextMeasured_) return false;
+    bodyTextMeasured_ = true;
+    if (!hasPsram || decryptor) return false;
+    // Reader opens already know this from the ZIP directory or reader-manifests.bin.
+    // Background preparation skips manifests. Probe only the entry, never inflate it.
+    if (optimizerManifest == ManifestState::Unknown) {
+      uint32_t crc, size;
+      probeOptimizerManifest(crc, size);
+    }
+    // Only a confirmed absence allows measurement. Retry I/O failures next open.
+    return optimizerManifest == ManifestState::Absent;
+  }
+  std::array<uint16_t, EpubBodyTextSize::LOOKUPS> bodyTextScales_{256, 256};
   enum class CssParseStatus : uint8_t {
     Failed,
     Partial,
@@ -307,9 +326,24 @@ class Epub {
   // Load or build the CSS rule cache on demand when the reader enables
   // publisher styles after opening a book with CSS loading skipped.
   bool ensureCssCache();
+  // Finds the size most of the book's prose is styled at, once per book. Call before
+  // layout; until then, and when it cannot be measured, bodyTextScale() is 256.
+  void ensureBodyTextScale();
+  uint16_t bodyTextScale(const EpubRenderMode mode) const {
+    return mode == EpubRenderMode::Light ? 256 : bodyTextScales_[EpubBodyTextSize::lookup(mode)];
+  }
   int resolveHrefToSpineIndex(const std::string& href, int sourceSpineIndex) const;
 
  private:
+  // Styles kept from one chapter, for the next one if it links the same stylesheets.
+  struct ReusableCss {
+    std::unique_ptr<CssParser> parser;
+    uint64_t identity = 0;  // Zero when the last chapter linked none.
+  };
+  std::unique_ptr<CssParser> loadLinkedCss(const std::vector<std::string>& paths, CssParser::CacheLoadMode mode,
+                                           ReusableCss* reusable = nullptr) const;
+  bool measureBodyText(int spineIndex, size_t sampleBytes, ReusableCss& css, EpubBodyTextSize& size,
+                       bool& reachedEnd) const;
   std::string getCachedCoverImagePath(const std::string& coverImageHref) const;
   bool ensureCachedCoverImage(const std::string& coverImageHref, std::string& outPath) const;
   bool generateThumbBmpInternal(int width, int height, bool adaptiveContain, const GfxRenderer* renderer,

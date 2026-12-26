@@ -1365,6 +1365,25 @@ The sibling file `charging-source-v1` in the book cache contains the 64-bit litt
 Replacing or deleting a section through the firmware invalidates the record.
 A missing or mismatched record falls back to individual chapter cache checks.
 
+## `body_text.bin`
+
+Readers with PSRAM measure only when Embedded Style is enabled outside Light
+mode. Books containing Inky's `META-INF/crossink/optimizer-v1.json` skip both
+measurement and this cache, regardless of the optimizer settings.
+
+The size most of a book's prose is styled at, measured once from up to three
+chapters near the middle of the book. The payload is 28 bytes: a six-word source
+identity (`0x42545302`, CSS cache version, EPUB size low and high words, EPUB
+modification time, CSS source limit) and two `uint16_t` sizes: one for CrossInk
+Default mode and one for Balanced, which ignores some CSS rules. The low 15 bits are
+1-2048, where 256 is the reader's own size; the high bit marks a book whose `html`
+size is smaller than that. A missing, invalid or mismatched record is measured again.
+
+When the value is not 256, layout scales the book's text so its main text matches
+the reader's size. The value is then part of the section's word-layout
+identity, so only affected books rebuild, without a version change or a manual
+cache reset. Reading progress is kept.
+
 ## `section.bin`
 
 ### Version 139 (current development)

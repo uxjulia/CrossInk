@@ -1995,7 +1995,7 @@ CssParser::CacheStatus CssParser::inspectCache() const {
   return (flags & CSS_CACHE_FLAG_PARTIAL) != 0 ? CacheStatus::Partial : CacheStatus::Complete;
 }
 
-std::array<uint16_t, 2> CssParser::contentFontSizeScales() const {
+std::array<uint16_t, 2> CssParser::contentFontSizeScales(const uint16_t bodyScale) const {
   constexpr std::array<uint16_t, 2> defaults{512, 192};
   if (cachePath.empty()) return defaults;
   FsFile file;
@@ -2021,7 +2021,7 @@ std::array<uint16_t, 2> CssParser::contentFontSizeScales() const {
               (length == 2 || prefix[2] == '.' || prefix[2] == '#');
     return true;
   };
-  const auto readStyle = [&file, &hints](const bool heading) {
+  const auto readStyle = [&file, &hints, bodyScale](const bool heading) {
     CssStyle style;
     if (!readCssStylePayload(file, style)) return false;
     if (!style.hasFontSize()) return true;
@@ -2042,7 +2042,11 @@ std::array<uint16_t, 2> CssParser::contentFontSizeScales() const {
       default:
         return true;
     }
-    if (!std::isfinite(scale) || scale <= 0 || scale == 1.0f) return true;
+    // Text styled at the book's main size uses the already loaded reader font.
+    if (!std::isfinite(scale) || scale <= 0 || scale == 1.0f ||
+        static_cast<uint16_t>(std::min(scale, 8.0f) * 256.0f + 0.5f) == bodyScale)
+      return true;
+    if (bodyScale) scale *= 256.0f / bodyScale;
     const auto fixed = static_cast<uint16_t>(std::clamp(scale * 256.0f + 0.5f, 46.0f, 1408.0f));
     const unsigned bucket = std::clamp<unsigned>((unsigned(fixed) * 12 + 128) / 256, 8, 44) - 8;
     auto& hint = hints[bucket];

@@ -49,7 +49,18 @@ class GfxRenderer {
   int inkBottom = 0;
   uint8_t scalableBaseSize = 0;
   uint8_t getFontPointSize(int id) const { return scalableBaseSize ? (id ? id : scalableBaseSize) : 0; }
-  int getFontIdForSize(int id, uint8_t size) const { return scalableBaseSize && size ? size : id; }
+  bool builtinSizesOnly = false;  // Nearest of 10/12/14/16, larger on a tie above the reader's size
+  int getFontIdForSize(int id, uint8_t size) const {
+    if (!scalableBaseSize || !size) return id;
+    if (!builtinSizesOnly) return size;
+    const uint8_t base = getFontPointSize(id);
+    int best = base;
+    for (const int option : {10, 12, 14, 16}) {
+      const int gap = std::abs(option - size), bestGap = std::abs(best - size);
+      if (gap < bestGap || (gap == bestGap && (size >= base ? option > best : option < best))) best = option;
+    }
+    return best;
+  }
   int resolveBookFont(int id, uint32_t, uint8_t size = 0) const { return getFontIdForSize(id, size); }
   struct TextVerticalBounds {
     int top;

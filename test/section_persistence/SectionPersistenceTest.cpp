@@ -205,6 +205,18 @@ void storeText(const std::string& path, const std::string& contents) {
   Storage.put(path, std::vector<uint8_t>(contents.begin(), contents.end()));
 }
 
+TEST_F(SectionPersistenceTest, OnlyMeasureUnoptimizedBooksOnPsramOnce) {
+  SectionHarness inky, plain, constrained, unknown;
+  inky.epub.optimizerManifest = Epub::ManifestState::Present;
+  EXPECT_FALSE(inky.epub.beginBodyTextMeasurement(true));
+  plain.epub.optimizerManifest = Epub::ManifestState::Absent;
+  EXPECT_TRUE(plain.epub.beginBodyTextMeasurement(true));
+  EXPECT_FALSE(plain.epub.beginBodyTextMeasurement(true));
+  constrained.epub.optimizerManifest = Epub::ManifestState::Absent;
+  EXPECT_FALSE(constrained.epub.beginBodyTextMeasurement(false));
+  EXPECT_FALSE(unknown.epub.beginBodyTextMeasurement(true));
+}
+
 TEST_F(SectionPersistenceTest, ReadsLeadingImportsInOrderAndStopsAtBodyRules) {
   const std::string path = "/cache/style.css";
   storeText(path, R"css(@charset "UTF-8";
@@ -780,6 +792,27 @@ TEST_F(SectionPersistenceTest, RenderSettingMismatchPreservesCacheForMatchingRet
   ASSERT_TRUE(reopened.loadSectionFile(harness.spec));
   EXPECT_EQ(reopened.pageCount, 2);
   EXPECT_NE(reopened.loadPage(0), nullptr);
+}
+
+TEST_F(SectionPersistenceTest, BookTextSizeAppliesToLayoutAndIdentityTogether) {
+  storeText("/cache/content/0/0.html", "<html><body>text size test</body></html>");
+  struct Case {
+    bool embeddedStyle;
+    EpubRenderMode mode;
+    float zoom;
+  };
+  for (const auto& [embeddedStyle, mode, zoom] :
+       {Case{true, EpubRenderMode::CrossInkDefault, 256.0f / 228}, Case{true, EpubRenderMode::Balanced, 256.0f / 192},
+        Case{true, EpubRenderMode::Light, 1.0f}, Case{false, EpubRenderMode::CrossInkDefault, 1.0f}}) {
+    SectionHarness harness(mode);
+    harness.spec.embeddedStyle = embeddedStyle;
+    harness.spec.renderMode = mode;
+    const auto plain = Section::completedLayoutIdentity(harness.epub, harness.spec);
+    harness.epub.bodyTextScales_ = {228, 192};
+    EXPECT_EQ(Section::completedLayoutIdentity(harness.epub, harness.spec) != plain, zoom > 1.0f);
+    ASSERT_TRUE(harness.section.startBuild(harness.spec));
+    EXPECT_FLOAT_EQ(harness.section.build_->parser->bodyTextZoom, zoom);
+  }
 }
 
 TEST_F(SectionPersistenceTest, TransientPageReadFailureCanRetryTheSameCache) {

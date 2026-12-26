@@ -36,6 +36,7 @@
 #include "Epub/image/OptimizerIndex.h"
 #include "Epub/image/PxcHeaderSink.h"
 #include "Epub/parsers/AdobeFontObfuscation.h"
+#include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/TocNavParser.h"
@@ -922,7 +923,13 @@ std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string& htmlPath, con
     return nullptr;
   }
   if (links.tooMany) LOG_ERR("EBP", "XHTML stylesheet link limit reached: %s", chapterHref.c_str());
-  if (links.paths.empty()) {
+  return loadLinkedCss(links.paths, mode);
+}
+
+std::unique_ptr<CssParser> Epub::loadLinkedCss(const std::vector<std::string>& paths,
+                                               const CssParser::CacheLoadMode mode, ReusableCss* reusable) const {
+  if (paths.empty()) {
+    if (reusable) *reusable = {};
     // An empty parser still enables inline style attributes.
     return makeCssParserNoThrow({});
   }
@@ -930,13 +937,18 @@ std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string& htmlPath, con
   // Share the compiled sheet set across chapters with the same links in the
   // same order. Include separators so differently split path lists cannot alias.
   uint64_t hash = 14695981039346656037ULL;
-  for (const auto& path : links.paths) {
+  for (const auto& path : paths) {
     for (const unsigned char byte : path) hash = (hash ^ byte) * 1099511628211ULL;
     hash *= 1099511628211ULL;
   }
   CssCacheSource::Identity source{};
   if (CssCacheSource::read(filepath, CssParser::CSS_CACHE_VERSION, CssParser::maxSourceBytes(), source)) {
     for (const auto value : source) hash = (hash ^ value) * 1099511628211ULL;
+  }
+  if (reusable) {
+    if (reusable->parser && reusable->identity == hash) return std::move(reusable->parser);
+    reusable->parser.reset();
+    reusable->identity = hash;
   }
   char suffix[17];
   snprintf(suffix, sizeof(suffix), "%016llx", static_cast<unsigned long long>(hash));
@@ -954,7 +966,7 @@ std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string& htmlPath, con
   }
   parser->allowDiskCompilation();
   size_t remainingImports = 64;
-  for (const auto& path : links.paths) {
+  for (const auto& path : paths) {
     if (!parseChapterStylesheet(*parser, path, cacheDir, remainingImports)) {
       if (!parser->ruleLimitReached()) return nullptr;
       break;
@@ -1482,6 +1494,132 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
 
   lastLoadFailure = OpenFailure::None;
   return true;
+}
+
+bool Epub::measureBodyText(const int spineIndex, const size_t sampleBytes, ReusableCss& reusableCss,
+                           EpubBodyTextSize& size, bool& reachedEnd) const {
+  // The start of a chapter is enough, and is small enough to keep off the SD card.
+  class Sample final : public Print {
+   public:
+    explicit Sample(const size_t limit) : limit(limit), bytes(makePsramByteBufferNoThrow(limit)) {}
+    size_t write(const uint8_t byte) override { return write(&byte, 1); }
+    size_t write(const uint8_t* source, const size_t length) override {
+      const size_t wanted = std::min(length, limit - used);
+      memcpy(bytes.get() + used, source, wanted);
+      used += wanted;
+      return wanted;
+    }
+    const size_t limit;
+    const HeapByteBuffer bytes;
+    size_t used = 0;
+  } sample(sampleBytes);
+  if (!sample.bytes) {
+    LOG_ERR("EBP", "OOM: %u-byte text sample", static_cast<unsigned>(sampleBytes));
+    return false;
+  }
+
+  const auto href = getSpineItem(spineIndex).href;
+  if (href.empty() || !readItemContentsToStream(href, sample, 1024, StreamEarlyStop::Immediate)) return false;
+  reachedEnd = sample.used < sample.limit;
+  const std::string_view html(reinterpret_cast<const char*>(sample.bytes.get()), sample.used);
+
+  const auto slash = href.find_last_of('/');
+  const auto base = slash == std::string::npos ? std::string_view{} : std::string_view(href).substr(0, slash + 1);
+  ChapterStylesheets links{XML_ParserCreate(nullptr), base, {}};
+  if (!links.parser) {
+    LOG_ERR("EBP", "Could not allocate XHTML stylesheet probe");
+    return false;
+  }
+  XML_SetUserData(links.parser, &links);
+  XML_SetElementHandler(links.parser, ChapterStylesheets::start, ChapterStylesheets::end);
+  const bool linksRead =
+      XML_Parse(links.parser, html.data(), static_cast<int>(html.size()), XML_TRUE) == XML_STATUS_OK ||
+      XML_GetErrorCode(links.parser) != XML_ERROR_NO_MEMORY;
+  XML_ParserFree(links.parser);
+  if (!linksRead) return false;
+
+  auto css = loadLinkedCss(links.paths, CssParser::CacheLoadMode::PrioritizeLayoutHeap, &reusableCss);
+  const bool ok = css && ChapterHtmlSlimParser::measureBodyText(html, *css, size);
+  if (ok) reusableCss.parser = std::move(css);
+  return ok;
+}
+
+void Epub::ensureBodyTextScale() {
+#if FREEINK_MCU_C3
+  return;
+#endif
+  if (!beginBodyTextMeasurement(psramHeapAvailable())) return;
+
+  struct Record {
+    CssCacheSource::Identity source{};
+    std::array<uint16_t, EpubBodyTextSize::LOOKUPS> scales{};
+  } record;
+  static_assert(sizeof(Record) == 7 * sizeof(uint32_t));
+  constexpr uint32_t recordMagic = 0x42545302;  // "BTS", version 2
+  const auto validScale = [](const uint16_t scale) {
+    return EpubBodyTextSize::size(scale) > 0 && EpubBodyTextSize::size(scale) <= 8 * 256;
+  };
+  const auto recordPath = cachePath + "/body_text.bin";
+  CssCacheSource::Identity source{};
+  const bool sourceKnown =
+      CssCacheSource::read(filepath, CssParser::CSS_CACHE_VERSION, CssParser::maxSourceBytes(), source);
+  source[0] = recordMagic;
+  FsFile file;
+  if (sourceKnown && Storage.exists(recordPath.c_str()) && Storage.openFileForRead("EBP", recordPath, file)) {
+    const bool valid = file.size() == sizeof(record) && file.read(&record, sizeof(record)) == sizeof(record);
+    file.close();
+    if (valid && record.source == source && std::all_of(record.scales.begin(), record.scales.end(), validScale)) {
+      bodyTextScales_ = record.scales;
+      return;
+    }
+  }
+
+  const int spineCount = getSpineItemsCount();
+  const size_t bookSize = getBookSize();
+  if (spineCount <= 0 || bookSize == 0) return;
+
+  // Sample the middle of the book, away from front matter and notes. A normal size
+  // there settles it; any other must be confirmed by another chapter.
+  const uint32_t started = millis();
+  std::array<int, 3> chapters{-1, -1, -1};
+  std::array<BodyTextSamples, EpubBodyTextSize::LOOKUPS> samples{};
+  ReusableCss css;
+  for (size_t position = 0; position < chapters.size(); ++position) {
+    constexpr uint8_t quarters[] = {2, 1, 3};
+    const size_t target = bookSize / 4 * quarters[position];
+    int low = 0, high = spineCount - 1;
+    while (low < high) {
+      const int middle = low + (high - low) / 2;
+      if (getCumulativeSpineItemSize(middle) > target)
+        high = middle;
+      else
+        low = middle + 1;
+    }
+    if (std::find(chapters.begin(), chapters.end(), low) != chapters.end()) continue;
+    chapters[position] = low;
+    EpubBodyTextSize size;
+    bool reachedEnd = false;
+    // Never persist an inconclusive short sample when the longer read failed.
+    if (!measureBodyText(low, 8192, css, size, reachedEnd) ||
+        (!reachedEnd && std::min(size.bytes[0], size.bytes[1]) < BodyTextSamples::minProseBytes &&
+         !measureBodyText(low, 65536, css, size, reachedEnd))) {
+      LOG_ERR("EBP", "Could not measure the book's text size in spine item %d", low);
+      return;
+    }
+    for (size_t i = 0; i < samples.size(); ++i) samples[i].add(size.scales[i], size.bytes[i]);
+    if (samples[0].settled() && samples[1].settled()) break;
+  }
+  for (size_t i = 0; i < samples.size(); ++i) bodyTextScales_[i] = samples[i].result();
+  css.parser.reset();
+  LOG_DBG("EBP", "Book text size: %04x, Balanced %04x (%lu ms)", static_cast<unsigned>(bodyTextScales_[0]),
+          static_cast<unsigned>(bodyTextScales_[1]), static_cast<unsigned long>(millis() - started));
+
+  if (!sourceKnown) return;
+  record.source = source;
+  record.scales = bodyTextScales_;
+  if (!Storage.openFileForWrite("EBP", recordPath, file)) return;
+  const bool written = file.write(&record, sizeof(record)) == sizeof(record) && file.sync();
+  if (!file.close() || !written) Storage.remove(recordPath.c_str());
 }
 
 bool Epub::ensureCssCache() {
@@ -2424,8 +2562,13 @@ bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expect
 bool Epub::ensureOptimizerImageIndex() {
   if (decryptor) return false;
   if (optimizerIndexReady) return true;
-  if (optimizerManifestAbsent) return false;
+  if (optimizerManifest == ManifestState::Absent) return false;
   optimizerLastHit = {};
+  uint32_t crc, size;
+  return probeOptimizerManifest(crc, size) && prepareOptimizerIndex(crc, size);
+}
+
+bool Epub::probeOptimizerManifest(uint32_t& crc, uint32_t& size) {
   const size_t length = strlen(kOptimizerManifestPath);
   ZipFile::EntryTarget target{ZipFile::fnvHash64(kOptimizerManifestPath, length), static_cast<uint16_t>(length), 0,
                               kOptimizerManifestPath};
@@ -2433,10 +2576,13 @@ bool Epub::ensureOptimizerImageIndex() {
   if (ZipFile(filepath, &zipDirectoryCache).fillEntryIdentities(&target, 1, &identity, 1) < 0) return false;
   if (!identity.found) {
     // Only a successful directory scan proves absence. I/O failures remain retryable.
-    optimizerManifestAbsent = true;
+    optimizerManifest = ManifestState::Absent;
     return false;
   }
-  return prepareOptimizerIndex(identity.crc32, identity.uncompressedSize);
+  optimizerManifest = ManifestState::Present;
+  crc = identity.crc32;
+  size = identity.uncompressedSize;
+  return true;
 }
 
 bool Epub::prepareOptimizerIndex(uint32_t crc, uint32_t size, size_t packagedSize) {
@@ -2571,7 +2717,7 @@ void Epub::loadReaderManifests() {
           (!size || (data && file.read(data, size) == static_cast<int>(size))) && checksum(data) == header[8];
       file.close();
       if (valid) {
-        optimizerManifestAbsent = !header[6];
+        optimizerManifest = header[6] ? ManifestState::Present : ManifestState::Absent;
         if (data) {
           data[size] = 0;
           parseLocations(data, size);
@@ -2598,7 +2744,7 @@ void Epub::loadReaderManifests() {
                         !zip.getInflatedFileSize(kXLocationsPath, &ignored) && zipDirectoryCache.bytes;
     zip.close();
     if (absent) {
-      optimizerManifestAbsent = true;
+      optimizerManifest = ManifestState::Absent;
       header = {};
       std::copy(source.begin(), source.end(), header.begin());
       header[8] = checksum(nullptr);
@@ -2624,7 +2770,7 @@ void Epub::loadReaderManifests() {
     ensureOptimizerImageIndex();
     return;
   }
-  optimizerManifestAbsent = !entries[0].found;
+  optimizerManifest = entries[0].found ? ManifestState::Present : ManifestState::Absent;
   size_t size = 0;
   uint8_t* data = nullptr;
   if (entries[1].found) {
