@@ -3356,6 +3356,40 @@ struct ScreenCalibrationSmokeTest {
     return valid;
   }
 
+  static bool dashboardChapterOnEntry() {
+    const char* path = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
+    const auto originalTheme = SETTINGS.uiTheme;
+    bool valid = true;
+    // Use the real book metadata and progress files, and let each Home entry
+    // read them independently. No drawer interaction is needed to show a title.
+    for (int spine : {0, 1}) {
+      std::string expected;
+      {
+        Epub epub(path, "/.crosspoint");
+        if (!epub.load(true, true, Epub::XLocationLoadMode::Skip) || epub.getSpineItemsCount() <= spine) return false;
+        const int toc = epub.getTocIndexForSpineIndex(spine);
+        if (toc < 0 || toc >= epub.getTocItemsCount()) return false;
+        expected = epub.getTocItem(toc).title;
+        if (expected.empty() || !EpubReaderUtils::saveProgress(epub, spine, 0, 4)) return false;
+        RECENT_BOOKS.addOrUpdateBook(path, epub.getTitle(), epub.getAuthor(), epub.getThumbBmpPath());
+      }
+      for (const auto theme : {CrossPointSettings::DASHBOARD, CrossPointSettings::MINIMAL}) {
+        SETTINGS.uiTheme = theme;
+        UITheme::getInstance().reload();
+        HomeActivity home(renderer, mappedInputManager, HomeMenuItem::NONE, HalDisplay::FAST_REFRESH, path);
+        home.onEnter();
+        valid &= home.getCurrentBookPath() == path &&
+                 (theme == CrossPointSettings::DASHBOARD ? home.currentBookChapterTitle == expected
+                                                         : home.currentBookChapterTitle.empty());
+        home.onExit();
+      }
+    }
+    SETTINGS.uiTheme = originalTheme;
+    UITheme::getInstance().reload();
+    if (!valid) LOG_ERR("SMOKE", "Dashboard Home entry failed to show the saved chapter");
+    return valid;
+  }
+
   static bool themeCoverGeneration(const StatusBarFeatureSmokeTest::Capture& capture) {
     RecentBook book;
     book.path = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
@@ -11563,6 +11597,7 @@ class SimulatorSmokeTest {
 
   void tickCalibration() {
     if (std::getenv("CROSSINK_SIMULATOR_SMOKE_THEME_CALIBRATION")) {
+      if (!ScreenCalibrationSmokeTest::dashboardChapterOnEntry()) fail("Dashboard chapter-on-entry regression");
       RenderLock lock;
       if (!ScreenCalibrationSmokeTest::themeArtwork(
               [this](const std::string& name) { captureStatusBarScreen(name.c_str()); }))

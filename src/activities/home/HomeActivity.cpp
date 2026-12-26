@@ -887,7 +887,9 @@ void HomeActivity::onEnter() {
   if (isCarouselTheme) {
     loadAllBookStats();
   }
-  updateHighlightedBookContext(false);
+  // Dashboard needs the saved chapter on its first frame. Other themes
+  // can keep skipping the title lookup on entry.
+  updateHighlightedBookContext(isDashboardTheme());
 
   if (coverGridUi) {
     const int base = static_cast<int>(recentBooks.size());

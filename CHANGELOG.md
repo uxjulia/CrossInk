@@ -43,6 +43,7 @@
 
 ### Fixed
 
+- Show the saved EPUB chapter consistently when opening Dashboard Home.
 - Keep unrelated authors with similar names separate in the Library, including Cyrillic names (#1055).
 - Give longer translated button labels more room in the Lyra themes (adapted from CrossPoint #4956).
 - Enable charging on BOOX Picco units equipped with the AW32001 charger (#1051, FreeInk SDK #287).
