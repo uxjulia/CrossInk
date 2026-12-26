@@ -1349,7 +1349,7 @@ void captureReaderSettings(EpubReaderActivity::ReaderSettingsSnapshot& out) {
   out.imageRendering = SETTINGS.imageRendering;
   out.imageGrayscale = SETTINGS.imageGrayscale;
   out.extraParagraphSpacing = SETTINGS.extraParagraphSpacing;
-  out.forceParagraphIndents = SETTINGS.forceParagraphIndents;
+  out.paragraphIndentation = SETTINGS.paragraphIndentation;
   out.focusReadingEnabled = SETTINGS.focusReadingEnabled;
   out.guideReadingEnabled = SETTINGS.guideReadingEnabled;
   out.epubRenderMode = normalizeRenderModeRaw(SETTINGS.epubRenderMode);
@@ -1396,7 +1396,7 @@ void applyReaderSettings(const EpubReaderActivity::ReaderSettingsSnapshot& in) {
       in.imageRendering < CrossPointSettings::IMAGE_RENDERING_COUNT ? in.imageRendering : SETTINGS.imageRendering;
   SETTINGS.imageGrayscale = in.imageGrayscale ? 1 : 0;
   SETTINGS.extraParagraphSpacing = in.extraParagraphSpacing ? 1 : 0;
-  SETTINGS.forceParagraphIndents = in.forceParagraphIndents ? 1 : 0;
+  SETTINGS.paragraphIndentation = in.paragraphIndentation <= 7 ? in.paragraphIndentation : 0;
   SETTINGS.focusReadingEnabled = in.focusReadingEnabled ? 1 : 0;
   SETTINGS.guideReadingEnabled = in.guideReadingEnabled ? 1 : 0;
   SETTINGS.epubRenderMode = normalizeRenderModeRaw(in.epubRenderMode);
@@ -1419,7 +1419,7 @@ constexpr std::array<uint8_t ReaderSettingsSnapshot::*, 25> READER_SETTING_FIELD
     &ReaderSettingsSnapshot::textAntiAliasing,
     &ReaderSettingsSnapshot::imageRendering,
     &ReaderSettingsSnapshot::extraParagraphSpacing,
-    &ReaderSettingsSnapshot::forceParagraphIndents,
+    &ReaderSettingsSnapshot::paragraphIndentation,
     &ReaderSettingsSnapshot::focusReadingEnabled,
     &ReaderSettingsSnapshot::guideReadingEnabled,
     &ReaderSettingsSnapshot::indexingMethod,
@@ -1500,7 +1500,7 @@ bool readReaderSettingsSnapshot(FsFile& file, EpubReaderActivity::ReaderSettings
         readU8(file, out.embeddedStyle) && readU8(file, out.hyphenationEnabled) && readU8(file, out.textAntiAliasing) &&
         (!includesLegacyReaderDarkMode || readU8(file, discardedLegacyReaderDarkMode)) &&
         readU8(file, out.imageRendering) && readU8(file, out.extraParagraphSpacing) &&
-        readU8(file, out.forceParagraphIndents) && readU8(file, out.focusReadingEnabled) &&
+        readU8(file, out.paragraphIndentation) && readU8(file, out.focusReadingEnabled) &&
         readU8(file, out.guideReadingEnabled))) {
     return false;
   }
@@ -1522,7 +1522,7 @@ bool writeReaderSettingsSnapshot(FsFile& file, const EpubReaderActivity::ReaderS
          writeU8(file, in.paragraphAlignment) && writeU8(file, in.embeddedStyle) &&
          writeU8(file, in.hyphenationEnabled) && writeU8(file, in.textAntiAliasing) &&
          writeU8(file, in.imageRendering) && writeU8(file, in.extraParagraphSpacing) &&
-         writeU8(file, in.forceParagraphIndents) && writeU8(file, in.focusReadingEnabled) &&
+         writeU8(file, in.paragraphIndentation) && writeU8(file, in.focusReadingEnabled) &&
          writeU8(file, in.guideReadingEnabled) && writeU8(file, normalizeRenderModeRaw(in.epubRenderMode)) &&
          writeU8(file, CrossPointSettings::normalizeIndexingMethod(in.indexingMethod)) &&
          writeExact(file, in.sdFontFamilyName, sizeof(in.sdFontFamilyName));
@@ -11363,7 +11363,7 @@ void EpubReaderActivity::refreshChapterGroupEstimate(const uint16_t viewportWidt
   mix(viewportHeight);
   mix(static_cast<uint32_t>(SETTINGS.getReaderLineCompression() * 1000.0f));
   mix(SETTINGS.extraParagraphSpacing);
-  mix(SETTINGS.forceParagraphIndents);
+  mix(SETTINGS.paragraphIndentation);
   mix(SETTINGS.paragraphAlignment);
   mix(SETTINGS.hyphenationEnabled);
   mix(SETTINGS.hyphenationEnabled ? Hyphenator::patternIdentity(epub->getLanguage()) : 0u);

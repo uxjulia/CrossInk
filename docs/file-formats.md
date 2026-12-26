@@ -714,6 +714,12 @@ Version 11 appends the image-grayscale toggle after the mask and moves the SD-fo
 mask bit from 18 to 19. Older records retain their existing overrides and inherit
 the global image-grayscale setting. This drawing-only setting does not invalidate
 EPUB layout or image caches.
+
+The existing paragraph indent byte and override bit retain their positions.
+`paragraphIndentation` stores 0 for Book's Style, 1 for Auto and 2–7 for
+zero to five spaces. Global settings import the old `forceParagraphIndents`
+toggle as 0 or 1 when the new key is absent.
+
 Version 18 appends `u8 autoFitLineSpacing` (0 off, 1 on), with override bit 25.
 Version 18 always includes the preceding `wordHoldAction` byte (3 means inherit).
 Books without the new override keep using v16 or v17. Existing records and
@@ -764,7 +770,7 @@ struct ReaderSettingsBin {
     u8 textAntiAliasing;
     u8 imageRendering; // 0 = display, 1 = placeholder, 2 = hide
     u8 extraParagraphSpacing;
-    u8 forceParagraphIndents;
+    u8 paragraphIndentation;
     u8 focusReadingEnabled;
     u8 guideReadingEnabled;
     u8 snapshotRenderMode;
@@ -1388,7 +1394,13 @@ cache reset. Reading progress is kept.
 
 ## `section.bin`
 
-### Version 139 (current development)
+### Version 140 (current development)
+
+Complete sections use 140 and suspended sections use `0xA7`. The indent byte
+stores the full paragraph indentation choice. Both caches rebuild automatically
+because extra paragraph spacing no longer suppresses the book’s indents.
+
+### Version 139
 
 Chapter styles include local CSS imports before the importing sheet's own rules.
 Compiled chapter CSS uses `chapter_css/i<hash>/` to skip older compiled rules.
@@ -2074,7 +2086,7 @@ struct SectionBin {
     s32 fontId;
     float lineCompression;
     bool extraParagraphSpacing;
-    bool forceParagraphIndents;
+    u8 paragraphIndentation;
     u8 paragraphAlignment;
     u16 viewportWidth;
     u16 viewportHeight;

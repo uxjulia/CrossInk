@@ -545,7 +545,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t clockDateHasBeenSynced = 0;
   // Text rendering settings
   uint8_t extraParagraphSpacing = 0;
-  uint8_t forceParagraphIndents = 0;
+  uint8_t paragraphIndentation = 0;
   uint8_t textAntiAliasing = 1;
   uint8_t twoToneTextAA = 0;
   uint8_t textDarkness = 0;

@@ -1032,17 +1032,13 @@ int ParsedText::resolveFirstLineIndent(const bool isFirstLine, const int pageWid
   if (!isFirstLine || isContinuation_ || !naturalAlign) {
     return 0;
   }
-  if (blockStyle.textIndentDefined) {
-    if (blockStyle.textIndent < 0 || !extraParagraphSpacing || forceParagraphIndents) {
-      uint16_t id, width, height;
-      if (blockStyle.textIndent > 0 && !words.empty() &&
-          parseInlineImageToken(words.front().c_str(), id, width, height) && width + blockStyle.textIndent > pageWidth)
-        return 0;
-      return blockStyle.textIndent;
-    }
+  // A large word-spacing setting can make five spaces wider than a narrow column.
+  if (!blockStyle.textIndentDefined || blockStyle.textIndent >= pageWidth) return 0;
+  uint16_t id, width, height;
+  if (blockStyle.textIndent > 0 && !words.empty() && parseInlineImageToken(words.front().c_str(), id, width, height) &&
+      width + blockStyle.textIndent > pageWidth)
     return 0;
-  }
-  return 0;
+  return blockStyle.textIndent;
 }
 
 // Consumes data to minimize memory usage

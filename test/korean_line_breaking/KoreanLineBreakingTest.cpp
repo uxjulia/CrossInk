@@ -22,7 +22,7 @@ std::vector<Line> layout(const std::vector<const char*>& words, const bool hyphe
   BlockStyle style;
   style.alignment = CssTextAlign::Justify;
   style.textIndentDefined = true;
-  ParsedText text(false, false, hyphenation, false, false, 0, style);
+  ParsedText text(hyphenation, false, false, 0, style);
   for (const char* word : words) text.addWord(word, EpdFontFamily::REGULAR);
   std::vector<Line> lines;
   EXPECT_TRUE(text.layoutAndExtractLines(renderer, 0, width, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
@@ -110,7 +110,7 @@ TEST(KoreanLineBreaking, HangulGluedAcrossInlineStyleStaysTogether) {
   BlockStyle style;
   style.alignment = CssTextAlign::Left;
   style.textIndentDefined = true;
-  ParsedText text(false, false, false, false, false, 0, style);
+  ParsedText text(false, false, false, 0, style);
   text.addWord("가나", EpdFontFamily::REGULAR);
   text.addWord("한국", EpdFontFamily::REGULAR);
   text.addWord("어", EpdFontFamily::BOLD, false, /*attachToPrevious=*/true);
@@ -130,7 +130,7 @@ TEST(KoreanLineBreaking, NegativeWordSpacingTightensLayoutWithoutOverlapping) {
   style.textIndentDefined = true;
   int previous = 1000;
   for (int level = 0; level >= -4; --level) {
-    ParsedText text(false, false, false, false, false, WordSpacing::fromLevel(level), style);
+    ParsedText text(false, false, false, WordSpacing::fromLevel(level), style);
     text.addWord("AA", EpdFontFamily::REGULAR);
     text.addWord("BB", EpdFontFamily::REGULAR);
     int position = 0;
@@ -213,7 +213,7 @@ TEST(EmDashLineBreaking, NonBreakingHyphenRemainsUnbroken) {
 
 TEST(FocusReadingLayout, RoundsUpHalfOfLongerWordsAndCapsTheBoldPrefix) {
   GfxRenderer renderer;
-  ParsedText text(false, false, false, true, false, 0, BlockStyle{});
+  ParsedText text(false, true, false, 0, BlockStyle{});
   for (const auto* word : {"a", "an", "owl", "read", "story", "écho", "characterization", "internationalization"}) {
     text.addWord(word, EpdFontFamily::REGULAR);
   }
@@ -238,7 +238,7 @@ TEST(EmDashLineBreaking, FocusReadingAndOffsetsSurviveTokenSplit) {
   GfxRenderer renderer;
   BlockStyle style;
   style.textIndentDefined = true;
-  ParsedText text(false, false, false, true, false, 0, style, true);
+  ParsedText text(false, true, false, 0, style, true);
   text.addWord("alpha—bravo", EpdFontFamily::REGULAR, false, false, false, 3, 100, 200);
   int line = 0;
   ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 48,
@@ -258,7 +258,7 @@ TEST(EmDashLineBreaking, InlineStyleBoundaryAfterDashIsBreakable) {
   GfxRenderer renderer;
   BlockStyle style;
   style.textIndentDefined = true;
-  ParsedText text(false, false, false, false, false, 0, style);
+  ParsedText text(false, false, false, 0, style);
   text.addWord("foo—", EpdFontFamily::REGULAR);
   text.addWord("bar", EpdFontFamily::BOLD, false, true);
   std::vector<std::string> lines;
@@ -288,7 +288,7 @@ TEST(EmDashLineBreaking, InlineTagAndFocusReadingKeepClosingPunctuationAttached)
         BlockStyle style;
         style.alignment = CssTextAlign::Justify;
         style.textIndentDefined = true;
-        ParsedText text(false, false, hyphenation, focus, false, 0, style);
+        ParsedText text(hyphenation, focus, false, 0, style);
         text.addWord("hola", EpdFontFamily::REGULAR);
         text.addWord("foo—", EpdFontFamily::ITALIC);
         text.addWord(closing, EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true);
@@ -308,7 +308,7 @@ TEST(EmDashLineBreaking, AGaplessWrapHintCannotDetachClosingPunctuation) {
   GfxRenderer renderer;
   BlockStyle style;
   style.textIndentDefined = true;
-  ParsedText text(false, false, false, false, false, 0, style);
+  ParsedText text(false, false, false, 0, style);
   text.addWord("hola", EpdFontFamily::REGULAR);
   text.addWord("foo—", EpdFontFamily::ITALIC);
   text.addWord(".", EpdFontFamily::REGULAR, false, /*attachToPrevious=*/true, false, 0, 0, 0, 0,
@@ -346,7 +346,7 @@ TEST(EmDashLineBreaking, FocusReadingDoesNotCreateABreakBeforeClosingGuillemet) 
   GfxRenderer renderer;
   BlockStyle style;
   style.textIndentDefined = true;
-  ParsedText text(false, false, false, true, false, 0, style);
+  ParsedText text(false, true, false, 0, style);
   text.addWord("hola", EpdFontFamily::REGULAR);
   text.addWord("foo—›", EpdFontFamily::REGULAR);
   std::vector<std::string> actual;
@@ -428,7 +428,7 @@ TEST(EpubJustification, NonBreakingSpaceDoesNotStretch) {
     GfxRenderer renderer;
     BlockStyle style;
     style.alignment = alignment;
-    ParsedText text(false, false, false, false, false, 0, style);
+    ParsedText text(false, false, false, 0, style);
     text.addWord("Er", EpdFontFamily::REGULAR);
     text.addWord("»", EpdFontFamily::REGULAR);
     // Both nonbreaking spaces arrive from ChapterHtmlSlimParser as attached space tokens.
@@ -459,7 +459,7 @@ TEST(EpubJustification, GuideDotsStayCenteredAroundGermanQuotes) {
   GfxRenderer renderer;
   BlockStyle style;
   style.alignment = CssTextAlign::Justify;
-  ParsedText text(false, false, false, false, true, 0, style);
+  ParsedText text(false, false, true, 0, style);
   for (const char* word : {"Er", "sagt", "»du«", "hier", "xxxxxxxxxxxxxxxx"})
     text.addWord(word, EpdFontFamily::REGULAR);
   size_t lines = 0;

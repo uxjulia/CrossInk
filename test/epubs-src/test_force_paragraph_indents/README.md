@@ -1,13 +1,10 @@
-# Test: Force Paragraph Indents
+# Test: Paragraph Indentation
 
 Source files for [`test/epubs/test_force_paragraph_indents.epub`](../../epubs/test_force_paragraph_indents.epub).
 
-Quick manual verification:
-
-1. Set `Extra Paragraph Spacing` to `ON`.
-2. Open chapter 2.
-3. Compare `Force Paragraph Indents` set to `OFF` vs `ON`.
-4. With `OFF`, the test paragraphs should stay flush left.
-5. With `ON`, the first line of the target paragraphs should gain a visible indent.
-6. Chapter 3 is the guardrail check: centered, right-aligned, and hanging-indent paragraphs should not be broken.
-7. Chapter 4 is the optional embedded-style-off check.
+1. Turn on **Embedded Style** and **Extra Paragraph Spacing**. Open chapter 2.
+2. Choose **Book's Style** and **0** in turn. The test paragraphs should start flush left.
+3. Choose **Auto**. The first lines should move inward by one em.
+4. Try **1** through **5**. Each step should increase the indent by one space.
+5. In chapter 3, check that centered, right-aligned and hanging paragraphs keep their formatting.
+6. In chapter 4, turn off **Embedded Style** and repeat steps 2–4.

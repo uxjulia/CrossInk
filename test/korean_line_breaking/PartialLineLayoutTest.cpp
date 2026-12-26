@@ -21,7 +21,7 @@ TEST(PartialLineLayout, OrnamentBetweenHebrewAndLatinIsNeutral) {
   BlockStyle style{};
   style.isRtl = true;
   style.directionDefined = true;
-  ParsedText text(false, false, false, false, false, 0, style);
+  ParsedText text(false, false, false, 0, style);
   text.addWord("אב", EpdFontFamily::REGULAR);
   text.addInlineImage(1, 9, 8, true, 2, 2);
   text.addWord("Latin", EpdFontFamily::REGULAR, false, true);
@@ -43,7 +43,7 @@ TEST(PartialLineLayout, AdjacentOrnamentsFollowRtlVisualOrder) {
   BlockStyle style{};
   style.isRtl = true;
   style.directionDefined = true;
-  ParsedText text(false, false, false, false, false, 0, style);
+  ParsedText text(false, false, false, 0, style);
   text.addWord("אב", EpdFontFamily::REGULAR);
   text.addInlineImage(1, 9, 8, true, 2, 2);
   text.addInlineImage(2, 5, 8, true, 2, 2);
@@ -70,7 +70,7 @@ TEST(PartialLineLayout, WiderRemainderDoesNotKeepSpeculativeHyphens) {
       for (const size_t limit : {0u, 1u, 3u}) {
         SCOPED_TRACE(::testing::Message() << hyphenation << ", " << includeLastLine << ", " << limit);
         GfxRenderer renderer;
-        ParsedText text(false, false, hyphenation);
+        ParsedText text(hyphenation);
         for (const char* word : {"nd",  "as",    "Jesus", "times",  "it",  "had", "laid",  "hold",  "him", "and",  "he",
                                  "was", "bound", "with",  "chains", "but", "he",  "would", "break", "the", "bonds"}) {
           text.addWord(word, EpdFontFamily::REGULAR);
@@ -105,7 +105,7 @@ TEST(PartialLineLayout, WiderRemainderDoesNotKeepSpeculativeHyphens) {
 TEST(PartialLineLayout, HoldsOnlyTheActualFinalLine) {
   for (const bool hyphenation : {false, true}) {
     GfxRenderer renderer;
-    ParsedText text(false, false, hyphenation);
+    ParsedText text(hyphenation);
     for (const char* word : {"one", "two", "three"}) text.addWord(word, EpdFontFamily::REGULAR);
     size_t lines = 0;
     const auto collect = [&](std::shared_ptr<TextBlock>, uint32_t, uint32_t) { ++lines; };
@@ -122,7 +122,7 @@ TEST(PartialLineLayout, HoldsOnlyTheActualFinalLine) {
 TEST(PartialLineLayout, LastEmittedLineJustifiesWhenMoreTextRemains) {
   for (const bool hyphenation : {false, true}) {
     GfxRenderer renderer;
-    ParsedText text(false, false, hyphenation, false, false, 0, justifiedStyle());
+    ParsedText text(hyphenation, false, false, 0, justifiedStyle());
     for (const char* word : {"one", "two", "three"}) text.addWord(word, EpdFontFamily::REGULAR);
     ASSERT_TRUE(text.layoutAndExtractLines(
         renderer, 0, 80,
@@ -138,7 +138,7 @@ TEST(PartialLineLayout, BoundedLinesReserveRubyOverhangAtBothMargins) {
   for (const bool hyphenation : {false, true}) {
     for (const bool rubyFirst : {false, true}) {
       GfxRenderer renderer;
-      ParsedText text(false, false, hyphenation);
+      ParsedText text(hyphenation);
       text.addWord(rubyFirst ? "a" : "word", EpdFontFamily::REGULAR);
       text.addWord(rubyFirst ? "word" : "a", EpdFontFamily::REGULAR);
       text.addWord("tail", EpdFontFamily::REGULAR);
@@ -155,7 +155,7 @@ TEST(PartialLineLayout, FollowingTextCanAbsorbRubyOverhang) {
     for (const bool attached : {false, true}) {
       for (const size_t limit : {size_t{1}, SIZE_MAX}) {
         GfxRenderer renderer;
-        ParsedText text(false, false, hyphenation);
+        ParsedText text(hyphenation);
         text.addWord("a", EpdFontFamily::REGULAR);
         text.setRubyForWordAt(0, attached ? "ruby" : "longer");
         text.addWord("b", EpdFontFamily::REGULAR, false, attached);
@@ -175,7 +175,7 @@ TEST(PartialLineLayout, ContinuationRetainsSourceOffsetsAndWordMetadata) {
   style.alignment = CssTextAlign::Left;
   style.textIndentDefined = true;
   style.textIndent = 12;
-  ParsedText text(false, false, true, false, false, 0, style, true);
+  ParsedText text(true, false, false, 0, style, true);
   text.addWord("one", EpdFontFamily::REGULAR, false, false, false, 0, 10, 100);
   text.addWord("two", EpdFontFamily::BOLD, true, false, true, 3, 14, 104, 0, false, 20, 7);
   text.addWord("three", EpdFontFamily::ITALIC, false, false, false, 0, 18, 108);
@@ -211,7 +211,7 @@ TEST(PartialLineLayout, ContinuationRetainsSourceOffsetsAndWordMetadata) {
 TEST(PartialLineLayout, EmittedHyphenRemainderRetainsSourceOffsetsAndStyles) {
   for (const bool hyphenation : {false, true}) {
     GfxRenderer renderer;
-    ParsedText text(false, false, hyphenation, false, false, 0, BlockStyle{}, true);
+    ParsedText text(hyphenation, false, false, 0, BlockStyle{}, true);
     text.addWord("abcdefghij", EpdFontFamily::BOLD, true, false, true, 2, 40, 400, 0, false, 20, 7);
     ASSERT_TRUE(text.layoutAndExtractLines(
         renderer, 0, 48,
@@ -243,7 +243,7 @@ TEST(PartialLineLayout, BoundedLinesKeepRubyAndPunctuationGroupsTogether) {
   for (const bool hyphenation : {false, true}) {
     for (const bool ruby : {false, true}) {
       GfxRenderer renderer;
-      ParsedText text(false, false, hyphenation);
+      ParsedText text(hyphenation);
       text.addWord("prefix", EpdFontFamily::REGULAR);
       text.addWord("a", EpdFontFamily::REGULAR);
       text.addWord("?", EpdFontFamily::REGULAR, false, true);
@@ -281,7 +281,7 @@ TEST(SourceAnchors, RepeatedWordsKeepTheirOriginalRangesAcrossWrappingAndReading
     for (const bool hyphenate : {false, true}) {
       for (const int width : {32, 100, 240}) {
         GfxRenderer renderer;
-        ParsedText text(false, false, hyphenate, focus, !focus);
+        ParsedText text(hyphenate, focus, !focus);
         for (uint32_t repeat = 0; repeat < 3; ++repeat) {
           uint32_t position = repeat * 18;
           for (const std::string word : {"best", "in", "the", "world"}) {
@@ -310,7 +310,7 @@ TEST(SourceAnchors, RepeatedWordsKeepTheirOriginalRangesAcrossWrappingAndReading
 TEST(SourceAnchors, ComposedAccentsAndHyphenatedFragmentsRetainRawSourceCoordinates) {
   for (const int width : {32, 80, 240}) {
     GfxRenderer renderer;
-    ParsedText text(false, false, true, true);
+    ParsedText text(true, true);
     text.addWord("cafe\xcc\x81longword", EpdFontFamily::REGULAR, false, false, false, 0, 100);
     std::vector<TextBlock::SourceRange> ranges;
     ASSERT_TRUE(
@@ -329,7 +329,7 @@ TEST(SourceAnchors, ReorderedRtlAndCjkWordsKeepTheirLogicalSourceIdentity) {
   GfxRenderer renderer;
   BlockStyle style;
   style.isRtl = true;
-  ParsedText text(false, false, false, false, false, 0, style);
+  ParsedText text(false, false, false, 0, style);
   text.addWord("שלום", EpdFontFamily::REGULAR, false, false, false, 0, 10);
   text.addWord("世界", EpdFontFamily::REGULAR, false, false, false, 0, 15);
   text.addWord("123", EpdFontFamily::REGULAR, false, false, false, 0, 18);
@@ -349,7 +349,7 @@ TEST(SourceAnchors, ReorderedRtlAndCjkWordsKeepTheirLogicalSourceIdentity) {
 TEST(SourceAnchors, SoftHyphensKeepRawEndpointsAcrossDifferentWraps) {
   for (int width : {24, 40, 240}) {
     GfxRenderer renderer;
-    ParsedText text(false, false, true);
+    ParsedText text(true);
     text.addWord(
         "ab\xc2\xad"
         "cd",
@@ -369,7 +369,7 @@ TEST(SourceAnchors, SoftHyphensKeepRawEndpointsAcrossDifferentWraps) {
 TEST(SourceAnchors, HiddenInlineGapsKeepRawEndpointsWithoutChangingVisibleWordOrder) {
   for (int width : {32, 80, 240}) {
     GfxRenderer renderer;
-    ParsedText text(false, false, true);
+    ParsedText text(true);
     const std::vector<ParsedText::SourceGap> gaps{{6, 100}};
     text.addWord("beforeafter", EpdFontFamily::REGULAR, false, false, false, 0, 0, 0, 0, false, 0, 0, true, 50, gaps);
     std::vector<TextBlock::SourceRange> ranges;
@@ -386,7 +386,7 @@ TEST(SourceAnchors, HiddenInlineGapsKeepRawEndpointsWithoutChangingVisibleWordOr
 
 TEST(SourceAnchors, FocusReadingDoesNotExpandAnAnchoredSemanticFragment) {
   GfxRenderer renderer;
-  ParsedText text(false, false, false, true);
+  ParsedText text(false, true);
   text.addWord("before.after", EpdFontFamily::REGULAR, false, false, false, 0, 50);
   unsigned selected = 0;
   ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 240, [&](std::shared_ptr<TextBlock> line, uint32_t, uint32_t) {

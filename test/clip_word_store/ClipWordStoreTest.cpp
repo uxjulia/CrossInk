@@ -502,6 +502,17 @@ TEST(ClippingLayout, RejectsStoredRangeWhenFontChangesWithoutChangingPageCount) 
       clippingStoredRangeMatchesLayout(clipping, 20, clippingWordLayoutSignature(readerRenderSpecSignature(changed))));
 }
 
+TEST(ClippingLayout, RejectsOldParagraphToggleCoordinates) {
+  ReaderRenderSpec spec;
+  spec.extraParagraphSpacing = true;
+  Clipping clipping;
+  clipping.pageCount = 20;
+  // Pre-selector signature for the default spec with extra paragraph spacing.
+  clipping.layoutSignature = clippingWordLayoutSignature(390707191U);
+  EXPECT_FALSE(
+      clippingStoredRangeMatchesLayout(clipping, 20, clippingWordLayoutSignature(readerRenderSpecSignature(spec))));
+}
+
 TEST(ClippingLayout, PreservesExactCoordinatesAcrossPaginationAndCacheRebuilds) {
   Clipping clipping;
   clipping.pageCount = 3;

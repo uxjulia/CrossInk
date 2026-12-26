@@ -88,8 +88,6 @@ class ParsedText {
   // large contiguous request for long CJK paragraphs on constrained devices.
   std::deque<uint32_t> wordReferenceOffsets;
   std::deque<std::string> rubyTexts;
-  bool extraParagraphSpacing;
-  bool forceParagraphIndents;
   bool hyphenationEnabled;
   bool hasIndicWords = false;
   bool focusReadingEnabled;
@@ -158,14 +156,11 @@ class ParsedText {
   bool calculateWordWidths(ArenaVector<uint16_t>& wordWidths, const GfxRenderer& renderer, int fontId);
 
  public:
-  explicit ParsedText(const bool extraParagraphSpacing, const bool forceParagraphIndents = false,
-                      const bool hyphenationEnabled = false, const bool focusReadingEnabled = false,
+  explicit ParsedText(const bool hyphenationEnabled = false, const bool focusReadingEnabled = false,
                       const bool guideReadingEnabled = false, const uint8_t wordSpacing = 0,
                       const BlockStyle& blockStyle = BlockStyle(), const bool trackReferenceOffsets = false,
                       const int8_t characterSpacing = 0)
-      : extraParagraphSpacing(extraParagraphSpacing),
-        forceParagraphIndents(forceParagraphIndents),
-        hyphenationEnabled(hyphenationEnabled),
+      : hyphenationEnabled(hyphenationEnabled),
         focusReadingEnabled(focusReadingEnabled),
         guideReadingEnabled(guideReadingEnabled),
         wordSpacing(wordSpacing),

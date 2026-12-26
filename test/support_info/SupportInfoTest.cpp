@@ -316,9 +316,12 @@ TEST(SupportInfo, BookScalarsMatchReaderClampsAndFallbacks) {
   EXPECT_EQ(b.values[Reader_screenMarginVertical], 150);
   EXPECT_EQ(b.values[Reader_indexingMethod], 1);
   EXPECT_EQ(b.values[Reader_embeddedStyle], 1);
+  EXPECT_EQ(b.values[Reader_paragraphIndentation], 0);
+  b.values[Reader_paragraphIndentation] = 6;
   b.values[Reader_lineHeightPercent] = 0;
   b.values[Reader_screenMarginHorizontal] = 0;
   normalizeBookValues(b, s.preferences);
+  EXPECT_EQ(b.values[Reader_paragraphIndentation], 6);
   EXPECT_EQ(b.values[Reader_lineHeightPercent], 70);
   EXPECT_EQ(b.values[Reader_screenMarginHorizontal], 5);
 }

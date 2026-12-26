@@ -361,7 +361,7 @@ void ClippingSelectionSmokeTest::verifyStableHighlightAnchoring(EpubReaderActivi
       renderer.setOrientation(variant < 2 ? GfxRenderer::Portrait : GfxRenderer::LandscapeClockwise);
       const int fontId = sdFontSystem.ensureBuiltInReaderFont(renderer);
       require(renderer.getFontMap().contains(fontId), "Reflow font was not loaded");
-      ParsedText text(false, false, true, variant == 2, variant == 3);
+      ParsedText text(true, variant == 2, variant == 3);
       for (uint32_t repeat = 0; repeat < 4; ++repeat) {
         uint32_t source = repeat * 18;
         for (const std::string word : {"best", "in", "the", "world"}) {

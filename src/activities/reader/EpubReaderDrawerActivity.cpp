@@ -735,7 +735,7 @@ ReaderSettingsDraft EpubReaderDrawerActivity::captureSettings() {
   value.hyphenationEnabled = SETTINGS.hyphenationEnabled;
   value.publisherPageNumbers = SETTINGS.publisherPageNumbers;
   value.extraParagraphSpacing = SETTINGS.extraParagraphSpacing;
-  value.forceParagraphIndents = SETTINGS.forceParagraphIndents;
+  value.paragraphIndentation = SETTINGS.paragraphIndentation;
   value.embeddedStyle = SETTINGS.embeddedStyle;
   value.publisherFonts = SETTINGS.publisherFonts;
   value.imageRendering = SETTINGS.imageRendering;
@@ -767,7 +767,7 @@ void EpubReaderDrawerActivity::applySettings(const ReaderSettingsDraft& value) {
   SETTINGS.hyphenationEnabled = value.hyphenationEnabled;
   SETTINGS.publisherPageNumbers = value.publisherPageNumbers;
   SETTINGS.extraParagraphSpacing = value.extraParagraphSpacing;
-  SETTINGS.forceParagraphIndents = value.forceParagraphIndents;
+  SETTINGS.paragraphIndentation = value.paragraphIndentation;
   SETTINGS.embeddedStyle = value.embeddedStyle;
   SETTINGS.publisherFonts = value.publisherFonts;
   SETTINGS.imageRendering = value.imageRendering;
@@ -1919,6 +1919,7 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::Orientation:
     case RowId::Alignment:
     case RowId::Images:
+    case RowId::ParagraphIndentation:
     case RowId::PublisherFonts:
     case RowId::RenderMode:
     case RowId::BookWordHoldAction:
@@ -2004,7 +2005,6 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::Hyphenation:
     case RowId::PublisherPages:
     case RowId::ExtraSpacing:
-    case RowId::ForceIndents:
     case RowId::EmbeddedStyle:
     case RowId::AutoFitLineSpacing:
       toggleSetting(row);
@@ -2112,9 +2112,6 @@ void EpubReaderDrawerActivity::toggleSetting(const RowId row) {
     case RowId::ExtraSpacing:
       draft.extraParagraphSpacing = !draft.extraParagraphSpacing;
       break;
-    case RowId::ForceIndents:
-      draft.forceParagraphIndents = !draft.forceParagraphIndents;
-      break;
     case RowId::EmbeddedStyle:
       draft.embeddedStyle = !draft.embeddedStyle;
       break;
@@ -2194,6 +2191,12 @@ void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
       setLabels(SettingLabels::alignment);
       raw = {0, 1, 2, 3, 4};
       currentRaw = draft.paragraphAlignment;
+      break;
+    case RowId::ParagraphIndentation:
+      title = StrId::STR_PARAGRAPH_INDENTATION;
+      setLabels(SettingLabels::paragraphIndentation);
+      raw = {0, 1, 2, 3, 4, 5, 6, 7};
+      currentRaw = draft.paragraphIndentation;
       break;
     case RowId::PublisherFonts:
       title = StrId::STR_PUBLISHER_FONTS;
@@ -2335,6 +2338,10 @@ void EpubReaderDrawerActivity::selectEnumOption(const int index) {
     case RowId::TextDarkness:
       draft.textDarkness = value;
       markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::NonLayout);
+      break;
+    case RowId::ParagraphIndentation:
+      draft.paragraphIndentation = value;
+      markSettingChanged(ReaderSettingsChangeMask::Relayout);
       break;
     case RowId::PublisherFonts:
       draft.publisherFonts = value;
@@ -3361,8 +3368,8 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_EXTRA_SPACING);
     case RowId::AutoFitLineSpacing:
       return tr(STR_EPUB_AUTO_FIT_LINE_SPACING);
-    case RowId::ForceIndents:
-      return tr(STR_FORCE_PARAGRAPH_INDENTS);
+    case RowId::ParagraphIndentation:
+      return tr(STR_PARAGRAPH_INDENTATION);
     case RowId::PublisherFonts:
       return tr(STR_PUBLISHER_FONTS);
     case RowId::EmbeddedStyle:
@@ -3542,6 +3549,10 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
       const auto labels = SettingLabels::alignment;
       return I18N.get(labels.begin()[std::min<size_t>(draft.paragraphAlignment, labels.size() - 1)]);
     }
+    case RowId::ParagraphIndentation: {
+      const auto labels = SettingLabels::paragraphIndentation;
+      return I18N.get(labels.begin()[std::min<size_t>(draft.paragraphIndentation, labels.size() - 1)]);
+    }
     case RowId::PublisherFonts: {
       const auto labels = SettingLabels::publisherFonts;
       return I18N.get(labels.begin()[std::min<size_t>(draft.publisherFonts, labels.size() - 1)]);
@@ -3596,7 +3607,6 @@ bool EpubReaderDrawerActivity::rowIsToggle(const RowId row) const {
     case RowId::Hyphenation:
     case RowId::PublisherPages:
     case RowId::ExtraSpacing:
-    case RowId::ForceIndents:
     case RowId::EmbeddedStyle:
     case RowId::AutoFitLineSpacing:
 #if CROSSINK_SCALABLE_FONTS
@@ -3654,8 +3664,6 @@ bool EpubReaderDrawerActivity::rowToggleValue(const RowId row) const {
       return draft.extraParagraphSpacing;
     case RowId::AutoFitLineSpacing:
       return draft.epubAutoFitLineSpacing;
-    case RowId::ForceIndents:
-      return draft.forceParagraphIndents;
 #if CROSSINK_SCALABLE_FONTS
     case RowId::TtfStemDarkening:
       return ttfRenderProfile.stemDarkening;

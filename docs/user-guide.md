@@ -291,8 +291,8 @@ individual global changes. **Delete Book Cache** does not reset these choices.
   - **Screen Margins**: Opens **Top/Bottom** and **Left/Right** sliders. Each goes from 5 to 150 pixels with a live preview (default 5).
   - **Paragraph Alignment**: "Justify", "Left", "Center", "Right", or "Book's Style" (default). In EPUBs with **Embedded Style** on, the first four choices set the alignment of prose without overriding headings, artwork, captions, or deliberately positioned blocks like centered verse. **Book's Style** leaves prose alignment to the book too. With **Embedded Style** off, the reader does not restore alignment from the publisher's CSS.
   - **Hyphenation**: Whether long words are split with a hyphen at the end of a line. The default is OFF. Korean text wraps at spaces when OFF; when ON, a Korean word may also split at a line end without a hyphen. **Hyphenation Packs** installs per-language rules from Wi-Fi or SD, including compatible packs outside the download catalog. See [Hyphenation packs](./languages.md#hyphenation-packs).
-  - **Extra Paragraph Spacing**: ON adds vertical space between paragraphs. OFF (default) removes it and shows the book's first-line indentation when it has one.
-  - **Force Paragraph Indents**: Indents every paragraph, whatever the book's own formatting; see [Reader Features](./reader-features.md#force-paragraph-indents).
+  - **Extra Paragraph Spacing**: Adds vertical space between paragraphs without changing first-line indentation. Off by default.
+  - **Paragraph Indentation**: Choose **Book's Style** to follow the EPUB, **Auto** to fill missing or zero indents, **0** for flush paragraphs, or **1–5** for a fixed number of spaces. See [Paragraph Indentation](./reader-features.md#paragraph-indentation).
 
 - **Publisher Page Numbers**: Show page numbers supplied by the EPUB when the book includes them. This reserves 5 pixels of left margin for the numbers, which is only noticeable when your left/right margin is 5. If a page has no publisher page number, your margins may look uneven.
 

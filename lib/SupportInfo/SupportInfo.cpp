@@ -68,10 +68,10 @@ void normalizeBookValues(BookContext& b, const uint16_t* g) {
     b.fallbackMask |= 1U << Reader_imageRendering;
   }
   if (v[Reader_indexingMethod] >= 2) v[Reader_indexingMethod] = 1;
+  if (v[Reader_paragraphIndentation] > 7) v[Reader_paragraphIndentation] = 0;
   constexpr ReaderField booleanFields[] = {
-      Reader_publisherPageNumbers, Reader_embeddedStyle,         Reader_hyphenationEnabled,
-      Reader_textAntiAliasing,     Reader_extraParagraphSpacing, Reader_forceParagraphIndents,
-      Reader_focusReadingEnabled,  Reader_guideReadingEnabled,   Reader_imageGrayscale};
+      Reader_publisherPageNumbers,  Reader_embeddedStyle,       Reader_hyphenationEnabled,  Reader_textAntiAliasing,
+      Reader_extraParagraphSpacing, Reader_focusReadingEnabled, Reader_guideReadingEnabled, Reader_imageGrayscale};
   for (auto field : booleanFields) v[field] = v[field] != 0;
 }
 bool Writer::flush() {

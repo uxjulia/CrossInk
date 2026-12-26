@@ -779,6 +779,12 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     this->*(info.valuePtr) = value;
   });
 
+  // The first two choices retain the old toggle's saved values, including per-book overrides.
+  if (doc["paragraphIndentation"].isNull() && !doc["forceParagraphIndents"].isNull()) {
+    paragraphIndentation = (doc["forceParagraphIndents"] | uint8_t{0}) == 1 ? 1 : 0;
+    needsResave = true;
+  }
+
   // The dynamic Images setting is intentionally absent from the generic field loop.
   imageRendering = clamp(doc["imageRendering"] | imageRendering, IMAGE_RENDERING_COUNT, imageRendering);
   imageGrayscale = clamp(doc["imageGrayscale"] | imageGrayscale, 2, imageGrayscale);
@@ -1490,7 +1496,7 @@ ReaderRenderSpec CrossPointSettings::readerRenderSpec(const uint16_t viewportWid
   spec.fontId = getReaderFontId();
   spec.lineCompression = getReaderLineCompression();
   spec.extraParagraphSpacing = extraParagraphSpacing != 0;
-  spec.forceParagraphIndents = forceParagraphIndents != 0;
+  spec.paragraphIndentation = paragraphIndentation;
   spec.paragraphAlignment = paragraphAlignment;
   spec.viewportWidth = viewportWidth;
   spec.viewportHeight = viewportHeight;

@@ -31,7 +31,7 @@ struct TextLayoutBackingTest : testing::Test {
       style.marginLeft = 12;
       style.marginRight = 12;
     }
-    ParsedText text(false, false, false, scenario == 4, scenario == 5, 0, style);
+    ParsedText text(false, scenario == 4, scenario == 5, 0, style);
     const std::vector<std::string> words =
         scenario == 1 ? std::vector<std::string>{"שלום", "עולם", "עברית", "123"}
         : scenario == 2
@@ -115,7 +115,7 @@ TEST_F(TextLayoutBackingTest, SizedLineSurvivesCacheRoundTrip) {
   BlockStyle style;
   style.fontSize = 32;
   style.lineHeight = 68;
-  ParsedText text(false, false, false, false, false, 0, style);
+  ParsedText text(false, false, false, 0, style);
   text.addWord("Heading", EpdFontFamily::BOLD, false, false, false, 0, 0);
   GfxRenderer renderer;
   FsFile output;
@@ -139,7 +139,7 @@ TEST_F(TextLayoutBackingTest, SizedLineSurvivesCacheRoundTrip) {
 TEST_F(TextLayoutBackingTest, MixedWordSizesSurviveCacheRoundTripAcrossPools) {
   for (bool psram : {false, true}) {
     fakeheap::reset(psram);
-    ParsedText text(false, false, false, false, false, 0, BlockStyle{});
+    ParsedText text(false, false, false, 0, BlockStyle{});
     text.addWord("Base", EpdFontFamily::REGULAR, false, false, false, 0, 0);
     text.addWord("Large", EpdFontFamily::BOLD, false, false, true, 0, 5, 5, 0, false,
                  TextBlock::packWordSize(36, true, true));
@@ -167,7 +167,7 @@ TEST_F(TextLayoutBackingTest, MixedWordSizesSurviveCacheRoundTripAcrossPools) {
 }
 
 TEST_F(TextLayoutBackingTest, DropCapLogicalWordSurvivesLayoutAndCacheForSelection) {
-  ParsedText text(false, false, false, true, false, 0, BlockStyle{});
+  ParsedText text(false, true, false, 0, BlockStyle{});
   text.setInitialLetter("H");
   text.addWord("ello", EpdFontFamily::REGULAR, false, false, false, 0, 1);
   text.addWord("world", EpdFontFamily::REGULAR, false, false, false, 0, 6);
@@ -207,7 +207,7 @@ TEST_F(TextLayoutBackingTest, MixedWordBaselinesAndScriptOffsetsMatchHighlightRe
 
 TEST_F(TextLayoutBackingTest, CharacterSpacingSurvivesCacheRoundTrip) {
   for (int8_t spacing : {-5, 0, 5}) {
-    ParsedText text(false, false, false, false, false, 0, BlockStyle{}, false, spacing);
+    ParsedText text(false, false, false, 0, BlockStyle{}, false, spacing);
     text.addWord("Spacing", EpdFontFamily::REGULAR);
     GfxRenderer renderer;
     FsFile output;
@@ -232,7 +232,7 @@ TEST_F(TextLayoutBackingTest, PublisherRubyReservesItsActualEdgeOverhang) {
   renderer.publisherFont = 30;
   BlockStyle style;
   style.alignment = CssTextAlign::Left;
-  ParsedText text(false, false, false, false, false, 0, style);
+  ParsedText text(false, false, false, 0, style);
   text.addWord("a", EpdFontFamily::REGULAR, false, false, false, 0, 0, 0, 0, false, 0, 123);
   text.setRubyForWordAt(0, "long");
   unsigned lines = 0;

@@ -74,7 +74,7 @@ std::optional<size_t> findSerializedPageMarker(const std::vector<uint8_t>& bytes
 }  // namespace
 
 namespace {
-constexpr uint8_t kFullVersion = 139;
+constexpr uint8_t kFullVersion = 140;
 constexpr uint8_t kPreDashPunctuationFullVersion = 128;
 constexpr uint8_t kPreDashPunctuationPartialVersion = 0x83;
 constexpr uint8_t kPreCaseFixFullVersion = 129;
@@ -90,7 +90,7 @@ constexpr uint8_t kPreImageAlignmentPartialVersion = 0xCF;
 constexpr uint8_t kPreFieldsetFullVersion = 93;
 constexpr uint8_t kPreFieldsetPartialVersion = 0xCE;
 constexpr uint8_t kS3BitmapFullVersion = 90;
-constexpr uint8_t kPartialVersion = 0xA6;
+constexpr uint8_t kPartialVersion = 0xA7;
 constexpr uint8_t kS3BitmapPartialVersion = 0xCB;
 constexpr uint8_t kC3BitmapFullVersion = 89;
 constexpr uint8_t kC3BitmapPartialVersion = 0xCA;
@@ -133,7 +133,7 @@ struct SectionHarness {
     context->parsePath = "/cache/test.html";
     context->parser = makeUniqueNoThrow<ChapterHtmlSlimParser>(
         epub, context->parsePath, renderer, spec.fontId, spec.lineCompression, spec.extraParagraphSpacing,
-        spec.forceParagraphIndents, spec.paragraphAlignment, spec.viewportWidth, spec.viewportHeight,
+        spec.paragraphIndentation, spec.paragraphAlignment, spec.viewportWidth, spec.viewportHeight,
         spec.hyphenationEnabled, spec.focusReadingEnabled, spec.guideReadingEnabled, spec.wordSpacing,
         [](std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t, uint32_t) {}, spec.embeddedStyle, "", "",
         spec.imageRendering, std::vector<std::string>{}, nullptr, nullptr, spec.renderMode);
@@ -1486,6 +1486,30 @@ TEST_F(SectionPersistenceTest, ProseAlignmentPolicyRejectsOldCompleteAndSuspende
         EXPECT_EQ(reopened.loadSectionFile(harness.spec), !embeddedStyle || align == CssTextAlign::None);
       }
     }
+  }
+}
+
+TEST_F(SectionPersistenceTest, ParagraphIndentationDistinguishesFullAndSuspendedLayoutWidths) {
+  for (const bool partial : {false, true}) {
+    Storage.reset();
+    SectionHarness harness(EpubRenderMode::Light);
+    harness.spec.paragraphIndentation = 4;
+    harness.begin();
+    harness.appendPages(1);
+    if (partial)
+      harness.section.suspendBuild();
+    else
+      ASSERT_TRUE(harness.section.finalizeBuild());
+    {
+      Section same(harness.epub, 0, harness.renderer, sectionCacheSuffixForRenderMode(EpubRenderMode::Light));
+      ASSERT_TRUE(same.loadSectionFile(harness.spec));
+      EXPECT_EQ(same.isPartial(), partial);
+    }
+    auto changed = harness.spec;
+    changed.paragraphIndentation = 5;
+    EXPECT_NE(readerRenderSpecSignature(changed), readerRenderSpecSignature(harness.spec));
+    Section other(harness.epub, 0, harness.renderer, sectionCacheSuffixForRenderMode(EpubRenderMode::Light));
+    EXPECT_FALSE(other.loadSectionFile(changed));
   }
 }
 

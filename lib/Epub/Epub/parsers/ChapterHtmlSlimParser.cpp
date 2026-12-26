@@ -1810,9 +1810,9 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
   // If the pending anchor is a TOC chapter boundary, force a page break after the previous
   // block is flushed so the chapter starts on a fresh page.
   flushPendingAnchor();
-  currentTextBlock.reset(new (std::nothrow) ParsedText(extraParagraphSpacing, forceParagraphIndents, hyphenationEnabled,
-                                                       focusReadingEnabled, guideReadingEnabled, wordSpacing,
-                                                       blockStyle, trackReferenceCharacters, characterSpacing));
+  currentTextBlock.reset(new (std::nothrow)
+                             ParsedText(hyphenationEnabled, focusReadingEnabled, guideReadingEnabled, wordSpacing,
+                                        blockStyle, trackReferenceCharacters, characterSpacing));
   if (!currentTextBlock) {
     const auto heap = MemoryBudget::snapshot();
     LOG_ERR("EHP", "Failed to create text block (%u free, %u max alloc)", heap.freeHeap, heap.maxAllocHeap);
@@ -4125,20 +4125,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     self->blockStyleBuf_[0].publisherAlignment = userAlignmentBlockStyle.publisherAlignment;
   }
 
-  // Force paragraph indent to prevent unreadable walls of text.
-  // This applies if the publisher set text-indent: 0, omitted it, or if it was stripped by disabling embedded styles.
-  if (self->forceParagraphIndents && strcmp(name, "p") == 0) {
-    static constexpr float forcedIndentEm = 1.0f;
-    if (userAlignmentBlockStyle.alignment == CssTextAlign::Left ||
-        userAlignmentBlockStyle.alignment == CssTextAlign::Justify ||
-        userAlignmentBlockStyle.alignment == CssTextAlign::None) {
-      if (!userAlignmentBlockStyle.textIndentDefined || userAlignmentBlockStyle.textIndent == 0) {
-        userAlignmentBlockStyle.textIndentDefined = true;
-        userAlignmentBlockStyle.textIndent = static_cast<int16_t>(emSize * forcedIndentEm);
-      }
-    }
-  }
-
   if (strcmp(name, "hr") == 0) {
     if (self->isLightMode()) {
       self->skipCurrentElement();
@@ -4229,18 +4215,37 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       // Use the active stack style rather than the current block so styles
       // from a closed element cannot leak into the next paragraph.
       BlockStyle brStyle = self->blockStyleBuf_[self->blockStyleCount_ - 1];
-      if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
+      if (self->currentTextBlock && (!self->currentTextBlock->isEmpty() || self->wordsExtractedInBlock > 0)) {
         brStyle = brStyle.withoutTop().withoutBottom();
       }
+      // Even consecutive breaks within a paragraph do not start another first line.
+      brStyle.textIndentDefined = true;
+      brStyle.textIndent = 0;
       brStyle.fromBrElement = true;
       self->startNewTextBlock(brStyle);
     } else {
       self->currentCssStyle = cssStyle;
       self->openBoxScope(userAlignmentBlockStyle, cssStyle);
-      const auto accumulated = self->pushBlockStyle(userAlignmentBlockStyle, cssStyle, emSize);
+      auto accumulated = self->pushBlockStyle(userAlignmentBlockStyle, cssStyle, emSize);
+      // Apply the choice after CSS inheritance, without changing the parent style or hanging indents.
+      constexpr uint8_t autoIndent = 1;
+      constexpr uint8_t zeroSpaces = 2;
+      const uint8_t indent = self->paragraphIndentation;
+      const bool paragraph = strcmp(name, "p") == 0;
+      const bool proseBlock = paragraph || strcmp(name, "div") == 0 || (blockSpan && self->headingDepth < 0);
+      if (indent == autoIndent && paragraph && (!accumulated.textIndentDefined || accumulated.textIndent == 0)) {
+        accumulated.textIndentDefined = true;
+        accumulated.textIndent = static_cast<int16_t>(emSize);
+      } else if (indent >= zeroSpaces && indent <= zeroSpaces + 5 && proseBlock &&
+                 (!accumulated.textIndentDefined || accumulated.textIndent >= 0)) {
+        const int space = indent == zeroSpaces ? 0 : self->renderer.getSpaceWidth(blockFontId, EpdFontFamily::REGULAR);
+        accumulated.textIndentDefined = true;
+        accumulated.textIndent =
+            static_cast<int16_t>((indent - zeroSpaces) * (space + WordSpacing::extra(space, self->wordSpacing)));
+      }
       // Common EPUB shape: <li><p>text</p></li>. Keep the first paragraph in the marker block
       // so the auto bullet does not become its own orphaned paragraph.
-      const bool reuseListMarkerBlock = strcmp(name, "p") == 0 && self->pendingListMarkerDepth >= 0 &&
+      const bool reuseListMarkerBlock = paragraph && self->pendingListMarkerDepth >= 0 &&
                                         self->depth == self->pendingListMarkerDepth + 1 && self->currentTextBlock &&
                                         self->currentTextBlock->size() == 1;
       if (reuseListMarkerBlock) {

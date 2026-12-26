@@ -954,7 +954,7 @@ inline std::vector<SettingInfo> buildReaderPageLayoutSettingsList(const std::vec
   addSettingByName(settings, allSettings, StrId::STR_HYPHENATION);
   settings.push_back(SettingInfo::Action(StrId::STR_HYPHENATION_PACKS, SettingAction::ManageHyphenation));
   addSettingByName(settings, allSettings, StrId::STR_EXTRA_SPACING);
-  addSettingByName(settings, allSettings, StrId::STR_FORCE_PARAGRAPH_INDENTS);
+  addSettingByName(settings, allSettings, StrId::STR_PARAGRAPH_INDENTATION);
   return settings;
 }
 

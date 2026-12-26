@@ -231,20 +231,26 @@ Guide Dots adds small dots between words. The idea comes from speed-reading guid
 Turn it on from **Settings > Reader > Guide Dots**, or from the Reader Menu's
 **Font** tab.
 
-## Force Paragraph Indents
+## Paragraph Indentation
 
-Some books do not show paragraph indents correctly, which can make the page look like one large wall of text.
+Choose **Settings > Reader > Page Layout > Paragraph Indentation** for all EPUBs,
+or open **Layout > Paragraph Indentation** in the reader menu for just the current book.
 
-Force Paragraph Indents adds an indent at each new paragraph regardless of how the book is formatted.
+| Setting | How the first line of a paragraph starts |
+| --- | --- |
+| **Book's Style** | Follows the book’s formatting. If the book specifies no indent or **Embedded Style** is off, the line starts at the margin. |
+| **Auto** | Keeps the book’s positive indents and adds one em (a width that scales with the font size) wherever the indent is missing or zero. This is the former **Force Paragraph Indents** option. |
+| **0** | Starts at the margin, even when the book asks for a positive indent. |
+| **1–5** | Sets the indent to that many spaces, replacing the book’s positive indents. The width follows your font and **Word Spacing**. |
 
-This works when **Paragraph Alignment** is set to:
+For example, if the book indents most paragraphs but leaves the first one in
+each chapter flush, **Book's Style** keeps that difference. **Auto** fills in
+the missing indent. Choose **2** for a consistent two-space indent throughout.
 
-- **Left**
-- **Justify**
-- **Book's Style**
-
-Turn it on from **Settings > Reader > Page Layout > Force Paragraph Indents**,
-or from the Reader Menu's **Layout** tab.
+**Extra Paragraph Spacing** controls the vertical gap independently. You can now
+use it with any indent, including the book’s own. Centered text stays centered.
+When a book uses a hanging indent (later lines are inset farther than the first),
+CrossInk keeps it while the book’s styles are in use.
 
 ## Auto Page Turn
 
