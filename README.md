@@ -126,7 +126,9 @@ See [Installation](./docs/installation.md) for step-by-step flashing and revert 
 Visit [https://www.crossink.dev](https://www.crossink.dev) for user guides.
 Start with the [User Guide](./docs/user-guide.md), or see [Plugins](./docs/sd-plugins.md)
 for installing and using extensions. Plugin authors can use the separate
-[Plugin Development Guide](./docs/development/plugin-development.md).
+[Plugin Development Guide](./docs/development/plugin-development.md) or the
+[Dessen Apps](./docs/development/plugin-development.md#dessen-apps) section for
+standalone apps and custom Home launchers.
 
 ---
 

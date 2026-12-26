@@ -52,6 +52,8 @@ if its on-reader download is unavailable.
 
 ## Dessen apps and custom Home launchers
 
+Interested in creating your own app? See the [Dessen Apps development guide](./development/plugin-development.md#dessen-apps).
+
 A plugin with a compatible Dessen `app.bin` and `manifest.json` can run on the reader.
 An installed manifest with `"home": true` also makes that app available under
 **Settings > Display > Home Launcher**, while Plugins is enabled. The default is

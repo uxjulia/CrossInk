@@ -36,4 +36,5 @@ Welcome to CrossInk, a personal fork of CrossPoint Reader.
 
 - [Development guides](./development/README.md)
 - [Plugin Development Guide](./development/plugin-development.md)
+- [Dessen Apps](./development/plugin-development.md#dessen-apps)
 - [Translation reference](./translators.md)

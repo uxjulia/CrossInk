@@ -6,8 +6,9 @@ nav_order: 5
 
 # Plugin Development Guide
 
-This guide is for plugin authors. For installation and everyday use, see the
-[Plugins user guide](../sd-plugins.md).
+This guide is for plugin and Dessen app authors. For installation and everyday
+use, see the [Plugins user guide](../sd-plugins.md). For compiled apps that run
+directly on the reader, start with [Dessen Apps](#dessen-apps).
 
 CrossInk can load plugin interfaces in its web portal and browse declarative
 plugin catalogs on the reader. JavaScript runs in the connected browser;
@@ -26,10 +27,71 @@ events, and protected EPUB books with device-wrapped AES-128 or AES-256 keys.
 | `device.json` with `browse` | The reader's built-in catalog screens | Browsing/searching a service and downloading books or plugin bundles |
 | `device.json` with `events` | The reader's event delivery system | Sending reading activity or fetching content in response to supported events |
 | `manifest.json` | Read by the plugin host and distribution tools | Name, title, browser placement, version, and packaging metadata |
+| Dessen `app.bin` | The reader’s sandboxed Dessen interpreter | Standalone interactive apps and custom Home launchers |
 
 A plugin can combine these parts. Arbitrary JavaScript does not run on the
 reader, and a browser job requires an open browser host. Device events use the
 fixed request/download vocabulary described below.
+
+## Dessen Apps
+
+Dessen apps are installable, compiled mini-apps that run directly on your reader.
+Unlike browser plugins and declarative catalogs, they can draw their own
+interface, respond to device input, and act as a custom Home launcher.
+
+### Get started
+
+Start with Dessen's [Writing Apps guide](https://github.com/Free-Ink/dessen/blob/main/docs/writing-apps.md)
+and [example apps](https://github.com/Free-Ink/dessen/tree/main/apps).
+The guide explains the SDK, compiler setup, desktop testing, drawing, events,
+and device APIs. CrossInk includes Dessen as the `dessen/` submodule; build
+against the revision pinned by the CrossInk release you target, since the
+reader checks the app's ABI version at launch.
+
+Use the upstream desktop runner to test your app; `make test` runs the
+bundled tests, and `make sd` stages installable app folders under
+`build/sd/plugins/`. Copy your app's `app.bin` and `manifest.json` to a
+single folder, such as `/plugins/my-app/`, on the SD card. A minimal manifest is:
+
+```json
+{
+  "title": "My App",
+  "description": "A small interactive reader app"
+}
+```
+
+Enable **Settings > System > Plugins**, then open **Home > Plugins > My App**.
+A firmware rebuild is not required to install or update an app. See the
+[installation and discovery rules](#installation-and-discovery) below for
+supported folder roots and naming conventions.
+
+### CrossInk-specific integration
+
+- **Custom Home launchers:** Add `"home": true` to the manifest to make the
+  app available under **Settings > Display > Home Launcher**. The built-in
+  Home is the default and fallback. Test returning to it using a long Back
+  press or a long press on the top-left header area on touch readers.
+- **Device requirements:** If your app cannot run without a specific
+  capability, declare `"requires": ["touch"]`, `["buttons"]`, or `["psram"]`
+  (combine entries if needed). CrossInk checks these requirements before
+  launching an app. Otherwise, adapt to device capabilities at runtime using
+  `dsn_device`; test both touch and button navigation and different screen sizes.
+- **Memory:** Keep apps small on devices without PSRAM. CrossInk caps app
+  memory at 128 KiB without PSRAM and 4 MiB with PSRAM, subject to available
+  memory. These are maximums, not guaranteed allocations.
+- **File and network access:** Apps use the Dessen APIs and CrossInk's bounded
+  plugin network transport. They can access their own app folder and ordinary
+  user-visible SD files. Firmware settings, credentials, other plugins, and
+  installation metadata are protected; apps cannot overwrite their own binary
+  or manifest.
+- **Reading stats:** With Track Reading Stats enabled, apps can read
+  local reading-time totals and streaks through the read-only virtual
+  resource `/.crossink/reading-stats-v1`. See the
+  [CrossInk reading stats API](../sd-plugins.md#reading-stats-for-dessen-apps)
+  for the exact binary layout, example call, and error handling.
+
+See [Dessen apps and custom Home launchers](../sd-plugins.md#dessen-apps-and-custom-home-launchers)
+for the end-user installation and recovery instructions.
 
 ## Create your first browser plugin
 
@@ -121,7 +183,7 @@ as `crosspoint`, API 1, with the capabilities listed under
 [Dynamic catalogs and compatibility](#dynamic-catalogs-and-compatibility).
 Do not assume newer upstream theme or wallpaper capabilities exist here.
 
-For automatic Hub discovery:
+For automatic Hub discovery of browser and declarative plugins:
 
 1. Use a public GitHub repository with one direct-child payload folder named
    `hello-reader.crosspoint-plugin/`. Its stem must match the manifest `name`.

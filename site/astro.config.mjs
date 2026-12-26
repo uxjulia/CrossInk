@@ -28,6 +28,12 @@ function rewriteMarkdownLinks() {
         return;
       }
 
+      // Only rewrite local docs links; external Markdown URLs (such as GitHub
+      // developer guides) must keep their original extension and fragment.
+      if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(node.url)) {
+        return;
+      }
+
       const rootDocUrl = node.url
         .replace(/^(\.\.\/)+SCOPE\.md(#.*)?$/i, "https://github.com/uxjulia/CrossInk/blob/main/SCOPE.md$2")
         .replace(/^(\.\.\/)+GOVERNANCE\.md(#.*)?$/i, "https://github.com/uxjulia/CrossInk/blob/main/GOVERNANCE.md$2");
